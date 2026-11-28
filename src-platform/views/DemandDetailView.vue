@@ -2,9 +2,10 @@
   <section class="page" v-if="demand">
     <div class="detail-head">
       <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p></div>
-      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match')">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
+      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
     </div>
-    <div v-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
+    <div v-if="demand.status==='无效·暂停'" class="banner red" style="margin-bottom:12px"><strong>无效 / 暂停</strong><span>原因：{{ demand.invalidReason || '未记录原因' }}</span></div>
+    <div v-else-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
     <div class="two-col">
       <div class="stack">
         <section class="card">
@@ -27,13 +28,21 @@
             <div class="form-grid cols-3">
               <label class="field"><span>客户名称</span><input v-model="draft.customerName" class="input"></label>
               <label class="field"><span>业务线</span><select v-model="draft.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜租赁</option></select></label>
+              <label class="field"><span>用途</span><input v-model="draft.purpose" class="input" placeholder="如训练、推理、渲染"></label>
               <label class="field"><span>需求来源</span><select v-model="draft.source" class="select"><option v-for="s in DEMAND_SOURCES" :key="s">{{ s }}</option></select></label>
-              <label class="field"><span>卡数</span><input v-model.number="draft.totalCards" class="input" type="number"></label>
-              <label class="field"><span>租期（月）</span><input v-model.number="draft.rentMonths" class="input" type="number"></label>
-              <label class="field"><span>预算（元）</span><input v-model.number="draft.budget" class="input" type="number"></label>
+              <label v-if="draft.source==='中介介绍'" class="field"><span>介绍中介</span><select v-model="draft.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in state.intermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+              <label class="field"><span>总卡数</span><input v-model.number="draft.totalCards" class="input" type="number" min="0"></label>
+              <label class="field"><span>整机台数</span><input v-model.number="draft.machineCount" class="input" type="number" min="0"></label>
+              <label class="field"><span>期望单机卡数</span><input v-model.number="draft.cardsPerMachine" class="input" type="number" min="0"></label>
+              <label class="field"><span>租期（月）</span><input v-model.number="draft.rentMonths" class="input" type="number" min="0"></label>
+              <label class="field"><span>期望起租日</span><input v-model="draft.startDate" class="input" type="date"></label>
+              <label class="field"><span>投标/响应截止</span><input v-model="draft.bidDeadline" class="input" type="date"></label>
+              <label class="field"><span>预算（元）</span><input v-model.number="draft.budget" class="input" type="number" min="0"></label>
               <label class="field"><span>预算周期</span><select v-model="draft.budgetPeriod" class="select"><option>月</option><option>总额</option><option>年</option></select></label>
+              <label class="field"><span>预算含税口径</span><select v-model="draft.budgetTaxIncluded" class="select"><option :value="true">含税</option><option :value="false">未税</option></select></label>
               <label class="field"><span>发票要求</span><select v-model="draft.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
               <label class="field"><span>状态</span><select v-model="draft.status" class="select"><option v-for="s in statuses" :key="s">{{s}}</option></select></label>
+              <label v-if="draft.status==='无效·暂停'" class="field span-2"><span>无效 / 暂停原因（必填）</span><input v-model="draft.invalidReason" class="input" placeholder="必须填写无效或暂停原因"></label>
             </div>
             <div class="form-grid cols-2" style="margin-top:10px">
               <label class="field"><span>客户说的品牌</span><select v-model="draft.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
@@ -45,6 +54,26 @@
               <ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/>
             </details>
             <div class="field" style="margin-top:10px"><span>地域（省市字典 + 自定义标签）</span><RegionPicker v-model="draft.region"/></div>
+            <div class="region-edit-block">
+              <div class="form-grid cols-2">
+                <label class="field"><span>地域接受模式</span>
+                  <select v-model="draft.regionAcceptance.mode" class="select">
+                    <option value="未询问">未询问</option>
+                    <option value="接受全国">接受全国</option>
+                    <option value="rules">按规则</option>
+                  </select>
+                </label>
+              </div>
+              <div v-if="draft.regionAcceptance.mode==='rules'" class="region-rule-row">
+                <input v-model="regionRule.name" class="input" placeholder="省 / 市 / 标签">
+                <select v-model="regionRule.attitude" class="select"><option>未询问</option><option>接受</option><option>有条件</option><option>拒绝</option></select>
+                <input v-model="regionRule.reason" class="input" placeholder="原因 / 客户原话">
+                <button class="btn btn-sm" type="button" @click="addRegionRule">添加规则</button>
+              </div>
+              <div class="rule-chips" v-if="draft.regionAcceptance.rules?.length">
+                <span v-for="(rule,index) in draft.regionAcceptance.rules" :key="index" :class="['tag', attitudeClass(rule.attitude)]">{{ rule.region }} · {{ rule.attitude }} <button type="button" @click="draft.regionAcceptance.rules.splice(index,1)" aria-label="移除地域规则">×</button></span>
+              </div>
+            </div>
             <div class="form-actions"><button class="btn" @click="editing=false">取消</button><button class="btn btn-pri" @click="saveEdit">保存修改</button></div>
           </div>
         </section>
@@ -69,9 +98,24 @@
         <section class="card">
           <div class="card-h"><b>核验清单</b><span :class="['tag',missing.length?'amber':'teal']">{{ missing.length?'待补 '+missing.length:'已完成' }}</span></div>
           <div class="card-body">
-            <div v-for="(label,index) in checklistLabels" :key="label" class="check-row">
-              <span :class="['check-mark',demand.checklist?.[index]?'done':'']">{{ demand.checklist?.[index]?'✓':'·' }}</span><span>{{ label }}</span><span class="muted">{{ demand.checklist?.[index]?'已核对':'待核对' }}</span>
+            <button v-for="(label,index) in checklistLabels" :key="label" type="button" class="check-row check-btn" @click="toggleChecklist(index)">
+              <span :class="['check-mark',demand.checklist?.[index]?'done':'']">{{ demand.checklist?.[index]?'✓':'·' }}</span><span>{{ label }}</span><span class="muted">{{ demand.checklist?.[index]?'已核对':'点击核对' }}</span>
+            </button>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>客户意向留痕</b><span class="muted small">{{ (demand.intentEvents||[]).length }} 条</span></div>
+          <div class="card-body">
+            <div v-for="ev in demand.intentEvents||[]" :key="ev.id" class="history-row">
+              <strong>{{ ev.type }} · {{ ev.status }}</strong>
+              <small>{{ ev.proposedAt || '' }} {{ ev.note || '' }}</small>
             </div>
+            <div v-if="!demand.intentEvents?.length" class="muted small" style="margin-bottom:8px">尚未记录要报价 / 看机房 / 试机意向</div>
+            <div class="form-grid" style="margin-top:6px">
+              <select v-model="intentType" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select>
+              <input v-model="intentNote" class="input" placeholder="客户原话或备注">
+            </div>
+            <button class="btn btn-sm" style="margin-top:7px" @click="addDemandIntent">登记意向</button>
           </div>
         </section>
         <section class="card">
@@ -84,24 +128,28 @@
         <section class="card">
           <div class="card-h"><b>联系人</b><button class="btn btn-sm" @click="showContact=true">＋ 添加</button></div>
           <div class="card-body">
-            <div v-for="(contact,index) in demand.contacts||[]" :key="contact.id||index" class="contact-row"><span class="contact-avatar">{{ (contact.name||contact||'?').slice(0,1) }}</span><span><strong>{{ contact.name||contact }}</strong><small>{{ contact.title||'联系人' }} · {{ contact.phone||'电话待补' }}</small></span></div>
+            <div v-for="(contact,index) in demand.contacts||[]" :key="contact.id||index" class="contact-row">
+              <span class="contact-avatar">{{ (contact.name||contact||'?').slice(0,1) }}</span>
+              <span style="flex:1"><strong>{{ contact.name||contact }}</strong><small>{{ contact.title||'联系人' }} · {{ contact.phone||'电话待补' }}<template v-if="contact.wechat"> · 微信 {{ contact.wechat }}</template><template v-if="contact.preferredChannel"> · 首选{{ contact.preferredChannel }}</template></small></span>
+              <button class="link-button" @click="removeContact(index)">移除</button>
+            </div>
             <div v-if="!demand.contacts?.length" class="empty">联系人信息待补</div>
           </div>
         </section>
         <section class="card">
           <div class="card-h"><b>修改历史</b><span>{{ history.length }}</span></div>
-          <div class="card-body"><div v-for="item in history.slice(0,6)" :key="item.id||item.at+item.field" class="history-row"><strong>{{ item.field || '更新记录' }}</strong><small>{{ item.oldValue||'—' }} → {{ item.newValue||'—' }}</small><small class="muted">{{ item.by||'当前用户' }} · {{ item.at||'刚刚' }}</small></div><div v-if="!history.length" class="muted small">暂无字段修改记录</div></div>
+          <div class="card-body"><div v-for="item in history.slice(0,8)" :key="item.id||item.at+item.field" class="history-row"><strong>{{ formatFieldLabel(item.field) }}</strong><small>{{ formatFieldValue(item.oldValue) }} → {{ formatFieldValue(item.newValue) }}</small><small class="muted">{{ item.by||'当前用户' }} · {{ formatTime(item.at) }}</small></div><div v-if="!history.length" class="muted small">暂无字段修改记录</div></div>
         </section>
       </div>
     </div>
     <div v-if="showFollowup" class="modal-backdrop" @click.self="showFollowup=false"><section class="modal-card"><h2>添加跟进</h2><label class="field"><span>跟进内容</span><textarea v-model="followupText" class="textarea" placeholder="记录沟通内容和客户反馈"></textarea></label><div class="form-grid" style="margin-top:10px"><label class="field"><span>渠道</span><select v-model="followupChannel" class="select"><option>电话</option><option>微信</option><option>会议</option><option>邮件</option><option>其他</option></select></label><label class="field"><span>下次跟进日期</span><input v-model="nextFollowup" class="input" type="date"></label></div><div class="modal-actions"><button class="btn" @click="showFollowup=false">取消</button><button class="btn btn-pri" @click="saveFollowup">保存跟进</button></div></section></div>
-    <div v-if="showContact" class="modal-backdrop" @click.self="showContact=false"><section class="modal-card"><h2>添加联系人</h2><div class="form-grid"><label class="field"><span>姓名</span><input v-model="contactForm.name" class="input"></label><label class="field"><span>职务</span><input v-model="contactForm.title" class="input"></label><label class="field span-2"><span>电话 / 备注</span><input v-model="contactForm.phone" class="input"></label></div><div class="modal-actions"><button class="btn" @click="showContact=false">取消</button><button class="btn btn-pri" @click="addContact">保存联系人</button></div></section></div>
+    <div v-if="showContact" class="modal-backdrop" @click.self="showContact=false"><section class="modal-card"><h2>添加联系人</h2><div class="form-grid"><label class="field"><span>姓名</span><input v-model="contactForm.name" class="input"></label><label class="field"><span>职务</span><input v-model="contactForm.title" class="input"></label><label class="field"><span>电话</span><input v-model="contactForm.phone" class="input"></label><label class="field"><span>微信 / QQ</span><input v-model="contactForm.wechat" class="input"></label><label class="field span-2"><span>首选联系渠道</span><select v-model="contactForm.preferredChannel" class="select"><option>微信</option><option>电话</option><option>邮件</option><option>其他</option></select></label></div><div class="modal-actions"><button class="btn" @click="showContact=false">取消</button><button class="btn btn-pri" @click="addContact">保存联系人</button></div></section></div>
   </section>
   <section v-else class="page"><div class="empty"><strong>没有找到这条需求</strong><button class="btn" @click="$emit('navigate','demands')">返回需求库</button></div></section>
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS } from '../data.js'
+import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, formatFieldLabel, formatFieldValue } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
@@ -109,9 +157,11 @@ const emit=defineEmits(['navigate','notify'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
 const editing=ref(false),showFollowup=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
-const draft=reactive({})
+const intentType=ref('要报价'),intentNote=ref('')
+const regionRule=reactive({name:'',attitude:'未询问',reason:''})
+const draft=reactive({regionAcceptance:{mode:'未询问',rules:[]}})
 const modelPick=computed({get:()=>({category:draft.category||'GPU',brand:draft.brand||'',productLine:draft.productLine||'',model:draft.model||'',customModel:draft.customModel||''}),set:v=>{draft.category=v.category;draft.brand=v.brand;draft.productLine=v.productLine;draft.model=v.model;draft.customModel=v.customModel}})
-const contactForm=reactive({name:'',title:'',phone:''})
+const contactForm=reactive({name:'',title:'',phone:'',wechat:'',preferredChannel:'微信'})
 const checklistLabels=['产品线与型号','数量和单位','租期与开始日期','预算口径','地域要求','截止时间','发票要求']
 const rules=computed(()=>demand.value?.regionAcceptance?.rules||[])
 const history=computed(()=>demand.value?.fieldChanges||[])
@@ -122,10 +172,15 @@ function demandSpec(d){return d?.modelText||(d?.model==='其他'?(d?.customModel
 function demandBrand(d){const b=d?.customerBrand==='其他'?(d?.customerBrandCustom||'其他品牌'):d?.customerBrand;return b||d?.brand||''}
 const quantity=computed(()=>demand.value?.totalCards?demand.value.totalCards+' 卡':demand.value?.machineCount?demand.value.machineCount+' 台':'待补')
 function cloneJson(value){return JSON.parse(JSON.stringify(value))}
-watch(demand,(value)=>{if(value)Object.assign(draft,cloneJson(value))},{immediate:true})
+watch(demand,(value)=>{if(value){Object.assign(draft,cloneJson(value));if(!draft.regionAcceptance)draft.regionAcceptance={mode:'未询问',rules:[]}}},{immediate:true})
+function addRegionRule(){if(!regionRule.name.trim())return;if(!draft.regionAcceptance)draft.regionAcceptance={mode:'rules',rules:[]};draft.regionAcceptance.rules.push({region:regionRule.name.trim(),attitude:regionRule.attitude,reason:regionRule.reason.trim()});regionRule.name='';regionRule.reason=''}
+function toggleChecklist(index){const next={...(demand.value.checklist||{}),[index]:!demand.value.checklist?.[index]};props.api.saveDemand({...cloneJson(demand.value),checklist:next})}
+function addDemandIntent(){try{props.api.saveIntentEvent('demand',demand.value.id,{type:intentType.value,status:'提出',note:intentNote.value});intentNote.value='';emit('notify','意向事件已留痕')}catch(e){emit('notify',e.message)}}
 function saveEdit(){try{props.api.saveDemand({...cloneJson(draft),id:demand.value.id,regionAcceptance:cloneJson(draft.regionAcceptance)});editing.value=false;emit('notify','需求信息已保存')}catch(error){emit('notify',error.message||'保存失败')}}
 function saveFollowup(){if(!followupText.value.trim()){emit('notify','请填写跟进内容');return}try{props.api.addFollowUp('demand',demand.value.id,{content:followupText.value,channel:followupChannel.value,nextFollowUpAt:nextFollowup.value,by:demand.value.owner,origin:'manual'});followupText.value='';showFollowup.value=false;emit('notify','跟进已保存')}catch(error){emit('notify',error.message||'保存失败')}}
-function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓名');return}const contacts=[...(demand.value.contacts||[]),{...contactForm}];props.api.saveDemand({...cloneJson(demand.value),contacts});Object.assign(contactForm,{name:'',title:'',phone:''});showContact.value=false;emit('notify','联系人已添加')}
+function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓名');return}const contacts=[...(demand.value.contacts||[]),{...contactForm}];props.api.saveDemand({...cloneJson(demand.value),contacts});Object.assign(contactForm,{name:'',title:'',phone:'',wechat:'',preferredChannel:'微信'});showContact.value=false;emit('notify','联系人已添加')}
+function removeContact(index){const contacts=(demand.value.contacts||[]).filter((_,i)=>i!==index);props.api.saveDemand({...cloneJson(demand.value),contacts});emit('notify','联系人已移除')}
+function formatTime(at){return at?String(at).replace('T',' ').slice(0,16):'刚刚'}
 function createDeal(){emit('navigate','new-deal',demand.value.id)}
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' · ')}
@@ -136,7 +191,8 @@ function stageName(s){return STAGES?.[s]||'阶段 '+(Number(s)+1)}
 <style scoped>
 .region-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px}.region-row strong{min-width:80px;color:var(--ink);font-weight:600}
 .spec-details{margin-top:10px;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:11px}.spec-details[open] summary{margin-bottom:8px}
-.check-row{display:grid;grid-template-columns:18px 1fr auto;gap:7px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px;color:var(--ink-2)}.check-mark{display:grid;width:16px;height:16px;place-items:center;border-radius:50%;background:var(--amber-soft);color:var(--amber)}.check-mark.done{background:var(--teal-soft);color:var(--teal)}
+.check-row{display:grid;grid-template-columns:18px 1fr auto;gap:7px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px;color:var(--ink-2)}.check-btn{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}.check-mark{display:grid;width:16px;height:16px;place-items:center;border-radius:50%;background:var(--amber-soft);color:var(--amber)}.check-mark.done{background:var(--teal-soft);color:var(--teal)}
+.region-edit-block{margin-top:10px;padding:10px;border-radius:7px;background:#f8f9fc}.region-rule-row{display:grid;grid-template-columns:1fr 110px 1.4fr auto;gap:7px;margin-top:8px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:12px}
 .related-row{display:grid;width:100%;grid-template-columns:1fr auto;gap:5px;padding:8px 0;border:0;border-bottom:1px solid var(--line-soft);background:#fff;text-align:left}.related-row strong{font-size:10px}.related-row small{grid-column:1/-1;color:var(--ink-3);font-size:9px}
 .contact-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line-soft)}.contact-avatar{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-size:10px}.contact-row span:last-child{display:grid;gap:3px}.contact-row strong{font-size:10px}.contact-row small{color:var(--ink-3);font-size:9px}
 .history-row{display:grid;gap:3px;padding:6px 0;border-bottom:1px solid var(--line-soft);font-size:9px}.history-row strong{font-size:10px;font-weight:600}

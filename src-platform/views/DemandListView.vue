@@ -12,10 +12,13 @@
           <label class="field"><span class="field-label">业务线</span><select v-model="form.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜租赁</option></select></label>
           <label class="field"><span class="field-label">用途</span><input v-model="form.purpose" class="input" placeholder="如训练、推理、渲染"></label>
           <label class="field"><span class="field-label">需求来源</span><select v-model="form.source" class="select"><option v-for="s in DEMAND_SOURCES" :key="s">{{ s }}</option></select></label>
-          <label class="field"><span class="field-label">数量</span><input v-model.number="form.totalCards" type="number" min="0" class="input" placeholder="卡数"></label>
+          <label v-if="form.source==='中介介绍'" class="field"><span class="field-label">介绍中介</span><select v-model="form.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in state.intermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+          <label class="field"><span class="field-label">总卡数</span><input v-model.number="form.totalCards" type="number" min="0" class="input" placeholder="如 16"></label>
+          <label class="field"><span class="field-label">整机台数</span><input v-model.number="form.machineCount" type="number" min="0" class="input" placeholder="如 2"></label>
           <label class="field"><span class="field-label">预算金额（元）</span><input v-model.number="form.budget" type="number" min="0" class="input" placeholder="可留空待补"></label>
           <label class="field"><span class="field-label">预算周期</span><select v-model="form.budgetPeriod" class="select"><option>月</option><option>总额</option><option>年</option></select></label>
           <label class="field"><span class="field-label">租期（月）</span><input v-model.number="form.rentMonths" type="number" min="0" class="input" placeholder="待补"></label>
+          <label class="field"><span class="field-label">投标/响应截止</span><input v-model="form.bidDeadline" type="date" class="input"></label>
           <label class="field"><span class="field-label">要求发票</span><select v-model="form.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
         </div>
         <div class="form-grid cols-2" style="margin-top:10px">
@@ -83,7 +86,7 @@ const modelPick=computed({get:()=>({category:form.category,brand:form.brand,prod
 const filtered=computed(()=>props.state.demands.filter(d=>{
  if(props.state.settings?.hideDemo&&d.isDemo)return false
  const q=query.value.toLowerCase()
- const matchesQuery=!q||[d.customerName,d.model,d.modelText,d.customerBrand,d.customerBrandCustom,regionLabel(d.region),d.owner,...(d.contacts||[]).map(c=>c.name||c)].join(' ').toLowerCase().includes(q)
+ const matchesQuery=!q||[d.customerName,d.model,d.modelText,d.customerBrand,d.customerBrandCustom,regionLabel(d.region),d.owner,...(d.contacts||[]).flatMap(c=>[c.name,c.phone,c.wechat].filter(Boolean))].join(' ').toLowerCase().includes(q)
  const rules=d.regionAcceptance?.rules||[]
  return matchesQuery&&(!statusFilter.value||d.status===statusFilter.value)&&(!regionFilter.value||rules.some(r=>r.attitude===regionFilter.value||r.acceptance===regionFilter.value))&&(!invoiceFilter.value||d.invoiceRequirement===invoiceFilter.value)
 }))

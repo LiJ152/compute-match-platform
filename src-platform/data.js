@@ -998,10 +998,14 @@ function resourceVerifyStatus(resource) {
 
 export function saveDemand(input = {}) {
   const { list, old, entity } = prepare("demand", input);
+  if (entity.status === "无效·暂停" && !String(entity.invalidReason || "").trim()) {
+    throw new Error("标记为无效·暂停必须填写原因。");
+  }
   entity.contacts = Array.isArray(input.contacts) ? clone(input.contacts) : clone(old?.contacts || []);
   entity.modelSubstitutable = Array.isArray(input.modelSubstitutable) ? input.modelSubstitutable.slice() : clone(old?.modelSubstitutable || []);
   entity.regionAcceptance = { mode: "未询问", rules: [], ...(old?.regionAcceptance || {}), ...(input.regionAcceptance || {}) };
   entity.checklist = { ...(old?.checklist || {}), ...(input.checklist || {}) };
+  entity.intentEvents = Array.isArray(input.intentEvents) ? clone(input.intentEvents) : clone(old?.intentEvents || []);
   entity.logs = clone(old?.logs || []);
   const required = ["customerName", "serviceType", "rentMonths", "budget", "budgetPeriod", "budgetTaxIncluded", "invoiceRequirement"];
   entity.missingFields = missing(entity, required);
@@ -1011,6 +1015,89 @@ export function saveDemand(input = {}) {
   entity.status = input.status || old?.status || (entity.missingFields.length ? "待核验" : "需求确认中");
   changes("demand", entity, old, input);
   return update(list, entity);
+}
+
+const FIELD_LABELS = {
+  customerName: "客户名称",
+  supplierName: "供应方名称",
+  ownership: "资源归属",
+  serviceType: "业务线",
+  purpose: "用途",
+  source: "需求来源",
+  intermediaryId: "介绍中介",
+  owner: "负责人",
+  customerBrand: "客户口径品牌",
+  customerBrandCustom: "自定义品牌",
+  machineBrand: "整机/板卡品牌",
+  machineBrandCustom: "自定义品牌",
+  modelText: "型号/规格原话",
+  category: "算力类别",
+  brand: "芯片品牌",
+  productLine: "系列/产品线",
+  model: "精确型号",
+  customModel: "自定义型号",
+  vram: "显存",
+  totalCards: "总卡数",
+  machineCount: "整机台数",
+  cardsPerMachine: "单机卡数",
+  rentableMachines: "可租台数",
+  rentableCards: "可租卡数",
+  minRentalUnit: "最小起租",
+  rentMonths: "租期（月）",
+  rentTerm: "租期要求",
+  startDate: "期望起租日",
+  availableFrom: "可租起始日",
+  budget: "预算金额",
+  budgetPeriod: "预算周期",
+  budgetTaxIncluded: "预算含税",
+  bidDeadline: "投标/响应截止",
+  invoiceRequirement: "发票要求",
+  invoiceType: "发票类型",
+  contractEntity: "签约主体",
+  region: "地域",
+  regionAcceptance: "地域接受规则",
+  status: "状态",
+  invalidReason: "无效/暂停原因",
+  listingStatus: "资源上架状态",
+  stockConfirmMethod: "库存确认方式",
+  stock: "库存确认",
+  quotes: "报价列表",
+  contacts: "联系人",
+  stage: "撮合阶段",
+  nextStep: "下一步",
+  nextStepDue: "下一步期限"
+};
+
+export function formatFieldLabel(field) {
+  return FIELD_LABELS[field] || field || "字段变更";
+}
+
+export function formatFieldValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "是" : "否";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    if (!value.length) return "空";
+    return value.map((item) => formatFieldValue(item)).join("、");
+  }
+  if (typeof value === "object") {
+    if ("province" in value || "city" in value || "customTag" in value || "label" in value) {
+      return [value.province, value.city, value.customTag, value.label].filter(Boolean).join(" / ") || "未填写";
+    }
+    if ("mode" in value && "rules" in value) {
+      const modeText = value.mode === "nationwide" || value.mode === "接受全国" ? "接受全国" : value.mode === "未询问" ? "未询问" : "按规则";
+      const rulesText = (value.rules || []).map((r) => `${r.region || r.city || r.province || "地域"}(${r.attitude || ""})`).join("、");
+      return rulesText ? `${modeText}：${rulesText}` : modeText;
+    }
+    if ("name" in value && ("phone" in value || "wechat" in value)) {
+      return [value.name, value.phone, value.wechat].filter(Boolean).join(" ");
+    }
+    if ("qty" in value || "confirmedAt" in value) {
+      return `数量 ${value.qty ?? "—"} · 确认 ${value.confirmedAt || "待确认"}`;
+    }
+    try { return JSON.stringify(value); } catch { return "[对象]"; }
+  }
+  return String(value);
 }
 
 export function saveResource(input = {}) {
@@ -1671,6 +1758,8 @@ export const platformData = {
   resetDemo,
   exportBackupData,
   importBackupData,
+  formatFieldLabel,
+  formatFieldValue,
   getDealProfit,
   getStockStatus,
   getQuoteStatus

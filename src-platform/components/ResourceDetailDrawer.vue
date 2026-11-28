@@ -1,0 +1,107 @@
+<template>
+  <div class="drawer-backdrop" @click.self="$emit('close')">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="resource-detail-title">
+      <div class="drawer-head">
+        <div>
+          <h2 id="resource-detail-title">{{ resource.supplierName || '未命名供应方' }}</h2>
+          <span class="muted small">{{ resource.serviceType || '服务类型待补' }} · {{ resource.ownership || '归属待确认' }}</span>
+        </div>
+        <div class="actions">
+          <button class="btn btn-sm btn-pri" @click="$emit('edit', resource)">编辑此资源</button>
+          <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
+        </div>
+      </div>
+      <div class="drawer-body">
+        <div class="detail-badges">
+          <span class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</span>
+          <span class="tag" :class="resource.stockStatus === '可租' ? 'teal' : resource.stockStatus === '已过期' ? 'red' : 'amber'">库存：{{ resource.stockStatus || '待确认' }}</span>
+          <span class="tag gray">{{ resource.listingStatus || '上架' }}</span>
+          <span v-if="resource.isDemo" class="demo-pill">演示数据</span>
+        </div>
+
+        <div class="section-title"><h2>供应方与商务条件</h2></div>
+        <div class="detail-grid two-cols">
+          <div class="detail-item"><label>地域</label><strong>{{ regionText(resource.region) || '待补' }}</strong></div>
+          <div class="detail-item"><label>签约主体</label><strong>{{ resource.contractEntity || '待补' }}</strong></div>
+          <div class="detail-item"><label>发票 / 税率</label><strong>{{ resource.invoiceType || '待补' }}<template v-if="isBoss && resource.taxRate != null"> · {{ resource.taxRate }}%</template></strong></div>
+          <div class="detail-item"><label>试机 / 看机房</label><strong>{{ resource.trialSupported ? '支持试机' : '不支持试机' }} · {{ resource.siteVisitAllowed ? '允许看机房' : '暂不接待看机房' }}</strong></div>
+          <div class="detail-item span-2"><label>联系人</label><strong>{{ contactSummary }}</strong></div>
+        </div>
+
+        <div class="section-title"><h2>算力与整机配置</h2></div>
+        <div class="detail-grid two-cols">
+          <div class="detail-item"><label>品牌 / 型号原话</label><strong>{{ [resource.machineBrand || resource.machineBrandCustom, resource.modelText || resource.model].filter(Boolean).join(' · ') || '待补' }}</strong></div>
+          <div class="detail-item"><label>精确芯片型号</label><strong>{{ [resource.category, resource.brand, resource.productLine, resource.model === '其他' ? resource.customModel : resource.model].filter(Boolean).join(' · ') || '待补' }}</strong></div>
+          <div class="detail-item"><label>显存 / 单机卡数</label><strong>{{ resource.vram || '待补' }} · {{ resource.cardsPerMachine ? resource.cardsPerMachine + ' 卡/台' : '待补' }}</strong></div>
+          <div class="detail-item"><label>可租规模</label><strong>{{ resource.rentableMachines ?? '待补' }} 台 · {{ resource.rentableCards ?? '待补' }} 卡</strong></div>
+          <div class="detail-item"><label>起租 / 租期要求</label><strong>{{ resource.minRentalUnit || '待补' }} · {{ resource.rentTerm || '待补' }}</strong></div>
+          <div class="detail-item"><label>可租起始</label><strong>{{ resource.availableFrom || '待补' }}</strong></div>
+          <div class="detail-item span-2"><label>整机配置</label><strong>CPU {{ resource.machineSpec?.cpu || '待补' }} / 内存 {{ resource.machineSpec?.memory || '待补' }} / 存储 {{ resource.machineSpec?.storage || '待补' }} / 互联 {{ resource.machineSpec?.interconnect || '待补' }} / 网络 {{ resource.machineSpec?.bandwidth || '待补' }}</strong></div>
+        </div>
+
+        <div class="section-title"><h2>库存确认</h2><span>{{ resource.stockConfirmationStatus || '待确认' }}</span></div>
+        <div class="callout">
+          库存数量：<b>{{ resource.stock?.qty ?? '待补' }}</b> · 确认日期：<b>{{ resource.stock?.confirmedAt || '待补' }}</b> · 有效至：<b>{{ resource.stock?.validUntil || '待补' }}</b><br />
+          说明：{{ resource.stock?.note || '暂无库存补充说明' }}
+        </div>
+
+        <div class="section-title"><h2>报价版本记录</h2><span>{{ (resource.quotes || []).length }} 个版本</span></div>
+        <div v-if="(resource.quotes || []).length" class="quote-list">
+          <div v-for="q in [...resource.quotes].reverse()" :key="q.id" class="quote-row-card">
+            <div>
+              <b>v{{ q.version || 1 }} · ¥{{ Number(q.amount || 0).toLocaleString('zh-CN') }} {{ q.unit }}</b>
+              <small>{{ q.priceMode }}<template v-if="isBoss && q.taxRate != null"> · 税率 {{ q.taxRate }}%</template> · {{ q.invoiceType || '票种待补' }} · {{ q.sourceType || '来源待补' }} · 有效至 {{ q.validUntil || '待补' }}</small>
+            </div>
+            <span class="tag" :class="q.status === '有效' ? 'teal' : q.status === '已过期' ? 'red' : q.status === '已被新版本取代' ? 'gray' : 'amber'">{{ q.status || '草稿' }}</span>
+          </div>
+        </div>
+        <div v-else class="empty compact-empty">暂无报价记录</div>
+
+        <div class="section-title"><h2>字段变更记录</h2><span>{{ (resource.changeLog || []).length }} 条</span></div>
+        <div v-if="(resource.changeLog || []).length" class="history-list">
+          <div v-for="item in resource.changeLog.slice(0, 12)" :key="item.id || item.at + item.field" class="history-row">
+            <strong>{{ formatFieldLabel(item.field) }}</strong>
+            <small>{{ formatFieldValue(item.oldValue) }} → {{ formatFieldValue(item.newValue) }}</small>
+            <small class="muted">{{ item.by || '系统' }} · {{ formatTime(item.at) }}</small>
+          </div>
+        </div>
+        <div v-else class="muted small">暂无字段变更记录</div>
+      </div>
+    </aside>
+  </div>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import { formatFieldLabel, formatFieldValue } from '../data.js'
+
+const props = defineProps({
+  resource: { type: Object, required: true },
+  isBoss: { type: Boolean, default: false }
+})
+defineEmits(['close', 'edit'])
+
+const contactSummary = computed(() => {
+  const list = props.resource.contacts || []
+  if (!list.length) return '待补'
+  return list.map(c => [c.name, c.phone, c.wechat ? '微信 ' + c.wechat : ''].filter(Boolean).join(' · ')).join('；')
+})
+function regionText(region) {
+  if (!region) return ''
+  if (typeof region === 'string') return region
+  return [region.province, region.city, region.customTag].filter(Boolean).join(' / ')
+}
+function formatTime(at) {
+  return at ? String(at).replace('T', ' ').slice(0, 16) : ''
+}
+</script>
+
+<style scoped>
+.detail-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quote-list, .history-list { display: grid; gap: 6px; }
+.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: #fbfcfe; font-size: 10px; }
+.quote-row-card small { display: block; margin-top: 3px; color: var(--ink-3); font-size: 9px; }
+.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 10px; }
+.compact-empty { padding: 14px; }
+</style>
