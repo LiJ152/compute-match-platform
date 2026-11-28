@@ -45,42 +45,11 @@
             <label class="field"><span>替代型号</span><select v-model="form.replacementModels" class="select" multiple size="3"><option v-for="model in allModels" :key="model">{{model}}</option></select></label>
           </div>
         </details>
-        <div class="section-title"><h2>租赁条件</h2><span>缺项可留空并标为待补</span></div>
+        <div class="section-title"><h2>规模与当前报价</h2><span>第 1 层 · 30 秒极速建档（可先保存后补）</span></div>
         <div class="form-grid cols-3">
           <label class="field"><span>单机卡数</span><input v-model.number="form.cardsPerMachine" type="number" min="0" class="input"></label>
           <label class="field"><span>可租台数</span><input v-model.number="form.rentableMachines" type="number" min="0" class="input"></label>
           <label class="field"><span>可租卡数（台数 × 单机卡数，自动计算）</span><input :value="autoCards" class="input" readonly tabindex="-1"></label>
-          <label class="field"><span>最小起租</span><input v-model="form.minRentalUnit" class="input" placeholder="如 1 台 / 8 卡"></label>
-          <label class="field"><span>租期要求</span><input v-model="form.rentTerm" class="input" placeholder="如 12 个月起"></label>
-          <label class="field"><span>可租起始时间</span><input v-model="form.availableFrom" type="date" class="input"></label>
-          <label class="field"><span>签约主体</span><input v-model="form.contractEntity" class="input" placeholder="主体待补"></label>
-          <label class="field"><span>{{ state.role==='boss'?'发票类型 / 税率':'发票类型' }}</span><select v-model="form.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-          <label v-if="state.role==='boss'" class="field"><span>税率 %（待财务确认示例）</span><input v-model.number="form.taxRate" type="number" min="0" step="0.01" class="input"></label>
-          <label class="checkline"><input v-model="form.trialSupported" type="checkbox">支持试机</label>
-          <label class="checkline"><input v-model="form.siteVisitAllowed" type="checkbox">允许看机房</label>
-        </div>
-        <details class="spec-details">
-          <summary>整机配置（可选填，缺项自动标为待补）</summary>
-          <div class="form-grid cols-3">
-            <label class="field"><span>CPU</span><input v-model="form.machineSpec.cpu" class="input"></label>
-            <label class="field"><span>内存</span><input v-model="form.machineSpec.memory" class="input"></label>
-            <label class="field"><span>存储</span><input v-model="form.machineSpec.storage" class="input"></label>
-            <label class="field"><span>节点内互联</span><select v-model="form.machineSpec.interconnect" class="select"><option value="">待补</option><option>NVLink</option><option>HCCS</option><option>PCIe</option><option>其他</option></select></label>
-            <label class="field"><span>跨节点网络</span><input v-model="form.machineSpec.bandwidth" class="input" placeholder="如 8×400G IB"></label>
-          </div>
-        </details>
-        <div class="section-title"><h2>库存确认</h2><span>确认时间与报价有效期分开记录；确认方式选「书面材料」即按书面口径判定</span></div>
-        <div class="form-grid cols-3">
-          <label class="field"><span>库存数量</span><input v-model.number="form.stock.qty" type="number" min="0" class="input"></label>
-          <label class="field"><span>库存确认日期</span><input v-model="form.stock.confirmedAt" type="date" class="input"></label>
-          <label class="field"><span>库存确认有效至</span><input v-model="form.stock.validUntil" type="date" class="input"></label>
-          <label class="field"><span>库存确认方式</span><select v-model="form.stockConfirmMethod" class="select"><option>待确认</option><option>书面材料</option><option>口头确认</option></select></label>
-          <label class="field"><span>库存人工标记</span><select v-model="form.stock.status" class="select"><option value="">正常（按确认方式与有效期判定）</option><option>暂不可用</option><option>建议复核</option></select></label>
-          <label class="field"><span>资源状态</span><select v-model="form.listingStatus" class="select"><option>上架</option><option>下架</option><option>暂不可用</option></select></label>
-          <label class="field"><span>库存补充说明</span><input v-model="form.stock.note" class="input" placeholder="库存确认的说明"></label>
-        </div>
-        <div class="section-title"><h2>当前报价</h2><span>报价有效期不等于库存确认时间</span></div>
-        <div class="form-grid cols-3">
           <label class="field"><span>报价金额（元）</span><input v-model.number="quote.amount" type="number" min="0" class="input"></label>
           <label class="field"><span>单位</span><select v-model="quote.unit" class="select"><option>元 / 台 / 月</option><option>元 / 卡 / 月</option><option>元 / 卡 / 小时</option><option>元 / 柜 / 月</option><option>元 / 一次性</option></select></label>
           <label class="field"><span>计价方式</span><select v-model="quote.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
@@ -89,6 +58,50 @@
           <label class="field"><span>报价确认来源</span><select v-model="quote.sourceType" class="select"><option value="书面证明">书面证明</option><option value="人工确认">人工确认（待书面）</option><option value="公开来源">公开来源（待核验）</option></select></label>
           <label class="field"><span>报价有效期</span><input v-model="quote.validUntil" type="date" class="input"></label>
         </div>
+
+        <details class="spec-details">
+          <summary>第 2 层：商务、付款、组网与库存确认（报价前必问，可先保存后补）</summary>
+          <div class="form-grid cols-3" style="margin-top:8px">
+            <label class="field"><span>付款方式</span><select v-model="form.paymentMethod" class="select"><option v-for="p in PAYMENT_METHODS" :key="p">{{ p }}</option></select></label>
+            <label class="field"><span>交付状态</span><select v-model="form.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
+            <label class="field"><span>跨节点组网</span><select v-model="form.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
+            <label class="field"><span>最小起租</span><input v-model="form.minRentalUnit" class="input" placeholder="如 1 台 / 8 卡"></label>
+            <label class="field"><span>租期要求</span><input v-model="form.rentTerm" class="input" placeholder="如 12 个月起"></label>
+            <label class="field"><span>可租起始时间</span><input v-model="form.availableFrom" type="date" class="input"></label>
+            <label class="field"><span>签约主体</span><input v-model="form.contractEntity" class="input" placeholder="主体待补"></label>
+            <label class="field"><span>{{ state.role==='boss'?'主体发票 / 税率':'主体发票类型' }}</span><select v-model="form.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
+            <label v-if="state.role==='boss'" class="field"><span>税率 %（待财务确认示例）</span><input v-model.number="form.taxRate" type="number" min="0" step="0.01" class="input"></label>
+            <label class="checkline"><input v-model="form.trialSupported" type="checkbox">支持试机</label>
+            <label class="checkline"><input v-model="form.siteVisitAllowed" type="checkbox">允许看机房</label>
+          </div>
+          <div class="form-grid cols-3" style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#f8f9fc">
+            <label class="checkline"><input v-model="form.feeInclusions.electricityIncluded" type="checkbox">报价含电费</label>
+            <label class="checkline"><input v-model="form.feeInclusions.bandwidthIncluded" type="checkbox">含基础公网带宽</label>
+            <label class="checkline"><input v-model="form.feeInclusions.idleNoCharge" type="checkbox">关机不收占机费</label>
+            <label class="field span-3"><span>费用包含补充说明</span><input v-model="form.feeInclusions.note" class="input" placeholder="如：含 100M 共享带宽，扩容存储另算"></label>
+          </div>
+          <div class="section-title"><h2>库存确认</h2><span>确认时间与报价有效期分开记录</span></div>
+          <div class="form-grid cols-3">
+            <label class="field"><span>库存数量</span><input v-model.number="form.stock.qty" type="number" min="0" class="input"></label>
+            <label class="field"><span>库存确认日期</span><input v-model="form.stock.confirmedAt" type="date" class="input"></label>
+            <label class="field"><span>库存确认有效至</span><input v-model="form.stock.validUntil" type="date" class="input"></label>
+            <label class="field"><span>库存确认方式</span><select v-model="form.stockConfirmMethod" class="select"><option>待确认</option><option>书面材料</option><option>口头确认</option></select></label>
+            <label class="field"><span>库存人工标记</span><select v-model="form.stock.status" class="select"><option value="">正常（按确认方式与有效期判定）</option><option>暂不可用</option><option>建议复核</option></select></label>
+            <label class="field"><span>资源状态</span><select v-model="form.listingStatus" class="select"><option>上架</option><option>下架</option><option>暂不可用</option></select></label>
+            <label class="field span-3"><span>库存补充说明</span><input v-model="form.stock.note" class="input" placeholder="库存确认的说明"></label>
+          </div>
+        </details>
+
+        <details class="spec-details">
+          <summary>第 3 层：整机深度硬件配置（多机训练 / 标书场景选填）</summary>
+          <div class="form-grid cols-3" style="margin-top:8px">
+            <label class="field"><span>CPU</span><input v-model="form.machineSpec.cpu" class="input"></label>
+            <label class="field"><span>内存</span><input v-model="form.machineSpec.memory" class="input"></label>
+            <label class="field"><span>存储</span><input v-model="form.machineSpec.storage" class="input"></label>
+            <label class="field"><span>节点内互联</span><select v-model="form.machineSpec.interconnect" class="select"><option value="">待补</option><option>NVLink</option><option>HCCS</option><option>PCIe</option><option>其他</option></select></label>
+            <label class="field"><span>跨节点网络带宽</span><input v-model="form.machineSpec.bandwidth" class="input" placeholder="如 8×400G IB"></label>
+          </div>
+        </details>
         <div class="form-actions"><button class="btn" @click="cancelForm">取消</button><button class="btn" @click="saveResource('draft')">保存草稿</button><button class="btn btn-pri" @click="saveResource('review')">保存并提交核验</button></div>
       </div>
     </div>
@@ -117,12 +130,12 @@
       </table></div>
       <div class="list-footer"><span>库存确认时间与报价有效期分开显示；未经有效书面材料核验的资源不会标为已书面核验。</span><span>演示资源 {{ filtered.filter(r=>r.isDemo).length }}</span></div>
     </section>
-    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :is-boss="state.role==='boss'" @close="detailResource=null" @edit="r=>{detailResource=null;editResource(r)}" />
+    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :is-boss="state.role==='boss'" @close="detailResource=null" @edit="r=>{detailResource=null;editResource(r)}" @notify="$emit('notify',$event)" />
   </section>
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS } from '../data.js'
+import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
@@ -143,7 +156,7 @@ const filtered=computed(()=>props.state.resources.filter(r=>{
  const text=[r.supplierName,r.model,r.modelText,r.customModel,r.machineBrand,r.machineBrandCustom,regionText(r.region),r.brand].join(' ').toLowerCase()
  return (!query.value||text.includes(query.value.toLowerCase()))&&(!categoryFilter.value||r.category===categoryFilter.value)&&(!stockFilter.value||r.stockStatus===stockFilter.value)&&(!verifiedFilter.value||r.verifiedStatus===verifiedFilter.value)
 }))
-function makeEmpty(){return {supplierName:'',ownership:'待确认',serviceType:'服务器租赁',machineBrand:'',machineBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',replacementModels:[],vram:'',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:props.state.settings?.defaultRegion||'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',note:'',status:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,verifiedStatus:'待核验',isDemo:false}}
+function makeEmpty(){return {supplierName:'',ownership:'待确认',serviceType:'服务器租赁',machineBrand:'',machineBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',replacementModels:[],vram:'',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:props.state.settings?.defaultRegion||'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',note:'',status:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,paymentMethod:'待确认',deliveryMode:'待确认',clusterNetwork:'待确认',feeInclusions:{electricityIncluded:false,bandwidthIncluded:false,idleNoCharge:false,note:''},verifiedStatus:'待核验',isDemo:false}}
 const autoCards=computed(()=>Math.max(0,(Number(form.rentableMachines)||0)*(Number(form.cardsPerMachine)||0)))
 function vramFromModel(model){const m=String(model||'').match(/(\d+(?:\.\d+)?)\s*G\b/i);return m?m[1]+'G':''}
 function changeCategory(){form.brand='';form.productLine='';form.model='';form.customModel='';form.vram=''}
@@ -151,7 +164,7 @@ function changeBrand(){form.productLine='';form.model='';form.customModel='';for
 function changeLine(){form.model='';form.customModel='';form.vram=''}
 function onModel(){if(form.model==='其他'){form.customModel='';form.vram=''}else{const v=vramFromModel(form.model);if(v)form.vram=v}}
 function regionText(region){if(!region)return'';if(typeof region==='string')return region;return [region.province,region.city,region.customTag].filter(Boolean).join(' / ')}
-function editResource(resource){Object.assign(form,cloneJson({...makeEmpty(),...resource,region:resource.region||'',machineSpec:{...makeEmpty().machineSpec,...resource.machineSpec},stock:{...makeEmpty().stock,...resource.stock}}));Object.assign(contactInput,{name:resource.contacts?.[0]?.name||'',phone:resource.contacts?.[0]?.phone||'',wechat:resource.contacts?.[0]?.wechat||''});if(form.model&&form.model!=='其他'&&!models.value.includes(form.model)){form.customModel=form.customModel||form.model;form.productLine='其他';form.model='其他'}editingId.value=resource.id;const latest=[...(resource.quotes||[])].reverse().find(q=>!q.supersededAt&&q.status!=='已被新版本取代')||{};Object.assign(quote,{amount:null,unit:'元 / 台 / 月',priceMode:'含税',taxRate:13,invoiceType:'待补',sourceType:'人工确认',validUntil:'',...latest});showForm.value=true}
+function editResource(resource){Object.assign(form,cloneJson({...makeEmpty(),...resource,region:resource.region||'',machineSpec:{...makeEmpty().machineSpec,...resource.machineSpec},stock:{...makeEmpty().stock,...resource.stock},feeInclusions:{...makeEmpty().feeInclusions,...resource.feeInclusions}}));Object.assign(contactInput,{name:resource.contacts?.[0]?.name||'',phone:resource.contacts?.[0]?.phone||'',wechat:resource.contacts?.[0]?.wechat||''});if(form.model&&form.model!=='其他'&&!models.value.includes(form.model)){form.customModel=form.customModel||form.model;form.productLine='其他';form.model='其他'}editingId.value=resource.id;const latest=[...(resource.quotes||[])].reverse().find(q=>!q.supersededAt&&q.status!=='已被新版本取代')||{};Object.assign(quote,{amount:null,unit:'元 / 台 / 月',priceMode:'含税',taxRate:13,invoiceType:'待补',sourceType:'人工确认',validUntil:'',...latest});showForm.value=true}
 function cancelForm(){showForm.value=false;editingId.value='';Object.assign(form,makeEmpty());Object.assign(contactInput,{name:'',phone:'',wechat:''});Object.assign(quote,{amount:null,unit:'元 / 台 / 月',priceMode:'含税',taxRate:13,invoiceType:'待补',sourceType:'人工确认',validUntil:''})}
 function openCatalogEditor(){catalogJson.value=JSON.stringify(catalog.value,null,2);showCatalogEditor.value=true}
 function saveCatalog(){try{props.api.saveModelCatalog(JSON.parse(catalogJson.value));form.brand='';form.productLine='';form.model='';form.customModel='';form.vram='';showCatalogEditor.value=false;emit('notify','GPU / NPU 型号字典已保存')}catch(error){emit('notify',error instanceof SyntaxError?'JSON 格式无效，请检查逗号与括号。':error.message||'型号字典保存失败')}}

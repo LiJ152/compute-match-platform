@@ -101,3 +101,44 @@ test("7. saveSettings 持久化 hideDemo、lowBudgetThreshold 与 lowBudgetBasis
   assert.equal(data.state.settings.lowBudgetBasis, "total");
   assert.equal(data.state.settings.netIncomeTarget, 2000000);
 });
+
+test("8. buildResourceFollowUpText 在缺项时列出编号，齐全时返回确认话术", () => {
+  const incomplete = data.buildResourceFollowUpText({ supplierName: "华东算力", modelText: "H100 八卡" });
+  assert.match(incomplete, /1\./);
+  assert.match(incomplete, /付款方式/);
+  assert.match(incomplete, /电费/);
+
+  const complete = data.buildResourceFollowUpText({
+    supplierName: "克拉玛依智算",
+    modelText: "H200 八卡",
+    paymentMethod: "押一付三",
+    deliveryMode: "现货即时开机",
+    clusterNetwork: "IB 组网（多机互联）",
+    feeInclusions: { electricityIncluded: true },
+    minRentalUnit: "1 台",
+    rentTerm: "6 个月起",
+    trialSupported: true,
+    contractEntity: "克拉玛依智算科技有限公司",
+    invoiceType: "专票",
+    quotes: [{ amount: 138000, sourceType: "书面证明", validUntil: "2027-01-01" }]
+  });
+  assert.match(complete, /已登记齐全/);
+});
+
+test("9. buildDemandFollowUpText 在缺项时列出用途、组网与付款偏好追问", () => {
+  const text = data.buildDemandFollowUpText({ customerName: "测试客户", modelText: "4090 八卡" });
+  assert.match(text, /1\./);
+  assert.match(text, /预训练/);
+  assert.match(text, /IB\/RoCE/);
+  assert.match(text, /月结/);
+});
+
+test("10. evaluateMatch 在需求需多机高速互联且资源仅普通以太网时输出组网不符合", () => {
+  const res = data.evaluateMatch(
+    { customerName: "大模型训练", networkNeed: "需多机高速互联（IB / RoCE）", modelText: "H200" },
+    { supplierName: "单机机房", modelText: "H200", clusterNetwork: "普通以太网（单机独立）" }
+  );
+  const netDim = res.dimensions.find((d) => d.dimension === "组网");
+  assert.ok(netDim);
+  assert.equal(netDim.conclusion, "不符合");
+});

@@ -2,7 +2,14 @@
   <section class="page" v-if="demand">
     <div class="detail-head">
       <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p></div>
-      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
+      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="copyFollowUp">复制微信追问清单</button><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
+    </div>
+    <div v-if="followUpPreview" class="callout" style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <b>微信追问话术（可直接发给客户）</b>
+        <button class="link-button" @click="followUpPreview=''">收起</button>
+      </div>
+      <textarea v-model="followUpPreview" class="textarea" style="min-height:92px"></textarea>
     </div>
     <div v-if="demand.status==='无效·暂停'" class="banner red" style="margin-bottom:12px"><strong>无效 / 暂停</strong><span>原因：{{ demand.invalidReason || '未记录原因' }}</span></div>
     <div v-else-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
@@ -17,6 +24,7 @@
               <div class="detail-item"><label>型号 / 规格（客户原话）</label><strong>{{ demandSpec(demand) }} <span v-if="demand.model && demand.model!=='其他'" class="muted">精确 {{ demand.model }}</span><span v-if="demand.modelSubstitutable?.length" class="muted">可替代 {{ demand.modelSubstitutable.join('、') }}</span></strong></div>
               <div class="detail-item"><label>规模</label><strong>{{ quantity }}</strong></div>
               <div class="detail-item"><label>用途 / 服务类型</label><strong>{{ demand.purpose || '待补' }} · {{ demand.serviceType || '待补' }}</strong></div>
+              <div class="detail-item"><label>组网需求 / 付款偏好</label><strong>{{ demand.networkNeed || '待确认' }} · {{ demand.paymentPreference || '待确认' }}</strong></div>
               <div class="detail-item"><label>租期 / 开始日期</label><strong>{{ demand.rentMonths ? demand.rentMonths+' 个月':'待补' }} · {{ demand.startDate || '待补' }}</strong></div>
               <div class="detail-item"><label>预算口径</label><strong>{{ demand.budget ? money(demand.budget)+' / '+(demand.budgetPeriod||''):'待补' }} · {{ demand.budgetTaxIncluded?'含税':'未税' }}</strong></div>
               <div class="detail-item"><label>地域要求</label><strong>{{ regionLabel(demand.region) || '待补' }}</strong></div>
@@ -41,6 +49,8 @@
               <label class="field"><span>预算周期</span><select v-model="draft.budgetPeriod" class="select"><option>月</option><option>总额</option><option>年</option></select></label>
               <label class="field"><span>预算含税口径</span><select v-model="draft.budgetTaxIncluded" class="select"><option :value="true">含税</option><option :value="false">未税</option></select></label>
               <label class="field"><span>发票要求</span><select v-model="draft.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
+              <label class="field"><span>组网需求</span><select v-model="draft.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
+              <label class="field"><span>付款偏好</span><select v-model="draft.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
               <label class="field"><span>状态</span><select v-model="draft.status" class="select"><option v-for="s in statuses" :key="s">{{s}}</option></select></label>
               <label v-if="draft.status==='无效·暂停'" class="field span-2"><span>无效 / 暂停原因（必填）</span><input v-model="draft.invalidReason" class="input" placeholder="必须填写无效或暂停原因"></label>
             </div>
@@ -149,7 +159,7 @@
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, formatFieldLabel, formatFieldValue } from '../data.js'
+import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue, buildDemandFollowUpText } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
@@ -157,7 +167,12 @@ const emit=defineEmits(['navigate','notify'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
 const editing=ref(false),showFollowup=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
-const intentType=ref('要报价'),intentNote=ref('')
+const intentType=ref('要报价'),intentNote=ref(''),followUpPreview=ref('')
+async function copyFollowUp(){
+  const text=buildDemandFollowUpText(demand.value)
+  followUpPreview.value=text
+  try{await navigator.clipboard?.writeText(text);emit('notify','已复制客户微信追问清单到剪贴板')}catch{emit('notify','已生成追问清单，请在上方文本框复制')}
+}
 const regionRule=reactive({name:'',attitude:'未询问',reason:''})
 const draft=reactive({regionAcceptance:{mode:'未询问',rules:[]}})
 const modelPick=computed({get:()=>({category:draft.category||'GPU',brand:draft.brand||'',productLine:draft.productLine||'',model:draft.model||'',customModel:draft.customModel||''}),set:v=>{draft.category=v.category;draft.brand=v.brand;draft.productLine=v.productLine;draft.model=v.model;draft.customModel=v.customModel}})

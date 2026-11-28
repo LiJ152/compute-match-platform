@@ -20,6 +20,8 @@
           <label class="field"><span class="field-label">租期（月）</span><input v-model.number="form.rentMonths" type="number" min="0" class="input" placeholder="待补"></label>
           <label class="field"><span class="field-label">投标/响应截止</span><input v-model="form.bidDeadline" type="date" class="input"></label>
           <label class="field"><span class="field-label">要求发票</span><select v-model="form.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
+          <label class="field"><span class="field-label">组网需求</span><select v-model="form.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
+          <label class="field"><span class="field-label">付款偏好</span><select v-model="form.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
         </div>
         <div class="form-grid cols-2" style="margin-top:10px">
           <label class="field"><span class="field-label">客户说的品牌</span><select v-model="form.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
@@ -73,14 +75,14 @@
 </template>
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { DEMAND_SOURCES, CUSTOMER_BRANDS } from '../data.js'
+import { DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true}})
 const emit=defineEmits(['navigate','notify','record'])
 const query=ref(''),statusFilter=ref(''),regionFilter=ref(''),invoiceFilter=ref(''),showForm=ref(false)
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
-const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',customerBrand:'',customerBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:false})
+const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',networkNeed:'待确认',paymentPreference:'待确认',customerBrand:'',customerBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:false})
 const form=reactive(initial()),regionRule=reactive({name:'',attitude:'未询问',reason:''})
 const modelPick=computed({get:()=>({category:form.category,brand:form.brand,productLine:form.productLine,model:form.model,customModel:form.customModel||''}),set:v=>{form.category=v.category;form.brand=v.brand;form.productLine=v.productLine;form.model=v.model;form.customModel=v.customModel}})
 const filtered=computed(()=>props.state.demands.filter(d=>{

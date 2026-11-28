@@ -7,11 +7,19 @@
           <span class="muted small">{{ resource.serviceType || '服务类型待补' }} · {{ resource.ownership || '归属待确认' }}</span>
         </div>
         <div class="actions">
+          <button class="btn btn-sm" @click="copyFollowUp">复制微信追问清单</button>
           <button class="btn btn-sm btn-pri" @click="$emit('edit', resource)">编辑此资源</button>
           <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
         </div>
       </div>
       <div class="drawer-body">
+        <div v-if="followUpPreview" class="callout" style="margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <b>微信追问话术（可直接发给供应方）</b>
+            <button class="link-button" @click="followUpPreview = ''">收起</button>
+          </div>
+          <textarea v-model="followUpPreview" class="textarea" style="min-height:92px"></textarea>
+        </div>
         <div class="detail-badges">
           <span class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</span>
           <span class="tag" :class="resource.stockStatus === '可租' ? 'teal' : resource.stockStatus === '已过期' ? 'red' : 'amber'">库存：{{ resource.stockStatus || '待确认' }}</span>
@@ -25,6 +33,9 @@
           <div class="detail-item"><label>签约主体</label><strong>{{ resource.contractEntity || '待补' }}</strong></div>
           <div class="detail-item"><label>发票 / 税率</label><strong>{{ resource.invoiceType || '待补' }}<template v-if="isBoss && resource.taxRate != null"> · {{ resource.taxRate }}%</template></strong></div>
           <div class="detail-item"><label>试机 / 看机房</label><strong>{{ resource.trialSupported ? '支持试机' : '不支持试机' }} · {{ resource.siteVisitAllowed ? '允许看机房' : '暂不接待看机房' }}</strong></div>
+          <div class="detail-item"><label>付款方式 / 交付状态</label><strong>{{ resource.paymentMethod || '待确认' }} · {{ resource.deliveryMode || '待确认' }}</strong></div>
+          <div class="detail-item"><label>跨节点组网</label><strong>{{ resource.clusterNetwork || '待确认' }}</strong></div>
+          <div class="detail-item span-2"><label>费用包含说明</label><strong>{{ formatFieldValue(resource.feeInclusions) }}</strong></div>
           <div class="detail-item span-2"><label>联系人</label><strong>{{ contactSummary }}</strong></div>
         </div>
 
@@ -72,14 +83,26 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { formatFieldLabel, formatFieldValue } from '../data.js'
+import { computed, ref } from 'vue'
+import { formatFieldLabel, formatFieldValue, buildResourceFollowUpText } from '../data.js'
 
 const props = defineProps({
   resource: { type: Object, required: true },
   isBoss: { type: Boolean, default: false }
 })
-defineEmits(['close', 'edit'])
+const emit = defineEmits(['close', 'edit', 'notify'])
+const followUpPreview = ref('')
+
+async function copyFollowUp() {
+  const text = buildResourceFollowUpText(props.resource)
+  followUpPreview.value = text
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', '已复制上游微信追问清单到剪贴板')
+  } catch {
+    emit('notify', '已生成追问清单，请在下方文本框复制')
+  }
+}
 
 const contactSummary = computed(() => {
   const list = props.resource.contacts || []

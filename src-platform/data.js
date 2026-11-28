@@ -92,6 +92,11 @@ export const DEMAND_SOURCES = ["手动", "公开采购", "聊天文本", "转介
 export const INTERMEDIARY_FEE_STATUSES = ["未约定", "已约定·待支付", "部分支付", "已付清", "争议"];
 export const QUOTE_UNITS = ["元 / 台 / 月", "元 / 卡 / 月", "元 / 卡 / 小时", "元 / 柜 / 月", "元 / 一次性"];
 export const FEE_UNITS = ["元 / 单", "元 / 月", "元 / 一次性"];
+export const PAYMENT_METHODS = ["待确认", "押一付一", "押一付三", "季付", "半年付", "年付", "月结后付", "其他"];
+export const DELIVERY_MODES = ["待确认", "现货即时开机", "3天内交付", "1周内交付", "期货排期"];
+export const CLUSTER_NETWORK_TYPES = ["待确认", "IB 组网（多机互联）", "RoCE 组网（多机互联）", "普通以太网（单机独立）", "不支持多机互联"];
+export const DEMAND_NETWORK_NEEDS = ["待确认", "单机独立即可", "需多机高速互联（IB / RoCE）", "需打通专线 / VPC"];
+export const DEMAND_PAYMENT_PREFS = ["待确认", "接受预付 / 押金", "月结", "需账期后付", "年付求折扣"];
 
 function catalogHas(catalog, category, brand, line, model) {
   const models = catalog?.[category]?.[brand]?.[line];
@@ -389,6 +394,10 @@ function createBuiltinDemoState() {
     taxRate: 13,
     trialSupported: true,
     siteVisitAllowed: true,
+    paymentMethod: "押一付三",
+    deliveryMode: "现货即时开机",
+    clusterNetwork: "IB 组网（多机互联）",
+    feeInclusions: { electricityIncluded: true, bandwidthIncluded: true, idleNoCharge: false, note: "含基础 100M 共享公网带宽，独立存储另计" },
     machineSpec: { cpu: "双路 Intel 8468", memory: "2TB DDR5", storage: "30.72TB NVMe", interconnect: "NVLink", bandwidth: "8×400G IB" },
     stockConfirmMethod: "书面材料",
     stock: { qty: 4, confirmedAt: todayStr, validUntil: dateOffset(30), sourceType: "书面证明", note: "园区书面排期确认", status: "" },
@@ -582,6 +591,8 @@ function createBuiltinDemoState() {
       contacts: [{ name: "刘总", title: "技术VP", phone: "13600136001", wechat: "sz_liuvp", preferredChannel: "微信" }],
       serviceType: "服务器租赁",
       purpose: "多模态预训练",
+      networkNeed: "需多机高速互联（IB / RoCE）",
+      paymentPreference: "接受预付 / 押金",
       category: "GPU",
       brand: "NVIDIA",
       productLine: "Hopper",
@@ -1054,6 +1065,12 @@ const FIELD_LABELS = {
   invoiceRequirement: "发票要求",
   invoiceType: "发票类型",
   contractEntity: "签约主体",
+  paymentMethod: "付款方式",
+  deliveryMode: "交付状态",
+  clusterNetwork: "跨节点组网",
+  feeInclusions: "费用包含说明",
+  networkNeed: "组网需求",
+  paymentPreference: "付款偏好",
   region: "地域",
   regionAcceptance: "地域接受规则",
   status: "状态",
@@ -1094,6 +1111,14 @@ export function formatFieldValue(value) {
     }
     if ("qty" in value || "confirmedAt" in value) {
       return `数量 ${value.qty ?? "—"} · 确认 ${value.confirmedAt || "待确认"}`;
+    }
+    if ("electricityIncluded" in value || "bandwidthIncluded" in value || "idleNoCharge" in value) {
+      const parts = [];
+      if (value.electricityIncluded) parts.push("含电费");
+      if (value.bandwidthIncluded) parts.push("含基础带宽");
+      if (value.idleNoCharge) parts.push("关机不收占机费");
+      if (value.note) parts.push(value.note);
+      return parts.join("、") || "待确认";
     }
     try { return JSON.stringify(value); } catch { return "[对象]"; }
   }
@@ -1480,6 +1505,10 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   const proof = resource.verifiedStatus || "待核验";
   add("证据", proof === "已书面核验" ? "符合" : "待补", proof + " · 库存与报价凭据分别确认");
 
+  if (demandItem.networkNeed === "需多机高速互联（IB / RoCE）" && (resource.clusterNetwork === "普通以太网（单机独立）" || resource.clusterNetwork === "不支持多机互联")) {
+    add("组网", "不符合", `需求需多机 IB/RoCE 互联，资源为「${resource.clusterNetwork}」`);
+  }
+
   let conclusion = hardReasons.length
     ? "不符合"
     : diffReasons.some((item) => item.includes("不符合"))
@@ -1512,6 +1541,79 @@ export function attachResourceToDeal(dealId, resourceId, matchId = "") {
   log(deal, "并入候选资源：" + (resource.supplierName || resource.id));
   addFollowUp("deal", deal.id, { channel: "系统", content: "并入候选资源：" + (resource.supplierName || resource.id), origin: "匹配并单" });
   return deal;
+}
+
+export function buildResourceFollowUpText(resource = {}) {
+  const contactName = resource.contacts?.[0]?.name || resource.supplierName || "老板";
+  const modelName = resource.modelText || (resource.model === "其他" ? resource.customModel : resource.model) || "算力资源";
+  const questions = [];
+  if (!resource.paymentMethod || resource.paymentMethod === "待确认") {
+    questions.push("付款方式怎么走（比如押几付几、是否支持月付或年付折扣）？");
+  }
+  if (!resource.deliveryMode || resource.deliveryMode === "待确认") {
+    questions.push("这批机器目前是现货随时可开机，还是需要排期交付？");
+  }
+  if (!resource.clusterNetwork || resource.clusterNetwork === "待确认") {
+    questions.push("多台机器之间支不支持 IB 或 RoCE 高速互联？");
+  }
+  const inc = resource.feeInclusions || {};
+  if (!inc.electricityIncluded && !inc.bandwidthIncluded && !inc.idleNoCharge && !String(inc.note || "").trim()) {
+    questions.push("报价里是否已含电费、基础公网带宽，关机或扩容存储怎么计费？");
+  }
+  if (!resource.minRentalUnit || !resource.rentTerm) {
+    questions.push("最小起租单位和最短租期要求是多少？");
+  }
+  if (!resource.trialSupported && !resource.siteVisitAllowed) {
+    questions.push("是否支持客户远程试机或提前预约看机房？");
+  }
+  if (!resource.contractEntity || !resource.invoiceType || resource.invoiceType === "待补") {
+    questions.push("直签合同主体是哪家公司，能开几点的专票？");
+  }
+  const latestQuote = [...(resource.quotes || [])].reverse().find((q) => !q.supersededAt && q.status !== "已被新版本取代");
+  if (!latestQuote || latestQuote.sourceType !== "书面证明" || !latestQuote.validUntil) {
+    questions.push("方便发一份带有效期的书面报价单或库存排期确认吗，我们好往下游推？");
+  }
+  if (!questions.length) {
+    return `${contactName}您好，您这边「${modelName}」的商务条件我们已登记齐全，麻烦再确认一下当前最新可租库存和书面报价有效期，有更新随时发我。`;
+  }
+  return `${contactName}您好，关于您这边「${modelName}」的资源，下游客户比较关心以下几个细节，麻烦帮忙确认下：\n` + questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
+}
+
+export function buildDemandFollowUpText(demand = {}) {
+  const contactName = demand.contacts?.[0]?.name || demand.customerName || "老板";
+  const specName = demand.modelText || (demand.model === "其他" ? demand.customModel : demand.model) || demand.customerBrand || "算力需求";
+  const questions = [];
+  if (!String(demand.purpose || "").trim()) {
+    questions.push("这批机器主要用来跑什么业务（大模型预训练、微调还是推理/渲染）？");
+  }
+  if (!demand.networkNeed || demand.networkNeed === "待确认") {
+    questions.push("对多机高速互联（IB/RoCE）或专线打通有没有要求？");
+  }
+  if (!demand.totalCards && !demand.machineCount) {
+    questions.push("具体需要多少台或多少张卡？");
+  }
+  if (!demand.rentMonths || !demand.startDate) {
+    questions.push("计划租期几个月，大概什么时间要开机进场？");
+  }
+  if (!demand.budget) {
+    questions.push("这块月预算或总预算范围大概在多少（含税还是未税）？");
+  }
+  if (!demand.bidDeadline) {
+    questions.push("咱们这边最晚什么时间需要定方案或截标？");
+  }
+  if (!demand.regionAcceptance || demand.regionAcceptance.mode === "未询问") {
+    questions.push("对机房地域有没有硬限制，像新疆、内蒙等西部高性价比节点能接受吗？");
+  }
+  if (!demand.paymentPreference || demand.paymentPreference === "待确认") {
+    questions.push("结算方式这边更倾向押金预付还是月结？");
+  }
+  if (!demand.invoiceRequirement || demand.invoiceRequirement === "不限") {
+    questions.push("需要开专票还是普票？");
+  }
+  if (!questions.length) {
+    return `${contactName}您好，您这边「${specName}」的需求关键信息已齐备，我们正整理匹配节点与报价方案，需要提前安排远程试机或看机房的话随时告诉我。`;
+  }
+  return `${contactName}您好，为了给您更快精准匹配「${specName}」的合适机房并出报价，麻烦再帮忙确认几项：\n` + questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
 }
 
 export function saveIntentEvent(entityType, entityId, input = {}) {
@@ -1749,6 +1851,8 @@ export const platformData = {
   evaluateMatch,
   attachResourceToDeal,
   saveIntentEvent,
+  buildResourceFollowUpText,
+  buildDemandFollowUpText,
   createDealFromMatch,
   addEvidence,
   calculateProfit,
