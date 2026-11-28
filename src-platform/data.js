@@ -59,6 +59,29 @@ const MODEL_UPGRADE_RENAMES = {
   燧原: { 云燧: { model: "T20", productLine: "云燧" } }
 };
 
+// 地域字典（省市 + 自定义标签；地域中立，不预设业务重心）
+export const REGION_CATALOG = {
+  北京市: ["北京市"], 上海市: ["上海市"], 天津市: ["天津市"], 重庆市: ["重庆市"],
+  广东省: ["广州市", "深圳市", "东莞市", "佛山市"], 江苏省: ["南京市", "苏州市", "无锡市"],
+  浙江省: ["杭州市", "宁波市", "温州市"], 山东省: ["济南市", "青岛市"],
+  四川省: ["成都市", "绵阳市"], 湖北省: ["武汉市"], 湖南省: ["长沙市"],
+  陕西省: ["西安市"], 河南省: ["郑州市"], 河北省: ["石家庄市", "张家口市", "廊坊市"],
+  福建省: ["福州市", "厦门市"], 安徽省: ["合肥市"], 辽宁省: ["沈阳市", "大连市"],
+  吉林省: ["长春市"], 黑龙江省: ["哈尔滨市"], 山西省: ["太原市"], 江西省: ["南昌市"],
+  广西壮族自治区: ["南宁市"], 云南省: ["昆明市"], 贵州省: ["贵阳市"], 甘肃省: ["兰州市"],
+  海南省: ["海口市", "三亚市"], 内蒙古自治区: ["呼和浩特市", "包头市", "乌兰察布市"],
+  宁夏回族自治区: ["银川市", "中卫市"], 新疆维吾尔自治区: ["乌鲁木齐市", "克拉玛依市", "哈密市"],
+  西藏自治区: ["拉萨市"], 青海省: ["西宁市"],
+  港澳台: ["香港", "澳门", "台北"], 海外: ["新加坡", "其他海外"]
+};
+
+// 业务线统一命名（跨页一致）
+export const SERVICE_TYPES = ["裸金属整机", "服务器租赁", "卡时服务", "卡月服务", "算力机柜租赁"];
+export const DEMAND_SOURCES = ["手动", "公开采购", "聊天文本", "转介绍", "中介介绍"];
+export const INTERMEDIARY_FEE_STATUSES = ["未约定", "已约定·待支付", "部分支付", "已付清", "争议"];
+export const QUOTE_UNITS = ["元 / 台 / 月", "元 / 卡 / 月", "元 / 卡 / 小时", "元 / 柜 / 月", "元 / 一次性"];
+export const FEE_UNITS = ["元 / 单", "元 / 月", "元 / 一次性"];
+
 function catalogHas(catalog, category, brand, line, model) {
   const models = catalog?.[category]?.[brand]?.[line];
   return Array.isArray(models) && models.includes(model);
@@ -121,7 +144,7 @@ function emptyState() {
     evidence: [],
     attachments: [],
     fieldHistory: [],
-    settings: { demoBanner: true, migratedFrom: null, saveStatus: "saved", modelCatalog: clone(DEFAULT_MODEL_CATALOG), catalogVersion: CATALOG_VERSION },
+    settings: { demoBanner: true, migratedFrom: null, saveStatus: "saved", modelCatalog: clone(DEFAULT_MODEL_CATALOG), catalogVersion: CATALOG_VERSION, defaultRegion: "" },
     taxConfig: clone(DEFAULT_TAX_CONFIG),
     role: "me"
   };
@@ -499,7 +522,8 @@ export function saveResource(input = {}) {
   entity.stockConfirmationStatus = stockConfirmationStatus(entity.stock);
   entity.quotes = Array.isArray(input.quotes) ? clone(input.quotes) : clone(old?.quotes || []);
   entity.quotes.forEach((quote) => { quote.status = quoteStatus(quote); });
-  entity.quoteStatus = entity.quotes[0]?.status || "草稿";
+  const currentQuote = [...entity.quotes].reverse().find((quote) => quote.status !== "已被新版本取代");
+  entity.quoteStatus = currentQuote?.status || "待报价";
   entity.evidenceIds = Array.isArray(input.evidenceIds) ? input.evidenceIds.slice() : clone(old?.evidenceIds || []);
   entity.missingFields = [];
   [
@@ -821,6 +845,12 @@ export function addEvidence(entityType, entityId, input = {}) {
   }
   entity.updatedAt = now();
   return evidence;
+}
+
+export function saveSettings(patch = {}) {
+  if (typeof patch.defaultRegion === "string") state.settings.defaultRegion = patch.defaultRegion;
+  if (typeof patch.demoBanner === "boolean") state.settings.demoBanner = patch.demoBanner;
+  return state.settings;
 }
 
 export function changeTaxConfig(patch = {}) {

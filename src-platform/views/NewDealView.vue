@@ -19,7 +19,7 @@
             <div class="choice-list">
               <label v-for="item in filteredDemands" :key="item.id" class="choice-card" :class="{ selected: draft.demandId === item.id }">
                 <input v-model="draft.demandId" type="radio" :value="item.id" />
-                <span class="choice-main"><b>{{ item.customerName }}</b><small>{{ item.model || item.serviceType || '型号待补' }} · {{ item.region?.city || item.region?.province || '地域待询问' }}</small></span>
+                <span class="choice-main"><b>{{ item.customerName }}</b><small>{{ modelText(item) }} · {{ regionLabel(item.region) || '地域待询问' }}</small></span>
                 <span class="choice-meta"><span>预算 {{ formatBudget(item.budget, item.budgetPeriod) }}</span><small>{{ item.bidDeadline || '无截止时间' }}</small></span>
                 <span class="tag" :class="item.status === '需求确认中' ? 'teal' : 'amber'">{{ item.status }}</span>
                 <span v-if="item.isDemo" class="tag amber">演示</span>
@@ -35,7 +35,7 @@
             <div v-for="resource in state.resources" :key="resource.id" class="choice-card resource-choice">
               <label class="choice-check">
                 <input v-model="draft.candidateResourceIds" type="checkbox" :value="resource.id" />
-                <span class="choice-main"><b>{{ resource.supplierName || '供应方待补' }} · {{ resource.model || '型号待补' }}</b><small>{{ resource.serviceType }} · {{ resource.region?.city || resource.region?.province || '地域待补' }}</small></span>
+                <span class="choice-main"><b>{{ resource.supplierName || '供应方待补' }} · {{ modelText(resource) }}</b><small>{{ resource.serviceType }} · {{ regionLabel(resource.region) || '地域待补' }}</small></span>
               </label>
               <span class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</span>
               <span class="tag amber">{{ resource.stockStatus || '待确认' }}</span>
@@ -69,7 +69,7 @@
               <h3>上游报价</h3>
               <div class="form-grid cols-3">
                 <label class="field">金额<input v-model="draft.upstream.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
-                <label class="field">单位<input v-model="draft.upstream.unit" class="input" placeholder="元/台/月" /></label>
+                <label class="field">单位<select v-model="draft.upstream.unit" class="select"><option value="">待补</option><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
                 <label class="field">价格模式<select v-model="draft.upstream.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
                 <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.upstream.taxRate" class="input" type="number" min="0" step="0.01" /></label>
                 <label class="field">票种<select v-model="draft.upstream.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
@@ -83,7 +83,7 @@
               <h3>对客报价</h3>
               <div class="form-grid cols-3">
                 <label class="field">金额<input v-model="draft.customer.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
-                <label class="field">单位<input v-model="draft.customer.unit" class="input" placeholder="元/台/月" /></label>
+                <label class="field">单位<select v-model="draft.customer.unit" class="select"><option value="">待补</option><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
                 <label class="field">价格模式<select v-model="draft.customer.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
                 <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.customer.taxRate" class="input" type="number" min="0" step="0.01" /></label>
                 <label class="field">票种<select v-model="draft.customer.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
@@ -101,12 +101,12 @@
           <div class="card-body">
             <div class="form-grid cols-3">
               <label class="field">服务费金额<input v-model="draft.fee.amount" class="input" type="number" min="0" step="0.01" /></label>
-              <label class="field">单位<input v-model="draft.fee.unit" class="input" placeholder="元/单、元/月" /></label>
+              <label class="field">单位<select v-model="draft.fee.unit" class="select"><option value="">待补</option><option v-for="u in FEE_UNITS" :key="u">{{ u }}</option></select></label>
               <label class="field">付款方<select v-model="draft.fee.payer" class="select"><option>客户</option><option>上游</option><option>双方</option></select></label>
               <label class="field">价格模式<select v-model="draft.fee.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
               <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.fee.taxRate" class="input" type="number" min="0" step="0.01" /></label>
               <label class="field">发票类型<select v-model="draft.fee.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
-              <label class="field">服务费状态<select v-model="draft.fee.status" class="select"><option>未约定</option><option>已约定·待结算</option></select></label>
+              <label class="field">服务费状态<select v-model="draft.fee.status" class="select"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
             </div>
             <div class="section-title"><h2>结算节点</h2><button class="btn btn-sm" @click="addFeeNode">添加节点</button></div>
             <div v-for="(node, index) in draft.fee.nodes" :key="node.id" class="node-row">
@@ -178,6 +178,9 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { QUOTE_UNITS, FEE_UNITS } from '../data.js'
+function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
+function modelText(item){return item?.model==='其他'?(item.customModel||'其他型号'):(item?.model||item?.serviceType||'型号待补')}
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])

@@ -16,6 +16,7 @@
           <option value="个体工商户">个体工商户</option>
           <option value="个人">个人</option>
         </select>
+        <button v-if="canSeeTax" class="btn" type="button" @click="showTaxSettings=true">全局税率设置</button>
         <button class="btn btn-pri" type="button" @click="startCreate">＋ 新建中介</button>
       </div>
     </header>
@@ -54,10 +55,12 @@
       </article>
     </div>
 
-    <section v-if="canSeeTax" class="card tax-config-card">
+    <div v-if="showTaxSettings" class="modal-backdrop" @click.self="showTaxSettings=false">
+      <section class="modal-card tax-settings-modal" role="dialog" aria-modal="true" aria-label="全局税率设置">
       <div class="card-h">
-        <b>平台税率参数</b>
+        <b>全局税率设置</b>
         <span class="tag amber">示例值 · 待财务确认</span>
+        <button class="link-button" type="button" @click="showTaxSettings=false">关闭</button>
       </div>
       <div class="card-body">
         <div class="tax-config-grid">
@@ -76,12 +79,14 @@
           </label>
           <label class="field">中介费用预警阈值 <span class="input-suffix"><input v-model.number="taxForm.intermediaryLimitRatio" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
         </div>
+        <div class="field" style="margin-top:12px"><span>默认供应方所在地（新建资源自动继承，可逐条覆盖）</span><RegionPicker v-model="defaultRegion"/></div>
         <div class="tax-config-actions">
           <span class="small muted">变更只用于新单；已有撮合单使用创建时保留的税率快照。</span>
           <button class="btn btn-pri" type="button" @click="saveTaxConfig">保存默认参数</button>
         </div>
       </div>
-    </section>
+      </section>
+    </div>
 
     <section class="card intermediary-table-card" aria-label="中介列表">
       <div class="card-h">
@@ -302,6 +307,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import RegionPicker from '../components/RegionPicker.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -313,6 +319,8 @@ const emit = defineEmits(['navigate', 'notify'])
 const search = ref('')
 const typeFilter = ref('')
 const editing = ref(false)
+const showTaxSettings = ref(false)
+const defaultRegion = ref(props.state.settings?.defaultRegion || '')
 const detailItem = ref(null)
 const form = reactive(emptyForm())
 const taxForm = reactive({ ...props.state.taxConfig, defaults: { ...props.state.taxConfig.defaults } })
@@ -477,7 +485,9 @@ function saveTaxConfig() {
       defaults: { ...taxForm.defaults },
       confirmationStatus: '待财务确认'
     })
-    emit('notify', '平台税率参数已保存，标记仍为待财务确认')
+    props.api.saveSettings({ defaultRegion: defaultRegion.value })
+    showTaxSettings.value = false
+    emit('notify', '全局设置已保存，税率标记仍为待财务确认')
   } catch (error) {
     emit('notify', error.message || '平台税率参数保存失败')
   }
@@ -565,6 +575,7 @@ function formatRate(value) {
 .text-red{color:#b9402f}
 .intermediary-table-card{overflow:hidden}
 .tax-config-card{margin-bottom:12px}
+.tax-settings-modal{width:min(880px,calc(100% - 32px));max-height:88vh;overflow:auto}
 .tax-config-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 12px}
 .tax-config-grid .field{font-size:10px}
 .input-suffix{display:flex;align-items:center;gap:6px;margin-top:4px}

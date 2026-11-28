@@ -9,18 +9,17 @@
       <div class="card-body">
         <div class="form-grid cols-3">
           <label class="field required"><span class="field-label">客户名称</span><input v-model="form.customerName" class="input" placeholder="公司或机构名称"></label>
-          <label class="field"><span class="field-label">业务线</span><select v-model="form.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜整体租赁</option></select></label>
+          <label class="field"><span class="field-label">业务线</span><select v-model="form.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜租赁</option></select></label>
           <label class="field"><span class="field-label">用途</span><input v-model="form.purpose" class="input" placeholder="如训练、推理、渲染"></label>
-          <label class="field"><span class="field-label">类别</span><select v-model="form.category" class="select"><option value="GPU">GPU</option><option value="NPU">NPU</option></select></label>
-          <label class="field"><span class="field-label">品牌 / 系列</span><input v-model="form.brand" class="input" placeholder="可先填待补"></label>
-          <label class="field"><span class="field-label">型号</span><input v-model="form.model" class="input" placeholder="具体型号 / 待补"></label>
+          <label class="field"><span class="field-label">需求来源</span><select v-model="form.source" class="select"><option v-for="s in DEMAND_SOURCES" :key="s">{{ s }}</option></select></label>
           <label class="field"><span class="field-label">数量</span><input v-model.number="form.totalCards" type="number" min="0" class="input" placeholder="卡数"></label>
           <label class="field"><span class="field-label">预算金额（元）</span><input v-model.number="form.budget" type="number" min="0" class="input" placeholder="可留空待补"></label>
           <label class="field"><span class="field-label">预算周期</span><select v-model="form.budgetPeriod" class="select"><option>月</option><option>总额</option><option>年</option></select></label>
-          <label class="field"><span class="field-label">需求地域</span><input v-model="form.region" class="input" placeholder="省 / 市 / 自定义标签"></label>
           <label class="field"><span class="field-label">租期（月）</span><input v-model.number="form.rentMonths" type="number" min="0" class="input" placeholder="待补"></label>
           <label class="field"><span class="field-label">要求发票</span><select v-model="form.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
         </div>
+        <div class="field" style="margin-top:10px"><span class="field-label">GPU / NPU 型号（类别 → 品牌 → 系列 → 型号，切换上级清空下级）</span><ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/></div>
+        <div class="field" style="margin-top:10px"><span class="field-label">需求地域（省市字典 + 自定义标签）</span><RegionPicker v-model="form.region"/></div>
         <div class="region-block">
           <div class="field-label">地域接受规则 <span class="muted">· 不预设单一地区</span></div>
           <div class="region-rule-row">
@@ -47,7 +46,7 @@
         <tbody>
           <tr v-for="item in filtered" :key="item.id" :class="{demo:item.isDemo}" @click="$emit('navigate','demand-detail',item.id)">
             <td><span class="row-title">{{ item.customerName || '客户待补' }}</span><span class="row-sub">{{ item.owner || '负责人待补' }} · {{ item.source || '手动录入' }}</span></td>
-            <td><span class="row-title">{{ item.model || '型号待补' }}</span><span class="row-sub">{{ [item.category,item.brand,item.productLine].filter(Boolean).join(' · ') || item.serviceType }}</span></td>
+            <td><span class="row-title">{{ item.model==='其他' ? (item.customModel||'其他型号') : (item.model || '型号待补') }}</span><span class="row-sub">{{ [item.category,item.brand,item.productLine].filter(Boolean).join(' · ') || item.serviceType }}</span></td>
             <td>{{ quantity(item) }}<span class="row-sub">{{ item.rentMonths ? item.rentMonths+' 个月' : '租期待补' }}</span></td>
             <td><span class="row-title">{{ regionLabel(item.region) || '地域待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '发票要求待补' }}</span></td>
             <td>{{ item.budget ? money(item.budget) : '预算待补' }}<span class="row-sub">{{ item.bidDeadline || '无截止日期' }}</span></td>
@@ -63,12 +62,16 @@
 </template>
 <script setup>
 import { computed, reactive, ref } from 'vue'
+import { DEMAND_SOURCES } from '../data.js'
+import ModelCascade from '../components/ModelCascade.vue'
+import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true}})
 const emit=defineEmits(['navigate','notify'])
 const query=ref(''),statusFilter=ref(''),regionFilter=ref(''),invoiceFilter=ref(''),showForm=ref(false)
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
-const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',category:'GPU',brand:'',productLine:'',model:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:true})
+const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:true})
 const form=reactive(initial()),regionRule=reactive({name:'',attitude:'未询问',reason:''})
+const modelPick=computed({get:()=>({category:form.category,brand:form.brand,productLine:form.productLine,model:form.model,customModel:form.customModel||''}),set:v=>{form.category=v.category;form.brand=v.brand;form.productLine=v.productLine;form.model=v.model;form.customModel=v.customModel}})
 const filtered=computed(()=>props.state.demands.filter(d=>{
  const q=query.value.toLowerCase()
  const matchesQuery=!q||[d.customerName,d.model,regionLabel(d.region),d.owner,...(d.contacts||[]).map(c=>c.name||c)].join(' ').toLowerCase().includes(q)
@@ -76,11 +79,11 @@ const filtered=computed(()=>props.state.demands.filter(d=>{
  return matchesQuery&&(!statusFilter.value||d.status===statusFilter.value)&&(!regionFilter.value||rules.some(r=>r.attitude===regionFilter.value||r.acceptance===regionFilter.value))&&(!invoiceFilter.value||d.invoiceRequirement===invoiceFilter.value)
 }))
 function addRegionRule(){if(!regionRule.name.trim())return;form.regionAcceptance.rules.push({region:regionRule.name.trim(),attitude:regionRule.attitude,reason:regionRule.reason.trim()});regionRule.name='';regionRule.reason=''}
-function missing(d){return ['customerName','serviceType','category','model','totalCards','rentMonths','budget','region','invoiceRequirement'].filter(k=>!d[k]&&d[k]!==0)}
+function missing(d){return ['customerName','serviceType','category','model','totalCards','rentMonths','budget','invoiceRequirement'].filter(k=>!d[k]&&d[k]!==0).concat(regionLabel(d.region)?[]:['region'])}
 function cloneJson(value){return JSON.parse(JSON.stringify(value))}
 function createDemand(){if(!form.customerName.trim()){emit('notify','请填写客户名称');return}try{const saved=props.api.saveDemand({...cloneJson(form),regionAcceptance:cloneJson(form.regionAcceptance),status:missing(form).length?'待核验':'需求确认中'});showForm.value=false;Object.assign(form,initial());emit('notify','需求已保存：'+saved.customerName)}catch(error){emit('notify',error.message||'保存失败，请重试')}}
 function quantity(d){return d.totalCards?d.totalCards+' 卡':d.machineCount?d.machineCount+' 台':'待补'}
-function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.label,value.mode].filter(Boolean).join(' · ')}
+function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' · ')}
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
 function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
 </script>

@@ -51,7 +51,7 @@
                   <summary>添加{{ side.label }}报价版本</summary>
                   <div class="form-grid">
                     <label class="field">金额<input v-model="quoteForms[side.key].amount" class="input" type="number" min="0" step="0.01" /></label>
-                    <label class="field">单位<input v-model="quoteForms[side.key].unit" class="input" placeholder="元/卡时、元/台/月" /></label>
+                    <label class="field">单位<select v-model="quoteForms[side.key].unit" class="select"><option value="">待补</option><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
                     <label class="field">价格模式<select v-model="quoteForms[side.key].priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
                     <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="quoteForms[side.key].taxRate" class="input" type="number" min="0" step="0.01" /></label>
                     <label class="field">发票类型<select v-model="quoteForms[side.key].invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
@@ -109,10 +109,10 @@
                     <td><input v-model="node.name" class="input compact-input" :disabled="!canEdit" /></td>
                     <td><input v-model="node.plannedAt" class="input compact-input" type="date" :disabled="!canEdit" /></td>
                     <td><input v-model="node.amount" class="input compact-input" type="number" min="0" step="0.01" :disabled="!canEdit" /></td>
-                    <td><select v-model="node.status" class="select compact-input" :disabled="!canEdit"><option>未到期</option><option>已到期</option><option>部分收款</option><option>已收款</option><option>逾期</option></select></td>
+                    <td><select v-model="node.status" class="select compact-input" :disabled="!canEdit"><option>未到期</option><option>已到期</option><option>部分收付</option><option>已收付</option><option>逾期</option></select></td>
                     <td><select v-model="node.invoiceStatus" class="select compact-input" :disabled="!canEdit"><option>未开</option><option>已开</option><option>对方无需</option></select></td>
                   </tr>
-                  <tr v-if="!feeForm.nodes.length"><td colspan="5" class="empty">暂无收款节点</td></tr>
+                  <tr v-if="!feeForm.nodes.length"><td colspan="5" class="empty">暂无收付节点</td></tr>
                 </tbody>
               </table>
             </div>
@@ -129,6 +129,7 @@
                 <small>{{ entry.role || '中介' }} · {{ entry.fee?.invoiceType || '发票待补' }} · {{ entry.fee?.status || entry.status || '未约定' }}</small>
               </div>
               <span>{{ money(entry.fee?.amount ?? entry.fee?.value) }} {{ entry.fee?.unit || '元' }}</span>
+              <label class="field inline-field">费用状态<select class="select compact-input" :value="entry.fee?.status || entry.status || '未约定'" :disabled="!canEdit" @change="updateIntermediaryStatus(entry, $event.target.value)"><option v-for="s in INTERMEDIARY_FEE_STATUSES" :key="s">{{ s }}</option></select></label>
               <span class="tag" :class="entry.payer === '平台' ? 'purple' : 'gray'">付款方 {{ entry.payer || '待补' }}</span>
             </div>
             <div v-if="canEdit" class="add-intermediary form-grid">
@@ -138,6 +139,7 @@
               <label class="field">票种<select v-model="intermediaryForm.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
               <label class="field">付款方<select v-model="intermediaryForm.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
               <label class="field">税点承担方<select v-model="intermediaryForm.taxBearer" class="select"><option>中介</option><option>平台</option></select></label>
+              <label class="field">费用单位<select v-model="intermediaryForm.unit" class="select"><option v-for="u in FEE_UNITS" :key="u">{{ u }}</option></select></label>
               <div class="span-2"><button class="btn btn-sm" @click="addIntermediaryFee">添加中介费用</button></div>
             </div>
             <p class="small muted">专票按不含税口径判断可抵扣；普票与无票按规则计入成本。默认税率需财务确认。</p>
@@ -210,6 +212,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { INTERMEDIARY_FEE_STATUSES, QUOTE_UNITS, FEE_UNITS } from '../data.js'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record'])
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
@@ -232,7 +235,7 @@ const quoteForms = reactive({
 const contract = reactive({})
 const delivery = reactive({})
 const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', nodes: [] })
-const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介' })
+const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', unit: '元 / 单' })
 const followupText = ref('')
 const followupDate = ref('')
 const followupNext = ref('')
@@ -273,7 +276,7 @@ function saveContract() {
   emit('notify', '签约与交付记录已保存')
 }
 function addFeeNode() {
-  feeForm.nodes.push({ id: props.api.makeId('node'), name: '收款节点', plannedAt: '', amount: '', status: '未到期', invoiceStatus: '未开' })
+  feeForm.nodes.push({ id: props.api.makeId('node'), name: '收付节点', plannedAt: '', amount: '', status: '未到期', invoiceStatus: '未开' })
 }
 function saveFee() {
   try {
@@ -284,6 +287,12 @@ function saveFee() {
     emit('notify', '服务费与结算节点已保存')
   } catch (error) { emit('notify', error.message) }
 }
+function updateIntermediaryStatus(entry, status) {
+  try {
+    props.api.saveIntermediaryFee(props.selectedId, { ...JSON.parse(JSON.stringify(entry)), status, fee: { ...entry.fee, status } })
+    emit('notify', '中介费用状态已更新：' + status)
+  } catch (error) { emit('notify', error.message || '状态更新失败') }
+}
 function addIntermediaryFee() {
   if (!intermediaryForm.intermediaryId) return emit('notify', '请选择中介档案')
   if (!(Number(intermediaryForm.amount) >= 0)) return emit('notify', '请填写中介费用金额')
@@ -292,7 +301,7 @@ function addIntermediaryFee() {
       intermediaryId: intermediaryForm.intermediaryId,
       role: '渠道',
       payer: intermediaryForm.payer,
-      fee: { amount: Number(intermediaryForm.amount), method: intermediaryForm.method, invoiceType: intermediaryForm.invoiceType, taxBearer: intermediaryForm.taxBearer, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined },
+      fee: { amount: Number(intermediaryForm.amount), method: intermediaryForm.method, invoiceType: intermediaryForm.invoiceType, taxBearer: intermediaryForm.taxBearer, unit: intermediaryForm.unit, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined },
       isDemo: deal.value.isDemo
     })
     intermediaryForm.amount = ''

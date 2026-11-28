@@ -1,7 +1,7 @@
 <template>
   <section class="page" v-if="demand">
     <div class="detail-head">
-      <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demand.model || '型号待补' }} · {{ demand.serviceType || '业务线待补' }} · <span class="demo-pill">演示记录</span></p></div>
+      <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demand.model==='其他' ? (demand.customModel||'其他型号') : (demand.model || '型号待补') }} · {{ demand.serviceType || '业务线待补' }} · <span class="demo-pill">演示记录</span></p></div>
       <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match')">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
     </div>
     <div v-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
@@ -12,7 +12,7 @@
           <div class="card-body" v-if="!editing">
             <div class="detail-grid">
               <div class="detail-item"><label>类别 / 品牌 / 系列</label><strong>{{ [demand.category,demand.brand,demand.productLine].filter(Boolean).join(' · ')||'待补' }}</strong></div>
-              <div class="detail-item"><label>具体型号</label><strong>{{ demand.model || '待补' }} <span v-if="demand.modelSubstitutable?.length" class="muted">可替代 {{ demand.modelSubstitutable.join('、') }}</span></strong></div>
+              <div class="detail-item"><label>具体型号</label><strong>{{ demand.model==='其他' ? (demand.customModel||'其他型号') : (demand.model || '待补') }} <span v-if="demand.modelSubstitutable?.length" class="muted">可替代 {{ demand.modelSubstitutable.join('、') }}</span></strong></div>
               <div class="detail-item"><label>规模</label><strong>{{ quantity }}</strong></div>
               <div class="detail-item"><label>用途 / 服务类型</label><strong>{{ demand.purpose || '待补' }} · {{ demand.serviceType || '待补' }}</strong></div>
               <div class="detail-item"><label>租期 / 开始日期</label><strong>{{ demand.rentMonths ? demand.rentMonths+' 个月':'待补' }} · {{ demand.startDate || '待补' }}</strong></div>
@@ -25,9 +25,8 @@
           <div class="card-body" v-else>
             <div class="form-grid cols-3">
               <label class="field"><span>客户名称</span><input v-model="draft.customerName" class="input"></label>
-              <label class="field"><span>业务线</span><select v-model="draft.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜整体租赁</option></select></label>
-              <label class="field"><span>地域</span><input v-model="draft.region" class="input"></label>
-              <label class="field"><span>GPU / NPU 型号</span><input v-model="draft.model" class="input"></label>
+              <label class="field"><span>业务线</span><select v-model="draft.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜租赁</option></select></label>
+              <label class="field"><span>需求来源</span><select v-model="draft.source" class="select"><option v-for="s in DEMAND_SOURCES" :key="s">{{ s }}</option></select></label>
               <label class="field"><span>卡数</span><input v-model.number="draft.totalCards" class="input" type="number"></label>
               <label class="field"><span>租期（月）</span><input v-model.number="draft.rentMonths" class="input" type="number"></label>
               <label class="field"><span>预算（元）</span><input v-model.number="draft.budget" class="input" type="number"></label>
@@ -35,6 +34,8 @@
               <label class="field"><span>发票要求</span><select v-model="draft.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
               <label class="field"><span>状态</span><select v-model="draft.status" class="select"><option v-for="s in statuses" :key="s">{{s}}</option></select></label>
             </div>
+            <div class="field" style="margin-top:10px"><span>GPU / NPU 型号（四级级联，切换上级清空下级）</span><ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/></div>
+            <div class="field" style="margin-top:10px"><span>地域（省市字典 + 自定义标签）</span><RegionPicker v-model="draft.region"/></div>
             <div class="form-actions"><button class="btn" @click="editing=false">取消</button><button class="btn btn-pri" @click="saveEdit">保存修改</button></div>
           </div>
         </section>
@@ -91,20 +92,23 @@
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { STAGES } from '../data.js'
+import { STAGES, DEMAND_SOURCES } from '../data.js'
+import ModelCascade from '../components/ModelCascade.vue'
+import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
 const emit=defineEmits(['navigate','notify'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
 const editing=ref(false),showFollowup=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
 const draft=reactive({})
+const modelPick=computed({get:()=>({category:draft.category||'GPU',brand:draft.brand||'',productLine:draft.productLine||'',model:draft.model||'',customModel:draft.customModel||''}),set:v=>{draft.category=v.category;draft.brand=v.brand;draft.productLine=v.productLine;draft.model=v.model;draft.customModel=v.customModel}})
 const contactForm=reactive({name:'',title:'',phone:''})
 const checklistLabels=['产品线与型号','数量和单位','租期与开始日期','预算口径','地域要求','截止时间','发票要求']
 const rules=computed(()=>demand.value?.regionAcceptance?.rules||[])
 const history=computed(()=>demand.value?.fieldChanges||[])
 const followups=computed(()=>{const combined=[...(demand.value?.logs||[]),...props.state.followups.filter(x=>x.entityType==='demand'&&x.entityId===props.selectedId)];const unique=new Map();for(const item of combined){const key=item.id||[item.at||item.createdAt,item.content||item.note||item.text].join('|');unique.set(key,item)}return [...unique.values()].sort((a,b)=>String(b.at||b.createdAt).localeCompare(String(a.at||a.createdAt)))})
 const relatedDeals=computed(()=>props.state.deals.filter(d=>d.demandId===props.selectedId))
-const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['model','型号'],['totalCards','数量'],['rentMonths','租期'],['budget','预算'],['region','地域要求'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label)})
+const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['model','型号'],['totalCards','数量'],['rentMonths','租期'],['budget','预算'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label).concat(regionLabel(d.region)?[]:['地域要求'])})
 const quantity=computed(()=>demand.value?.totalCards?demand.value.totalCards+' 卡':demand.value?.machineCount?demand.value.machineCount+' 台':'待补')
 function cloneJson(value){return JSON.parse(JSON.stringify(value))}
 watch(demand,(value)=>{if(value)Object.assign(draft,cloneJson(value))},{immediate:true})
@@ -113,7 +117,7 @@ function saveFollowup(){if(!followupText.value.trim()){emit('notify','请填写�
 function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓名');return}const contacts=[...(demand.value.contacts||[]),{...contactForm}];props.api.saveDemand({...cloneJson(demand.value),contacts});Object.assign(contactForm,{name:'',title:'',phone:''});showContact.value=false;emit('notify','联系人已添加')}
 function createDeal(){emit('navigate','new-deal',demand.value.id)}
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
-function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.label,value.mode].filter(Boolean).join(' · ')}
+function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' · ')}
 function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
 function attitudeClass(a){return a==='拒绝'?'red':a==='有条件'?'amber':a==='接受'?'teal':'gray'}
 function stageName(s){return STAGES?.[s]||'阶段 '+(Number(s)+1)}
