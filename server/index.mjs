@@ -17,9 +17,28 @@ const MIME_TYPES = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".pdf": "application/pdf",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2"
 };
+
+const UPLOAD_MIME_EXT = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "application/pdf": ".pdf"
+};
+const UPLOAD_EXT_MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".pdf": "application/pdf"
+};
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 function hashPassword(password, salt) {
   return crypto.scryptSync(String(password), salt, 64).toString("hex");
@@ -114,10 +133,12 @@ export function createPlatformServer(options = {}) {
   const authFile = path.join(dataDir, "auth.json");
   const stateFile = path.join(dataDir, "state.json");
   const backupDir = path.join(dataDir, "backups");
+  const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
 
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(backupDir, { recursive: true });
+  fs.mkdirSync(uploadsDir, { recursive: true });
 
   function loadOrInitAuth() {
     if (fs.existsSync(authFile)) {
@@ -280,7 +301,7 @@ export function createPlatformServer(options = {}) {
         return sendJson(res, 200, { exists: true, state: raw.state || raw, updatedAt: raw.updatedAt || null, rev: Number(raw.rev) || 0 });
       }
 
-      if (pathname === "/api/state" && req.method === "PUT") {
+      if ((pathname === "/api/state" && req.method === "PUT") || (pathname === "/api/state/beacon" && req.method === "POST")) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const body = JSON.parse((await readBody(req)) || "{}");
@@ -299,10 +320,82 @@ export function createPlatformServer(options = {}) {
         return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt });
       }
 
+      if (pathname === "/api/uploads" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = JSON.parse((await readBody(req)) || "{}");
+        const rawDataUrl = String(body.dataUrl || "");
+        const match = rawDataUrl.match(/^data:([a-zA-Z0-9/+.-]+);base64,([A-Za-z0-9+/=\r\n]+)$/);
+        if (!match) {
+          return sendJson(res, 400, { error: "无效的文件数据格式" });
+        }
+        const mimeType = match[1].toLowerCase();
+        const ext = UPLOAD_MIME_EXT[mimeType];
+        if (!ext) {
+          return sendJson(res, 400, { error: "不支持的文件类型：" + mimeType });
+        }
+        const buf = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
+        if (buf.length === 0) {
+          return sendJson(res, 400, { error: "文件内容为空" });
+        }
+        if (buf.length > MAX_UPLOAD_BYTES) {
+          return sendJson(res, 413, { error: "文件过大（上限 5MB）" });
+        }
+        const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString("hex")}${ext}`;
+        const destPath = path.join(uploadsDir, id);
+        const tmpPath = `${destPath}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmpPath, buf);
+        fs.renameSync(tmpPath, destPath);
+        return sendJson(res, 201, {
+          ok: true,
+          id,
+          url: `/api/uploads/${id}`,
+          size: buf.length,
+          mimeType,
+          fileName: String(body.fileName || id).slice(0, 180)
+        });
+      }
+
+      if (pathname.startsWith("/api/uploads/") && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        let id = "";
+        try {
+          id = decodeURIComponent(pathname.slice("/api/uploads/".length));
+        } catch {
+          return sendJson(res, 400, { error: "无效的文件标识" });
+        }
+        if (!id || id.includes("/") || id.includes("\\") || id.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(id)) {
+          return sendJson(res, 403, { error: "Forbidden" });
+        }
+        const uploadPath = path.resolve(uploadsDir, id);
+        if (!uploadPath.startsWith(uploadsDir + path.sep)) {
+          return sendJson(res, 403, { error: "Forbidden" });
+        }
+        if (!fs.existsSync(uploadPath) || fs.statSync(uploadPath).isDirectory()) {
+          return sendJson(res, 404, { error: "文件不存在" });
+        }
+        const ext = path.extname(uploadPath).toLowerCase();
+        res.writeHead(200, {
+          "Content-Type": UPLOAD_EXT_MIME[ext] || "application/octet-stream",
+          "Cache-Control": "private, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "SAMEORIGIN"
+        });
+        fs.createReadStream(uploadPath).pipe(res);
+        return;
+      }
+
       // 静态资源托管
-      let reqRel = pathname === "/" ? "platform.html" : pathname.replace(/^\/+/, "");
+      let decodedPath = pathname;
+      try {
+        decodedPath = decodeURIComponent(pathname);
+      } catch {
+        return sendJson(res, 400, { error: "Bad Request" });
+      }
+      let reqRel = decodedPath === "/" ? "platform.html" : decodedPath.replace(/^\/+/, "");
       let filePath = path.resolve(distDir, reqRel);
-      if (!filePath.startsWith(distDir)) {
+      if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) {
         return sendJson(res, 403, { error: "Forbidden" });
       }
       if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {

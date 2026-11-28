@@ -978,10 +978,56 @@ export async function forceCloudPush() {
 
 export function setCloudSyncEnabled(enabled) {
   cloudSyncEnabled = Boolean(enabled);
-  if (!cloudSyncEnabled) {
+  if (cloudSyncEnabled) {
+    skipNextCloudPush = false;
+  } else {
     clearTimeout(cloudSyncTimer);
     cloudSyncStatus.value = "idle";
   }
+}
+
+export function isCloudSyncEnabled() {
+  return cloudSyncEnabled;
+}
+
+export function flushCloudSyncKeepalive() {
+  if (!cloudSyncEnabled) return false;
+  clearTimeout(cloudSyncTimer);
+  const payload = JSON.stringify({ state, baseRev: cloudRev });
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const ok = navigator.sendBeacon("/api/state/beacon", new Blob([payload], { type: "application/json" }));
+      if (ok) return true;
+    }
+  } catch {}
+  if (typeof fetch !== "function") return false;
+  try {
+    fetch("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true
+    }).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearLocalBusinessState() {
+  setCloudSyncEnabled(false);
+  cloudRev = null;
+  skipNextCloudPush = true;
+  const empty = emptyState();
+  Object.keys(state).forEach((key) => {
+    if (!Object.prototype.hasOwnProperty.call(empty, key)) delete state[key];
+  });
+  Object.assign(state, empty);
+  try {
+    globalThis.localStorage?.removeItem(STORAGE_KEY);
+    globalThis.localStorage?.removeItem("算力整合平台-v2.2:new-deal-draft");
+  } catch {}
+  skipNextCloudPush = false;
 }
 
 export function hydrateFromCloud(remoteState, rev = null) {
@@ -1001,17 +1047,15 @@ export function hydrateFromCloud(remoteState, rev = null) {
 }
 
 function persist() {
+  const shouldSkipPush = skipNextCloudPush;
+  skipNextCloudPush = false;
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
     if (state.settings.saveStatus === "failed") state.settings.saveStatus = "saved";
   } catch {
     state.settings.saveStatus = "failed";
   }
-  if (cloudSyncEnabled) {
-    if (skipNextCloudPush) {
-      skipNextCloudPush = false;
-      return;
-    }
+  if (cloudSyncEnabled && !shouldSkipPush) {
     cloudSyncStatus.value = "syncing";
     clearTimeout(cloudSyncTimer);
     cloudSyncTimer = setTimeout(() => { flushCloudSync(); }, 600);
@@ -1053,6 +1097,8 @@ function find(type, id) {
 export function saveAttachment(entityType, entityId, input = {}) {
   const entity = find(entityType, entityId);
   if (!entity) throw new Error("找不到附件关联记录。");
+  const url = String(input.url || "");
+  const contentDataUrl = url ? "" : String(input.contentDataUrl || "");
   const attachment = {
     id: input.id || makeId("attachment"),
     entityType,
@@ -1060,13 +1106,15 @@ export function saveAttachment(entityType, entityId, input = {}) {
     name: String(input.name || "未命名附件").slice(0, 180),
     size: Number(input.size) || 0,
     type: input.type || "application/octet-stream",
-    contentDataUrl: String(input.contentDataUrl || ""),
+    url,
+    uploadId: String(input.uploadId || ""),
+    contentDataUrl,
     uploadedBy: actor(),
     uploadedAt: now(),
     isDemo: entity.isDemo
   };
-  if (attachment.size > MAX_ATTACHMENT_BYTES) throw new Error("演示工作台附件上限为2MB，请压缩文件后重试。");
-  if (!attachment.contentDataUrl.startsWith("data:")) throw new Error("附件内容读取失败，请重新选择文件。");
+  if (attachment.size > MAX_ATTACHMENT_BYTES && !url) throw new Error("演示工作台附件上限为2MB，请压缩文件后重试。");
+  if (!url && !attachment.contentDataUrl.startsWith("data:")) throw new Error("附件内容读取失败，请重新选择文件。");
   state.attachments.unshift(attachment);
   entity.updatedAt = now();
   return attachment;
@@ -2181,14 +2229,17 @@ export function setResourceListingStatus(id, listingStatus) {
   return resource;
 }
 
-export function saveScreenshotEvidence(entityType, entityId, { dataUrl, note = "微信截图留档", fileName = "" } = {}) {
+export function saveScreenshotEvidence(entityType, entityId, { dataUrl, url = "", uploadId = "", size = 0, mimeType = "image/jpeg", note = "微信截图留档", fileName = "" } = {}) {
   const raw = String(dataUrl || "");
-  if (!raw.startsWith("data:image/")) throw new Error("请粘贴或选择有效的图片截图。");
+  const cleanUrl = String(url || "");
+  if (!cleanUrl && !raw.startsWith("data:image/")) throw new Error("请粘贴或选择有效的图片截图。");
   const attachment = saveAttachment(entityType, entityId, {
     name: fileName || `微信截图-${dateToday()}.jpg`,
-    size: raw.length,
-    type: "image/jpeg",
-    contentDataUrl: raw
+    size: cleanUrl ? (Number(size) || 0) : raw.length,
+    type: mimeType || "image/jpeg",
+    url: cleanUrl,
+    uploadId,
+    contentDataUrl: cleanUrl ? "" : raw
   });
   const evidence = addEvidence(entityType, entityId, {
     kind: "截图留档",
@@ -2198,6 +2249,32 @@ export function saveScreenshotEvidence(entityType, entityId, { dataUrl, note = "
   });
   persist();
   return { evidence, attachment };
+}
+
+export async function uploadScreenshotEvidence(entityType, entityId, { dataUrl, note = "微信截图留档", fileName = "", cloudMode = isCloudSyncEnabled() } = {}) {
+  const raw = String(dataUrl || "");
+  if (!raw.startsWith("data:image/")) throw new Error("请粘贴或选择有效的图片截图。");
+  if (cloudMode && typeof fetch === "function") {
+    const res = await fetch("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataUrl: raw, fileName })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || "截图上传服务器失败");
+    }
+    const uploaded = await res.json();
+    return saveScreenshotEvidence(entityType, entityId, {
+      url: uploaded.url,
+      uploadId: uploaded.id,
+      size: uploaded.size,
+      mimeType: uploaded.mimeType,
+      note,
+      fileName: uploaded.fileName || fileName
+    });
+  }
+  return saveScreenshotEvidence(entityType, entityId, { dataUrl: raw, note, fileName });
 }
 
 export function deleteEvidence(evidenceId) {
@@ -2549,10 +2626,13 @@ export function computeLeaseEndDate(startDate, months) {
 export function buildFinancialCsv({ includeDemo = false } = {}) {
   const SETTLED = new Set(["已收付", "已收款", "已付清", "已支付", "已结清"]);
   const esc = (v) => {
-    const s = String(v ?? "");
+    let s = String(v ?? "");
+    if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
     return /[,"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const headers = ["商机名称", "客户", "配对货源", "当前阶段", "状态", "服务费含税(元)", "待收服务费(元)", "同行返佣总额(元)", "待付返佣(元)", "预计税后净收入(元)", "合同到期日", "创建时间"];
+  const headers = ["商机名称", "客户", "配对货源", "当前阶段", "状态", "起租日", "租期(月)", "服务费含税(元)", "服务费税率(%)", "待收服务费(元)", "居间人", "同行返佣总额(元)", "待付返佣(元)", "预计税后净收入(元)", "合同到期日", "创建时间"];
   const rows = [headers.map(esc).join(",")];
   (state.deals || []).filter((d) => includeDemo || !d.isDemo).forEach((d) => {
     const customer = state.demands.find((x) => x.id === d.demandId)?.customerName || "";
@@ -2560,11 +2640,18 @@ export function buildFinancialCsv({ includeDemo = false } = {}) {
       .map((id) => state.resources.find((r) => r.id === id)?.supplierName)
       .filter(Boolean)
       .join(" / ");
+    const leaseStart = d.contract?.leaseStartAt || "";
+    const leaseMonths = d.contract?.leaseMonths || d.contract?.rentMonths || "";
+    const feeTaxRate = d.fee?.taxRate ?? "";
     const feeGross = Number(d.fee?.amount || 0);
     const feeNodes = d.fee?.nodes || [];
     const feeReceivable = feeNodes.length
       ? feeNodes.filter((n) => !SETTLED.has(n.status)).reduce((s, n) => s + (Number(n.amount) || 0), 0)
       : (SETTLED.has(d.fee?.status) ? 0 : feeGross);
+    const intermediaryNames = (d.intermediaryFees || [])
+      .map((e) => state.intermediaries.find((i) => i.id === e.intermediaryId)?.name)
+      .filter(Boolean)
+      .join(" / ");
     const intGross = (d.intermediaryFees || []).reduce((s, e) => s + (Number(e.fee?.amount ?? e.amount) || 0), 0);
     const intPayable = (d.intermediaryFees || []).reduce((s, e) => {
       const nodes = e.nodes || e.fee?.nodes || [];
@@ -2580,7 +2667,8 @@ export function buildFinancialCsv({ includeDemo = false } = {}) {
     const leaseEnd = d.contract?.leaseEndAt || computeLeaseEndDate(d.contract?.leaseStartAt, d.contract?.leaseMonths || d.contract?.rentMonths);
     rows.push([
       d.title, customer, resNames, STAGES[d.stage] || d.stage, d.status || "进行中",
-      feeGross, feeReceivable, intGross, intPayable, net, leaseEnd, String(d.createdAt || "").slice(0, 10)
+      leaseStart, leaseMonths,
+      feeGross, feeTaxRate, feeReceivable, intermediaryNames, intGross, intPayable, net, leaseEnd, String(d.createdAt || "").slice(0, 10)
     ].map(esc).join(","));
   });
   return "\uFEFF" + rows.join("\r\n");
@@ -2620,7 +2708,11 @@ export const platformData = {
   renewResourceValidity,
   setResourceListingStatus,
   saveScreenshotEvidence,
+  uploadScreenshotEvidence,
   deleteEvidence,
+  clearLocalBusinessState,
+  flushCloudSyncKeepalive,
+  isCloudSyncEnabled,
   saveContact,
   deleteContact,
   getAllContacts,

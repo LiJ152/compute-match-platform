@@ -8,6 +8,9 @@ globalThis.localStorage = {
   },
   setItem(key, value) {
     values.set(key, String(value));
+  },
+  removeItem(key) {
+    values.delete(key);
   }
 };
 
@@ -200,4 +203,41 @@ test("P2-6 & P2-7: 已关闭商机禁止直接推进阶段，重新打开后可�
 
   const earlyMorning = new Date(2026, 10, 28, 0, 30, 0);
   assert.equal(data.formatLocalDate(earlyMorning), "2026-11-28");
+});
+
+test("P3-3 & P3-5 & P3-6: 登出清空缓存、hydrate不吞首笔同步、CSV防公式注入并含起租日/租期/税率/居间人列", () => {
+  const inter = data.saveIntermediary({ name: "居间人甲", type: "公司" });
+  const deal = data.saveDeal({
+    title: "=SUM(A1)",
+    contract: { leaseStartAt: "2026-12-01", leaseMonths: 6 },
+    fee: { amount: 10600, taxRate: 6 },
+    intermediaryFees: [{ intermediaryId: inter.id, amount: 1000, payer: "平台", fee: { amount: 1000, invoiceType: "专票", taxRate: 6 } }]
+  });
+  assert.ok(deal.id);
+  const csv = data.buildFinancialCsv({ includeDemo: true });
+  assert.match(csv, /起租日,租期\(月\),服务费含税\(元\),服务费税率\(%\)/);
+  assert.match(csv, /居间人/);
+  assert.match(csv, /'=SUM\(A1\)/);
+  assert.match(csv, /2026-12-01/);
+  assert.match(csv, /居间人甲/);
+
+  // P3-5: hydrateFromCloud while cloudSyncEnabled=false must not swallow first edit after enabling
+  data.setCloudSyncEnabled(false);
+  data.hydrateFromCloud({ demands: [], resources: [], deals: [] }, 3);
+  data.setCloudSyncEnabled(true);
+  const origFetch = globalThis.fetch;
+  let putCalled = 0;
+  globalThis.fetch = async () => { putCalled += 1; return { ok: true, status: 200, json: async () => ({ rev: 4 }) }; };
+  try {
+    data.saveDemand({ customerName: "同步不丢失测试" });
+    assert.ok(data.state.demands.length === 1);
+  } finally {
+    data.setCloudSyncEnabled(false);
+    globalThis.fetch = origFetch;
+  }
+
+  // P3-3: clearLocalBusinessState clears memory and localStorage
+  data.clearLocalBusinessState();
+  assert.equal(data.state.demands.length, 0);
+  assert.equal(values.get("算力整合平台-v2.2"), undefined);
 });

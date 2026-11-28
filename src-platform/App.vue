@@ -1,5 +1,11 @@
 <template>
-  <LoginView v-if="page === 'login'" :cloud-mode="cloudMode" @enter="page = 'dashboard'" @authenticated="onAuthenticated" />
+  <div v-if="authChecking" class="app-shell" style="display:grid;place-items:center;min-height:100vh">
+    <div class="card" style="padding:24px 32px;text-align:center">
+      <b>正在核验登录状态…</b>
+      <p class="small muted" style="margin:6px 0 0">请稍候，正在连接工作台</p>
+    </div>
+  </div>
+  <LoginView v-else-if="page === 'login'" :cloud-mode="cloudMode" @enter="go('dashboard')" @authenticated="onAuthenticated" />
   <div v-else :class="['app-shell', { 'companion-mode': companionMode }]">
     <header class="float-header">
       <div class="float-header-inner">
@@ -86,6 +92,11 @@
       <button class="link-button" type="button" @click="companionMode = false">还原宽屏</button>
     </div>
 
+    <div v-if="cloudMode && cloudSyncStatus === 'error'" class="companion-banner" style="background:var(--red-soft,#fdecec);border-color:var(--red,#d93025);color:var(--red,#b3261e)">
+      <span>云端同步失败：本机修改尚未上传，请检查网络后重试。</span>
+      <button class="btn btn-sm btn-danger" type="button" @click="syncNow">立即重试</button>
+    </div>
+
     <main class="main-shell">
       <component
         :is="currentView"
@@ -131,7 +142,9 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { state, cloudSyncStatus, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, buildFinancialCsv, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
+import { useRoute, useRouter } from 'vue-router'
+import { pageToLocation } from './router.js'
+import { state, cloudSyncStatus, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DemandListView from './views/DemandListView.vue'
@@ -145,9 +158,12 @@ import IntermediaryView from './views/IntermediaryView.vue'
 import RecordDrawer from './components/RecordDrawer.vue'
 import GlobalSettingsModal from './components/GlobalSettingsModal.vue'
 
-const page = ref('dashboard')
+const route = useRoute()
+const router = useRouter()
+const authChecking = ref(true)
+const page = ref(String(route.meta?.page || 'dashboard'))
 const cloudMode = ref(false)
-const selectedId = ref('')
+const selectedId = ref(route.params?.id ? String(route.params.id) : '')
 const search = ref('')
 const showSearch = ref(false)
 const searchInputRef = ref(null)
@@ -162,13 +178,18 @@ const recordAutoParse = ref(false)
 const toast = ref('')
 let toastTimer
 
+watch(() => [route.meta?.page, route.params?.id], ([nextPage, nextId]) => {
+  if (nextPage) page.value = String(nextPage)
+  selectedId.value = nextId ? String(nextId) : ''
+})
+
 const api = {
-  makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote,
-  saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, attachResourceToDeal,
+  makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote,
+  saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal,
   saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence,
   deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus,
-  saveScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch,
-  getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, buildFinancialCsv,
+  saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch,
+  getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, formatLocalDate, buildFinancialCsv,
   calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData
 }
 
@@ -207,12 +228,14 @@ function go(target) {
   search.value = ''
   showNotices.value = false
   showSearch.value = false
+  router.push(pageToLocation(target)).catch(() => {})
 }
 function navigate(target, id = '') {
   page.value = target
   selectedId.value = id
   showNotices.value = false
   showSearch.value = false
+  router.push(pageToLocation(target, id)).catch(() => {})
 }
 async function toggleSearch() {
   showSearch.value = !showSearch.value
@@ -311,13 +334,13 @@ async function loadCloudState(defaultPassword = false) {
     const res = await fetch('/api/state')
     if (res.status === 401) {
       setCloudSyncEnabled(false)
-      page.value = 'login'
+      go('login')
       return
     }
     if (!res.ok) {
       // 服务器读取出错时绝不上传本机数据，避免演示/旧数据覆盖云端真实数据
       notify('读取云端数据失败，未上传本机数据；请检查服务器后重试')
-      page.value = 'dashboard'
+      if (page.value === 'login') go('dashboard')
       return
     }
     const data = await res.json()
@@ -325,12 +348,27 @@ async function loadCloudState(defaultPassword = false) {
       hydrateFromCloud(data.state, data.rev)
       setCloudSyncEnabled(true)
     } else if (data.exists === false) {
-      setCloudSyncEnabled(true)
-      await flushCloudSync()
+      const hasLocalData = Boolean(state.demands.length || state.resources.length || state.deals.length)
+      const hasDemoData = state.demands.some(d => d.isDemo) || state.resources.some(r => r.isDemo) || state.deals.some(d => d.isDemo)
+      let allowPush = true
+      if (hasLocalData) {
+        allowPush = window.confirm(
+          hasDemoData
+            ? '云端暂无数据，检测到本机包含演示/本地数据。是否将当前本机数据首次推送到云端？\n点「取消」将暂不上传（可先在设置中清除演示后再手动同步）。'
+            : '云端暂无数据，是否将当前本机业务数据首次推送到云端？'
+        )
+      }
+      if (allowPush) {
+        setCloudSyncEnabled(true)
+        await flushCloudSync()
+      } else {
+        setCloudSyncEnabled(false)
+        notify('已取消首次推送；可在顶部云端按钮手动同步')
+      }
     } else {
       notify('云端数据格式异常，未上传本机数据')
     }
-    page.value = 'dashboard'
+    if (page.value === 'login') go('dashboard')
     if (defaultPassword) notify('当前正在使用默认密码，建议到「系统设置 → 数据与备份」修改密码')
   } catch {
     notify('读取云端数据失败，未上传本机数据；当前暂用本机缓存')
@@ -348,7 +386,7 @@ async function syncNow() {
 watch(cloudSyncStatus, (status) => {
   if (status === 'authExpired') {
     setCloudSyncEnabled(false)
-    page.value = 'login'
+    go('login')
     notify('登录已过期，请重新登录；本机修改已保留，登录后会自动同步')
   }
   if (status === 'conflict') {
@@ -365,14 +403,27 @@ async function onAuthenticated(info) {
   await loadCloudState(Boolean(info?.defaultPassword))
 }
 async function onLogout() {
-  setCloudSyncEnabled(false)
   try { await fetch('/api/auth/logout', { method: 'POST' }) } catch {}
+  clearLocalBusinessState()
   showGlobalSettings.value = false
-  page.value = 'login'
-  notify('已安全退出登录')
+  go('login')
+  notify('已安全退出登录，本机缓存已清理')
+}
+function onUnloadSync() {
+  flushCloudSyncKeepalive()
+}
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden') flushCloudSyncKeepalive()
+}
+function onPlatformError(event) {
+  if (event?.detail) notify('系统提示：' + event.detail)
 }
 onMounted(async () => {
   window.addEventListener('keydown', keyboard)
+  window.addEventListener('beforeunload', onUnloadSync)
+  window.addEventListener('pagehide', onUnloadSync)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('platform:error', onPlatformError)
   try {
     const res = await fetch('/api/auth/me')
     if (res.ok) {
@@ -380,7 +431,7 @@ onMounted(async () => {
       if (me && typeof me.authenticated === 'boolean') {
         cloudMode.value = true
         if (!me.authenticated) {
-          page.value = 'login'
+          go('login')
         } else {
           await loadCloudState(Boolean(me.defaultPassword))
         }
@@ -388,9 +439,18 @@ onMounted(async () => {
     }
   } catch {
     // 非云端托管环境保持本地模式
+  } finally {
+    authChecking.value = false
   }
 })
-onUnmounted(() => { window.removeEventListener('keydown', keyboard); clearTimeout(toastTimer) })
+onUnmounted(() => {
+  window.removeEventListener('keydown', keyboard)
+  window.removeEventListener('beforeunload', onUnloadSync)
+  window.removeEventListener('pagehide', onUnloadSync)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('platform:error', onPlatformError)
+  clearTimeout(toastTimer)
+})
 </script>
 
 <style scoped>

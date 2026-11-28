@@ -109,3 +109,81 @@ test("价格与交付维度真正参与比对", async () => {
   const late = evaluateMatch(demand, { ...resource, availableFrom: "2026-12-20" });
   assert.equal(late.dimensions.find((d) => d.dimension === "交付").conclusion, "部分符合");
 });
+
+test("P3-7: 静态路径边界校验拒绝越界与兄弟目录前缀", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-p37-"));
+  const distDir = path.join(tmpRoot, "dist-platform");
+  const evilDir = path.join(tmpRoot, "dist-platform-evil");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.mkdirSync(evilDir, { recursive: true });
+  fs.writeFileSync(path.join(evilDir, "secret.txt"), "evil", "utf8");
+  const server = createPlatformServer({ dataDir: path.join(tmpRoot, "data"), distDir, adminUser: "admin", adminPass: "Suanli@2026" });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const rawResp = await new Promise((resolve, reject) => {
+      const req = net.connect(server.address().port, "127.0.0.1", () => {
+        req.write("GET /a%5c..%5c..%5cdist-platform-evil%5csecret.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+      });
+      let raw = "";
+      req.on("data", (c) => { raw += c.toString("utf8"); });
+      req.on("end", () => resolve(raw));
+      req.on("error", reject);
+    });
+    assert.match(rawResp, /403 Forbidden/);
+  } finally { server.close(); }
+});
+
+test("P3-8: /api/uploads 鉴权、MIME 白名单、大小上限、路径穿越防护与仅存元数据URL", async () => {
+  const { server, base } = await boot();
+  try {
+    const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const pngDataUrl = `data:image/png;base64,${pngBase64}`;
+
+    const unauthPost = await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl: pngDataUrl }) });
+    assert.equal(unauthPost.status, 401);
+
+    const { cookie } = await login(base);
+    const badMime = await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ dataUrl: "data:text/html;base64,PGgxPkZha2U8L2gxPg==" }) });
+    assert.equal(badMime.status, 400);
+
+    const oversized = "data:image/png;base64," + Buffer.alloc(5 * 1024 * 1024 + 64, 1).toString("base64");
+    const tooBig = await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ dataUrl: oversized }) });
+    assert.equal(tooBig.status, 413);
+
+    const okRes = await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ dataUrl: pngDataUrl, fileName: "shot.png" }) });
+    assert.equal(okRes.status, 201);
+    const uploaded = await okRes.json();
+    assert.ok(uploaded.url.startsWith("/api/uploads/"));
+
+    const unauthGet = await fetch(`${base}${uploaded.url}`);
+    assert.equal(unauthGet.status, 401);
+
+    const getOk = await fetch(`${base}${uploaded.url}`, { headers: { Cookie: cookie } });
+    assert.equal(getOk.status, 200);
+    const buf = Buffer.from(await getOk.arrayBuffer());
+    assert.deepEqual(buf, Buffer.from(pngBase64, "base64"));
+
+    const traversal = await fetch(`${base}/api/uploads/..%2Fauth.json`, { headers: { Cookie: cookie } });
+    assert.equal(traversal.status, 403);
+
+    const { state, saveDemand, uploadScreenshotEvidence } = await import("../data.js");
+    const demand = saveDemand({ customerName: "附件测试客户", serviceType: "服务器租赁" });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith("/api/uploads")) {
+        return origFetch(`${base}${url}`, { ...init, headers: { ...(init?.headers || {}), Cookie: cookie } });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      const { attachment } = await uploadScreenshotEvidence("demand", demand.id, { dataUrl: pngDataUrl, note: "云端截图", cloudMode: true });
+      assert.equal(attachment.url, uploaded.url.replace(uploaded.id, attachment.uploadId));
+      assert.equal(attachment.contentDataUrl, "");
+      const persisted = globalThis.localStorage.getItem("算力整合平台-v2.2") || "";
+      assert.ok(!persisted.includes(pngBase64));
+      assert.ok(state.attachments.some((a) => a.id === attachment.id && a.url.startsWith("/api/uploads/")));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  } finally { server.close(); }
+});

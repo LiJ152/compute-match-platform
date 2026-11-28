@@ -21,8 +21,8 @@
     <div v-if="items.length" class="shot-grid">
       <article v-for="item in items" :key="item.evidence.id" class="shot-card">
         <img
-          v-if="item.attachment?.contentDataUrl"
-          :src="item.attachment.contentDataUrl"
+          v-if="item.src"
+          :src="item.src"
           :alt="item.evidence.note || '截图留档'"
           class="shot-thumb"
           @click="previewItem = item"
@@ -42,7 +42,7 @@
           <b>{{ previewItem.evidence.note || '截图留档' }}</b>
           <button class="link-button" type="button" @click="previewItem = null">关闭</button>
         </div>
-        <img :src="previewItem.attachment?.contentDataUrl" class="shot-full" alt="截图预览" />
+        <img :src="previewItem.src" class="shot-full" alt="截图预览" />
       </section>
     </div>
   </div>
@@ -65,11 +65,12 @@ const previewItem = ref(null)
 const items = computed(() => {
   return (props.state.evidence || [])
     .filter(e => e.entityType === props.entityType && e.entityId === props.entityId && (e.fileIds || []).length)
-    .map(e => ({
-      evidence: e,
-      attachment: props.state.attachments.find(a => a.id === e.fileIds[0]) || null
-    }))
-    .filter(x => x.attachment?.contentDataUrl?.startsWith('data:image/'))
+    .map(e => {
+      const attachment = props.state.attachments.find(a => a.id === e.fileIds[0]) || null
+      const src = attachment?.url || (attachment?.contentDataUrl?.startsWith('data:image/') ? attachment.contentDataUrl : '')
+      return { evidence: e, attachment, src }
+    })
+    .filter(x => Boolean(x.src))
 })
 
 function compressImageFile(file) {
@@ -103,7 +104,8 @@ async function handleImageFile(file) {
   if (!file || !file.type.startsWith('image/')) return
   try {
     const dataUrl = await compressImageFile(file)
-    props.api.saveScreenshotEvidence(props.entityType, props.entityId, {
+    const saver = props.api.uploadScreenshotEvidence || props.api.saveScreenshotEvidence
+    await saver(props.entityType, props.entityId, {
       dataUrl,
       note: noteInput.value.trim() || '微信截图留档',
       fileName: file.name || ''
