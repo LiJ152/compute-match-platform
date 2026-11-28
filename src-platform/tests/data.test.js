@@ -140,3 +140,51 @@ test("resetDemo 只清演示保留真实；reseedDemoState 完整重建演示种
   assert.equal(data.state.demands.length, 1);
   assert.equal(values.get("cuohe-test-v1"), oldValueBeforeReset);
 });
+
+test("P1-1: saveDeal recomputes profit when contract, fee, or intermediaryFees change while keeping taxConfigSnapshot", () => {
+  const deal = data.saveDeal({
+    title: "利润重算测试单",
+    contract: { unitPrice: 100000, quantity: 1, rentMonths: 1 },
+    fee: { amount: 10600, taxRate: 6, priceMode: "含税" },
+    intermediaryFees: []
+  });
+  const initialNet = deal.profit.netIncome;
+  assert.ok(initialNet > 0);
+  const snapshotBefore = JSON.stringify(deal.taxConfigSnapshot);
+
+  const updated = data.saveDeal({
+    id: deal.id,
+    fee: { amount: 21200, taxRate: 6, priceMode: "含税" }
+  });
+  assert.ok(updated.profit.netIncome > initialNet);
+  assert.equal(JSON.stringify(updated.taxConfigSnapshot), snapshotBefore);
+});
+
+test("P1-2: saveFee, saveIntermediaryFee, saveQuote reject negative amounts and out-of-range tax rates without silent 0", () => {
+  const deal = data.saveDeal({ title: "校验测试单", fee: { amount: 10600, taxRate: 6 } });
+  const feeEmptyRate = data.saveFee(deal.id, { amount: 10600, taxRate: "" });
+  assert.equal(feeEmptyRate.taxRate, 6);
+
+  assert.throws(() => data.saveFee(deal.id, { amount: -5, taxRate: 6 }), /负数/);
+  assert.throws(() => data.saveFee(deal.id, { amount: 1000, taxRate: -5 }), /0 至 100/);
+  assert.throws(() => data.saveFee(deal.id, { amount: 1000, taxRate: 101 }), /0 至 100/);
+  assert.throws(() => data.saveIntermediaryFee(deal.id, { amount: "" }), /有效的中介费金额/);
+  assert.throws(() => data.saveIntermediaryFee(deal.id, { amount: -10 }), /负数/);
+  assert.throws(() => data.saveQuote(deal.id, "upstream", { amount: 1000, taxRate: 101 }), /0 至 100/);
+});
+
+test("P1-3: deriveContractQuantity derives machine count, card ratio, or manual override", () => {
+  assert.equal(data.deriveContractQuantity({ machineCount: 4 }), 4);
+  assert.equal(data.deriveContractQuantity({ cardCount: 16, cardsPerMachine: 8 }), 2);
+  assert.equal(data.deriveContractQuantity({ machineCount: 4 }, 6), 6);
+  assert.equal(data.deriveContractQuantity({}), 1);
+});
+
+test("P1-4: computeLeaseEndDate clamps month-end dates without overflowing", () => {
+  assert.equal(data.computeLeaseEndDate("2026-01-31", 1), "2026-02-28");
+  assert.equal(data.computeLeaseEndDate("2028-01-31", 1), "2028-02-29");
+  assert.equal(data.computeLeaseEndDate("2026-03-31", 1), "2026-04-30");
+  assert.equal(data.computeLeaseEndDate("2026-05-31", 1), "2026-06-30");
+  assert.equal(data.computeLeaseEndDate("2026-01-31", 2), "2026-03-31");
+  assert.equal(data.computeLeaseEndDate("2026-01-31", 3), "2026-04-30");
+});

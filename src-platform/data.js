@@ -1322,6 +1322,40 @@ export function saveResource(input = {}) {
   return update(list, entity);
 }
 
+function parseOptionalRate(value, label = "税率") {
+  if (value === undefined || value === null || value === "") return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+    throw new Error(`${label}须在 0 至 100 之间。`);
+  }
+  return parsed;
+}
+
+function parseOptionalAmount(value, label = "金额", { required = false } = {}) {
+  if (value === undefined || value === null || value === "") {
+    if (required) throw new Error(`请填写有效的${label}。`);
+    return null;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`${label}不能为负数或非法数值。`);
+  }
+  return parsed;
+}
+
+export function deriveContractQuantity(demand, manualQuantity) {
+  if (manualQuantity !== undefined && manualQuantity !== null && manualQuantity !== "") {
+    const parsed = Number(manualQuantity);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  if (Number(demand?.machineCount) > 0) return Number(demand.machineCount);
+  if (Number(demand?.cardCount) > 0 && Number(demand?.cardsPerMachine) > 0) {
+    return Math.ceil(Number(demand.cardCount) / Number(demand.cardsPerMachine));
+  }
+  if (Number(demand?.cardCount) > 0) return Number(demand.cardCount);
+  return 1;
+}
+
 function dealProfit(deal, config = deal.taxConfigSnapshot || state.taxConfig) {
   return calculateProfit({
     serviceFee: deal.fee || {},
@@ -1347,9 +1381,15 @@ export function saveDeal(input = {}) {
   entity.fee = { ...(old?.fee || {}), ...(input.fee || {}) };
   entity.logs = clone(old?.logs || []);
   entity.taxConfigSnapshot = input.taxConfigSnapshot || old?.taxConfigSnapshot || clone(state.taxConfig);
+  const shouldComputeProfit = Object.keys(entity.fee).length > 0
+    || entity.intermediaryFees.length > 0
+    || Object.keys(entity.contract).length > 0
+    || Boolean(old?.profit);
+  if (shouldComputeProfit) {
+    entity.profit = dealProfit(entity, entity.taxConfigSnapshot);
+  }
   changes("deal", entity, old, input);
   update(list, entity);
-  if (!old && Object.keys(entity.fee).length) entity.profit = dealProfit(entity);
   return entity;
 }
 
@@ -1440,6 +1480,8 @@ export function saveQuote(dealId, side, input = {}) {
   if (side !== "upstream" && side !== "customer") throw new Error("报价方向只能为 upstream 或 customer。");
   const deal = state.deals.find((item) => item.id === dealId);
   if (!deal) throw new Error("找不到报价对应的撮合单。");
+  const validatedAmount = input.amount !== undefined ? parseOptionalAmount(input.amount, "报价金额") : undefined;
+  const validatedTaxRate = parseOptionalRate(input.taxRate, "报价税率");
   if (!Array.isArray(deal.quotes)) deal.quotes = [];
   const previous = deal.quotes.filter((item) => item.side === side);
   const version = previous.reduce((max, item) => Math.max(max, Number(item.version) || 0), 0) + 1;
@@ -1449,9 +1491,11 @@ export function saveQuote(dealId, side, input = {}) {
       item.supersededAt = now();
     }
   });
-  const rate = input.taxRate ?? defaultQuoteRate(deal);
+  const rate = validatedTaxRate ?? defaultQuoteRate(deal);
   const quote = {
-    ...input, id: input.id || makeId("quote"), side, version,
+    ...input,
+    ...(validatedAmount !== undefined ? { amount: validatedAmount } : {}),
+    id: input.id || makeId("quote"), side, version,
     priceMode: input.priceMode || "含税", taxRate: rate, taxRateSnapshot: input.taxRateSnapshot ?? rate,
     taxConfirmationSnapshot: input.taxConfirmationSnapshot || state.taxConfig.confirmationStatus,
     invoiceType: input.invoiceType || "待补", createdAt: now(), createdBy: actor(),
@@ -1470,9 +1514,13 @@ export function saveFee(dealId, input = {}) {
   const deal = state.deals.find((item) => item.id === dealId);
   if (!deal) throw new Error("找不到服务费对应的撮合单。");
   const old = deal.fee || {};
-  const rate = input.taxRate ?? old.taxRate ?? state.taxConfig.defaults.brokerage;
+  const validatedAmount = input.amount !== undefined ? parseOptionalAmount(input.amount, "服务费金额") : old.amount;
+  const validatedTaxRate = parseOptionalRate(input.taxRate, "服务费税率");
+  const rate = validatedTaxRate ?? old.taxRate ?? state.taxConfig.defaults.brokerage;
   deal.fee = {
-    ...old, ...input, id: input.id || old.id || makeId("fee"),
+    ...old, ...input,
+    amount: validatedAmount,
+    id: input.id || old.id || makeId("fee"),
     status: input.status || old.status || "未约定",
     taxRate: rate, taxRateSnapshot: input.taxRateSnapshot ?? old.taxRateSnapshot ?? rate,
     taxConfirmationSnapshot: input.taxConfirmationSnapshot || old.taxConfirmationSnapshot || state.taxConfig.confirmationStatus,
@@ -1491,13 +1539,17 @@ export function saveIntermediaryFee(dealId, input = {}) {
   if (!deal) throw new Error("找不到中介费用对应的撮合单。");
   if (!Array.isArray(deal.intermediaryFees)) deal.intermediaryFees = [];
   const fee = input.fee || {};
+  const hasCents = fee.amountCents !== undefined || input.amountCents !== undefined;
+  const rawAmount = fee.amount ?? input.amount;
+  const validatedAmount = hasCents ? rawAmount : parseOptionalAmount(rawAmount, "中介费金额", { required: true });
   const intermediary = state.intermediaries.find((item) => item.id === (input.intermediaryId || fee.intermediaryId));
   const intermediaryRate = intermediary?.defaultTaxRate
     ?? (intermediary?.type === "公司" ? state.taxConfig.defaults.companyIntermediary : null);
-  const rate = fee.taxRate ?? input.taxRate ?? intermediaryRate;
+  const validatedTaxRate = parseOptionalRate(fee.taxRate ?? input.taxRate, "中介税率");
+  const rate = validatedTaxRate ?? intermediaryRate;
   const taxBearer = fee.taxBearer ?? input.taxBearer ?? "中介";
-  const pointRate = fee.pointRate
-    ?? input.pointRate
+  const validatedPointRate = parseOptionalRate(fee.pointRate ?? input.pointRate, "中介税点");
+  const pointRate = validatedPointRate
     ?? (intermediary?.type === "个人" && fee.invoiceType === "无票" && taxBearer === "平台"
       ? state.taxConfig.defaults.individualWithInvoiceMax
       : 0);
@@ -1505,7 +1557,7 @@ export function saveIntermediaryFee(dealId, input = {}) {
     id: input.id || makeId("intermediary-fee"), ...input,
     fee: {
       ...fee,
-      amount: fee.amount ?? input.amount ?? null,
+      amount: validatedAmount ?? null,
       amountCents: fee.amountCents ?? input.amountCents,
       method: fee.method ?? input.method ?? "固定",
       priceMode: fee.priceMode ?? input.priceMode ?? "含税",
@@ -2363,10 +2415,25 @@ export function saveDealPoc(dealId, poc = {}) {
 
 export function computeLeaseEndDate(startDate, months) {
   if (!startDate || !(Number(months) > 0)) return "";
-  const d = new Date(startDate + "T00:00:00Z");
-  if (Number.isNaN(d.getTime())) return "";
-  d.setUTCMonth(d.getUTCMonth() + Math.round(Number(months)));
-  return d.toISOString().slice(0, 10);
+  const match = String(startDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  let year, month, day;
+  if (match) {
+    year = Number(match[1]);
+    month = Number(match[2]) - 1;
+    day = Number(match[3]);
+  } else {
+    const d = new Date(startDate + "T00:00:00Z");
+    if (Number.isNaN(d.getTime())) return "";
+    year = d.getUTCFullYear();
+    month = d.getUTCMonth();
+    day = d.getUTCDate();
+  }
+  const totalMonths = year * 12 + month + Math.round(Number(months));
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const maxDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, maxDay);
+  return `${String(targetYear).padStart(4, "0")}-${String(targetMonth + 1).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
 }
 
 export function buildFinancialCsv({ includeDemo = false } = {}) {
@@ -2449,6 +2516,7 @@ export const platformData = {
   getRecentQuotesForCustomer,
   saveDealPoc,
   computeLeaseEndDate,
+  deriveContractQuantity,
   buildFinancialCsv,
   calculateProfit,
   changeTaxConfig,

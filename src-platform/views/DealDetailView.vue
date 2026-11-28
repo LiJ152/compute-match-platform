@@ -399,8 +399,17 @@ function addQuote(side) {
   if (!(Number(form.amount) > 0)) return emit('notify', '请先填写有效报价金额')
   try {
     const quote = { ...form, amount: Number(form.amount), isDemo: deal.value.isDemo }
-    if (canSeeNet.value) quote.taxRate = Number(form.taxRate)
-    else delete quote.taxRate
+    if (canSeeNet.value) {
+      if (form.taxRate === '' || form.taxRate == null) {
+        delete quote.taxRate
+      } else {
+        const rate = Number(form.taxRate)
+        if (!Number.isFinite(rate) || rate < 0 || rate > 100) return emit('notify', '报价税率须在 0 至 100 之间')
+        quote.taxRate = rate
+      }
+    } else {
+      delete quote.taxRate
+    }
     props.api.saveQuote(deal.value.id, side, quote)
     form.changeReason = ''
     emit('notify', '报价新版本已保存，历史版本已保留')
@@ -425,9 +434,24 @@ function addFeeNode() {
 }
 function saveFee() {
   try {
-    const fee = { ...feeForm, amount: feeForm.amount === '' ? null : Number(feeForm.amount), nodes: JSON.parse(JSON.stringify(feeForm.nodes)) }
-    if (canSeeNet.value) fee.taxRate = Number(feeForm.taxRate)
-    else delete fee.taxRate
+    let amount = null
+    if (feeForm.amount !== '' && feeForm.amount != null) {
+      const parsedAmount = Number(feeForm.amount)
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0) return emit('notify', '服务费金额不能为负数或非法数值')
+      amount = parsedAmount
+    }
+    const fee = { ...feeForm, amount, nodes: JSON.parse(JSON.stringify(feeForm.nodes)) }
+    if (canSeeNet.value) {
+      if (feeForm.taxRate === '' || feeForm.taxRate == null) {
+        delete fee.taxRate
+      } else {
+        const rate = Number(feeForm.taxRate)
+        if (!Number.isFinite(rate) || rate < 0 || rate > 100) return emit('notify', '服务费税率须在 0 至 100 之间')
+        fee.taxRate = rate
+      }
+    } else {
+      delete fee.taxRate
+    }
     props.api.saveFee(deal.value.id, fee)
     emit('notify', '服务费与结算节点已保存')
   } catch (error) { emit('notify', error.message) }
@@ -440,13 +464,15 @@ function updateIntermediaryStatus(entry, status) {
 }
 function addIntermediaryFee() {
   if (!intermediaryForm.intermediaryId) return emit('notify', '请选择中介档案')
-  if (!(Number(intermediaryForm.amount) >= 0)) return emit('notify', '请填写中介费用金额')
+  if (intermediaryForm.amount === '' || intermediaryForm.amount == null) return emit('notify', '请填写中介费用金额')
+  const amount = Number(intermediaryForm.amount)
+  if (!Number.isFinite(amount) || amount < 0) return emit('notify', '中介费用金额不能为负数或非法数值')
   try {
     props.api.saveIntermediaryFee(deal.value.id, {
       intermediaryId: intermediaryForm.intermediaryId,
       role: '渠道',
       payer: intermediaryForm.payer,
-      fee: { amount: Number(intermediaryForm.amount), method: intermediaryForm.method, invoiceType: intermediaryForm.invoiceType, taxBearer: intermediaryForm.taxBearer, unit: intermediaryForm.unit, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined },
+      fee: { amount, method: intermediaryForm.method, invoiceType: intermediaryForm.invoiceType, taxBearer: intermediaryForm.taxBearer, unit: intermediaryForm.unit, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined },
       isDemo: deal.value.isDemo
     })
     intermediaryForm.amount = ''

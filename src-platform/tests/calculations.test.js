@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateProfit, DEFAULT_TAX_CONFIG, getRateBps } from "../calculations.js";
+import { calculateProfit, decimalToScaledInteger, DEFAULT_TAX_CONFIG, getRateBps } from "../calculations.js";
 
 test("rate inputs are percentage numbers: 1 means 1%, never 100%", () => {
   assert.equal(getRateBps(1), 100);
@@ -97,4 +97,38 @@ test("does not mutate the example tax parameters when calculating historical rec
   assert.equal(result.netIncomeCents, 992_800);
   assert.equal(DEFAULT_TAX_CONFIG.incomeTaxRate, 25);
   assert.equal(DEFAULT_TAX_CONFIG.confirmationStatus, "待财务确认");
+});
+
+test("P1-5: decimalToScaledInteger parses leading dot, commas, scientific notation, and throws on invalid input", () => {
+  assert.equal(decimalToScaledInteger(".5", 2), 50);
+  assert.equal(decimalToScaledInteger("1,000", 2), 100_000);
+  assert.equal(decimalToScaledInteger("1.5e2", 2), 15_000);
+  assert.equal(decimalToScaledInteger("1e-7", 2), 0);
+  assert.equal(decimalToScaledInteger("1e-7", 7), 1);
+  assert.throws(() => decimalToScaledInteger("abc", 2), RangeError);
+  assert.throws(() => decimalToScaledInteger("", 2), RangeError);
+});
+
+test("P1-6: resolveAmount treats proportion method value directly as percentage (5 = 5%, 0.5 = 0.5%)", () => {
+  const fivePercent = calculateProfit({
+    serviceFee: { method: "比例", base: 100000, value: 5, taxRate: 6 },
+    taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 0, incomeTaxRate: 0, stampRate: 0 }
+  });
+  assert.equal(fivePercent.serviceFeeGrossCents, 500_000);
+
+  const halfPercent = calculateProfit({
+    serviceFee: { method: "比例", base: 100000, value: 0.5, taxRate: 6 },
+    taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 0, incomeTaxRate: 0, stampRate: 0 }
+  });
+  assert.equal(halfPercent.serviceFeeGrossCents, 50_000);
+});
+
+test("P1-7: calculateProfit supports fractional rentMonths without BigInt RangeError", () => {
+  const res = calculateProfit({
+    serviceFee: { amount: 10600, taxRate: 6 },
+    rentMonths: 1.5,
+    taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 0, incomeTaxRate: 0, stampRate: 0 }
+  });
+  assert.equal(res.netIncomeCents, 1_000_000);
+  assert.equal(res.monthlyNetIncomeAmount, Number((res.netIncomeAmount / 1.5).toFixed(2)));
 });

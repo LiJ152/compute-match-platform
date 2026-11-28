@@ -18,36 +18,57 @@ export const DEFAULT_TAX_CONFIG = Object.freeze({
 
 const RATE_SCALE = 10_000n;
 
-function decimalToScaledInteger(value, scaleDigits) {
+export function decimalToScaledInteger(value, scaleDigits) {
   if (typeof value === "bigint") return Number(value);
-  if (typeof value !== "number" && typeof value !== "string") return 0;
+  if (typeof value !== "number" && typeof value !== "string") {
+    throw new TypeError("数值类型无效。");
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new RangeError("数值不能为 NaN 或 Infinity。");
+  }
 
-  const source = String(value).trim();
-  const match = source.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
-  if (!match) return 0;
+  let source = String(value).trim().replace(/,/g, "");
+  if (!source) throw new RangeError("数值不能为空。");
+
+  if (/[eE]/.test(source)) {
+    const num = Number(source);
+    if (!Number.isFinite(num)) throw new RangeError("非法科学计数法数值：" + source);
+    source = num.toFixed(Math.min(20, scaleDigits + 8));
+  }
+
+  const match = source.match(/^([+-]?)(\d*)(?:\.(\d*))?$/);
+  if (!match || (!match[2] && !match[3])) {
+    throw new RangeError("非法数值：" + source);
+  }
 
   const sign = match[1] === "-" ? -1 : 1;
-  const whole = BigInt(match[2]);
+  const whole = BigInt(match[2] || "0");
   const fraction = (match[3] || "").padEnd(scaleDigits + 1, "0");
   const kept = fraction.slice(0, scaleDigits) || "0";
   const nextDigit = Number(fraction[scaleDigits] || "0");
   const scale = 10n ** BigInt(scaleDigits);
   let result = whole * scale + BigInt(kept);
   if (nextDigit >= 5) result += 1n;
-  return Number(result) * sign;
+  return result === 0n ? 0 : Number(result) * sign;
 }
 
 function amountToCents(amount, amountCents) {
   if (Number.isSafeInteger(amountCents)) return amountCents;
-  return decimalToScaledInteger(amount ?? 0, 2);
+  if (amount === undefined || amount === null || amount === "") return 0;
+  return decimalToScaledInteger(amount, 2);
 }
 
 function rateToBasisPoints(rate) {
-  const value = Number(rate);
-  if (!Number.isFinite(value) || value < 0) return 0;
+  if (rate === undefined || rate === null || rate === "") return 0;
+  const cleaned = typeof rate === "string" ? rate.trim().replace(/,/g, "") : rate;
+  if (cleaned === "") return 0;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError("税率/比例不能为负数或非法数值。");
+  }
   // 口径约定：税率/税点入参统一为百分数数值（6=6%、1=1%、0.5=0.5%）。
   // 禁止「>1 当百分数、≤1 乘 100」的启发式——它会把 1% 误判为 100%。
-  return decimalToScaledInteger(value, 2);
+  return decimalToScaledInteger(cleaned, 2);
 }
 
 function roundDivide(numerator, denominator) {
@@ -91,9 +112,8 @@ function resolveAmount(price) {
 
   const baseCents = amountToCents(price.base, price.baseCents);
   if (price.method === "比例" || price.method === "比例计费" || price.method === "阶梯") {
-    const proportion = Number(price.value) || 0;
-    const rate = proportion > 1 ? proportion / 100 : proportion;
-    return Number(roundDivide(BigInt(baseCents) * BigInt(rateToBasisPoints(rate)), RATE_SCALE));
+    const proportion = price.value === undefined || price.value === null || price.value === "" ? 0 : price.value;
+    return Number(roundDivide(BigInt(baseCents) * BigInt(rateToBasisPoints(proportion)), RATE_SCALE));
   }
 
   return amountForPrice({ ...price, amount: price.value ?? 0 });
@@ -204,7 +224,11 @@ export function calculateProfit(input = {}) {
   const netIncomeCents = grossProfitCents - incomeTaxCents;
   const serviceFeeDenominator = serviceFeeGrossCents === 0 ? null : serviceFeeGrossCents;
   const netMargin = serviceFeeDenominator === null ? null : netIncomeCents / serviceFeeDenominator;
-  const months = Math.max(1, Number(input.rentMonths ?? input.contract?.rentMonths ?? 1) || 1);
+  const rawMonths = input.rentMonths ?? input.contract?.rentMonths ?? 1;
+  const parsedMonths = Number(rawMonths);
+  const months = Number.isFinite(parsedMonths) && parsedMonths > 0 ? parsedMonths : 1;
+  const monthsScaled = BigInt(Math.max(1, decimalToScaledInteger(months, 2)));
+  const monthlyNetIncomeCents = Number(roundDivide(BigInt(netIncomeCents) * 100n, monthsScaled));
 
   return {
     contractGrossCents: contractGross(input),
@@ -222,7 +246,7 @@ export function calculateProfit(input = {}) {
     netIncomeCents,
     netMargin,
     netMarginPercent: netMargin === null ? null : netMargin * 100,
-    monthlyNetIncomeCents: Number(roundDivide(BigInt(netIncomeCents), BigInt(months))),
+    monthlyNetIncomeCents,
     intermediaryResults,
     contractGrossAmount: money(contractGross(input)),
     serviceFeeGrossAmount: money(serviceFeeGrossCents),
@@ -239,7 +263,7 @@ export function calculateProfit(input = {}) {
     netIncomeAmount: money(netIncomeCents),
     netIncome: money(netIncomeCents),
     netProfitMargin: netMargin,
-    monthlyNetIncomeAmount: money(Number(roundDivide(BigInt(netIncomeCents), BigInt(months))))
+    monthlyNetIncomeAmount: money(monthlyNetIncomeCents)
   };
 }
 

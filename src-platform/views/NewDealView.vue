@@ -52,6 +52,7 @@
               <label class="field span-2">撮合单标题<input v-model="draft.title" class="input" placeholder="例如：某客户 · H200 整机租赁" /></label>
               <label class="field">需求方<input :value="selectedDemand?.customerName || '请先选择需求'" class="input" disabled /></label>
               <label class="field">资源规模<input v-model="draft.scale" class="input" placeholder="2 台 × 36 个月" /></label>
+              <label class="field">合同数量（台/份）<input v-model="draft.quantity" class="input" type="number" min="1" step="1" placeholder="按需求自动折算" /></label>
               <label class="field">当前阶段<select v-model.number="draft.stage" class="select"><option v-for="(stage,index) in stages" :key="stage" :value="index">{{ stage }}</option></select></label>
               <label class="field">负责人<input v-model="draft.owner" class="input" placeholder="当前商务负责人" /></label>
               <label class="field">下一步期限<input v-model="draft.nextStepDue" class="input" type="date" /></label>
@@ -160,7 +161,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { FEE_UNITS } from '../data.js'
+import { deriveContractQuantity, FEE_UNITS } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
 function modelText(item){const brand=item?.customerBrand==='其他'?(item?.customerBrandCustom||''):(item?.customerBrand||item?.machineBrand||item?.brand||'');const spec=item?.modelText||(item?.model==='其他'?(item?.customModel||'其他型号'):item?.model);return [brand,spec].filter(Boolean).join(' ')||item?.serviceType||'规格待补'}
@@ -179,7 +180,7 @@ const demandTaxRate = computed(() => {
 })
 const draft = reactive({
   dealId: '', followUpSaved: false, upstreamSavedSignature: '', customerSavedSignature: '',
-  demandId: '', candidateResourceIds: [], title: '', scale: '', owner: '当前用户', stage: 0, nextStep: '', nextStepDue: '',
+  demandId: '', candidateResourceIds: [], title: '', scale: '', quantity: '', owner: '当前用户', stage: 0, nextStep: '', nextStepDue: '',
   customerEntity: '', supplierEntity: '', skipIntermediaries: false,
   upstream: { amount: '', unit: '', priceMode: '含税', taxRate: 13, invoiceType: '待补', validUntil: '', sourceType: '人工确认', changeReason: '' },
   customer: { amount: '', unit: '', priceMode: '含税', taxRate: 13, invoiceType: '待补', validUntil: '', sourceType: '人工确认', changeReason: '' },
@@ -193,18 +194,23 @@ const missing = computed(() => [
   ['需求', Boolean(draft.demandId)], ['标题', Boolean(draft.title.trim())], ['资源规模', Boolean(draft.scale.trim())],
   ['下一步期限', Boolean(draft.nextStepDue)], ['下一步行动', Boolean(draft.nextStep.trim())]
 ].filter(item => !item[1]).map(item => item[0]))
-const profit = computed(() => props.api.calculateProfit({
-  serviceFee: { ...draft.fee, amount: Number(draft.fee.amount) || 0, taxRate: Number(draft.fee.taxRate) },
-  intermediaries: draft.skipIntermediaries ? [] : draft.intermediaryFees.map(entry => ({
-    payer: entry.payer,
-    taxBearer: entry.taxBearer,
-    invoiceType: entry.invoiceType,
-    pointRate: Number(entry.pointRate) || 0,
-    fee: { amount: Number(entry.amount) || 0, method: entry.method, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined, invoiceType: entry.invoiceType, taxBearer: entry.taxBearer }
-  })),
-  taxConfig: props.state.taxConfig,
-  contract: { unitPrice: Number(draft.customer.amount) || 0, quantity: 1, rentMonths: selectedDemand.value?.rentMonths || 1 }
-}))
+const resolvedQuantity = computed(() => deriveContractQuantity(selectedDemand.value, draft.quantity))
+const profit = computed(() => {
+  const rawFeeTaxRate = draft.fee.taxRate === '' || draft.fee.taxRate == null ? props.state.taxConfig.defaults.brokerage : Number(draft.fee.taxRate)
+  const feeTaxRate = Number.isFinite(rawFeeTaxRate) && rawFeeTaxRate >= 0 ? rawFeeTaxRate : props.state.taxConfig.defaults.brokerage
+  return props.api.calculateProfit({
+    serviceFee: { ...draft.fee, amount: Math.max(0, Number(draft.fee.amount) || 0), taxRate: feeTaxRate },
+    intermediaries: draft.skipIntermediaries ? [] : draft.intermediaryFees.map(entry => ({
+      payer: entry.payer,
+      taxBearer: entry.taxBearer,
+      invoiceType: entry.invoiceType,
+      pointRate: Math.max(0, Number(entry.pointRate) || 0),
+      fee: { amount: Math.max(0, Number(entry.amount) || 0), method: entry.method, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined, invoiceType: entry.invoiceType, taxBearer: entry.taxBearer }
+    })),
+    taxConfig: props.state.taxConfig,
+    contract: { unitPrice: Math.max(0, Number(draft.customer.amount) || 0), quantity: resolvedQuantity.value, rentMonths: selectedDemand.value?.rentMonths || 1 }
+  })
+})
 const feeRatio = computed(() => Number(draft.fee.amount) ? draft.intermediaryFees.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) / Number(draft.fee.amount) : 0)
 const checklist = computed(() => [
   { label: '选择需求', ok: Boolean(draft.demandId) },
@@ -218,6 +224,7 @@ watch(selectedDemand, item => {
   if (!item) return
   if (!draft.title) draft.title = item.customerName + ' · ' + modelText(item)
   if (!draft.scale) draft.scale = [item.machineCount ? item.machineCount + ' 台' : '', item.rentMonths ? item.rentMonths + ' 个月' : ''].filter(Boolean).join(' × ')
+  if (!draft.quantity) draft.quantity = deriveContractQuantity(item)
   draft.upstream.taxRate = demandTaxRate.value
   draft.customer.taxRate = demandTaxRate.value
 })
@@ -237,13 +244,23 @@ function addIntermediary() {
   draft.intermediaryFees.push({ key: props.api.makeId('row'), intermediaryId: '', role: '渠道', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', pointRate: 3, reportAt: new Date().toISOString().slice(0,10), protectionDays: 30 })
 }
 function saveQuoteIfPresent(dealId, side, form) {
-  if (!(Number(form.amount) > 0)) return
-  const signature = JSON.stringify({ amount: Number(form.amount), unit: form.unit, priceMode: form.priceMode, invoiceType: form.invoiceType, validUntil: form.validUntil, changeReason: form.changeReason })
+  if (form.amount === '' || form.amount == null) return
+  const parsedAmount = Number(form.amount)
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    if (parsedAmount < 0) throw new Error('报价金额不能为负数。')
+    return
+  }
+  const signature = JSON.stringify({ amount: parsedAmount, unit: form.unit, priceMode: form.priceMode, invoiceType: form.invoiceType, validUntil: form.validUntil, changeReason: form.changeReason })
   const signatureKey = side === 'upstream' ? 'upstreamSavedSignature' : 'customerSavedSignature'
   if (draft[signatureKey] === signature) return
-  const quote = { ...form, amount: Number(form.amount), validUntil: form.validUntil || '', isDemo: Boolean(selectedDemand.value?.isDemo) }
-  if (props.state.role !== 'boss') delete quote.taxRate
-  else quote.taxRate = Number(form.taxRate)
+  const quote = { ...form, amount: parsedAmount, validUntil: form.validUntil || '', isDemo: Boolean(selectedDemand.value?.isDemo) }
+  if (props.state.role !== 'boss' || form.taxRate === '' || form.taxRate == null) {
+    delete quote.taxRate
+  } else {
+    const rate = Number(form.taxRate)
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new Error('报价税率须在 0 至 100 之间。')
+    quote.taxRate = rate
+  }
   props.api.saveQuote(dealId, side, quote)
   draft[signatureKey] = signature
 }
@@ -254,6 +271,26 @@ function save(goToDetail) {
     return
   }
   try {
+    if (draft.fee.amount !== '' && draft.fee.amount != null) {
+      const feeAmount = Number(draft.fee.amount)
+      if (!Number.isFinite(feeAmount) || feeAmount < 0) throw new Error('服务费金额不能为负数或非法数值。')
+    }
+    if (props.state.role === 'boss' && draft.fee.taxRate !== '' && draft.fee.taxRate != null) {
+      const feeRate = Number(draft.fee.taxRate)
+      if (!Number.isFinite(feeRate) || feeRate < 0 || feeRate > 100) throw new Error('服务费税率须在 0 至 100 之间。')
+    }
+    if (!draft.skipIntermediaries) {
+      for (const entry of draft.intermediaryFees) {
+        if (!entry.intermediaryId) throw new Error('请为每条中介费用选择档案，或勾选本单暂不登记中介。')
+        if (entry.amount === '' || entry.amount == null) throw new Error('请为每条中介费用填写金额。')
+        const intAmount = Number(entry.amount)
+        if (!Number.isFinite(intAmount) || intAmount < 0) throw new Error('中介费用金额不能为负数或非法数值。')
+        if (props.state.role === 'boss' && entry.pointRate !== '' && entry.pointRate != null) {
+          const pRate = Number(entry.pointRate)
+          if (!Number.isFinite(pRate) || pRate < 0 || pRate > 100) throw new Error('中介税点须在 0 至 100 之间。')
+        }
+      }
+    }
     const isDemoDeal = Boolean(selectedDemand.value?.isDemo)
     const deal = props.api.saveDeal({
       id: draft.dealId || undefined,
@@ -266,7 +303,7 @@ function save(goToDetail) {
       nextStep: draft.nextStep,
       nextStepDue: draft.nextStepDue,
       nextFollowUpAt: draft.nextStepDue,
-      contract: { customerEntity: draft.customerEntity, supplierEntity: draft.supplierEntity, rentMonths: selectedDemand.value?.rentMonths || 1, unitPrice: Number(draft.customer.amount) || 0, quantity: 1 },
+      contract: { customerEntity: draft.customerEntity, supplierEntity: draft.supplierEntity, rentMonths: selectedDemand.value?.rentMonths || 1, unitPrice: Number(draft.customer.amount) || 0, quantity: resolvedQuantity.value },
       fee: {},
       intermediaryFees: [],
       logs: [],
@@ -275,20 +312,20 @@ function save(goToDetail) {
     draft.dealId = deal.id
     saveQuoteIfPresent(deal.id, 'upstream', draft.upstream)
     saveQuoteIfPresent(deal.id, 'customer', draft.customer)
-    if (draft.fee.amount !== '') {
-      const fee = { ...draft.fee, amount: Number(draft.fee.amount), taxRate: props.state.role === 'boss' ? Number(draft.fee.taxRate) : undefined, nodes: JSON.parse(JSON.stringify(draft.fee.nodes)) }
+    if (draft.fee.amount !== '' && draft.fee.amount != null) {
+      const feeTaxRate = props.state.role === 'boss' && draft.fee.taxRate !== '' && draft.fee.taxRate != null ? Number(draft.fee.taxRate) : undefined
+      const fee = { ...draft.fee, amount: Number(draft.fee.amount), taxRate: feeTaxRate, nodes: JSON.parse(JSON.stringify(draft.fee.nodes)) }
       props.api.saveFee(deal.id, fee)
     }
     if (!draft.skipIntermediaries) {
       for (const entry of draft.intermediaryFees) {
-        if (!entry.intermediaryId) throw new Error('请为每条中介费用选择档案，或勾选本单暂不登记中介。')
-        if (entry.amount === '') continue
         entry.id = entry.id || props.api.makeId('intermediary-fee')
+        const pointRate = props.state.role === 'boss' && entry.pointRate !== '' && entry.pointRate != null ? Number(entry.pointRate) : 0
         props.api.saveIntermediaryFee(deal.id, {
           id: entry.id,
           intermediaryId: entry.intermediaryId, role: entry.role, payer: entry.payer, reportAt: entry.reportAt,
           protectionDays: Number(entry.protectionDays) || 0, status: '未约定',
-          fee: { amount: Number(entry.amount), method: entry.method, priceMode: '含税', invoiceType: entry.invoiceType, taxBearer: entry.taxBearer, pointRate: props.state.role === 'boss' ? Number(entry.pointRate) : 0, taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined },
+          fee: { amount: Number(entry.amount), method: entry.method, priceMode: '含税', invoiceType: entry.invoiceType, taxBearer: entry.taxBearer, pointRate, taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined },
           isDemo: isDemoDeal
         })
       }
