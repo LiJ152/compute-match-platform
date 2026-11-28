@@ -53,7 +53,7 @@
                     <label class="field">金额<input v-model="quoteForms[side.key].amount" class="input" type="number" min="0" step="0.01" /></label>
                     <label class="field">单位<input v-model="quoteForms[side.key].unit" class="input" placeholder="元/卡时、元/台/月" /></label>
                     <label class="field">价格模式<select v-model="quoteForms[side.key].priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                    <label v-if="canSeeNet" class="field">税率（待财务确认）<input v-model="quoteForms[side.key].taxRate" class="input" type="number" min="0" step="0.01" /></label>
+                    <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="quoteForms[side.key].taxRate" class="input" type="number" min="0" step="0.01" /></label>
                     <label class="field">发票类型<select v-model="quoteForms[side.key].invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
                     <label class="field">有效期<input v-model="quoteForms[side.key].validUntil" class="input" type="date" /></label>
                     <label class="field">凭据<select v-model="quoteForms[side.key].evidenceId" class="select"><option value="">待书面</option><option v-for="item in evidenceOptions" :key="item.id" :value="item.id">{{ item.sourceType }} · {{ item.note || item.kind }}</option></select></label>
@@ -96,7 +96,7 @@
               <label class="field">含税金额<input v-model="feeForm.amount" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
               <label class="field">付款方<select v-model="feeForm.payer" class="select" :disabled="!canEdit"><option>客户</option><option>上游</option><option>双方</option></select></label>
               <label class="field">计价方式<select v-model="feeForm.priceMode" class="select" :disabled="!canEdit"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-              <label v-if="canSeeNet" class="field">税率（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
+              <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
               <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
               <label class="field">结算状态<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
             </div>

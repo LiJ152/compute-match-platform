@@ -45,8 +45,9 @@ function amountToCents(amount, amountCents) {
 function rateToBasisPoints(rate) {
   const value = Number(rate);
   if (!Number.isFinite(value) || value < 0) return 0;
-  const percent = value > 1 ? value : value * 100;
-  return decimalToScaledInteger(percent, 2);
+  // 口径约定：税率/税点入参统一为百分数数值（6=6%、1=1%、0.5=0.5%）。
+  // 禁止「>1 当百分数、≤1 乘 100」的启发式——它会把 1% 误判为 100%。
+  return decimalToScaledInteger(value, 2);
 }
 
 function roundDivide(numerator, denominator) {
@@ -187,6 +188,7 @@ export function calculateProfit(input = {}) {
   const deductibleInputVatCents = intermediaryResults.reduce((sum, item) => sum + item.deductibleInputVatCents, 0);
   const intermediaryCostsCents = intermediaryResults.reduce((sum, item) => sum + item.netCostCents, 0);
   const outputVatCents = serviceFeeTax.taxCents;
+  // 留抵处理待财务确认：进项大于销项时暂钳制为 0，不结转留抵（口径未定，勿当成已确认事实）
   const vatPayableCents = smallScale
     ? outputVatCents
     : Math.max(0, outputVatCents - deductibleInputVatCents);

@@ -65,14 +65,14 @@
           <label class="field"><span>资源状态</span><select v-model="form.listingStatus" class="select"><option>上架</option><option>下架</option><option>暂不可用</option></select></label>
           <label class="field"><span>签约主体</span><input v-model="form.contractEntity" class="input" placeholder="主体待补"></label>
           <label class="field"><span>{{ state.role==='boss'?'发票类型 / 税率':'发票类型' }}</span><select v-model="form.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-          <label v-if="state.role==='boss'" class="field"><span>税率（待财务确认示例）</span><input v-model.number="form.taxRate" type="number" min="0" step="0.01" class="input"></label>
+          <label v-if="state.role==='boss'" class="field"><span>税率 %（待财务确认示例）</span><input v-model.number="form.taxRate" type="number" min="0" step="0.01" class="input"></label>
         </div>
         <div class="section-title"><h2>当前报价</h2><span>报价有效期不等于库存确认时间</span></div>
         <div class="form-grid cols-3">
           <label class="field"><span>报价金额（元）</span><input v-model.number="quote.amount" type="number" min="0" class="input"></label>
           <label class="field"><span>单位</span><select v-model="quote.unit" class="select"><option>元 / 台 / 月</option><option>元 / 卡 / 月</option><option>元 / 卡 / 小时</option><option>元 / 柜 / 月</option></select></label>
           <label class="field"><span>计价方式</span><select v-model="quote.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-          <label v-if="state.role==='boss'" class="field"><span>税率（待确认示例）</span><input v-model.number="quote.taxRate" type="number" min="0" step="0.01" class="input"></label>
+          <label v-if="state.role==='boss'" class="field"><span>税率 %（待确认示例）</span><input v-model.number="quote.taxRate" type="number" min="0" step="0.01" class="input"></label>
           <label class="field"><span>发票类型</span><select v-model="quote.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
           <label class="field"><span>报价有效期</span><input v-model="quote.validUntil" type="date" class="input"></label>
         </div>
@@ -126,7 +126,7 @@ const emit=defineEmits(['notify'])
 const showForm=ref(false),editingId=ref(''),query=ref(''),categoryFilter=ref(''),stockFilter=ref(''),verifiedFilter=ref('')
 const showCatalogEditor=ref(false),catalogJson=ref('')
 const evidenceResource=ref(null),selectedFile=ref(null)
-const form=reactive(makeEmpty()),quote=reactive({amount:null,unit:'元 / 台 / 月',priceMode:'含税',taxRate:0.13,invoiceType:'待补',validUntil:''}),evidence=reactive({kind:'报价',sourceType:'书面证明',note:'',validUntil:''})
+const form=reactive(makeEmpty()),quote=reactive({amount:null,unit:'元 / 台 / 月',priceMode:'含税',taxRate:13,invoiceType:'待补',validUntil:''}),evidence=reactive({kind:'报价',sourceType:'书面证明',note:'',validUntil:''})
 const cloneJson=value=>JSON.parse(JSON.stringify(value))
 const catalog=computed(()=>props.state.settings?.modelCatalog||DEFAULT_MODEL_CATALOG)
 const brands=computed(()=>Object.keys(catalog.value[form.category]||{}))
@@ -137,7 +137,7 @@ const filtered=computed(()=>props.state.resources.filter(r=>{
  const text=[r.supplierName,r.model,r.customModel,regionText(r.region),r.brand].join(' ').toLowerCase()
  return (!query.value||text.includes(query.value.toLowerCase()))&&(!categoryFilter.value||r.category===categoryFilter.value)&&(!stockFilter.value||r.stockStatus===stockFilter.value)&&(!verifiedFilter.value||r.verifiedStatus===verifiedFilter.value)
 }))
-function makeEmpty(){return {supplierName:'',serviceType:'服务器租赁',category:'GPU',brand:'NVIDIA',productLine:'Hopper',model:'H200 SXM 141G',customModel:'',replacementModels:[],vram:'141G',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',evidenceId:'',note:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:0.13,trialSupported:false,siteVisitAllowed:false,evidenceIds:[],authEvidenceId:'',authValidUntil:'',verifiedStatus:'待核验',isDemo:true}}
+function makeEmpty(){return {supplierName:'',serviceType:'服务器租赁',category:'GPU',brand:'NVIDIA',productLine:'Hopper',model:'H200 SXM 141G',customModel:'',replacementModels:[],vram:'141G',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',evidenceId:'',note:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,evidenceIds:[],authEvidenceId:'',authValidUntil:'',verifiedStatus:'待核验',isDemo:true}}
 function changeCategory(){form.brand='';form.productLine='';form.model='';form.customModel='';form.vram=''}
 function changeBrand(){form.productLine='';form.model='';form.customModel='';form.vram=''}
 function changeLine(){form.model='';form.customModel='';form.vram=''}

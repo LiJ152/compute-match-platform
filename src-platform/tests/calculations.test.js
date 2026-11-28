@@ -1,6 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateProfit, DEFAULT_TAX_CONFIG } from "../calculations.js";
+import { calculateProfit, DEFAULT_TAX_CONFIG, getRateBps } from "../calculations.js";
+
+test("rate inputs are percentage numbers: 1 means 1%, never 100%", () => {
+  assert.equal(getRateBps(1), 100);
+  assert.equal(getRateBps(0.5), 50);
+  assert.equal(getRateBps(6), 600);
+  assert.equal(getRateBps(13), 1300);
+  const base = {
+    serviceFee: { amount: 10600, taxRate: 6 },
+    taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 0, incomeTaxRate: 0, stampRate: 0 }
+  };
+  const onePercent = calculateProfit({
+    ...base,
+    intermediaries: [{ amount: 1000, taxRate: 0, invoiceType: "无票", payer: "平台", taxBearer: "平台", pointRate: 1 }]
+  });
+  assert.equal(onePercent.intermediaryCostsCents, 101_000); // 1000 × 1.01 = 1010 元
+  const halfPercent = calculateProfit({
+    ...base,
+    intermediaries: [{ amount: 1000, taxRate: 0, invoiceType: "无票", payer: "平台", taxBearer: "平台", pointRate: 0.5 }]
+  });
+  assert.equal(halfPercent.intermediaryCostsCents, 100_500); // 1000 × 1.005 = 1005 元
+});
 
 test("calculates the v2.1 §5.4 example exactly in cents", () => {
   const result = calculateProfit({

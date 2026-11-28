@@ -71,7 +71,7 @@
                 <label class="field">金额<input v-model="draft.upstream.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
                 <label class="field">单位<input v-model="draft.upstream.unit" class="input" placeholder="元/台/月" /></label>
                 <label class="field">价格模式<select v-model="draft.upstream.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                <label v-if="state.role === 'boss'" class="field">税率（待财务确认）<input v-model="draft.upstream.taxRate" class="input" type="number" min="0" step="0.01" /></label>
+                <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.upstream.taxRate" class="input" type="number" min="0" step="0.01" /></label>
                 <label class="field">票种<select v-model="draft.upstream.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
                 <label class="field">报价有效期<input v-model="draft.upstream.validUntil" class="input" type="date" /></label>
                 <label class="field">证据等级<select v-model="draft.upstream.sourceType" class="select"><option>公开来源</option><option>人工确认</option><option>书面证明</option></select></label>
@@ -85,7 +85,7 @@
                 <label class="field">金额<input v-model="draft.customer.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
                 <label class="field">单位<input v-model="draft.customer.unit" class="input" placeholder="元/台/月" /></label>
                 <label class="field">价格模式<select v-model="draft.customer.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                <label v-if="state.role === 'boss'" class="field">税率（待财务确认）<input v-model="draft.customer.taxRate" class="input" type="number" min="0" step="0.01" /></label>
+                <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.customer.taxRate" class="input" type="number" min="0" step="0.01" /></label>
                 <label class="field">票种<select v-model="draft.customer.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
                 <label class="field">报价有效期<input v-model="draft.customer.validUntil" class="input" type="date" /></label>
                 <label class="field">证据等级<select v-model="draft.customer.sourceType" class="select"><option>公开来源</option><option>人工确认</option><option>书面证明</option></select></label>
@@ -104,7 +104,7 @@
               <label class="field">单位<input v-model="draft.fee.unit" class="input" placeholder="元/单、元/月" /></label>
               <label class="field">付款方<select v-model="draft.fee.payer" class="select"><option>客户</option><option>上游</option><option>双方</option></select></label>
               <label class="field">价格模式<select v-model="draft.fee.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-              <label v-if="state.role === 'boss'" class="field">税率（待财务确认）<input v-model="draft.fee.taxRate" class="input" type="number" min="0" step="0.01" /></label>
+              <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.fee.taxRate" class="input" type="number" min="0" step="0.01" /></label>
               <label class="field">发票类型<select v-model="draft.fee.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
               <label class="field">服务费状态<select v-model="draft.fee.status" class="select"><option>未约定</option><option>已约定·待结算</option></select></label>
             </div>
@@ -135,7 +135,7 @@
                   <label class="field">票种<select v-model="entry.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
                   <label class="field">付款方<select v-model="entry.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
                   <label class="field">税点承担方<select v-model="entry.taxBearer" class="select"><option>中介</option><option>平台</option></select></label>
-                  <label v-if="state.role === 'boss'" class="field">中介税点（待确认）<input v-model="entry.pointRate" class="input" type="number" min="0" step="0.01" /></label>
+                  <label v-if="state.role === 'boss'" class="field">中介税点 %（待确认）<input v-model="entry.pointRate" class="input" type="number" min="0" step="0.01" /></label>
                   <label class="field">报备日期<input v-model="entry.reportAt" class="input" type="date" /></label>
                   <label class="field">保护期（天）<input v-model="entry.protectionDays" class="input" type="number" min="0" /></label>
                 </div>
