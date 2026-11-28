@@ -2,7 +2,7 @@
   <section class="page">
     <div class="page-head">
       <div><h1>资源库</h1><p>供应方与资源分层登记。库存确认与报价有效期分别记录，确认方式与报价来源决定核验状态。</p></div>
-      <div class="page-head-actions"><button v-if="state.role==='boss'" class="btn" @click="openCatalogEditor">维护型号字典</button><button class="btn btn-pri" @click="showForm=!showForm">{{ showForm?'收起新建':'＋ 新建资源' }}</button></div>
+      <div class="page-head-actions"><button class="btn" @click="$emit('record')">聊天导入</button><button v-if="state.role==='boss'" class="btn" @click="openCatalogEditor">维护型号字典</button><button class="btn btn-pri" @click="showForm=!showForm">{{ showForm?'收起新建':'＋ 新建资源' }}</button></div>
     </div>
     <section v-if="showCatalogEditor" class="card catalog-editor">
       <div class="card-h"><b>GPU / NPU 型号字典</b><span class="tag amber">本地可维护配置 · 变更保留在本机演示数据中</span></div>
@@ -120,7 +120,7 @@ import { computed, reactive, ref } from 'vue'
 import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true}})
-const emit=defineEmits(['notify'])
+const emit=defineEmits(['notify','record'])
 const showForm=ref(false),editingId=ref(''),query=ref(''),categoryFilter=ref(''),stockFilter=ref(''),verifiedFilter=ref('')
 const showCatalogEditor=ref(false),catalogJson=ref('')
 const form=reactive(makeEmpty()),quote=reactive({amount:null,unit:'元 / 台 / 月',priceMode:'含税',taxRate:13,invoiceType:'待补',sourceType:'人工确认',validUntil:''})

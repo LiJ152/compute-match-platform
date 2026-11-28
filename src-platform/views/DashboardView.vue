@@ -2,7 +2,7 @@
   <section class="page">
     <div class="page-head">
       <div><h1>工作台</h1><p>今日待办、资料复核与撮合进度汇总 <span class="demo-pill">演示数据</span></p></div>
-      <div class="page-head-actions"><button class="btn" @click="$emit('record')">＋ 记一笔</button><button class="btn btn-pri" @click="$emit('navigate','new-deal')">新建撮合单</button></div>
+      <div class="page-head-actions"><button class="btn" @click="$emit('record')">聊天导入</button><button class="btn btn-pri" @click="$emit('navigate','new-deal')">新建撮合单</button></div>
     </div>
     <div class="kpis">
       <article class="card kpi"><i class="accent"></i><div class="l">预计税后净收入</div><div class="v num">{{ canSeeNetIncome ? money(netIncome) : '老板视角可见' }}</div><div class="hint">{{ canSeeNetIncome ? '当前可测算撮合单 · 示例税率待财务确认' : '商务视角不展示净收入与税率参数' }}</div></article>

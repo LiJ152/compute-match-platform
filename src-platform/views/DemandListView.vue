@@ -2,7 +2,7 @@
   <section class="page">
     <div class="page-head">
       <div><h1>需求库</h1><p>需求可以先行登记，资料缺失会显示待补；地域偏好按每条规则记录。</p></div>
-      <div class="page-head-actions"><button class="btn" @click="$emit('navigate','match')">供需匹配</button><button class="btn btn-pri" @click="showForm=!showForm">{{ showForm?'收起新建':'＋ 新建需求' }}</button></div>
+      <div class="page-head-actions"><button class="btn" @click="$emit('record')">聊天导入</button><button class="btn" @click="$emit('navigate','match')">供需匹配</button><button class="btn btn-pri" @click="showForm=!showForm">{{ showForm?'收起新建':'＋ 新建需求' }}</button></div>
     </div>
     <div v-if="showForm" class="card new-demand">
       <div class="card-h"><b>新建需求</b><span class="tag amber">缺少字段可先保存为待补</span></div>
@@ -74,7 +74,7 @@ import { DEMAND_SOURCES, CUSTOMER_BRANDS } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true}})
-const emit=defineEmits(['navigate','notify'])
+const emit=defineEmits(['navigate','notify','record'])
 const query=ref(''),statusFilter=ref(''),regionFilter=ref(''),invoiceFilter=ref(''),showForm=ref(false)
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
 const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',customerBrand:'',customerBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:true})
