@@ -1,5 +1,5 @@
 // 聊天记录与详细设备参数导入分析：本地规则提取，生成待人工确认草稿（正式版可替换为大模型解析，接口不变）
-import { DEFAULT_MODEL_CATALOG, REGION_CATALOG } from "./data.js";
+import { DEFAULT_MODEL_CATALOG, REGION_TREE } from "./data.js";
 
 export const DEMO = `王经理：技嘉 H200 八卡整机剩 2 台，价格还是 13.8 万/台/月，年付
 我：刘总那边要 2 台，租 12 个月，预算 15 万以内，人在深圳
@@ -39,11 +39,31 @@ function findBrands(text) {
 }
 
 function findRegion(text) {
-  for (const [province, cities] of Object.entries(REGION_CATALOG)) {
-    for (const city of cities) {
-      if (city !== "其他海外" && text.includes(city.replace(/市$/, ""))) return { province, city, customTag: "" };
+  for (const [province, cityMap] of Object.entries(REGION_TREE)) {
+    for (const city of Object.keys(cityMap)) {
+      if (city === "市辖区" || city === "其他海外") continue;
+      const shortCity = city.replace(/(特别行政区|自治州|地区|市|盟)$/, "");
+      if (shortCity.length >= 2 && text.includes(shortCity)) {
+        return { province, city, county: "", customTag: "" };
+      }
     }
-    if (text.includes(province.replace(/(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区)$/, ""))) return { province, city: "", customTag: "" };
+  }
+  for (const [province, cityMap] of Object.entries(REGION_TREE)) {
+    for (const [city, counties] of Object.entries(cityMap)) {
+      for (const county of counties) {
+        if (county === "其他海外" || county === "市辖区") continue;
+        const shortCounty = county.replace(/(自治县|自治旗|市|县|区|旗)$/, "");
+        if (shortCounty.length >= 2 && text.includes(shortCounty)) {
+          return { province, city: city === "市辖区" ? province : city, county, customTag: "" };
+        }
+      }
+    }
+  }
+  for (const province of Object.keys(REGION_TREE)) {
+    const shortProv = province.replace(/(省|市|特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区)$/, "");
+    if (shortProv.length >= 2 && text.includes(shortProv)) {
+      return { province, city: "", county: "", customTag: "" };
+    }
   }
   return "";
 }

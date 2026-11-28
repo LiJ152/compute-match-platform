@@ -1,5 +1,8 @@
 import { reactive, ref, watch } from "vue";
 import { DEFAULT_TAX_CONFIG, calculateProfit, calculateQuoteGross, calculateQuoteNetAndTax } from "./calculations.js";
+import { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions } from "./regions.js";
+
+export { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
 const LEGACY_KEY = "cuohe-test-v1";
@@ -70,21 +73,7 @@ const MODEL_UPGRADE_RENAMES = {
   燧原: { 云燧: { model: "T20", productLine: "云燧" } }
 };
 
-// 地域字典（省市 + 自定义标签；地域中立，不预设业务重心）
-export const REGION_CATALOG = {
-  北京市: ["北京市"], 上海市: ["上海市"], 天津市: ["天津市"], 重庆市: ["重庆市"],
-  广东省: ["广州市", "深圳市", "东莞市", "佛山市"], 江苏省: ["南京市", "苏州市", "无锡市"],
-  浙江省: ["杭州市", "宁波市", "温州市"], 山东省: ["济南市", "青岛市"],
-  四川省: ["成都市", "绵阳市"], 湖北省: ["武汉市"], 湖南省: ["长沙市"],
-  陕西省: ["西安市"], 河南省: ["郑州市"], 河北省: ["石家庄市", "张家口市", "廊坊市"],
-  福建省: ["福州市", "厦门市"], 安徽省: ["合肥市"], 辽宁省: ["沈阳市", "大连市"],
-  吉林省: ["长春市"], 黑龙江省: ["哈尔滨市"], 山西省: ["太原市"], 江西省: ["南昌市"],
-  广西壮族自治区: ["南宁市"], 云南省: ["昆明市"], 贵州省: ["贵阳市"], 甘肃省: ["兰州市"],
-  海南省: ["海口市", "三亚市"], 内蒙古自治区: ["呼和浩特市", "包头市", "乌兰察布市"],
-  宁夏回族自治区: ["银川市", "中卫市"], 新疆维吾尔自治区: ["乌鲁木齐市", "克拉玛依市", "哈密市"],
-  西藏自治区: ["拉萨市"], 青海省: ["西宁市"],
-  港澳台: ["香港", "澳门", "台北"], 海外: ["新加坡", "其他海外"]
-};
+// 地域字典已迁移至 ./regions.js（省/地级/县级 + 新疆兵团 + 港澳台/海外）
 
 // 业务线统一命名（跨页一致）
 export const SERVICE_TYPES = ["裸金属整机", "服务器租赁", "卡时服务", "卡月服务", "算力机柜租赁"];
@@ -365,6 +354,12 @@ function normalizeLoaded(value) {
     ...(value.taxConfig || {}),
     defaults: { ...clone(DEFAULT_TAX_CONFIG.defaults), ...(value.taxConfig?.defaults || {}) }
   };
+  result.demands.forEach((d) => {
+    if (d && d.region) d.region = normalizeRegionRecord(d.region);
+  });
+  result.resources.forEach((r) => {
+    if (r && r.region) r.region = normalizeRegionRecord(r.region);
+  });
   result.role = value.role === "me" ? "me" : "boss";
   return result;
 }
@@ -1679,7 +1674,7 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
   const normalizedRegion = (value) => typeof value === "string"
     ? value
-    : [value?.province, value?.city, value?.customTag, value?.label].filter(Boolean).join(" ");
+    : [value?.province, value?.city, value?.county, value?.customTag, value?.label].filter(Boolean).join(" ");
 
   const resourceModel = resource.model === "其他" ? (resource.customModel || "") : (resource.model || "");
   const demandBrandName = demandItem.customerBrand === "其他" ? (demandItem.customerBrandCustom || "") : (demandItem.customerBrand || demandItem.brand || "");
@@ -1791,12 +1786,6 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   }
   add("租期", termConclusion, termNote);
 
-  const normalizeRegionName = (s) => {
-    const raw = String(s || "").trim();
-    if (!raw) return "";
-    const stripped = raw.replace(/(特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区|自治州|自治县|自治旗|地区|省|市|盟|旗|县|区)$/, "");
-    return stripped.length >= 2 ? stripped : raw;
-  };
   const resourceRegion = normalizedRegion(resource.region);
   const resourceRegionParts = (typeof resource.region === "string"
     ? [resource.region]

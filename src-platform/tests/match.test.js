@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeSpreadHint, evaluateMatch } from "../data.js";
+import { computeSpreadHint, evaluateMatch, normalizeRegionRecord, REGION_STATS, REGION_TREE, searchRegions } from "../data.js";
 
 const demand = { customerName: "测试客户", customerBrand: "技嘉", modelText: "4090 八卡整机", serviceType: "服务器租赁" };
 
@@ -92,4 +92,36 @@ test("P2-8: computeSpreadHint 兼容无空格单位、忽略已作废报价并�
 
   const totalHint = computeSpreadHint({ ...d, budget: 800000, budgetPeriod: "总额" }, res);
   assert.match(totalHint, /80,000/); // 800000 - 120000*2*3 = 80000
+});
+
+test("P4: 全国三级地区字典完整覆盖、新疆兵团、港澳台海外、旧记录迁移与搜索", () => {
+  assert.ok(REGION_STATS.provinces >= 31);
+  assert.ok(REGION_STATS.cities >= 340);
+  assert.ok(REGION_STATS.counties >= 2700);
+
+  assert.ok(REGION_TREE["新疆维吾尔自治区"]["昌吉回族自治州"]);
+  assert.ok(REGION_TREE["新疆维吾尔自治区"]["伊犁哈萨克自治州"]);
+  assert.ok(REGION_TREE["新疆维吾尔自治区"]["新疆兵团"].includes("阿拉尔市"));
+  assert.ok(REGION_TREE["新疆维吾尔自治区"]["新疆兵团"].includes("昆玉市"));
+  assert.ok(REGION_TREE["内蒙古自治区"]["阿拉善盟"]);
+  assert.ok(REGION_TREE["湖北省"]["恩施土家族苗族自治州"]);
+  assert.ok(REGION_TREE["湖南省"]["湘西土家族苗族自治州"]);
+  assert.ok(REGION_TREE["港澳台"]["香港"]);
+  assert.ok(REGION_TREE["海外"]["新加坡"]);
+
+  const migrated = normalizeRegionRecord({ province: "新疆", city: "乌鲁木齐" });
+  assert.equal(migrated.province, "新疆维吾尔自治区");
+  assert.equal(migrated.city, "乌鲁木齐市");
+  assert.equal(migrated.county, "");
+
+  const unknownStr = normalizeRegionRecord("火星算力园");
+  assert.equal(unknownStr.customTag, "火星算力园");
+
+  const unknownObj = normalizeRegionRecord({ province: "未知省", city: "未知市", customTag: "自建机房" });
+  assert.match(unknownObj.customTag, /自建机房/);
+  assert.match(unknownObj.customTag, /未知省/);
+  assert.match(unknownObj.customTag, /未知市/);
+
+  const btHits = searchRegions("阿拉尔");
+  assert.ok(btHits.some((h) => h.county === "阿拉尔市" && h.isBingtuan === true));
 });
