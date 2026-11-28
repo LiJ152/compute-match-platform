@@ -42,8 +42,8 @@
           <label class="field"><span>租期要求</span><input v-model="form.rentTerm" class="input" placeholder="如 12 个月起"></label>
           <label class="field"><span>可租起始时间</span><input v-model="form.availableFrom" type="date" class="input"></label>
           <label class="field"><span>签约主体</span><input v-model="form.contractEntity" class="input" placeholder="主体待补"></label>
-          <label class="field"><span>整机品牌（可选）</span><select v-model="form.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
-          <label v-if="form.machineBrand==='其他'" class="field"><span>自定义整机品牌</span><input v-model="form.machineBrandCustom" class="input" placeholder="品牌 / 整机型号"></label>
+          <label class="field"><span>整机 / 板卡品牌（可选）</span><select v-model="form.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
+          <label v-if="form.machineBrand==='其他'" class="field"><span>自定义品牌</span><input v-model="form.machineBrandCustom" class="input" placeholder="品牌 / 整机或显卡型号"></label>
           <label class="field"><span>{{ state.role==='boss'?'发票类型 / 税率':'发票类型' }}</span><select v-model="form.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
           <label v-if="state.role==='boss'" class="field"><span>税率 %（待财务确认示例）</span><input v-model.number="form.taxRate" type="number" min="0" step="0.01" class="input"></label>
           <label class="checkline"><input v-model="form.trialSupported" type="checkbox">支持试机</label>
