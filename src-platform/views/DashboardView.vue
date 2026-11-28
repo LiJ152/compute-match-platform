@@ -94,9 +94,9 @@
               <span :class="['tag', group.tone]">{{ task.dueLabel }}</span>
             </button>
           </div>
-          <div v-if="onlineQueue.length" class="online-hint">
-            <span class="small muted">另有 {{ onlineQueue.length }} 条低预算（&lt; {{ money(lowBudgetThreshold) }}）线索建议仅线上触达</span>
-          </div>
+          <button v-if="onlineQueue.length" class="online-hint link-button" type="button" @click="$emit('navigate','demands')">
+            <span class="small muted">另有 {{ onlineQueue.length }} 条低预算（&lt; {{ money(lowBudgetThreshold) }}）线索建议仅线上触达 · 点击查看 →</span>
+          </button>
         </div>
 
         <!-- Tab 2: 推进中商机 -->

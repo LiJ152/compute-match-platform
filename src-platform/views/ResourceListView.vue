@@ -296,7 +296,7 @@ async function saveResource() {
     if (c.name || c.phone || c.wechat) { const rest = (val.contacts || []).slice(1); val.contacts = [c, ...rest] }
     if (props.state.role !== 'boss') delete val.taxRate
     const latest = [...val.quotes].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代')
-    const quoteChanged = Number(quote.amount) > 0 && (!latest || Number(latest.amount) !== Number(quote.amount) || latest.unit !== quote.unit || latest.priceMode !== quote.priceMode || latest.invoiceType !== quote.invoiceType || (latest.validUntil || '') !== (quote.validUntil || ''))
+    const quoteChanged = Number(quote.amount) > 0 && (!latest || Number(latest.amount) !== Number(quote.amount) || latest.unit !== quote.unit || latest.priceMode !== quote.priceMode || latest.invoiceType !== quote.invoiceType || (latest.validUntil || '') !== (quote.validUntil || '') || (latest.sourceType || '') !== (quote.sourceType || '') || (latest.taxRate ?? null) !== (quote.taxRate ?? null) || (latest.changeReason || '') !== (quote.changeReason || ''))
     if (quoteChanged) {
       const nowIso = new Date().toISOString()
       val.quotes.forEach(q => { if (!q.supersededAt && q.status !== '已过期') { q.status = '已被新版本取代'; q.supersededAt = nowIso } })

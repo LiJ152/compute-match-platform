@@ -25,13 +25,13 @@ test("2. exportBackupData 可剥离演示数据，importBackupData 可恢复真�
   assert.equal(realOnly.state.demands[0].customerName, "真实测试客户");
   assert.equal(realOnly.state.resources.length, 0);
 
-  data.resetDemo();
+  data.reseedDemoState();
   assert.ok(data.state.demands.every((d) => d.id !== realDemand.id));
 
   const summary = data.importBackupData(JSON.stringify(realOnly));
   assert.equal(summary.demands, 1);
   assert.equal(data.state.demands[0].customerName, "真实测试客户");
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("3. evaluateMatch 支持卡数/台数双向折算及 '6 个月起' 租期解析", () => {
@@ -182,7 +182,7 @@ test("12. saveSettings 支持 fontSize 持久化并钳制在 12~18 之间", () =
 });
 
 test("13. deleteDemand / deleteResource / deleteDeal / deleteIntermediary 支持引用保护与正常删除", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   const demoDeal = data.state.deals[0];
   assert.throws(() => data.deleteDemand(demoDeal.demandId), /进行中商机/);
   assert.throws(() => data.deleteResource(demoDeal.primaryResourceId), /主货源/);
@@ -198,11 +198,11 @@ test("13. deleteDemand / deleteResource / deleteDeal / deleteIntermediary 支持
 
   data.deleteDeal(demoDeal.id);
   assert.equal(data.state.deals.length, 0);
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("14. renewResourceValidity 可一键顺延报价与库存有效期 7 天并刷新状态", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   const target = data.state.resources[0];
   const oldQuoteValid = target.quotes[0].validUntil;
   const renewed = data.renewResourceValidity(target.id, 7);
@@ -210,11 +210,11 @@ test("14. renewResourceValidity 可一键顺延报价与库存有效期 7 天并
   assert.ok(renewed.stock.validUntil > oldQuoteValid);
   data.setResourceListingStatus(target.id, "下架");
   assert.equal(target.listingStatus, "下架");
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("15. saveScreenshotEvidence 与 deleteEvidence 可正常写入并清理截图凭据", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   const deal = data.state.deals[0];
   const { evidence, attachment } = data.saveScreenshotEvidence("deal", deal.id, {
     dataUrl: "data:image/jpeg;base64,AAAA",
@@ -225,11 +225,11 @@ test("15. saveScreenshotEvidence 与 deleteEvidence 可正常写入并清理截�
   data.deleteEvidence(evidence.id);
   assert.ok(!data.state.evidence.some((e) => e.id === evidence.id));
   assert.ok(!data.state.attachments.some((a) => a.id === attachment.id));
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("16. saveContact / getAllContacts / deleteContact 正常汇总全渠道联系人并支持删除", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   const c = data.saveContact({ name: "李运维", company: "庆阳算力", channelType: "技术运维", wechat: "qy_ops" });
   const all = data.getAllContacts();
   assert.ok(all.some((x) => x.id === c.id && x.sourceKind === "contact"));
@@ -238,33 +238,33 @@ test("16. saveContact / getAllContacts / deleteContact 正常汇总全渠道联�
   assert.ok(all.some((x) => x.sourceKind === "intermediary"));
   data.deleteContact(c.id);
   assert.ok(!data.state.contacts.some((x) => x.id === c.id));
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("17. recordQuoteDispatch 与 getRecentQuotesForCustomer 支持对客报价防串价查询", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   data.recordQuoteDispatch({ customerName: "智语测试客户", price: 148000, spec: "H200 8卡", channel: "微信报价图" });
   const logs = data.getRecentQuotesForCustomer("智语测试客户");
   assert.equal(logs.length, 1);
   assert.equal(logs[0].price, 148000);
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("18. saveDealPoc 与 computeLeaseEndDate 正确保存试机状态并推算租约到期日", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   const deal = data.state.deals[0];
   const poc = data.saveDealPoc(deal.id, { status: "验收通过", startAt: "2026-12-01", endAt: "2026-12-03", opsContact: "陈工" });
   assert.equal(poc.status, "验收通过");
   assert.equal(deal.poc.opsContact, "陈工");
   assert.equal(data.computeLeaseEndDate("2026-01-15", 6), "2026-07-15");
-  data.resetDemo();
+  data.reseedDemoState();
 });
 
 test("19. buildFinancialCsv 输出带 BOM 的财务对账表并包含黄金算例净收入", () => {
-  data.resetDemo();
+  data.reseedDemoState();
   const csv = data.buildFinancialCsv({ includeDemo: true });
   assert.ok(csv.startsWith("\uFEFF"));
   assert.match(csv, /预计税后净收入/);
   assert.match(csv, /4439\.7/);
-  data.resetDemo();
+  data.reseedDemoState();
 });

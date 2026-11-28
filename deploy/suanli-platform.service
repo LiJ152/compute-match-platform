@@ -4,6 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
+User=www-data
+Group=www-data
 WorkingDirectory=/opt/suanli-platform
 EnvironmentFile=-/opt/suanli-platform/.env
 ExecStart=/usr/bin/node /opt/suanli-platform/server/index.mjs

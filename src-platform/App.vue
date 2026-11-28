@@ -131,7 +131,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { state, cloudSyncStatus, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, buildFinancialCsv, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
+import { state, cloudSyncStatus, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, buildFinancialCsv, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DemandListView from './views/DemandListView.vue'
@@ -275,7 +275,7 @@ watch(currentFontSize, (size) => {
 }, { immediate: true })
 
 function onBackupRestored(msg) { notify(msg); go('dashboard') }
-function resetDemo() { resetPlatformDemo(); notify('演示数据已恢复'); go('dashboard') }
+function resetDemo() { resetPlatformDemo(); notify('演示记录已清除，真实数据未受影响'); go('dashboard') }
 function retryPersist() {
   const saved = retryPlatformPersist()
   notify(saved ? '本机数据保存成功' : '保存仍失败，请先导出或复制未保存内容')
@@ -314,24 +314,52 @@ async function loadCloudState(defaultPassword = false) {
       page.value = 'login'
       return
     }
+    if (!res.ok) {
+      // 服务器读取出错时绝不上传本机数据，避免演示/旧数据覆盖云端真实数据
+      notify('读取云端数据失败，未上传本机数据；请检查服务器后重试')
+      page.value = 'dashboard'
+      return
+    }
     const data = await res.json()
     if (data.exists && data.state) {
-      hydrateFromCloud(data.state)
+      hydrateFromCloud(data.state, data.rev)
       setCloudSyncEnabled(true)
-    } else {
+    } else if (data.exists === false) {
       setCloudSyncEnabled(true)
       await flushCloudSync()
+    } else {
+      notify('云端数据格式异常，未上传本机数据')
     }
     page.value = 'dashboard'
     if (defaultPassword) notify('当前正在使用默认密码，建议到「系统设置 → 数据与备份」修改密码')
   } catch {
-    notify('读取云端数据失败，当前暂用本机缓存')
+    notify('读取云端数据失败，未上传本机数据；当前暂用本机缓存')
   }
 }
 async function syncNow() {
+  if (cloudSyncStatus.value === 'conflict') {
+    const ok = await forceCloudPush()
+    notify(ok ? '已以本机版本强制覆盖云端' : '强制同步失败，请检查网络')
+    return
+  }
   const ok = await flushCloudSync()
   notify(ok ? '已手动同步到云端服务器' : '云端同步失败，请检查网络连接')
 }
+watch(cloudSyncStatus, (status) => {
+  if (status === 'authExpired') {
+    setCloudSyncEnabled(false)
+    page.value = 'login'
+    notify('登录已过期，请重新登录；本机修改已保留，登录后会自动同步')
+  }
+  if (status === 'conflict') {
+    const loadCloud = window.confirm('云端数据已被其他设备更新。\n点「确定」加载云端最新版本（本机未同步的修改会被替换）；\n点「取消」保留本机版本，之后点顶部同步按钮可强制上传本机版本。')
+    if (loadCloud) {
+      loadCloudLatest().then((ok) => notify(ok ? '已加载云端最新版本' : '加载云端失败，请重试'))
+    } else {
+      notify('已保留本机版本；点顶部「云端同步」可强制上传')
+    }
+  }
+})
 async function onAuthenticated(info) {
   cloudMode.value = true
   await loadCloudState(Boolean(info?.defaultPassword))

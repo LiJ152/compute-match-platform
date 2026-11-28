@@ -903,6 +903,7 @@ export const cloudSyncStatus = ref("idle");
 let cloudSyncEnabled = false;
 let skipNextCloudPush = false;
 let cloudSyncTimer = null;
+let cloudRev = null;
 
 export async function flushCloudSync() {
   if (!cloudSyncEnabled || typeof fetch !== "function") return false;
@@ -911,9 +912,57 @@ export async function flushCloudSync() {
     const res = await fetch("/api/state", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state, baseRev: cloudRev })
+    });
+    if (res.status === 401) {
+      cloudSyncEnabled = false;
+      cloudSyncStatus.value = "authExpired";
+      return false;
+    }
+    if (res.status === 409) {
+      cloudSyncStatus.value = "conflict";
+      return false;
+    }
+    if (!res.ok) throw new Error("云端同步失败");
+    const data = await res.json().catch(() => null);
+    if (data && data.rev != null) cloudRev = data.rev;
+    cloudSyncStatus.value = "synced";
+    return true;
+  } catch {
+    cloudSyncStatus.value = "error";
+    return false;
+  }
+}
+
+// 冲突时加载云端最新版本（丢弃本机未同步修改，由用户确认后调用）
+export async function loadCloudLatest() {
+  try {
+    const res = await fetch("/api/state");
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (data.exists && data.state) {
+      hydrateFromCloud(data.state, data.rev);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// 冲突时以本机版本强制覆盖云端（由用户确认后调用）
+export async function forceCloudPush() {
+  if (typeof fetch !== "function") return false;
+  cloudSyncStatus.value = "syncing";
+  try {
+    const res = await fetch("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ state })
     });
-    if (!res.ok) throw new Error("云端同步失败");
+    if (!res.ok) throw new Error("强制同步失败");
+    const data = await res.json().catch(() => null);
+    if (data && data.rev != null) cloudRev = data.rev;
     cloudSyncStatus.value = "synced";
     return true;
   } catch {
@@ -930,9 +979,10 @@ export function setCloudSyncEnabled(enabled) {
   }
 }
 
-export function hydrateFromCloud(remoteState) {
+export function hydrateFromCloud(remoteState, rev = null) {
   if (!remoteState || typeof remoteState !== "object") return false;
   skipNextCloudPush = true;
+  if (rev != null) cloudRev = rev;
   const normalized = normalizeLoaded(remoteState);
   Object.keys(state).forEach((key) => {
     if (!Object.prototype.hasOwnProperty.call(normalized, key)) delete state[key];
@@ -1101,7 +1151,7 @@ function quoteStatus(quote) {
 function resourceVerifyStatus(resource) {
   if (resource.authValidUntil && resource.authValidUntil < dateToday()) return "过期·暂不可用";
   if (resource.stockStatus === "已过期") return "过期·暂不可用";
-  const currentQuote = (resource.quotes || []).find((item) => item.status === "有效" && !item.supersededAt);
+  const currentQuote = (resource.quotes || []).find((item) => ["有效", "临近到期"].includes(item.status) && !item.supersededAt);
   if (resource.stockConfirmationStatus === "书面已确认" && currentQuote && currentQuote.sourceType === "书面证明") return "已书面核验";
   return "待书面材料";
 }
@@ -1588,11 +1638,40 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   if (regionRejected && hard.region) hardReasons.push("客户拒绝该地域");
   add("地域", regionRejected ? "不符合" : matchingRule?.attitude === "有条件" ? "部分符合" : !resourceRegion ? "待补" : "符合", regionRejected ? (matchingRule.reason || matchingRule.quote || "客户规则为拒绝") : matchingRule?.attitude === "有条件" ? (matchingRule.reason || matchingRule.quote || "需满足地域条件") : resourceRegion || "地域待补");
 
-  const delivery = resource.availableFrom || resource.stock?.confirmedAt;
-  add("交付", delivery ? "部分符合" : "待补", delivery ? "可根据时间字段进一步确认交付" : "交付时间待确认");
+  const delivery = resource.availableFrom || resource.stock?.confirmedAt || "";
+  const wantStart = demandItem.startDate || "";
+  let deliveryConclusion = "待补";
+  let deliveryNote = "交付时间待确认";
+  if (delivery && wantStart) {
+    const ok = delivery <= wantStart;
+    deliveryConclusion = ok ? "符合" : "部分符合";
+    deliveryNote = ok ? `可供 ${delivery}，不晚于期望起租 ${wantStart}` : `资源可供 ${delivery} 晚于期望起租 ${wantStart}`;
+  } else if (delivery) {
+    deliveryConclusion = "部分符合";
+    deliveryNote = `资源可供 ${delivery} · 客户期望起租待补`;
+  } else if (wantStart) {
+    deliveryNote = `客户期望 ${wantStart} 起租 · 资源交付时间待确认`;
+  }
+  add("交付", deliveryConclusion, deliveryNote);
 
-  const quote = (resource.quotes || []).find((item) => item.status === "有效" && !item.supersededAt) || resource.quotes?.[0];
-  add("价格", quote?.amount != null ? "部分符合" : "待补", quote?.amount != null ? String(quote.amount) + " " + (quote.unit || "") + " · " + (quote.status || "状态待核验") : "报价待补");
+  const activeQuotes = (resource.quotes || []).filter((item) => !item.supersededAt && item.status !== "已被新版本取代");
+  const quote = activeQuotes.find((item) => ["有效", "临近到期"].includes(item.status)) || activeQuotes[activeQuotes.length - 1];
+  const budget = Number(demandItem.budget) || 0;
+  let priceConclusion = "待补";
+  let priceNote = "报价待补";
+  if (quote?.amount != null) {
+    const qUnit = quote.unit || "";
+    const sameMonthlyBasis = /月/.test(qUnit) && (demandItem.budgetPeriod || "月") === "月";
+    if (budget && sameMonthlyBasis) {
+      const within = Number(quote.amount) <= budget;
+      priceConclusion = within ? "符合" : "部分符合";
+      priceNote = `${quote.amount} ${qUnit} · 客户预算 ${budget} 元/月${within ? "" : "（超预算，需议价）"}`;
+    } else {
+      priceConclusion = "部分符合";
+      priceNote = `${quote.amount} ${qUnit} · ${budget ? "客户预算 " + budget + " 元/" + (demandItem.budgetPeriod || "月") + "，计费口径需人工核对" : "客户预算待补"}`;
+    }
+  }
+  add("价格", priceConclusion, priceNote);
 
   const invoiceType = resource.contractAndInvoice?.invoiceType || quote?.invoiceType || resource.invoiceType;
   const invoiceMismatch = demandItem.invoiceRequirement === "专票" && invoiceType && invoiceType !== "专票" && invoiceType !== "待补";
@@ -2032,6 +2111,20 @@ export function saveModelCatalog(catalog) {
 }
 
 export function resetDemo() {
+  // 只清除演示记录，真实数据一律保留（云端模式下避免整份演示种子覆盖服务器真实数据）
+  BACKUP_COLLECTION_KEYS.forEach((key) => {
+    if (Array.isArray(state[key])) state[key] = state[key].filter((item) => !item?.isDemo);
+  });
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    state.settings.saveStatus = "failed";
+  }
+  return state;
+}
+
+// 完整重建演示种子（仅供测试与本地演示初始化使用；云端业务界面不得调用）
+export function reseedDemoState() {
   const legacy = readLegacy();
   const fresh = legacy ? migrateLegacy(legacy) : createBuiltinDemoState();
   Object.keys(state).forEach((key) => {

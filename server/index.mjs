@@ -138,17 +138,45 @@ export function createPlatformServer(options = {}) {
   }
 
   let auth = loadOrInitAuth();
+  if (auth.tokenVersion == null) auth.tokenVersion = 0;
 
-  function writeDailyBackup(snapshot) {
-    const today = new Date().toISOString().slice(0, 10);
-    const todayBackup = path.join(backupDir, `${today}.json`);
-    if (!fs.existsSync(todayBackup)) {
-      atomicWriteJson(todayBackup, snapshot);
+  // 登录限流：同一 IP 15 分钟内最多 10 次失败
+  const loginAttempts = new Map();
+  function loginBlocked(ip) {
+    const rec = loginAttempts.get(ip);
+    if (!rec || Date.now() > rec.resetAt) {
+      loginAttempts.set(ip, { count: 0, resetAt: Date.now() + 15 * 60 * 1000 });
+      return false;
     }
-    const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".json")).sort();
-    while (files.length > 30) {
-      const oldest = files.shift();
-      try { fs.unlinkSync(path.join(backupDir, oldest)); } catch {}
+    return rec.count >= 10;
+  }
+  function loginFailed(ip) {
+    const rec = loginAttempts.get(ip);
+    if (rec) rec.count += 1;
+  }
+
+  function bumpTokenVersion() {
+    auth = { ...auth, tokenVersion: (auth.tokenVersion || 0) + 1 };
+    atomicWriteJson(authFile, auth);
+  }
+
+  const beijingDate = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+  function writeBackups(prevRecord, newRecord) {
+    // 每次覆盖前保留旧版本滚动快照（最近 20 份）
+    if (prevRecord) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      atomicWriteJson(path.join(backupDir, `prev-${stamp}.json`), prevRecord);
+      const prevs = fs.readdirSync(backupDir).filter((f) => f.startsWith("prev-")).sort();
+      while (prevs.length > 20) {
+        try { fs.unlinkSync(path.join(backupDir, prevs.shift())); } catch {}
+      }
+    }
+    // 每日备份按北京时间换日，始终保留当天最新一次保存
+    atomicWriteJson(path.join(backupDir, `${beijingDate()}.json`), newRecord);
+    const days = fs.readdirSync(backupDir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+    while (days.length > 30) {
+      try { fs.unlinkSync(path.join(backupDir, days.shift())); } catch {}
     }
   }
 
@@ -166,14 +194,16 @@ export function createPlatformServer(options = {}) {
 
   function getSession(req) {
     const cookies = parseCookies(req.headers.cookie);
-    return verifySession(cookies[COOKIE_NAME], auth.sessionSecret);
+    const session = verifySession(cookies[COOKIE_NAME], auth.sessionSecret);
+    if (!session) return null;
+    if (Number(session.ver || 0) !== Number(auth.tokenVersion || 0)) return null;
+    return session;
   }
 
   const server = http.createServer(async (req, res) => {
-    const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-    const pathname = urlObj.pathname;
-
     try {
+      const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+      const pathname = urlObj.pathname;
       if (pathname === "/api/health" && req.method === "GET") {
         return sendJson(res, 200, { ok: true, mode: "cloud" });
       }
@@ -189,13 +219,19 @@ export function createPlatformServer(options = {}) {
       }
 
       if (pathname === "/api/auth/login" && req.method === "POST") {
+        const ip = req.socket.remoteAddress || "unknown";
+        if (loginBlocked(ip)) {
+          return sendJson(res, 429, { error: "尝试过于频繁，请 15 分钟后再试" });
+        }
         const body = JSON.parse((await readBody(req)) || "{}");
         const u = String(body.username || "").trim();
         const p = String(body.password || "");
         if (u !== auth.username || !verifyPassword(p, auth.salt, auth.passwordHash)) {
+          loginFailed(ip);
           return sendJson(res, 401, { error: "账号或密码错误" });
         }
-        const token = signSession({ username: auth.username, exp: Date.now() + 7 * 86400 * 1000 }, auth.sessionSecret);
+        loginAttempts.delete(ip);
+        const token = signSession({ username: auth.username, exp: Date.now() + 7 * 86400 * 1000, ver: auth.tokenVersion || 0 }, auth.sessionSecret);
         return sendJson(
           res,
           200,
@@ -205,6 +241,7 @@ export function createPlatformServer(options = {}) {
       }
 
       if (pathname === "/api/auth/logout" && req.method === "POST") {
+        bumpTokenVersion();
         return sendJson(res, 200, { ok: true }, { "Set-Cookie": makeCookieHeader("", 0) });
       }
 
@@ -226,6 +263,7 @@ export function createPlatformServer(options = {}) {
           salt: newSalt,
           passwordHash: hashPassword(newPass, newSalt),
           defaultPassword: false,
+          tokenVersion: (auth.tokenVersion || 0) + 1,
           updatedAt: new Date().toISOString()
         };
         atomicWriteJson(authFile, auth);
@@ -239,7 +277,7 @@ export function createPlatformServer(options = {}) {
           return sendJson(res, 200, { exists: false, state: null, updatedAt: null });
         }
         const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-        return sendJson(res, 200, { exists: true, state: raw.state || raw, updatedAt: raw.updatedAt || null });
+        return sendJson(res, 200, { exists: true, state: raw.state || raw, updatedAt: raw.updatedAt || null, rev: Number(raw.rev) || 0 });
       }
 
       if (pathname === "/api/state" && req.method === "PUT") {
@@ -250,10 +288,15 @@ export function createPlatformServer(options = {}) {
         if (!payload || !Array.isArray(payload.demands) || !Array.isArray(payload.resources) || !Array.isArray(payload.deals)) {
           return sendJson(res, 400, { error: "无效的业务数据格式" });
         }
-        const record = { updatedAt: new Date().toISOString(), state: payload };
+        const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
+        const currentRev = Number(prev?.rev) || 0;
+        if (body.baseRev != null && prev && Number(body.baseRev) !== currentRev) {
+          return sendJson(res, 409, { error: "云端数据已被其他设备更新", rev: currentRev, updatedAt: prev.updatedAt || null });
+        }
+        const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
         atomicWriteJson(stateFile, record);
-        writeDailyBackup(record);
-        return sendJson(res, 200, { ok: true, updatedAt: record.updatedAt });
+        writeBackups(prev, record);
+        return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt });
       }
 
       // 静态资源托管
@@ -278,6 +321,7 @@ export function createPlatformServer(options = {}) {
       });
       fs.createReadStream(filePath).pipe(res);
     } catch (err) {
+      console.error("[suanli-platform]", req.method, req.url, err?.message || err);
       sendJson(res, 500, { error: err?.message || "服务器内部错误" });
     }
   });

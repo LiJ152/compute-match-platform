@@ -74,6 +74,8 @@ else
 fi
 
 cp ${RemoteDir}/deploy/suanli-platform.service /etc/systemd/system/suanli-platform.service
+id -u www-data >/dev/null 2>&1 || useradd --system --no-create-home www-data
+chown -R www-data:www-data ${RemoteDir}
 systemctl daemon-reload
 systemctl enable suanli-platform
 systemctl restart suanli-platform

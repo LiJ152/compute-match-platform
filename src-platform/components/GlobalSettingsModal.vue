@@ -93,11 +93,11 @@
               从 JSON 备份文件恢复
               <input type="file" accept=".json,application/json" hidden @change="onImportBackup" />
             </label>
-            <button v-if="!confirmReset" class="btn btn-danger" type="button" @click="confirmReset = true">重置演示数据</button>
+            <button v-if="!confirmReset" class="btn btn-danger" type="button" @click="confirmReset = true">清除演示记录</button>
             <div v-else class="confirm-inline">
-              <span class="small text-red">确认清空新增演示记录并恢复初始种子？</span>
+              <span class="small text-red">确认清除全部演示记录？真实数据不受影响。</span>
               <button class="btn btn-sm" type="button" @click="confirmReset = false">取消</button>
-              <button class="btn btn-sm btn-danger" type="button" @click="confirmResetDemo">确认重置</button>
+              <button class="btn btn-sm btn-danger" type="button" @click="confirmResetDemo">确认清除</button>
             </div>
           </div>
 

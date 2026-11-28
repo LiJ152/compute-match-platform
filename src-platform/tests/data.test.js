@@ -130,10 +130,13 @@ test("allows the boss view to maintain the persistent GPU and NPU model catalog"
   data.state.role = "boss";
 });
 
-test("resetDemo only reinitializes the platform store", () => {
+test("resetDemo 只清演示保留真实；reseedDemoState 完整重建演示种子", () => {
   const oldValueBeforeReset = values.get("cuohe-test-v1");
-  data.saveDemand({ customerName: "临时记录" });
+  data.saveDemand({ customerName: "临时记录", isDemo: false });
   data.resetDemo();
+  assert.ok(data.state.demands.some((d) => d.customerName === "临时记录"));
+  assert.ok(data.state.demands.every((d) => !d.isDemo));
+  data.reseedDemoState();
   assert.equal(data.state.demands.length, 1);
   assert.equal(values.get("cuohe-test-v1"), oldValueBeforeReset);
 });
