@@ -508,8 +508,10 @@ function confirmCloseDeal() {
   } catch (error) { emit('notify', error.message || '关闭失败') }
 }
 function reopenDeal() {
-  props.api.saveDeal({ ...deal.value, status: '进行中', closedReason: '', closedAt: '' })
-  emit('notify', '商机已重新开启')
+  try {
+    props.api.reopenDeal(deal.value.id)
+    emit('notify', '商机已重新开启')
+  } catch (error) { emit('notify', error.message) }
 }
 function removeDeal() {
   if (!window.confirm(`确认删除商机「${deal.value.title}」？此操作不可撤销。`)) return

@@ -80,10 +80,13 @@
               <td><button class="table-link" @click="$emit('navigate', 'deal-detail', deal.id)">{{ deal.title }}</button><small>{{ demandName(deal.demandId) }}</small></td>
               <td>{{ resourceNames(deal) }}<small>同行返佣 {{ deal.intermediaryFees?.length || 0 }} 笔</small></td>
               <td>
-                <select :value="deal.stage" class="select stage-select" aria-label="推进商机阶段" @click.stop @change="setStage(deal, $event)">
-                  <option v-for="stage in allStages" :key="stage.index" :value="stage.index">{{ stage.label }}</option>
-                  <option value="closed">已关闭（需原因）</option>
-                </select>
+                <div class="row" style="gap:6px">
+                  <select :value="deal.stage" :disabled="deal.status === '已关闭'" class="select stage-select" aria-label="推进商机阶段" @click.stop @change="setStage(deal, $event)">
+                    <option v-for="stage in allStages" :key="stage.index" :value="stage.index">{{ stage.label }}</option>
+                    <option value="closed">已关闭（需原因）</option>
+                  </select>
+                  <button v-if="deal.status === '已关闭'" class="btn btn-sm" type="button" @click.stop="reopen(deal)">重新打开</button>
+                </div>
               </td>
               <td class="num text-teal">{{ state.role === 'boss' ? money(dealNetProfit(deal)) : '已隐藏' }}</td>
               <td>{{ deal.nextStep || '待补下一步' }}</td>
@@ -99,6 +102,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import { formatLocalDate } from '../data.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
@@ -157,7 +161,13 @@ function dueLabel(deal) {
   if (deal.status === '已关闭') return '已关闭'
   if (!deal.nextStepDue) return '无截止'
   if (isOverdue(deal)) return '超期'
-  return deal.nextStepDue === new Date().toISOString().slice(0, 10) ? '今日' : deal.nextStepDue.slice(5)
+  return deal.nextStepDue === formatLocalDate() ? '今日' : deal.nextStepDue.slice(5)
+}
+function reopen(deal) {
+  try {
+    props.api.reopenDeal(deal.id)
+    emit('notify', '商机已重新打开，可继续推进阶段')
+  } catch (error) { emit('notify', error.message) }
 }
 function setStage(deal, event) {
   const value = event.target.value

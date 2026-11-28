@@ -27,10 +27,11 @@ const MODEL_RE = /(H200|H100|H800|H20|A100|A800|A30|A10|B200|B100|(?:RTX\s?)?(?:
 const toNum = (s) => CN_NUM[s] ?? Number(s);
 
 function findBrands(text) {
+  const lower = String(text || "").toLowerCase();
   const names = [...new Set([...CHIP_BRANDS, ...SERVER_BRANDS, ...Object.keys(BRAND_ALIASES)])].sort((a, b) => b.length - a.length);
   const found = [];
   for (const name of names) {
-    if (text.includes(name)) found.push(BRAND_ALIASES[name] || name);
+    if (lower.includes(name.toLowerCase())) found.push(BRAND_ALIASES[name] || name);
   }
   const unique = [...new Set(found)];
   // 「华为昇腾」命中时去掉泛化的「华为」
@@ -47,10 +48,10 @@ function findRegion(text) {
   return "";
 }
 
-function addDays(n) {
-  const d = new Date();
+function addDays(n, baseDate = new Date()) {
+  const d = baseDate instanceof Date ? new Date(baseDate.getTime()) : new Date(baseDate);
   d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function matchCatalogModel(raw, models) {
@@ -122,22 +123,25 @@ function parseBusinessConditions(raw) {
   else if (/普通以太网|单机独立|万兆网/.test(raw)) clusterNetwork = "普通以太网（单机独立）";
 
   const feeInclusions = {
-    electricityIncluded: /含电费|包电/.test(raw),
-    bandwidthIncluded: /含.*带宽|包.*带宽/.test(raw),
+    electricityIncluded: /(?:含电费|包电费|包电)/.test(raw) && !/(?:不含|不包|未含|另计|自理).{0,4}(?:电费|电)/.test(raw),
+    bandwidthIncluded: /(?:含|包)[^。\n，,;；]{0,10}带宽/.test(raw) && !/(?:不含|不包|未含|无)[^。\n，,;；]{0,6}带宽/.test(raw),
     idleNoCharge: /关机不收|关机免费/.test(raw),
     note: extractLineValue(raw, /(?:费用包含|包含费用)\s*[:：]\s*(.+)/i)
   };
 
   const minRentalUnit = raw.match(/(\d+\s*(?:台|卡)\s*起租)/)?.[1] || "";
   const rentTerm = raw.match(/(\d+\s*个月起)/)?.[1] || "";
-  const trialSupported = /支持(?:远程)?试机|可(?:远程)?试机/.test(raw);
-  const siteVisitAllowed = /看机房|参观机房|接待现场/.test(raw);
+  const trialSupported = /(?:支持|可|提供)(?:远程)?试机/.test(raw) && !/(?:不支持|不可|不能|不提供|无|拒绝)(?:远程)?试机/.test(raw);
+  const siteVisitAllowed = /(?:看机房|参观机房|接待现场)/.test(raw) && !/(?:不支持|不可|不能|不让|不接待|禁止|拒绝)(?:客户)?(?:看机房|参观机房|现场)/.test(raw);
   const invoiceType = /专票/.test(raw) ? "专票" : /普票/.test(raw) ? "普票" : /无票/.test(raw) ? "无票" : "待补";
   const priceMode = /未税|不含税/.test(raw) ? "未税" : "含税";
-  const taxMatch = raw.match(/(\d+(?:\.\d+)?)\s*%/);
+  const taxMatch = raw.match(/(?:含税|未税|不含税|税率|专票|普票|增票|开票|税点|增值税)\D{0,6}(\d+(?:\.\d+)?)\s*(?:%|个点|点)/)
+    || raw.match(/(\d+(?:\.\d+)?)\s*(?:%|个点|点)\D{0,6}(?:专票|普票|增票|含税|未税|税|开票)/);
   const taxRate = taxMatch ? Number(taxMatch[1]) : null;
-  const validMatch = raw.match(/有效(?:期|至)\s*[:：]?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/);
-  const validUntil = validMatch ? validMatch[1].replace(/\//g, "-") : "";
+  const validMatch = raw.match(/有效(?:期|至)\s*[:：]?\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  const validUntil = validMatch
+    ? `${validMatch[1]}-${validMatch[2].padStart(2, "0")}-${validMatch[3].padStart(2, "0")}`
+    : "";
 
   return {
     paymentMethod: paymentMethod || "待确认",
@@ -155,16 +159,17 @@ function parseBusinessConditions(raw) {
   };
 }
 
-export function analyzeChat(text) {
+export function analyzeChat(text, options = {}) {
   const raw = String(text || "");
+  const baseDate = options.now || new Date();
   const lines = raw.split(/\n+/).map((s) => s.trim()).filter(Boolean);
   const body = lines.filter((s) => !/^(\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*)?([上下]午\s*)?\d{1,2}:\d{2}(:\d{2})?$/.test(s));
   const summary = body.join("；").slice(0, 300);
 
   let due = "";
-  if (/后天/.test(raw)) due = addDays(2);
-  else if (/明天/.test(raw)) due = addDays(1);
-  else if (/今天|下午|今晚|马上/.test(raw)) due = addDays(0);
+  if (/后天/.test(raw)) due = addDays(2, baseDate);
+  else if (/明天/.test(raw)) due = addDays(1, baseDate);
+  else if (/今天|下午|今晚|马上/.test(raw)) due = addDays(0, baseDate);
 
   const brands = findBrands(raw);
   const serverBrand = brands.find((b) => SERVER_BRANDS.includes(b)) || "";

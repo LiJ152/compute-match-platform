@@ -70,3 +70,19 @@ test("详细设备参数表一键转换：提取精确型号、CPU/内存/存储
   assert.equal(r.resourceDraft.machineSpec.interconnect, "NVLink");
   assert.match(r.resourceDraft.machineSpec.bandwidth, /400G IB/);
 });
+
+test("P2-9: 否定前缀过滤、可用率不误判税率、品牌大小写不敏感、本地日期与有效日期补零", () => {
+  const r = analyzeChat(
+    "nvidia h100 2台现货，99%可用率，不含电费、不包带宽、不支持试机、不让看机房，报价有效至：2026-1-5，今天沟通",
+    { now: new Date(2026, 10, 28, 0, 30, 0) }
+  );
+  assert.ok(r.resourceDraft);
+  assert.equal(r.resourceDraft.machineBrand, "NVIDIA");
+  assert.equal(r.resourceDraft.feeInclusions.electricityIncluded, false);
+  assert.equal(r.resourceDraft.feeInclusions.bandwidthIncluded, false);
+  assert.equal(r.resourceDraft.trialSupported, false);
+  assert.equal(r.resourceDraft.siteVisitAllowed, false);
+  assert.equal(r.resourceDraft.taxRate, null);
+  assert.equal(r.resourceDraft.validUntil, "2026-01-05");
+  assert.equal(r.due, "2026-11-28");
+});

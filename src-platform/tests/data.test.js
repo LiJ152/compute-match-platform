@@ -188,3 +188,16 @@ test("P1-4: computeLeaseEndDate clamps month-end dates without overflowing", () 
   assert.equal(data.computeLeaseEndDate("2026-01-31", 2), "2026-03-31");
   assert.equal(data.computeLeaseEndDate("2026-01-31", 3), "2026-04-30");
 });
+
+test("P2-6 & P2-7: 已关闭商机禁止直接推进阶段，重新打开后可推进；本地日期格式化一致", () => {
+  const deal = data.saveDeal({ title: "关闭拦截测试", stage: 1 });
+  data.updateDealStage(deal.id, "closed", "客户暂缓");
+  assert.throws(() => data.updateDealStage(deal.id, 2), /已关闭/);
+  data.reopenDeal(deal.id);
+  const advanced = data.updateDealStage(deal.id, 2);
+  assert.equal(advanced.stage, 2);
+  assert.equal(advanced.status, "进行中");
+
+  const earlyMorning = new Date(2026, 10, 28, 0, 30, 0);
+  assert.equal(data.formatLocalDate(earlyMorning), "2026-11-28");
+});

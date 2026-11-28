@@ -223,7 +223,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { STAGES } from '../data.js'
+import { formatLocalDate, STAGES } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
@@ -235,12 +235,11 @@ const showQuoteModal = ref(false)
 const quoteResourceId = ref('')
 const followUpIndex = ref(0)
 
-const nowDate = new Date()
-const todayStr = nowDate.toISOString().slice(0, 10)
+const todayStr = formatLocalDate()
 const dayOffset = (n) => {
   const d = new Date()
   d.setDate(d.getDate() + n)
-  return d.toISOString().slice(0, 10)
+  return formatLocalDate(d)
 }
 const weekEndStr = dayOffset(7)
 

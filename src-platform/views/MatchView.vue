@@ -137,6 +137,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { computeSpreadHint } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
@@ -165,7 +166,8 @@ const existingDealsForDemand = computed(() => demand.value ? props.state.deals.f
 
 watch([() => props.selectedId, visibleDemands], ([sid, rows]) => {
   if (sid && rows.some(r => r.id === sid)) demandId.value = sid
-  else if (!demandId.value && rows.length) demandId.value = rows[0].id
+  else if ((!demandId.value || !rows.some(r => r.id === demandId.value)) && rows.length) demandId.value = rows[0].id
+  else if (!rows.length) demandId.value = ''
 }, { immediate: true })
 
 function keyDimensions(rows) {
@@ -173,24 +175,15 @@ function keyDimensions(rows) {
   return (rows || []).filter(r => keep.has(r.dimension))
 }
 function latestQuote(resource) {
-  return [...(resource?.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代') || resource?.quotes?.[resource.quotes.length - 1]
+  return [...(resource?.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代') || null
 }
 function spreadHint(resource) {
-  const q = latestQuote(resource)
-  if (!q?.amount || !demand.value?.budget) return ''
-  const machines = Number(demand.value.machineCount) || (Number(demand.value.totalCards) && resource.cardsPerMachine ? Math.ceil(demand.value.totalCards / resource.cardsPerMachine) : 1)
-  if (q.unit?.includes('台 / 月') && demand.value.budgetPeriod !== '总额') {
-    const upTotal = Number(q.amount) * Math.max(1, machines)
-    const diff = Number(demand.value.budget) - upTotal
-    if (diff > 0) return `参考月毛利空间约 ${money(diff)}（按客户月预算粗算）`
-    if (diff < 0) return `超出客户月预算约 ${money(Math.abs(diff))}`
-  }
-  return ''
+  return computeSpreadHint(demand.value, resource)
 }
 function suggestedCustomerPrice(resource) {
   const q = latestQuote(resource)
   if (!q?.amount) return ''
-  if (demand.value?.budget && demand.value?.machineCount && q.unit?.includes('台 / 月')) {
+  if (demand.value?.budget && demand.value?.machineCount && String(q.unit || '').replace(/\s+/g, '').includes('台/月')) {
     return Math.round(Number(demand.value.budget) / Math.max(1, Number(demand.value.machineCount)))
   }
   return q.amount
