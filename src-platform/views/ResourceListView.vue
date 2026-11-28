@@ -153,6 +153,12 @@
     </div>
 
     <section class="card">
+      <div class="quick-view-bar" role="tablist" aria-label="货源快捷视图">
+        <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'spot' }]" type="button" @click="quickView = 'spot'">现货可租 <span class="qv-count">{{ quickCounts.spot }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'valid_quote' }]" type="button" @click="quickView = 'valid_quote'">有效报价 <span class="qv-count">{{ quickCounts.valid_quote }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'high_credit' }]" type="button" @click="quickView = 'high_credit'">高信用 <span class="qv-count">{{ quickCounts.high_credit }}</span></button>
+      </div>
       <div class="toolbar">
         <input v-model="query" class="input" style="width:230px" placeholder="搜索供应方、型号、地域" />
         <select v-model="categoryFilter" class="select"><option value="">GPU / NPU 全部</option><option>GPU</option><option>NPU</option></select>
@@ -166,7 +172,10 @@
         <tbody>
           <tr v-for="resource in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
-              <span class="row-title">{{ resource.supplierName }}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="row-title">{{ resource.supplierName }}</span>
+                <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
+              </div>
               <span class="row-sub">{{ sourceTierLabel(resource) }} · {{ regionText(resource.region) || '地域待补' }}</span>
               <div v-if="creditSummary(resource)" class="small muted" style="margin-top:2px">{{ creditSummary(resource) }}</div>
             </td>
@@ -223,11 +232,11 @@ import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
-const emit = defineEmits(['notify', 'record'])
+const emit = defineEmits(['notify', 'record', 'open-profile'])
 
 const MODEL_CHIPS = ['H200 SXM 8卡', 'H100 SXM 8卡', 'H800 SXM 8卡', 'A100 80G 8卡', 'RTX 4090 8卡', '昇腾 910B 64G']
 const showForm = ref(false), editingId = ref(''), detailResource = ref(null), quoteTarget = ref(null)
-const query = ref(''), categoryFilter = ref(''), stockFilter = ref(''), verifiedFilter = ref('')
+const query = ref(''), categoryFilter = ref(''), stockFilter = ref(''), verifiedFilter = ref(''), quickView = ref('all')
 const showCatalogEditor = ref(false), catalogJson = ref('')
 const contactInput = reactive({ name: '', phone: '', wechat: '' })
 const form = reactive(makeEmpty()), quote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', taxRate: 13, invoiceType: '待补', sourceType: '人工确认', validUntil: '' })
@@ -244,8 +253,28 @@ const catalog = computed(() => props.state.settings?.modelCatalog || DEFAULT_MOD
 const brands = computed(() => Object.keys(catalog.value[form.category] || {}))
 const lines = computed(() => Object.keys(catalog.value[form.category]?.[form.brand] || {}))
 const models = computed(() => catalog.value[form.category]?.[form.brand]?.[form.productLine] || [])
-const filtered = computed(() => props.state.resources.filter(r => {
-  if (props.state.settings?.hideDemo && r.isDemo) return false
+const baseResources = computed(() => props.state.resources.filter(r => !props.state.settings?.hideDemo || !r.isDemo))
+function isSpotAvailable(r) {
+  return (r.listingStatus || '上架') === '上架' && String(r.deliveryMode || '').includes('现货') && r.stockStatus !== '已过期' && r.stockStatus !== '暂不可用'
+}
+function hasValidQuote(r) {
+  const q = currentQuote(r)
+  return Boolean(q?.amount && q.status !== '已过期')
+}
+function isHighCredit(r) {
+  const c = r.supplierCredit || {}
+  return c.supplyChain === '一手直供' || String(c.pocPassRate || '').includes('高') || c.deliveryPunctuality === '准时交付'
+}
+const quickCounts = computed(() => ({
+  all: baseResources.value.length,
+  spot: baseResources.value.filter(isSpotAvailable).length,
+  valid_quote: baseResources.value.filter(hasValidQuote).length,
+  high_credit: baseResources.value.filter(isHighCredit).length
+}))
+const filtered = computed(() => baseResources.value.filter(r => {
+  if (quickView.value === 'spot' && !isSpotAvailable(r)) return false
+  if (quickView.value === 'valid_quote' && !hasValidQuote(r)) return false
+  if (quickView.value === 'high_credit' && !isHighCredit(r)) return false
   const text = [r.supplierName, r.model, r.modelText, r.customModel, r.machineBrand, r.machineBrandCustom, regionText(r.region), r.brand].join(' ').toLowerCase()
   return (!query.value || text.includes(query.value.toLowerCase())) && (!categoryFilter.value || r.category === categoryFilter.value) && (!stockFilter.value || r.stockStatus === stockFilter.value) && (!verifiedFilter.value || r.verifiedStatus === verifiedFilter.value)
 }))

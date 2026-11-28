@@ -299,6 +299,33 @@ button { cursor: pointer; }
 .login-card h2 { margin: 0 0 6px; font-size: 1.35rem; font-weight: 700; }
 .login-card p { color: var(--ink-2); font-size: 0.88rem; }
 .toolbar-spacer { flex: 1; }
+.quick-view-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 16px 0;
+}
+.qv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  padding: 5px 12px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  transition: all 0.12s;
+}
+.qv-pill:hover { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
+.qv-pill.active { border-color: var(--brand); background: var(--brand); color: #FFFFFF; font-weight: 600; }
+.qv-pill .qv-count {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
 .form-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 14px; }
 .static-field { min-height: 32px; }
 .empty button { margin-top: 9px; }

@@ -299,7 +299,8 @@ export function reverseCalculateDeal({
     throw new RangeError("目标报价与保底净利不能为负数。");
   }
   const units = Math.max(1, Number(unitCount) || 1);
-  const months = Math.max(1, Number(rentMonths) || 1);
+  const parsedMonths = Number(rentMonths);
+  const months = Number.isFinite(parsedMonths) && parsedMonths > 0 ? parsedMonths : 1;
   const scale = units * months;
 
   let low = 0;

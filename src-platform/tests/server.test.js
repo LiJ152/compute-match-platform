@@ -57,7 +57,7 @@ test("云端服务端：鉴权门禁、原子持久化、每日快照与密码�
     });
     assert.equal(putRes.status, 200);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
     assert.ok(fs.existsSync(path.join(tmpDir, "backups", `${today}.json`)));
 
     // 5. 读回状态
@@ -87,8 +87,17 @@ test("云端服务端：鉴权门禁、原子持久化、每日快照与密码�
       body: JSON.stringify({ username: "admin", password: "NewPass#999" })
     });
     assert.equal(newPassLogin.status, 200);
+    const newCookie = newPassLogin.headers.get("set-cookie").split(";")[0];
 
-    // 7. 退出登录
+    // 7. 删除 backups 目录后 GET /api/backups 判空返回 200 + []
+    fs.rmSync(path.join(tmpDir, "backups"), { recursive: true, force: true });
+    const emptyBackupsRes = await fetch(`${base}/api/backups`, { headers: { Cookie: newCookie } });
+    assert.equal(emptyBackupsRes.status, 200);
+    const emptyBackupsData = await emptyBackupsRes.json();
+    assert.equal(emptyBackupsData.ok, true);
+    assert.deepEqual(emptyBackupsData.backups, []);
+
+    // 8. 退出登录
     const logoutRes = await fetch(`${base}/api/auth/logout`, { method: "POST" });
     assert.equal(logoutRes.status, 200);
   } finally {

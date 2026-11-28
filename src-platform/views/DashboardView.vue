@@ -15,7 +15,10 @@
           <div class="lcd-foot">
             <span>待收服务费 <b class="num">{{ canSeeMoney ? money(receivable) : '—' }}</b></span>
             <span>待付返佣 <b class="num">{{ canSeeMoney ? money(payable) : '—' }}</b></span>
-            <button class="lcd-csv-btn" type="button" @click="exportCsv">导出对账单 (.csv)</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="lcd-csv-btn" type="button" @click="copyDailyBrief">复制今日战报</button>
+              <button class="lcd-csv-btn" type="button" @click="exportCsv">导出对账单 (.csv)</button>
+            </div>
           </div>
         </div>
 
@@ -309,6 +312,19 @@ async function copyCurrentFollowUp() {
     emit('notify', `已复制「${target.label}」的微信追问话术`)
   } catch {
     emit('notify', '复制失败，请点进详情手动复制')
+  }
+}
+
+async function copyDailyBrief() {
+  const text = props.api.buildDailyBriefText({
+    hideDemo: props.state.settings?.hideDemo,
+    includeMoney: canSeeNetIncome.value
+  })
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', '已复制「今日算力撮合战报」到剪贴板')
+  } catch {
+    emit('notify', '复制失败，请检查浏览器剪贴板权限')
   }
 }
 

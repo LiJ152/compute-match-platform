@@ -128,6 +128,11 @@
     </div>
 
     <section class="card">
+      <div class="quick-view-bar" role="tablist" aria-label="需求快捷视图">
+        <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'pending_match' }]" type="button" @click="quickView = 'pending_match'">待配货 <span class="qv-count">{{ quickCounts.pending_match }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'untouched' }]" type="button" @click="quickView = 'untouched'">3天未跟进 <span class="qv-count">{{ quickCounts.untouched }}</span></button>
+      </div>
       <div class="toolbar">
         <input v-model="query" class="input" style="width:220px" placeholder="搜索客户、型号、地域" />
         <select v-model="statusFilter" class="select"><option value="">全部状态</option><option v-for="s in statuses" :key="s">{{ s }}</option></select>
@@ -140,7 +145,10 @@
         <tbody>
           <tr v-for="item in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
             <td>
-              <span class="row-title">{{ item.customerName || '客户待补' }}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="row-title">{{ item.customerName || '客户待补' }}</span>
+                <button v-if="item.customerName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
+              </div>
               <span class="row-sub">{{ sourceLabel(item) }}</span>
             </td>
             <td>
@@ -154,6 +162,7 @@
             <td @click.stop>
               <div class="actions">
                 <button class="link-button" type="button" @click="$emit('navigate','match',item.id)">配货</button>
+                <button class="link-button" type="button" @click="copyGroupSourcing(item)">发群寻卡</button>
                 <button class="link-button" type="button" @click="copyDemandFollowUp(item)">追问</button>
                 <button class="link-button danger" type="button" @click="removeDemand(item)">删除</button>
               </div>
@@ -173,10 +182,10 @@ import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
-const emit = defineEmits(['navigate', 'notify', 'record'])
+const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
-const query = ref(''), statusFilter = ref(''), invoiceFilter = ref(''), showForm = ref(false), contactInput = ref('')
+const query = ref(''), statusFilter = ref(''), invoiceFilter = ref(''), quickView = ref('all'), showForm = ref(false), contactInput = ref('')
 const statuses = ['待核验', '需求确认中', '已转撮合单', '无效·暂停']
 
 const initial = () => ({
@@ -192,8 +201,22 @@ const modelPick = computed({
   get: () => ({ category: form.category, brand: form.brand, productLine: form.productLine, model: form.model, customModel: form.customModel || '' }),
   set: v => { form.category = v.category; form.brand = v.brand; form.productLine = v.productLine; form.model = v.model; form.customModel = v.customModel }
 })
-const filtered = computed(() => props.state.demands.filter(d => {
-  if (props.state.settings?.hideDemo && d.isDemo) return false
+const baseDemands = computed(() => props.state.demands.filter(d => !props.state.settings?.hideDemo || !d.isDemo))
+function isPendingMatch(d) {
+  if (d.status === '已转撮合单' || d.status === '无效·暂停') return false
+  return !props.state.deals.some(deal => deal.demandId === d.id && deal.status !== '已关闭')
+}
+function isUntouchedDemand(d) {
+  return props.api.isDemandUntouched ? props.api.isDemandUntouched(d, 3, new Date(), props.state.followups) : false
+}
+const quickCounts = computed(() => ({
+  all: baseDemands.value.length,
+  pending_match: baseDemands.value.filter(isPendingMatch).length,
+  untouched: baseDemands.value.filter(isUntouchedDemand).length
+}))
+const filtered = computed(() => baseDemands.value.filter(d => {
+  if (quickView.value === 'pending_match' && !isPendingMatch(d)) return false
+  if (quickView.value === 'untouched' && !isUntouchedDemand(d)) return false
   const q = query.value.toLowerCase()
   const matchesQuery = !q || [d.customerName, d.model, d.modelText, d.customerBrand, d.customerBrandCustom, regionLabel(d.region), d.owner, ...(d.contacts || []).flatMap(c => [c.name, c.phone, c.wechat].filter(Boolean))].join(' ').toLowerCase().includes(q)
   return matchesQuery && (!statusFilter.value || d.status === statusFilter.value) && (!invoiceFilter.value || d.invoiceRequirement === invoiceFilter.value)
@@ -232,6 +255,15 @@ async function copyDemandFollowUp(item) {
     emit('notify', `已复制「${item.customerName}」的微信追问话术`)
   } catch {
     emit('notify', '复制失败，请点进详情手动复制')
+  }
+}
+async function copyGroupSourcing(item) {
+  const text = props.api.buildGroupSourcingText(item)
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', '已复制脱敏「发群寻卡文案」（已隐藏客户名与联系方式）')
+  } catch {
+    emit('notify', '复制失败，请点进详情复制')
   }
 }
 function removeDemand(item) {

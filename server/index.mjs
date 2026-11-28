@@ -304,6 +304,9 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/backups" && req.method === "GET") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
+        if (!fs.existsSync(backupDir)) {
+          return sendJson(res, 200, { ok: true, backups: [] });
+        }
         const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".json"));
         const backups = files.map((name) => {
           const stat = fs.statSync(path.join(backupDir, name));

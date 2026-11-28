@@ -1,0 +1,183 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_QUICK_PHRASES,
+  buildGroupSourcingText,
+  buildMultiNodeCompareText,
+  computeQuickFollowUpDate,
+  getDealLastActivityAt,
+  isStaleDeal,
+  getStaleDeals,
+  isDemandUntouched,
+  findDuplicateRecords,
+  getEntityProfile,
+  buildDailyBriefText,
+  convertComputeUnitPrices
+} from "../data.js";
+
+test("DEFAULT_QUICK_PHRASES 含 4 条默认话术且不含违禁词", () => {
+  assert.equal(DEFAULT_QUICK_PHRASES.length, 4);
+  for (const item of DEFAULT_QUICK_PHRASES) {
+    assert.ok(item.title && item.content);
+    assert.ok(!/(锁货|锁库存|锁量|保证现货)/.test(item.content));
+  }
+});
+
+test("buildGroupSourcingText 脱敏移除客户名称与联系方式", () => {
+  const text = buildGroupSourcingText({
+    customerName: "秘密AI实验室有限公司",
+    contacts: [{ name: "张三", phone: "13912345678", wechat: "secret_wx" }],
+    customerBrand: "NVIDIA",
+    modelText: "H200 8卡",
+    machineCount: 4,
+    totalCards: 32,
+    rentMonths: 6,
+    region: { province: "新疆维吾尔自治区", city: "克拉玛依市" },
+    networkNeed: "需多机高速互联（IB / RoCE）",
+    invoiceRequirement: "专票",
+    budget: 500000,
+    budgetPeriod: "月",
+    purpose: "大模型预训练"
+  });
+  assert.ok(!text.includes("秘密AI实验室"));
+  assert.ok(!text.includes("张三"));
+  assert.ok(!text.includes("13912345678"));
+  assert.ok(!text.includes("secret_wx"));
+  assert.ok(text.includes("H200 8卡"));
+  assert.ok(text.includes("4 台 / 32 卡"));
+  assert.ok(text.includes("专票"));
+});
+
+test("buildMultiNodeCompareText 脱敏移除供应商名称、底价与同行名称", () => {
+  const resources = [
+    {
+      id: "r1",
+      supplierName: "秘密机房一号",
+      region: { province: "新疆", city: "克拉玛依" },
+      modelText: "H200 8卡",
+      cardsPerMachine: 8,
+      rentableMachines: 4,
+      deliveryMode: "现货即时开机",
+      paymentMethod: "押一付三",
+      rentTerm: "6个月起",
+      invoiceType: "专票",
+      quotes: [{ amount: 120000, unit: "元 / 台 / 月" }]
+    },
+    {
+      id: "r2",
+      supplierName: "隐藏代理商二号",
+      region: { province: "宁夏", city: "中卫" },
+      modelText: "H200 8卡",
+      cardsPerMachine: 8,
+      rentableMachines: 2,
+      deliveryMode: "3天内交付",
+      paymentMethod: "季付",
+      rentTerm: "3个月起",
+      invoiceType: "专票",
+      quotes: [{ amount: 125000, unit: "元 / 台 / 月" }]
+    }
+  ];
+  const text = buildMultiNodeCompareText(resources, {
+    demand: { customerName: "某智算客户", modelText: "H200 8卡", rentMonths: 6 },
+    customPrices: { r1: 145000, r2: 149000 }
+  });
+  assert.ok(text.includes("节点 A"));
+  assert.ok(text.includes("节点 B"));
+  assert.ok(text.includes("145,000"));
+  assert.ok(text.includes("149,000"));
+  assert.ok(!text.includes("秘密机房一号"));
+  assert.ok(!text.includes("隐藏代理商二号"));
+  assert.ok(!text.includes("120,000"));
+  assert.ok(!text.includes("125,000"));
+});
+
+test("computeQuickFollowUpDate 正确计算明天、3天后与下周一", () => {
+  const friday = new Date(2026, 10, 27); // 2026-11-27 周五
+  assert.equal(computeQuickFollowUpDate("tomorrow", friday), "2026-11-28");
+  assert.equal(computeQuickFollowUpDate("plus3", friday), "2026-11-30");
+  assert.equal(computeQuickFollowUpDate("nextMonday", friday), "2026-11-30");
+
+  const monday = new Date(2026, 10, 23); // 2026-11-23 周一 -> 下周一 2026-11-30
+  assert.equal(computeQuickFollowUpDate("nextMonday", monday), "2026-11-30");
+
+  const sunday = new Date(2026, 10, 29); // 2026-11-29 周日 -> 明天周一 2026-11-30
+  assert.equal(computeQuickFollowUpDate("nextMonday", sunday), "2026-11-30");
+});
+
+test("沉睡商机与未跟进需求判定逻辑", () => {
+  const ref = new Date("2026-11-29T12:00:00Z");
+  const deals = [
+    { id: "d1", title: "沉睡商机A", stage: 2, status: "进行中", updatedAt: "2026-11-24T10:00:00Z", logs: [] },
+    { id: "d2", title: "有新跟进商机B", stage: 3, status: "进行中", updatedAt: "2026-11-24T10:00:00Z", logs: [{ at: "2026-11-28T10:00:00Z" }] },
+    { id: "d3", title: "已关闭商机C", stage: 2, status: "已关闭", updatedAt: "2026-11-20T10:00:00Z", logs: [] }
+  ];
+  assert.equal(getDealLastActivityAt(deals[1], []), "2026-11-28T10:00:00Z");
+  assert.equal(isStaleDeal(deals[0], 3, ref, []), true);
+  assert.equal(isStaleDeal(deals[1], 3, ref, []), false);
+  assert.equal(isStaleDeal(deals[2], 3, ref, []), false);
+
+  const stale = getStaleDeals(deals, { days: 3, referenceDate: ref, followups: [] });
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].deal.id, "d1");
+  assert.equal(stale[0].staleDays, 5);
+
+  assert.equal(isDemandUntouched({ id: "dem1", status: "待核验", updatedAt: "2026-11-25T10:00:00Z" }, 3, ref, []), true);
+  assert.equal(isDemandUntouched({ id: "dem2", status: "已转撮合单", updatedAt: "2026-11-20T10:00:00Z" }, 3, ref, []), false);
+});
+
+test("findDuplicateRecords 录单防重匹配", () => {
+  const demands = [
+    { id: "dem1", customerName: "上海星辰大模型有限公司", modelText: "H200 8卡" },
+    { id: "dem2", customerName: "北京测试公司", modelText: "4090" }
+  ];
+  const dupDem = findDuplicateRecords("demand", { customerName: "星辰大模型", modelText: "H200" }, { demands });
+  assert.equal(dupDem.length, 1);
+  assert.equal(dupDem[0].id, "dem1");
+  assert.equal(dupDem[0].reason, "同客户 + 相似型号");
+
+  const resources = [
+    { id: "r1", supplierName: "克拉玛依智算中心", modelText: "4090 8卡" },
+    { id: "r2", supplierName: "克拉玛依智算中心", modelText: "H200 8卡" }
+  ];
+  const dupRes = findDuplicateRecords("resource", { supplierName: "克拉玛依智算", modelText: "H200 8卡" }, { resources });
+  assert.equal(dupRes.length, 2);
+  assert.equal(dupRes[0].id, "r2");
+  assert.equal(dupRes[0].reason, "同供应方 + 同型号");
+});
+
+test("getEntityProfile 零新表聚合联系人、需求、货源与商机", () => {
+  const dataState = {
+    demands: [{ id: "dem1", customerName: "星辰科技", contacts: [{ name: "李总", phone: "13800001234", wechat: "xingchen_li" }] }],
+    resources: [{ id: "res1", supplierName: "西部机房", contacts: [{ name: "王工", phone: "13900005678" }] }],
+    deals: [{ id: "deal1", title: "星辰科技 H200", demandId: "dem1", primaryResourceId: "res1", candidateResourceIds: ["res1"], intermediaryFees: [] }],
+    intermediaries: [],
+    contacts: [],
+    quoteDispatchLogs: [{ id: "ql1", customerName: "星辰科技", spec: "H200", price: 145000 }]
+  };
+  const profileByPhoneSuffix = getEntityProfile({ phone: "1234" }, { dataState });
+  assert.equal(profileByPhoneSuffix.demands.length, 1);
+  assert.equal(profileByPhoneSuffix.deals.length, 1);
+  assert.equal(profileByPhoneSuffix.quoteLogs.length, 1);
+  assert.equal(profileByPhoneSuffix.contacts.length, 1);
+});
+
+test("buildDailyBriefText 与 convertComputeUnitPrices 计算准确", () => {
+  const brief = buildDailyBriefText({
+    includeMoney: false,
+    referenceDate: new Date("2026-11-29T10:00:00"),
+    dataState: {
+      demands: [{ id: "d1", createdAt: "2026-11-29T09:00:00" }],
+      resources: [],
+      deals: [{ id: "dl1", title: "测试单", stage: 1, status: "进行中", updatedAt: "2026-11-20T09:00:00", nextStepDue: "2026-11-28", logs: [] }],
+      followups: []
+    }
+  });
+  assert.ok(brief.includes("今日新增：需求 1 条 · 货源 0 批"));
+  assert.ok(brief.includes("已超期 1 笔 · 沉睡（>3天未更新）1 笔"));
+
+  const conv = convertComputeUnitPrices({ value: 144000, fromUnit: "machine_month", cardsPerMachine: 8, hoursPerMonth: 720 });
+  assert.equal(conv.machineMonth, 144000);
+  assert.equal(conv.cardMonth, 18000);
+  assert.equal(conv.cardHour, 25);
+  assert.equal(conv.machineYear, 1728000);
+});

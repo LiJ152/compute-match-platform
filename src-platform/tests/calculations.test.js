@@ -150,3 +150,43 @@ test("D5: reverseCalculateDeal 反推最低服务费与上游最高可接价并�
   assert.equal(rev.achievedNetIncome, 4439.7);
   assert.equal(rev.maxAcceptableUpstreamPrice, 134400);
 });
+
+test("reverseCalculateDeal 支持小于1个月的短租小数租期并与 calculateProfit 正反算一致", () => {
+  for (const rentMonths of [0.5, 1.5]) {
+    const rev = reverseCalculateDeal({
+      targetCustomerPrice: 80000,
+      minNetIncome: 5000,
+      unitCount: 2,
+      rentMonths,
+      serviceFeeTaxRate: 6,
+      taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 12, stampRate: 0, incomeTaxRate: 25, taxpayerType: "一般纳税人" }
+    });
+    const atReq = calculateProfit({
+      serviceFee: { amountCents: rev.requiredServiceFeeGrossCents, priceMode: "含税", taxRate: 6 },
+      rentMonths,
+      taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 12, stampRate: 0, incomeTaxRate: 25, taxpayerType: "一般纳税人" }
+    });
+    const belowReq = calculateProfit({
+      serviceFee: { amountCents: Math.max(0, rev.requiredServiceFeeGrossCents - 1), priceMode: "含税", taxRate: 6 },
+      rentMonths,
+      taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 12, stampRate: 0, incomeTaxRate: 25, taxpayerType: "一般纳税人" }
+    });
+    assert.ok(atReq.netIncomeCents >= 500_000);
+    assert.ok(belowReq.netIncomeCents < 500_000);
+    assert.equal(rev.achievedNetIncome, atReq.netIncome);
+  }
+
+  const zeroFallback = reverseCalculateDeal({
+    targetCustomerPrice: 100000,
+    minNetIncome: 2000,
+    unitCount: 1,
+    rentMonths: 0
+  });
+  const nanFallback = reverseCalculateDeal({
+    targetCustomerPrice: 100000,
+    minNetIncome: 2000,
+    unitCount: 1,
+    rentMonths: Number.NaN
+  });
+  assert.equal(zeroFallback.requiredServiceFeeGrossCents, nanFallback.requiredServiceFeeGrossCents);
+});

@@ -19,6 +19,13 @@
       </div>
     </div>
 
+    <div class="quick-view-bar" style="padding:0 0 12px" role="tablist" aria-label="商机快捷视图">
+      <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
+      <button :class="['qv-pill', { active: quickView === 'today' }]" type="button" @click="quickView = 'today'">今日待跟进 <span class="qv-count">{{ quickCounts.today }}</span></button>
+      <button :class="['qv-pill', { active: quickView === 'overdue' }]" type="button" @click="quickView = 'overdue'">已超期 <span class="qv-count">{{ quickCounts.overdue }}</span></button>
+      <button :class="['qv-pill', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">沉睡预警（&gt;3天） <span class="qv-count">{{ quickCounts.stale }}</span></button>
+    </div>
+
     <!-- 4 列成交漏斗看板 -->
     <div v-if="view === 'kanban'" class="kanban-4col" @dragover.prevent>
       <section
@@ -50,8 +57,11 @@
           <div class="deal-sub">货源：{{ resourceNames(deal) }}</div>
           <div class="deal-dashed"></div>
           <div class="deal-foot">
-            <span v-if="state.role === 'boss'" class="tag teal num">预计净赚 {{ money(dealNetProfit(deal)) }}</span>
-            <span v-else class="tag blue">{{ stageLabel(deal.stage) }}</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+              <span v-if="state.role === 'boss'" class="tag teal num">预计净赚 {{ money(dealNetProfit(deal)) }}</span>
+              <span v-else class="tag blue">{{ stageLabel(deal.stage) }}</span>
+              <span v-if="staleDaysOf(deal) >= 3" class="tag amber">沉睡 {{ staleDaysOf(deal) }} 天</span>
+            </div>
             <div class="deal-due">
               <strong :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</strong>
               <small>{{ deal.nextStep || stageLabel(deal.stage) }}</small>
@@ -122,12 +132,33 @@ const funnelColumns = [
 const view = ref('kanban')
 const search = ref('')
 const deadlineFilter = ref('')
+const quickView = ref('all')
 const showClosed = ref(false)
 const dragging = ref('')
 
-const filteredDeals = computed(() => props.state.deals.filter(deal => {
+const baseDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
   if (!showClosed.value && deal.status === '已关闭') return false
+  return true
+}))
+const staleMap = computed(() => {
+  const m = new Map()
+  const list = props.api.getStaleDeals ? props.api.getStaleDeals(props.state.deals, { days: 3, hideDemo: props.state.settings?.hideDemo, followups: props.state.followups }) : []
+  list.forEach(item => m.set(item.deal.id, item.staleDays))
+  return m
+})
+function staleDaysOf(deal) { return staleMap.value.get(deal.id) || 0 }
+const quickCounts = computed(() => ({
+  all: baseDeals.value.length,
+  today: baseDeals.value.filter(d => dueLabel(d) === '今日').length,
+  overdue: baseDeals.value.filter(isOverdue).length,
+  stale: baseDeals.value.filter(d => staleDaysOf(d) >= 3).length
+}))
+
+const filteredDeals = computed(() => baseDeals.value.filter(deal => {
+  if (quickView.value === 'today' && dueLabel(deal) !== '今日') return false
+  if (quickView.value === 'overdue' && !isOverdue(deal)) return false
+  if (quickView.value === 'stale' && staleDaysOf(deal) < 3) return false
   if (deadlineFilter.value === 'overdue' && !isOverdue(deal)) return false
   if (deadlineFilter.value === 'today' && dueLabel(deal) !== '今日') return false
   if (deadlineFilter.value === 'future' && (isOverdue(deal) || dueLabel(deal) === '今日')) return false
