@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="region-picker">
     <select class="select" :value="province" @change="onProvince($event.target.value)" aria-label="省份">
       <option value="">选择省份</option>

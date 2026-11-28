@@ -3,31 +3,49 @@
   <div v-else class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="brand-mark" aria-hidden="true">算</div>
         <div class="brand-copy"><strong>算力整合平台</strong><small>撮合 · 资源 · 需求</small></div>
       </div>
       <div class="nav-group">
         <span class="nav-label">总览</span>
         <button :class="['nav-item', { active: page === 'dashboard' }]" @click="go('dashboard')">
-          <span class="nav-icon">◫</span><span>工作台</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+          </span>
+          <span>工作台</span>
         </button>
       </div>
       <div class="nav-group">
         <span class="nav-label">业务</span>
         <button :class="['nav-item', { active: page === 'demands' || page === 'demand-detail' }]" @click="go('demands')">
-          <span class="nav-icon">⌕</span><span>需求库</span><b v-if="demandCount" class="nav-count">{{ demandCount }}</b>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3.5h10M3 8h10M3 12.5h6"/></svg>
+          </span>
+          <span>需求库</span><b v-if="demandCount" class="nav-count">{{ demandCount }}</b>
         </button>
         <button :class="['nav-item', { active: page === 'resources' }]" @click="go('resources')">
-          <span class="nav-icon">▤</span><span>资源库</span><b v-if="reviewCount" class="nav-count amber-count">{{ reviewCount }}</b>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/></svg>
+          </span>
+          <span>资源库</span><b v-if="reviewCount" class="nav-count amber-count">{{ reviewCount }}</b>
         </button>
         <button :class="['nav-item', { active: page === 'match' }]" @click="go('match')">
-          <span class="nav-icon">⇄</span><span>供需匹配</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h10M10 2.5L13 5l-3 2.5M13 11H3M6 8.5L3 11l3 2.5"/></svg>
+          </span>
+          <span>供需匹配</span>
         </button>
         <button :class="['nav-item', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" @click="go('deals')">
-          <span class="nav-icon">▦</span><span>撮合单</span><b v-if="lateCount" class="nav-count red-count">{{ lateCount }}</b>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11v9h-11zM6 3.5v9M10 3.5v9"/></svg>
+          </span>
+          <span>撮合单</span><b v-if="lateCount" class="nav-count red-count">{{ lateCount }}</b>
         </button>
         <button :class="['nav-item', { active: page === 'intermediaries' }]" @click="go('intermediaries')">
-          <span class="nav-icon">♧</span><span>中介档案</span>
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="6" cy="5.5" r="2.2"/><path d="M2.5 13c0-2 1.6-3.2 3.5-3.2s3.5 1.2 3.5 3.2"/><circle cx="11.5" cy="6" r="1.7"/><path d="M10.5 10c1.6.2 3 1.2 3 3"/></svg>
+          </span>
+          <span>中介档案</span>
         </button>
       </div>
       <div class="sidebar-bottom">
@@ -65,8 +83,14 @@
               </button>
             </div>
           </div>
+          <div class="font-control" role="group" aria-label="字体大小调节">
+            <button type="button" title="缩小字号" @click="adjustFontSize(-1)">A-</button>
+            <span class="num">{{ currentFontSize }}px</span>
+            <button type="button" title="放大字号" @click="adjustFontSize(1)">A+</button>
+          </div>
           <button class="icon-button" aria-label="协作待办" @click="showNotices = !showNotices">
-            <span>♧</span><i v-if="lateCount"></i>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.2a3.5 3.5 0 0 0-3.5 3.5v2.6L3 10.5h10l-1.5-2.2V5.7A3.5 3.5 0 0 0 8 2.2z"/><path d="M6.5 12.2a1.6 1.6 0 0 0 3 0"/></svg>
+            <i v-if="lateCount"></i>
           </button>
           <button
             class="demo-pill"
@@ -153,7 +177,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { state, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
@@ -256,6 +280,16 @@ function openSearchResult(result) {
 function searchFirst() {
   if (searchResults.value[0]) openSearchResult(searchResults.value[0])
 }
+const currentFontSize = computed(() => Math.min(18, Math.max(12, Number(state.settings?.fontSize) || 14)))
+watch(currentFontSize, (size) => {
+  document.documentElement.style.setProperty('--app-font-size', size + 'px')
+  document.documentElement.style.fontSize = size + 'px'
+}, { immediate: true })
+function adjustFontSize(delta) {
+  const next = Math.min(18, Math.max(12, currentFontSize.value + delta))
+  saveSettings({ fontSize: next })
+  notify(`当前字号已设为 ${next}px`)
+}
 function toggleHideDemo() {
   const next = !state.settings.hideDemo
   saveSettings({ hideDemo: next })
@@ -323,25 +357,29 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.nav-count{margin-left:auto;min-width:20px;padding:2px 6px;border-radius:10px;background:rgba(255,255,255,.1);font-size:11px;text-align:center;color:#dce4f3}
-.red-count{background:rgba(224,87,74,.22);color:#ffb4ab}.amber-count{background:rgba(224,150,26,.18);color:#ffd28a}
-.sidebar-bottom{margin-top:auto}.sidebar-rule{height:1px;background:rgba(255,255,255,.09);margin:18px 4px 14px}
-.role-switch{padding:0 6px 10px}.role-switch-label{display:block;margin-bottom:8px;color:#7988a5;font-size:11px}.role-pills{display:flex;padding:3px;border-radius:7px;background:rgba(0,0,0,.2)}
-.role-pills button{flex:1;border:0;border-radius:5px;background:transparent;color:#97a5bf;padding:6px 4px;font-size:11px;cursor:pointer}.role-pills button.selected{background:rgba(59,123,255,.28);color:#fff}
-.sidebar-profile{display:flex;width:100%;align-items:center;gap:9px;padding:10px 5px;border:0;border-top:1px solid rgba(255,255,255,.08);background:transparent;text-align:left;color:#fff;cursor:pointer}
-.avatar{display:grid;width:30px;height:30px;place-items:center;border-radius:50%;background:#314264;font-size:12px}
-.profile-copy{display:grid;gap:3px}.profile-copy strong{font-size:12px;font-weight:600}.profile-copy small{font-size:10px;color:#8997b2}.profile-more{margin-left:auto;color:#8492ac}
-.top-actions{position:relative;display:flex;align-items:center;gap:12px}.global-search{position:relative;display:flex;width:min(310px,28vw);align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink-3)}
-.global-search input{width:100%;min-width:0;border:0;outline:none;color:var(--ink);font:inherit;font-size:12px}.search-icon{font-size:17px}.global-search kbd{white-space:nowrap;padding:2px 4px;border:1px solid var(--line);border-radius:4px;color:var(--ink-3);font:10px inherit}
-.search-results,.notice-popover{position:absolute;z-index:30;top:calc(100% + 8px);right:0;width:340px;padding:8px;border:1px solid var(--line);border-radius:9px;background:#fff;box-shadow:0 12px 30px rgba(15,23,48,.16)}
-.search-results button{display:grid;width:100%;grid-template-columns:52px 1fr;gap:4px 8px;padding:9px 8px;border:0;border-radius:6px;background:#fff;text-align:left;color:var(--ink);cursor:pointer}
-.search-results button:hover,.notice-popover button:hover{background:#f3f6fb}.search-results small{grid-column:2;color:var(--ink-3);font-size:11px}.search-type{color:var(--brand);font-size:11px}.icon-button{position:relative;border:0;background:transparent;color:var(--ink-2);font-size:18px;cursor:pointer}.icon-button i{position:absolute;top:1px;right:0;width:6px;height:6px;border-radius:50%;background:var(--red)}
-.demo-pill{display:flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid #f0d9ae;border-radius:6px;background:var(--amber-soft);color:#a86a0a;font-size:11px;cursor:pointer}.demo-pill span{width:6px;height:6px;border-radius:50%;background:var(--amber)}
-.demo-pill.real-only{border-color:#bfe8de;background:var(--teal-soft);color:#0e7f6e}.demo-pill.real-only span{background:var(--teal)}
+.nav-count{margin-left:auto;min-width:20px;padding:1px 6px;border-radius:10px;background:#E5E7EB;font-size:.75rem;text-align:center;color:var(--ink-2);font-family:var(--font-mono)}
+.red-count{background:var(--red-soft);color:var(--red)}.amber-count{background:var(--amber-soft);color:var(--amber)}
+.sidebar-bottom{margin-top:auto}.sidebar-rule{height:1px;background:var(--line);margin:14px 4px 12px}
+.role-switch{padding:0 4px 10px}.role-switch-label{display:block;margin-bottom:6px;color:var(--ink-3);font-size:.75rem}.role-pills{display:flex;padding:2px;border-radius:6px;background:#E5E7EB}
+.role-pills button{flex:1;border:0;border-radius:4px;background:transparent;color:var(--ink-2);padding:5px 4px;font-size:.78rem;cursor:pointer}.role-pills button.selected{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.sidebar-profile{display:flex;width:100%;align-items:center;gap:9px;padding:10px 5px;border:0;border-top:1px solid var(--line);background:transparent;text-align:left;color:var(--ink);cursor:pointer}
+.avatar{display:grid;width:30px;height:30px;place-items:center;border-radius:50%;background:#E5E7EB;color:var(--ink);font-size:.85rem;font-weight:600}
+.profile-copy{display:grid;gap:2px}.profile-copy strong{font-size:.86rem;font-weight:600}.profile-copy small{font-size:.74rem;color:var(--ink-3)}.profile-more{margin-left:auto;color:var(--ink-3)}
+.top-actions{position:relative;display:flex;align-items:center;gap:10px}.global-search{position:relative;display:flex;width:min(280px,24vw);align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink-3)}
+.global-search input{width:100%;min-width:0;border:0;outline:none;color:var(--ink);font:inherit;font-size:.85rem}.search-icon{font-size:1rem}.global-search kbd{white-space:nowrap;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-3);font-size:.72rem;font-family:var(--font-mono)}
+.font-control{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;background:#fff;overflow:hidden}
+.font-control button{border:0;background:transparent;padding:4px 8px;color:var(--ink-2);font-size:.78rem;font-weight:600}
+.font-control button:hover{background:#F3F4F6;color:var(--ink)}
+.font-control span{padding:0 6px;border-left:1px solid var(--line-soft);border-right:1px solid var(--line-soft);font-size:.75rem;color:var(--ink-3)}
+.search-results,.notice-popover{position:absolute;z-index:30;top:calc(100% + 8px);right:0;width:340px;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 10px 26px rgba(17,24,39,.12)}
+.search-results button{display:grid;width:100%;grid-template-columns:52px 1fr;gap:4px 8px;padding:8px;border:0;border-radius:6px;background:#fff;text-align:left;color:var(--ink);cursor:pointer}
+.search-results button:hover,.notice-popover button:hover{background:#F3F4F6}.search-results small{grid-column:2;color:var(--ink-3);font-size:.76rem}.search-type{color:var(--brand);font-size:.78rem}.icon-button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink-2);cursor:pointer}.icon-button i{position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+.demo-pill{display:flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #FDE68A;border-radius:6px;background:var(--amber-soft);color:var(--amber);font-size:.78rem;cursor:pointer}.demo-pill span{width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.demo-pill.real-only{border-color:#CCFBF1;background:var(--teal-soft);color:var(--teal)}.demo-pill.real-only span{background:var(--teal)}
 .backup-modal{width:min(460px,calc(100% - 32px))}.backup-actions{display:grid;gap:9px}.backup-upload{cursor:pointer}
-.save-status{color:var(--ink-3);font-size:10px;white-space:nowrap}.save-failed{padding:5px 8px;border:1px solid #efc0ba;border-radius:6px;background:#fdf0ee;color:#b9402f;cursor:pointer}
-.notice-popover{right:54px;width:260px}.notice-title{display:flex;justify-content:space-between;padding:6px 8px 10px;font-size:12px;font-weight:600}.notice-title span{color:var(--red)}.notice-popover button{display:block;width:100%;padding:9px 8px;border:0;border-radius:5px;background:#fff;text-align:left;font-size:11px;color:var(--ink-2);cursor:pointer}
-.screen-warning{padding:8px 24px;background:#fff3df;color:#9a680e;font-size:12px}.crumb-current{color:var(--ink-3)}
-.modal-backdrop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(8,15,33,.42)}.modal-card{width:min(420px,calc(100% - 32px));padding:22px;border-radius:12px;background:#fff;box-shadow:0 14px 42px rgba(15,23,48,.22)}.modal-card h2{margin:0 0 10px;font-size:18px}.modal-card p{color:var(--ink-2);font-size:13px;line-height:1.6}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-.toast{position:fixed;z-index:80;right:28px;bottom:24px;padding:12px 16px;border-radius:8px;background:#1a2233;color:#fff;font-size:12px;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.save-status{color:var(--ink-3);font-size:.75rem;white-space:nowrap}.save-failed{padding:5px 8px;border:1px solid #FECACA;border-radius:6px;background:var(--red-soft);color:var(--red);cursor:pointer}
+.notice-popover{right:54px;width:260px}.notice-title{display:flex;justify-content:space-between;padding:6px 8px 10px;font-size:.85rem;font-weight:600}.notice-title span{color:var(--red)}.notice-popover button{display:block;width:100%;padding:8px;border:0;border-radius:5px;background:#fff;text-align:left;font-size:.82rem;color:var(--ink-2);cursor:pointer}
+.screen-warning{padding:8px 24px;background:var(--amber-soft);color:var(--amber);font-size:.85rem}.crumb-current{color:var(--ink-3)}
+.modal-backdrop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(17,24,39,.4)}.modal-card{width:min(420px,calc(100% - 32px));padding:22px;border-radius:10px;background:#fff;box-shadow:0 14px 36px rgba(17,24,39,.18)}.modal-card h2{margin:0 0 10px;font-size:1.15rem}.modal-card p{color:var(--ink-2);font-size:0.88rem;line-height:1.6}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.toast{position:fixed;z-index:80;right:28px;bottom:24px;padding:10px 15px;border-radius:7px;background:var(--primary);color:#fff;font-size:.84rem;box-shadow:0 6px 20px rgba(0,0,0,.16)}
 </style>

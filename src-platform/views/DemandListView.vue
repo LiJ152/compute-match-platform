@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="page">
     <div class="page-head">
       <div><h1>需求库</h1><p>需求可以先行登记，资料缺失会显示待补；地域偏好按每条规则记录。</p></div>
@@ -104,6 +104,6 @@ function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDi
 function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
 </script>
 <style scoped>
-.new-demand{margin-bottom:12px}.spec-details{margin-top:10px;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:11px}.spec-details[open] summary{margin-bottom:8px}.region-block{margin-top:12px;padding:10px;border-radius:7px;background:#f8f9fc}.region-rule-row{display:grid;grid-template-columns:1fr 120px 1.5fr auto;gap:7px;margin-top:7px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:12px}.form-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:12px}.list-footer{display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:9px}
+.new-demand{margin-bottom:12px}.spec-details{margin-top:10px;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:.86rem}.spec-details[open] summary{margin-bottom:8px}.region-block{margin-top:12px;padding:10px;border-radius:7px;background:#f8f9fc}.region-rule-row{display:grid;grid-template-columns:1fr 120px 1.5fr auto;gap:7px;margin-top:7px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:.92rem}.form-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:12px}.list-footer{display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:.75rem}
 .demand-table tbody tr{cursor:pointer}
 </style>

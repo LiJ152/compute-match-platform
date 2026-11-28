@@ -142,3 +142,41 @@ test("10. evaluateMatch 在需求需多机高速互联且资源仅普通以太�
   assert.ok(netDim);
   assert.equal(netDim.conclusion, "不符合");
 });
+
+test("11. buildCustomerQuoteText 严格脱敏，不泄露供应商名称与底价", () => {
+  const text = data.buildCustomerQuoteText({
+    resource: {
+      supplierName: "秘密上游机房公司",
+      machineBrand: "超聚变",
+      model: "H200 SXM 141G",
+      vram: "141G",
+      cardsPerMachine: 8,
+      rentableMachines: 4,
+      region: { province: "宁夏回族自治区", city: "中卫市" },
+      deliveryMode: "现货即时开机",
+      paymentMethod: "押一付三",
+      trialSupported: true,
+      clusterNetwork: "IB 组网（多机互联）",
+      machineSpec: { cpu: "Intel 8468", memory: "2TB DDR5" }
+    },
+    demand: { customerName: "智语大模型" },
+    customerPrice: 145000,
+    customerUnit: "元 / 台 / 月",
+    priceMode: "含税",
+    invoiceType: "专票",
+    validUntil: "2026-12-31"
+  });
+  assert.doesNotMatch(text, /秘密上游机房公司/);
+  assert.match(text, /145,000/);
+  assert.match(text, /H200 SXM 141G/);
+  assert.match(text, /IB 组网/);
+});
+
+test("12. saveSettings 支持 fontSize 持久化并钳制在 12~18 之间", () => {
+  data.saveSettings({ fontSize: 16 });
+  assert.equal(data.state.settings.fontSize, 16);
+  data.saveSettings({ fontSize: 30 });
+  assert.equal(data.state.settings.fontSize, 18);
+  data.saveSettings({ fontSize: 8 });
+  assert.equal(data.state.settings.fontSize, 12);
+});

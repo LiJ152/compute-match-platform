@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="modal-backdrop" @click.self="$emit('close')">
     <section class="modal-card quote-modal" role="dialog" aria-modal="true" aria-label="生成脱敏对客报价单">
       <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">

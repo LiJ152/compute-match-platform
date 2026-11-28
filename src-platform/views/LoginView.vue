@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <main class="login-page">
     <section class="login-story">
       <div class="brand" style="border:0;padding:0;margin:0 0 28px">

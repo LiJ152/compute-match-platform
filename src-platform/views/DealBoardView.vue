@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="page">
     <div class="page-head">
       <div>
@@ -231,25 +231,25 @@ function dropOnStage(stage) {
 .filters-card { margin-bottom: 12px; }
 .kanban-board { display: grid; grid-template-columns: repeat(6, minmax(176px, 1fr)); gap: 8px; overflow-x: auto; padding: 4px 2px 10px; }
 .kanban-col { min-width: 176px; min-height: 390px; padding: 8px; border-radius: 9px; background: #edf0f5; }
-.kanban-title { display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 8px; color: var(--ink-2); font-size: 11px; font-weight: 600; }
+.kanban-title { display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 8px; color: var(--ink-2); font-size:.86rem; font-weight: 600; }
 .kanban-title b { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: #fff; color: var(--ink-3); font-weight: 500; text-align: center; }
 .deal-card { width: 100%; display: grid; gap: 6px; margin: 0 0 7px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.04); color: var(--ink); text-align: left; cursor: grab; }
 .deal-card:hover { border-color: #9eb8ef; }
 .deal-card.overdue { border-left: 3px solid var(--red); }
 .deal-meta { display: flex; gap: 5px; flex-wrap: wrap; }
-.deal-next { color: var(--ink-2); font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
-.stage-empty { padding: 20px 6px; font-size: 10px; }
+.deal-next { color: var(--ink-2); font-size:.78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.stage-empty { padding: 20px 6px; font-size:.78rem; }
 .later-stages { margin-top: 10px; }
 .later-card { margin-bottom: 7px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.later-card summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; color: var(--ink-2); font-size: 11px; cursor: pointer; }
+.later-card summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; color: var(--ink-2); font-size:.86rem; cursor: pointer; }
 .later-deals { padding: 0 10px 8px; }
 .later-deal { width: 100%; display: grid; grid-template-columns: 1.4fr 1fr auto; align-items: center; gap: 10px; padding: 8px; border: 0; border-top: 1px solid var(--line-soft); background: transparent; text-align: left; }
-.later-deal small { display: block; margin-top: 3px; color: var(--ink-3); font-size: 10px; }
+.later-deal small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.78rem; }
 .list-card { overflow: hidden; }
 .list-card .table { min-width: 1120px; }
-.table-link { padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size: 11px; font-weight: 600; }
-.table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: 10px; }
-.stage-select { width: 140px; min-height: 26px; padding: 3px 6px; font-size: 10px; }
+.table-link { padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size:.86rem; font-weight: 600; }
+.table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size:.78rem; }
+.stage-select { width: 140px; min-height: 26px; padding: 3px 6px; font-size:.78rem; }
 .board-note { margin: 10px 3px; }
 @media(max-width: 1399px) { .kanban-board { grid-template-columns: repeat(6, 176px); } }
 </style>

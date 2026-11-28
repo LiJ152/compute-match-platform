@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="page">
     <div class="page-head">
       <div><h1>工作台</h1><p>今日待办、资料复核、临期预警与拓客进度汇总 <span v-if="!state.settings?.hideDemo" class="demo-pill">含演示数据</span></p></div>
@@ -287,10 +287,10 @@ function regionText(region) { if (!region) return ''; if (typeof region === 'str
 </script>
 
 <style scoped>
-.todo-row{display:flex;width:100%;align-items:center;gap:9px;padding:7px 2px;border:0;border-bottom:1px solid var(--line-soft);background:#fff;text-align:left}.todo-row>i{width:6px;height:6px;border-radius:50%;background:var(--amber)}.todo-row>i.late{background:var(--red)}
-.todo-main{display:grid;gap:3px;flex:1}.todo-main strong{color:var(--ink);font-size:11px;font-weight:600}.todo-main small{color:var(--ink-3);font-size:10px}
-.review-row{display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid var(--line-soft);cursor:pointer}.review-icon{display:grid;width:20px;height:20px;place-items:center;border-radius:50%;background:var(--amber-soft);color:#a86a0a;font-size:10px}.review-row>span:nth-child(2){display:grid;gap:3px;flex:1}.review-row strong{font-size:10px;font-weight:600}.review-row small{color:var(--ink-3);font-size:9px}.review-arrow{color:var(--ink-3)}
-.mini-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.mini-metrics button{display:grid;gap:4px;padding:8px;border:0;border-radius:6px;background:#f7f9fc;text-align:center}.mini-metrics strong{font-size:18px;color:var(--ink)}.mini-metrics small{font-size:9px;color:var(--ink-3)}
+.todo-row{display:flex;width:100%;align-items:center;gap:9px;padding:8px 2px;border:0;border-bottom:1px solid var(--line-soft);background:#fff;text-align:left}.todo-row>i{width:6px;height:6px;border-radius:50%;background:var(--amber)}.todo-row>i.late{background:var(--red)}
+.todo-main{display:grid;gap:3px;flex:1}.todo-main strong{color:var(--ink);font-size:.88rem;font-weight:600}.todo-main small{color:var(--ink-3);font-size:.76rem}
+.review-row{display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid var(--line-soft);cursor:pointer}.review-icon{display:grid;width:20px;height:20px;place-items:center;border-radius:50%;background:var(--amber-soft);color:var(--amber);font-size:.76rem}.review-row>span:nth-child(2){display:grid;gap:3px;flex:1}.review-row strong{font-size:.85rem;font-weight:600}.review-row small{color:var(--ink-3);font-size:.75rem}.review-arrow{color:var(--ink-3)}
+.mini-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.mini-metrics button{display:grid;gap:4px;padding:10px 8px;border:1px solid var(--line-soft);border-radius:6px;background:#F9FAFB;text-align:center}.mini-metrics strong{font-size:1.35rem;color:var(--ink);font-family:var(--font-mono)}.mini-metrics small{font-size:.75rem;color:var(--ink-3)}
 .compact-empty{padding:16px}
 tbody tr{cursor:pointer}
 </style>

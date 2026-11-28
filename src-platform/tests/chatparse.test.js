@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEMO, analyzeChat } from "../chatparse.js";
+import { DEMO, SPEC_DEMO, analyzeChat } from "../chatparse.js";
 
 test("演示聊天：同时提取资源草稿与需求草稿，品牌/数量/价格/地域正确", () => {
   const r = analyzeChat(DEMO);
@@ -43,4 +43,30 @@ test("无业务信号的文本不生成登记草稿", () => {
   const r = analyzeChat("今天天气不错，改天再聊");
   assert.equal(r.demandDraft, null);
   assert.equal(r.resourceDraft, null);
+});
+
+test("详细设备参数表一键转换：提取精确型号、CPU/内存/存储、IB组网与商务条件", () => {
+  const r = analyzeChat(SPEC_DEMO);
+  assert.ok(r.resourceDraft);
+  assert.equal(r.resourceDraft.machineBrand, "超聚变");
+  assert.equal(r.resourceDraft.model, "H200 SXM 141G");
+  assert.equal(r.resourceDraft.vram, "141G");
+  assert.equal(r.resourceDraft.rentableMachines, 4);
+  assert.equal(r.resourceDraft.quoteAmount, 135000);
+  assert.equal(r.resourceDraft.quoteUnit, "元 / 台 / 月");
+  assert.equal(r.resourceDraft.taxRate, 13);
+  assert.equal(r.resourceDraft.invoiceType, "专票");
+  assert.equal(r.resourceDraft.paymentMethod, "押一付三");
+  assert.equal(r.resourceDraft.deliveryMode, "现货即时开机");
+  assert.equal(r.resourceDraft.clusterNetwork, "IB 组网（多机互联）");
+  assert.equal(r.resourceDraft.feeInclusions.electricityIncluded, true);
+  assert.equal(r.resourceDraft.feeInclusions.bandwidthIncluded, true);
+  assert.equal(r.resourceDraft.trialSupported, true);
+  assert.equal(r.resourceDraft.siteVisitAllowed, true);
+  assert.equal(r.resourceDraft.validUntil, "2026-12-31");
+  assert.match(r.resourceDraft.machineSpec.cpu, /8468/);
+  assert.match(r.resourceDraft.machineSpec.memory, /2TB DDR5/);
+  assert.match(r.resourceDraft.machineSpec.storage, /3\.84TB NVMe/);
+  assert.equal(r.resourceDraft.machineSpec.interconnect, "NVLink");
+  assert.match(r.resourceDraft.machineSpec.bandwidth, /400G IB/);
 });

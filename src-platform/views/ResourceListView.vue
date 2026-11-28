@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="page">
     <div class="page-head">
       <div><h1>资源库</h1><p>供应方与资源分层登记。库存确认与报价有效期分别记录，确认方式与报价来源决定核验状态。</p></div>
@@ -193,5 +193,5 @@ function stockClass(s){return s==='可租'?'teal':s==='已过期'||s==='暂不�
 function verifiedClass(s){return s==='已书面核验'?'teal':s==='过期·暂不可用'?'red':s==='待书面材料'?'amber':'gray'}
 </script>
 <style scoped>
-.resource-form{margin-bottom:13px}.catalog-editor{margin-bottom:13px}.catalog-json{min-height:250px;font-family:monospace;white-space:pre;overflow:auto}.section-title{margin-bottom:8px}.region-field{margin-top:10px}.spec-details{margin:10px 0;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:11px}.spec-details[open] summary{margin-bottom:8px}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.list-footer{display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:9px}
+.resource-form{margin-bottom:13px}.catalog-editor{margin-bottom:13px}.catalog-json{min-height:250px;font-family:monospace;white-space:pre;overflow:auto}.section-title{margin-bottom:8px}.region-field{margin-top:10px}.spec-details{margin:10px 0;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:.86rem}.spec-details[open] summary{margin-bottom:8px}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.list-footer{display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:.75rem}
 </style>

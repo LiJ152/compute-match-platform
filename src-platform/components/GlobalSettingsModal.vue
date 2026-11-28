@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="modal-backdrop" @click.self="$emit('close')">
     <section class="modal-card tax-settings-modal" role="dialog" aria-modal="true" aria-label="全局业务与税率设置">
       <div class="card-h">
@@ -35,6 +35,16 @@
               <option value="total">按合同总预算</option>
             </select>
           </label>
+          <label class="field">界面基准字号
+            <select v-model.number="fontSize" class="select">
+              <option :value="12">12px（紧凑）</option>
+              <option :value="13">13px（偏小）</option>
+              <option :value="14">14px（默认）</option>
+              <option :value="15">15px（舒适）</option>
+              <option :value="16">16px（大号）</option>
+              <option :value="18">18px（超大）</option>
+            </select>
+          </label>
         </div>
         <div class="field" style="margin-top:12px"><span>默认供应方所在地（新建资源自动继承，可逐条覆盖）</span><RegionPicker v-model="defaultRegion" /></div>
         <div class="tax-config-actions">
@@ -61,6 +71,7 @@ const defaultRegion = ref(props.state.settings?.defaultRegion || '')
 const netIncomeTarget = ref(Number(props.state.settings?.netIncomeTarget) || 1000000)
 const lowBudgetThreshold = ref(Number(props.state.settings?.lowBudgetThreshold ?? 100000))
 const lowBudgetBasis = ref(props.state.settings?.lowBudgetBasis || 'monthly')
+const fontSize = ref(Number(props.state.settings?.fontSize) || 14)
 
 watch(() => props.state.taxConfig, (value) => {
   Object.assign(taxForm, value, { defaults: { ...value.defaults } })
@@ -77,7 +88,8 @@ function saveAll() {
       defaultRegion: defaultRegion.value,
       netIncomeTarget: Number(netIncomeTarget.value) || 1000000,
       lowBudgetThreshold: Number(lowBudgetThreshold.value) >= 0 ? Number(lowBudgetThreshold.value) : 100000,
-      lowBudgetBasis: lowBudgetBasis.value
+      lowBudgetBasis: lowBudgetBasis.value,
+      fontSize: fontSize.value
     })
     emit('saved', '全局设置已保存，税率标记仍为待财务确认')
     emit('close')
@@ -90,10 +102,10 @@ function saveAll() {
 <style scoped>
 .tax-settings-modal { width: min(880px, calc(100% - 32px)); max-height: 88vh; overflow: auto; }
 .tax-config-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 12px; }
-.tax-config-grid .field { font-size: 10px; }
+.tax-config-grid .field { font-size:.78rem; }
 .input-suffix { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .input-suffix .input { min-width: 0; }
-.input-suffix i { color: var(--ink-3); font-size: 10px; font-style: normal; }
+.input-suffix i { color: var(--ink-3); font-size:.78rem; font-style: normal; }
 .tax-config-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
 @media (max-width: 1280px) { .tax-config-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .tax-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tax-config-actions { align-items: flex-start; flex-direction: column; } }

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="page">
     <header class="page-head">
       <div>
@@ -528,17 +528,17 @@ function formatRate(value) {
 .demo-callout{margin-bottom:12px}
 .intermediary-kpis{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}
 .intermediary-kpis .kpi{min-width:0}
-.hint{margin-top:6px;color:var(--ink-3);font-size:10px;line-height:1.45}
+.hint{margin-top:6px;color:var(--ink-3);font-size:.78rem;line-height:1.45}
 .kpi-warn{border-color:#f0d9ae;background:#fffaf0}
 .text-red{color:#b9402f}
 .intermediary-table-card{overflow:hidden}
 .tax-config-card{margin-bottom:12px}
 .tax-settings-modal{width:min(880px,calc(100% - 32px));max-height:88vh;overflow:auto}
 .tax-config-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 12px}
-.tax-config-grid .field{font-size:10px}
+.tax-config-grid .field{font-size:.78rem}
 .input-suffix{display:flex;align-items:center;gap:6px;margin-top:4px}
 .input-suffix .input{min-width:0}
-.input-suffix i{color:var(--ink-3);font-size:10px;font-style:normal}
+.input-suffix i{color:var(--ink-3);font-size:.78rem;font-style:normal}
 .tax-config-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;padding-top:11px;border-top:1px solid var(--line-soft)}
 .intermediary-table{min-width:1040px}
 .intermediary-table td{height:58px}
@@ -554,41 +554,41 @@ function formatRate(value) {
 .intermediary-table .tag{vertical-align:middle}
 .demo-mini,.invoice-warning{margin-left:4px}
 .deal-link{display:block;max-width:150px;overflow:hidden;text-align:left;text-overflow:ellipsis;white-space:nowrap}
-.inline-link{padding:0;border:0;background:transparent;color:var(--brand);font:inherit;font-size:10px;cursor:pointer}
+.inline-link{padding:0;border:0;background:transparent;color:var(--brand);font:inherit;font-size:.78rem;cursor:pointer}
 .inline-link:hover{text-decoration:underline}
 .intermediary-bottom{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:12px;margin-top:12px}
 .conflict-list,.settlements{display:grid;gap:9px}
 .conflict-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid #f0d9ae;border-radius:7px;background:#fffaf0}
 .conflict-copy{min-width:0}
-.conflict-copy b{font-size:11px}
-.conflict-copy p{margin:4px 0 0;color:var(--ink-2);font-size:10px;line-height:1.5}
+.conflict-copy b{font-size:.86rem}
+.conflict-copy p{margin:4px 0 0;color:var(--ink-2);font-size:.78rem;line-height:1.5}
 .policy-note{margin:2px 0 0;line-height:1.5}
 .compact-empty{padding:17px}
 .settlement-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid var(--line-soft)}
 .settlement-row:last-of-type{border-bottom:0}
 .settlement-main{min-width:0}
-.settlement-main b{display:block;overflow:hidden;color:var(--ink);font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.settlement-main b{display:block;overflow:hidden;color:var(--ink);font-size:.78rem;text-overflow:ellipsis;white-space:nowrap}
 .settlement-amount{text-align:right}
-.settlement-amount strong{font-size:10px}
+.settlement-amount strong{font-size:.78rem}
 .settlement-amount .row-sub{margin-top:2px}
 .toolbar-search{display:flex;align-items:center;gap:5px;padding-left:8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink-3)}
 .toolbar-search .input{width:165px;border:0;box-shadow:none}
 .intermediary-modal{width:min(620px,calc(100% - 32px));max-height:min(88vh,820px);overflow:auto;padding:0}
 .modal-heading{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid var(--line);background:#fff}
 .modal-heading h2{margin:0;color:var(--ink);font-size:16px}
-.modal-heading p{margin:5px 0 0;color:var(--ink-2);font-size:10px}
+.modal-heading p{margin:5px 0 0;color:var(--ink-2);font-size:.78rem}
 .intermediary-form,.intermediary-detail{padding:18px 20px}
-.intermediary-form .field{font-size:10px}
-.field-hint{display:block;margin-top:4px;color:var(--ink-3);font-size:9px;line-height:1.45}
-.intermediary-form .input,.intermediary-form .select,.intermediary-form .textarea{font-size:11px}
+.intermediary-form .field{font-size:.78rem}
+.field-hint{display:block;margin-top:4px;color:var(--ink-3);font-size:.75rem;line-height:1.45}
+.intermediary-form .input,.intermediary-form .select,.intermediary-form .textarea{font-size:.86rem}
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:17px}
 .detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
 .detail-item{padding:8px 0;border-bottom:1px solid var(--line-soft)}
-.detail-item label{display:block;margin-bottom:4px;color:var(--ink-3);font-size:10px}
-.detail-item strong{color:var(--ink);font-size:11px;font-weight:500}
-.intermediary-detail p{color:var(--ink-2);font-size:11px;line-height:1.6}
-.intermediary-detail h3{margin:0;font-size:12px}
-.detail-deal-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:10px}
+.detail-item label{display:block;margin-bottom:4px;color:var(--ink-3);font-size:.78rem}
+.detail-item strong{color:var(--ink);font-size:.86rem;font-weight:500}
+.intermediary-detail p{color:var(--ink-2);font-size:.86rem;line-height:1.6}
+.intermediary-detail h3{margin:0;font-size:.92rem}
+.detail-deal-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line-soft);font-size:.78rem}
 @media(max-width:1280px){
   .tax-config-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .intermediary-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}

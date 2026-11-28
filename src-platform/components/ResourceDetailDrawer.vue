@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="drawer-backdrop" @click.self="$emit('close')">
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="resource-detail-title">
       <div class="drawer-head">
@@ -137,8 +137,8 @@ function formatTime(at) {
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quote-list, .history-list { display: grid; gap: 6px; }
-.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: #fbfcfe; font-size: 10px; }
-.quote-row-card small { display: block; margin-top: 3px; color: var(--ink-3); font-size: 9px; }
-.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: 10px; }
+.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: #fbfcfe; font-size:.78rem; }
+.quote-row-card small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.75rem; }
+.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size:.78rem; }
 .compact-empty { padding: 14px; }
 </style>

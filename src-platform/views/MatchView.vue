@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section class="page">
     <div class="page-head">
       <div><h1>供需匹配</h1><p>先按硬条件筛选，再逐维比较并保存人工结论</p></div>
@@ -235,20 +235,20 @@ function createDeal(item) {
 .demo-banner { display: flex; gap: 8px; margin-bottom: 12px; }
 .match-layout { display: grid; grid-template-columns: 286px minmax(0,1fr); gap: 12px; align-items: start; }
 .demand-panel { position: sticky; top: 70px; }
-.selected-demand { display: grid; gap: 5px; margin-top: 12px; padding: 10px; border-radius: 7px; background: #f7f8fb; font-size: 10px; }
-.selected-demand small { color: var(--ink-2); font-size: 9px; }
+.selected-demand { display: grid; gap: 5px; margin-top: 12px; padding: 10px; border-radius: 7px; background: #f7f8fb; font-size:.78rem; }
+.selected-demand small { color: var(--ink-2); font-size:.75rem; }
 .section-title { margin: 12px 0 7px; }
 .dimension-options { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
 .match-results { display: grid; gap: 12px; min-width: 0; }
 .match-table { min-width: 1120px; }
-.match-table td { font-size: 9px; white-space: normal; }
-.match-table td small { display: block; margin-top: 4px; font-size: 9px; color: var(--ink-3); }
+.match-table td { font-size:.75rem; white-space: normal; }
+.match-table td small { display: block; margin-top: 4px; font-size:.75rem; color: var(--ink-3); }
 .match-table tr.excluded td { background: #fff8f7; }
-.resource-link { padding: 0; border: 0; background: none; color: var(--brand); font-size: 10px; font-weight: 600; text-align: left; }
+.resource-link { padding: 0; border: 0; background: none; color: var(--brand); font-size:.78rem; font-weight: 600; text-align: left; }
 .compact-actions { gap: 8px; margin-top: 5px; }
 .selected-comparison { min-height: 150px; }
 .comparison-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-.comparison-row { display: grid; grid-template-columns: 80px auto; gap: 4px 7px; padding: 7px; border-radius: 5px; background: #f8f9fb; font-size: 9px; }
+.comparison-row { display: grid; grid-template-columns: 80px auto; gap: 4px 7px; padding: 7px; border-radius: 5px; background: #f8f9fb; font-size:.75rem; }
 .comparison-row small { grid-column: 1 / -1; color: var(--ink-2); }
 .comparison-row b { color: var(--ink-2); }
 .comparison-row span { color: var(--brand-ink); }

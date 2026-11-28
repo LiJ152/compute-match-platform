@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="form-grid cols-3">
     <label class="field">金额<input v-model="modelValue.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
     <label class="field">单位

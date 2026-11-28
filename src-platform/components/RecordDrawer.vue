@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="drawer-backdrop" @click.self="$emit('close')">
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="record-title">
       <div class="drawer-head">
