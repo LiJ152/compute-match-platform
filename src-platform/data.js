@@ -1521,7 +1521,7 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   const specText = demandItem.modelText || (demandItem.model === "其他" ? demandItem.customModel : "") || "";
   const resourceSpecText = [resource.modelText, resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(" ");
   const tokens = norm(specText).match(/[a-z0-9]+/g) || [];
-  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || norm(specText).includes(norm(resourceModel)) || (tokens.length > 0 && tokens.every((t) => norm(resourceSpecText).includes(t))));
+  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || (Boolean(norm(resourceModel)) && norm(specText).includes(norm(resourceModel))) || (tokens.length > 0 && tokens.every((t) => norm(resourceSpecText).includes(t))));
   const hasSpec = Boolean(demandItem.model || specText);
   const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches);
   if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? "品牌不匹配" : "型号不匹配");
