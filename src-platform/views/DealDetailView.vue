@@ -228,18 +228,42 @@
         </section>
 
         <section class="card">
-          <div class="card-h"><b>跟进时间线</b><span>阶段推进自动留痕</span></div>
+          <div class="card-h"><b>跟进时间线</b><span>回车极速记一条 · 阶段推进自动留痕</span></div>
           <div class="card-body">
+            <div v-if="canEdit" class="quick-followup-box">
+              <div class="quick-followup-row">
+                <input
+                  v-model="followupText"
+                  class="input"
+                  placeholder="输入沟通结果，按 Enter 立即保存跟进…"
+                  @keydown.enter.prevent="saveFollowup"
+                />
+                <select v-model="followupChannel" class="select compact-channel" aria-label="跟进渠道">
+                  <option>微信</option>
+                  <option>电话</option>
+                  <option>会议</option>
+                  <option>手动</option>
+                </select>
+                <button class="btn btn-pri btn-sm" type="button" @click="saveFollowup">立即保存</button>
+              </div>
+              <div class="quick-followup-meta">
+                <span class="small muted">下次跟进：</span>
+                <input v-model="followupDate" class="input compact-date" type="date" aria-label="下次跟进日期" />
+                <button
+                  v-for="preset in quickDatePresets"
+                  :key="preset.key"
+                  type="button"
+                  :class="['qv-pill', { active: followupDate === presetDate(preset.key) }]"
+                  style="padding:3px 10px;font-size:12px"
+                  @click="followupDate = presetDate(preset.key)"
+                >
+                  {{ preset.label }}
+                </button>
+                <input v-model="followupNext" class="input compact-next" placeholder="下一步行动（可选）" @keydown.enter.prevent="saveFollowup" />
+              </div>
+            </div>
             <div v-for="item in timeline" :key="item.id || item.at" class="timeline-item">
               <time>{{ formatDate(item.at) }}</time><div>{{ item.content || item.t }}<small>{{ item.by || '演示用户' }} · {{ item.channel || '系统' }}</small></div>
-            </div>
-            <div v-if="canEdit" class="followup-form">
-              <textarea v-model="followupText" class="textarea" placeholder="记录沟通结果、客户反馈或下一步" />
-              <div class="form-grid">
-                <label class="field">下次跟进<input v-model="followupDate" class="input" type="date" /></label>
-                <label class="field">下一步<input v-model="followupNext" class="input" placeholder="填写下一步行动" /></label>
-              </div>
-              <button class="btn btn-sm" @click="saveFollowup">保存跟进</button>
             </div>
           </div>
         </section>
@@ -392,8 +416,17 @@ const showCloseModal = ref(false)
 const showCustomerQuote = ref(false)
 const closeReason = ref('')
 const followupText = ref('')
+const followupChannel = ref('微信')
 const followupDate = ref('')
 const followupNext = ref('')
+const quickDatePresets = [
+  { key: 'tomorrow', label: '明天' },
+  { key: 'plus3', label: '3天后' },
+  { key: 'nextMonday', label: '下周一' }
+]
+function presetDate(key) {
+  return props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate(key) : ''
+}
 const profit = computed(() => props.api.calculateProfit({ fee: deal.value?.fee || {}, intermediaryFees: deal.value?.intermediaryFees || [], taxConfig: deal.value?.taxConfigSnapshot || props.state.taxConfig, role: props.state.role, contract: deal.value?.contract || {} }))
 const priceInverted = computed(() => {
   const up = currentQuote('upstream')
@@ -540,7 +573,7 @@ function addIntermediaryFee() {
 }
 function saveFollowup() {
   if (!followupText.value.trim()) return emit('notify', '请填写跟进内容')
-  props.api.addFollowUp('deal', deal.value.id, { content: followupText.value, nextFollowUpAt: followupDate.value, nextFollowUpNote: followupNext.value, channel: '手动' })
+  props.api.addFollowUp('deal', deal.value.id, { content: followupText.value, nextFollowUpAt: followupDate.value, nextFollowUpNote: followupNext.value, channel: followupChannel.value || '微信' })
   followupText.value = ''
   emit('notify', '跟进记录已保存')
 }
@@ -613,6 +646,12 @@ function advanceStage() {
 .timeline-item time { color: var(--ink-3); font-size:.86rem; }
 .timeline-item small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.86rem; }
 .followup-form { display: grid; gap: 8px; margin-top: 10px; }
+.quick-followup-box { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line-soft); }
+.quick-followup-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px auto; gap: 8px; align-items: center; }
+.quick-followup-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.compact-channel { min-height: 34px; padding: 4px 8px; }
+.compact-date { width: 145px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
+.compact-next { flex: 1; min-width: 150px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
 .mini-lcd { padding: 12px 14px; margin-bottom: 10px; }
 .lcd-mini-label { font-size: .86rem; color: #8CD6A8; }
 .lcd-mini-val { font-size: 1.55rem; font-weight: 700; color: #8EF0B5; margin: 4px 0 2px; }

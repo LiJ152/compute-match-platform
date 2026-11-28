@@ -66,9 +66,23 @@
 
           <!-- 弹出全局搜索 -->
           <div v-if="showSearch" class="popover-box search-popover">
-            <input ref="searchInputRef" v-model="search" class="input" placeholder="输入客户、货源、型号回车直达..." @keydown.enter="searchFirst" />
+            <input
+              ref="searchInputRef"
+              v-model="search"
+              class="input"
+              placeholder="搜人名、公司、手机后四位、型号、城市或备注（↑↓选择，Enter直达）"
+              @keydown.down.prevent="moveSearchSelection(1)"
+              @keydown.up.prevent="moveSearchSelection(-1)"
+              @keydown.enter.prevent="searchActive"
+            />
             <div v-if="search && searchResults.length" class="search-results">
-              <button v-for="result in searchResults" :key="result.id" @click="openSearchResult(result)">
+              <button
+                v-for="(result, idx) in searchResults"
+                :key="result.key || result.id"
+                :class="{ active: idx === activeSearchIndex }"
+                @mouseenter="activeSearchIndex = idx"
+                @click="openSearchResult(result)"
+              >
                 <span class="search-type">{{ result.typeLabel }}</span><span>{{ result.title }}</span><small>{{ result.subtitle }}</small>
               </button>
             </div>
@@ -171,7 +185,9 @@ const cloudMode = ref(false)
 const selectedId = ref(route.params?.id ? String(route.params.id) : '')
 const search = ref('')
 const showSearch = ref(false)
+const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
+const profileQuery = ref(null)
 const companionMode = ref(false)
 const showNotices = ref(false)
 const showGlobalSettings = ref(false)
@@ -226,11 +242,61 @@ const searchResults = computed(() => {
   const needle = search.value.trim().toLowerCase()
   if (!needle) return []
   const result = []
-  for (const item of visibleDemands.value) if ([item.customerName, item.modelText, item.model, item.region?.city, item.region?.province].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'demand', typeLabel: '需求', title: item.customerName, subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
-  for (const item of visibleResources.value) if ([item.supplierName, item.modelText, item.model, item.region?.city, item.region?.province].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'resource', typeLabel: '货源', title: item.supplierName, subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
-  for (const item of visibleDeals.value) if ([item.title, item.id].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'deal', typeLabel: '商机', title: item.title, subtitle: item.nextStep || '暂无下一步' })
-  return result.slice(0, 8)
+  const seen = new Set()
+  const push = (item) => {
+    const k = item.key || `${item.type}:${item.id}`
+    if (seen.has(k)) return
+    seen.add(k)
+    result.push({ ...item, key: k })
+  }
+
+  for (const item of visibleDemands.value) {
+    const contactText = (item.contacts || []).map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat].filter(Boolean).join(' ')).join(' ')
+    const hay = [item.customerName, item.modelText, item.model, item.region?.province, item.region?.city, item.purpose, contactText].join(' ').toLowerCase()
+    if (hay.includes(needle)) {
+      push({ id: item.id, type: 'demand', typeLabel: '需求', title: item.customerName || '未命名客户', subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
+    }
+  }
+  for (const item of visibleResources.value) {
+    const contactText = (item.contacts || []).map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat].filter(Boolean).join(' ')).join(' ')
+    const hay = [item.supplierName, item.modelText, item.model, item.region?.province, item.region?.city, item.stock?.note, contactText].join(' ').toLowerCase()
+    if (hay.includes(needle)) {
+      push({ id: item.id, type: 'resource', typeLabel: '货源', title: item.supplierName || '未命名机房', subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
+    }
+  }
+  for (const item of visibleDeals.value) {
+    const customerName = state.demands.find(d => d.id === item.demandId)?.customerName || ''
+    const resIds = item.candidateResourceIds || (item.primaryResourceId ? [item.primaryResourceId] : [])
+    const resNames = resIds.map(id => state.resources.find(r => r.id === id)?.supplierName).filter(Boolean).join(' ')
+    const hay = [item.title, item.id, item.nextStep, customerName, resNames].join(' ').toLowerCase()
+    if (hay.includes(needle)) {
+      push({ id: item.id, type: 'deal', typeLabel: '商机', title: item.title, subtitle: item.nextStep || '暂无下一步' })
+    }
+  }
+  for (const p of state.intermediaries) {
+    if (state.settings?.hideDemo && p.isDemo) continue
+    const hay = [p.name, p.contact, p.specialtyTags, p.notes].join(' ').toLowerCase()
+    if (hay.includes(needle)) {
+      push({ id: p.id, type: 'intermediary', typeLabel: '同行', title: p.name, subtitle: p.contact || p.channelRole || '同行渠道', profileQuery: { intermediaryId: p.id, company: p.name } })
+    }
+  }
+  for (const c of getAllContacts({ hideDemo: Boolean(state.settings?.hideDemo) })) {
+    const hay = [c.name, c.company, c.phone, c.wechat, c.qq, c.tags, c.notes].join(' ').toLowerCase()
+    if (hay.includes(needle)) {
+      push({
+        id: c.id,
+        type: 'contact',
+        typeLabel: '联系人',
+        title: c.name,
+        subtitle: [c.company, c.phone || c.wechat].filter(Boolean).join(' · ') || c.channelType,
+        profileQuery: { name: c.name, company: c.company, phone: c.phone, wechat: c.wechat }
+      })
+    }
+  }
+  return result.slice(0, 12)
 })
+
+watch(searchResults, () => { activeSearchIndex.value = 0 })
 
 function go(target) {
   page.value = target
@@ -292,14 +358,31 @@ function onRecordSaved(message) {
   recordOpen.value = false
   notify(message || '记录已保存')
 }
+function openEntityProfile(query) {
+  profileQuery.value = query
+  showSearch.value = false
+  showNotices.value = false
+}
 function openSearchResult(result) {
+  if (result.type === 'contact' || result.type === 'intermediary') {
+    openEntityProfile(result.profileQuery || { keyword: result.title })
+    search.value = ''
+    showSearch.value = false
+    return
+  }
   const route = result.type === 'demand' ? 'demand-detail' : result.type === 'deal' ? 'deal-detail' : 'resources'
   navigate(route, result.id)
   search.value = ''
   showSearch.value = false
 }
-function searchFirst() {
-  if (searchResults.value[0]) openSearchResult(searchResults.value[0])
+function moveSearchSelection(delta) {
+  const len = searchResults.value.length
+  if (!len) return
+  activeSearchIndex.value = (activeSearchIndex.value + delta + len) % len
+}
+function searchActive() {
+  const target = searchResults.value[activeSearchIndex.value] || searchResults.value[0]
+  if (target) openSearchResult(target)
 }
 const currentFontSize = computed(() => Math.min(18, Math.max(12, Number(state.settings?.fontSize) || 14)))
 watch(currentFontSize, (size) => {
@@ -518,16 +601,17 @@ onUnmounted(() => {
 
 .popover-box {
   position: absolute; z-index: 40; top: calc(100% + 10px); right: 0;
-  width: min(340px, 90vw); padding: 10px; border: 1px solid var(--line); border-radius: var(--r);
+  width: min(420px, 92vw); padding: 10px; border: 1px solid var(--line); border-radius: var(--r);
   background: var(--card); box-shadow: var(--shadow-float);
 }
-.search-results { margin-top: 8px; display: grid; gap: 3px; }
+.search-results { margin-top: 8px; display: grid; gap: 3px; max-height: 380px; overflow-y: auto; }
 .search-results button, .notice-popover button {
-  display: grid; width: 100%; grid-template-columns: 48px 1fr; gap: 2px 8px; padding: 8px;
+  display: grid; width: 100%; grid-template-columns: 54px 1fr; gap: 2px 8px; padding: 8px;
   border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; color: var(--ink);
 }
-.notice-popover button { grid-template-columns: 1fr; font-size: 0.82rem; color: var(--ink-2); }
-.search-results button:hover, .notice-popover button:hover { background: var(--surface-soft); }
+.notice-popover button { grid-template-columns: 1fr; font-size: 0.84rem; color: var(--ink-2); }
+.search-results button:hover, .search-results button.active, .notice-popover button:hover { background: var(--surface-soft); }
+.search-results button.active { outline: 1px solid var(--brand); background: var(--brand-soft); }
 .search-results small { grid-column: 2; color: var(--ink-3); font-size: 0.86rem; }
 .search-type { color: var(--brand); font-size: 0.86rem; font-weight: 600; }
 .notice-title { display: flex; justify-content: space-between; padding: 4px 8px 8px; font-size: 0.85rem; font-weight: 600; }

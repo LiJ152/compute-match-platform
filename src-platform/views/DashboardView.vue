@@ -94,7 +94,10 @@
                 <strong>{{ task.title }}</strong>
                 <small>{{ task.action }}{{ task.budget ? ' · 预算 ' + money(task.budget) : '' }}</small>
               </span>
-              <span :class="['tag', group.tone]">{{ task.dueLabel }}</span>
+              <span class="actions" @click.stop>
+                <button v-if="task.route === 'deal-detail'" class="btn btn-sm" type="button" @click="$emit('record', task.id)">记一笔</button>
+                <span :class="['tag', group.tone]">{{ task.dueLabel }}</span>
+              </span>
             </button>
           </div>
           <button v-if="onlineQueue.length" class="online-hint link-button" type="button" @click="$emit('navigate','demands')">
@@ -123,7 +126,15 @@
 
         <!-- Tab 3: 预警、试机与续租 -->
         <div v-show="queueTab === 'expiring'" class="card-body">
-          <div v-if="!alertBadgeCount" class="empty compact-empty">暂无试机提醒、续租机会或临期预警</div>
+          <div v-if="!alertBadgeCount" class="empty compact-empty">暂无沉睡商机、试机提醒、续租机会或临期预警</div>
+          <div v-for="s in staleDealAlerts" :key="'stale-' + s.deal.id" class="review-row" @click="$emit('navigate', 'deal-detail', s.deal.id)">
+            <i class="led-dot amber"></i>
+            <span class="review-copy"><strong>沉睡商机（{{ s.staleDays }}天未更新）：{{ s.deal.title }}</strong><small>{{ stageName(s.deal.stage) }} · {{ s.deal.nextStep || '建议联系客户或上游确认进度' }}</small></span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="$emit('record', s.deal.id)">记一笔</button>
+              <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', 'deal-detail', s.deal.id)">去跟进</button>
+            </div>
+          </div>
           <div v-for="r in expiredQuoteResources" :key="'reprice-' + r.id" class="review-row" @click="$emit('navigate', 'resources', r.id)">
             <i class="led-dot red"></i>
             <span class="review-copy"><strong>待重新核价：{{ r.supplierName }}</strong><small>{{ r.modelText || r.model || '算力资源' }} · 报价已过期，建议向供应商复核</small></span>
@@ -135,12 +146,18 @@
           <div v-for="p in pocAlerts" :key="'poc-' + p.id" class="review-row" @click="$emit('navigate', 'deal-detail', p.id)">
             <i class="led-dot" :class="p.daysLeft <= 0 ? 'red' : 'amber'"></i>
             <span class="review-copy"><strong>试机催结论：{{ p.title }}</strong><small>试机截止 {{ p.endAt }} · {{ p.opsContact || '点击查看试机小卡' }}</small></span>
-            <span :class="['tag', p.daysLeft <= 0 ? 'red' : 'amber']">{{ p.daysLeft <= 0 ? '今日/已到期' : p.daysLeft + '天后到期' }}</span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="$emit('record', p.id)">记一笔</button>
+              <span :class="['tag', p.daysLeft <= 0 ? 'red' : 'amber']">{{ p.daysLeft <= 0 ? '今日/已到期' : p.daysLeft + '天后到期' }}</span>
+            </div>
           </div>
           <div v-for="r in renewalAlerts" :key="'ren-' + r.id" class="review-row" @click="$emit('navigate', 'deal-detail', r.id)">
             <i class="led-dot green"></i>
             <span class="review-copy"><strong>老客续租机会：{{ r.title }}</strong><small>合同到期 {{ r.endAt }} · 提前锁续约或扩卡</small></span>
-            <span class="tag teal">{{ r.daysLeft }}天后到期</span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="$emit('record', r.id)">记一笔</button>
+              <span class="tag teal">{{ r.daysLeft }}天后到期</span>
+            </div>
           </div>
           <div v-for="w in expiringWarnings" :key="w.key" class="review-row" @click="$emit('navigate', w.route, w.id)">
             <i class="led-dot" :class="w.expired ? 'red' : 'amber'"></i>
@@ -485,8 +502,9 @@ const renewalAlerts = computed(() => {
     .filter(x => x && x.daysLeft >= 0 && x.daysLeft <= 30)
     .sort((a, b) => a.daysLeft - b.daysLeft)
 })
+const staleDealAlerts = computed(() => props.api.getStaleDeals ? props.api.getStaleDeals(props.state.deals, { days: 3, hideDemo: hideDemo.value, followups: props.state.followups }) : [])
 const expiredQuoteResources = computed(() => visibleResources.value.filter(r => r.listingStatus !== '下架' && latestQuoteOf(r)?.status === '已过期'))
-const alertBadgeCount = computed(() => pocAlerts.value.length + renewalAlerts.value.length + expiringWarnings.value.length + reviewItems.value.length + expiredQuoteResources.value.length)
+const alertBadgeCount = computed(() => staleDealAlerts.value.length + pocAlerts.value.length + renewalAlerts.value.length + expiringWarnings.value.length + reviewItems.value.length + expiredQuoteResources.value.length)
 
 function exportCsv() {
   const csv = props.api.buildFinancialCsv({ includeDemo: !hideDemo.value })

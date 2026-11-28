@@ -97,9 +97,25 @@
           </div>
         </section>
         <section class="card">
-          <div class="card-h"><b>跟进时间线</b><button class="btn btn-sm" @click="showFollowup=true">＋ 添加跟进</button></div>
+          <div class="card-h">
+            <b>跟进时间线</b>
+            <span v-if="demand.nextFollowUpAt" class="tag blue">下次跟进 {{ demand.nextFollowUpAt }}</span>
+            <span v-else class="muted small">回车极速保存跟进</span>
+          </div>
           <div class="card-body">
-            <div v-if="followups.length" class="timeline"><div v-for="log in followups" :key="log.id||log.at" class="timeline-item"><span class="timeline-date">{{ log.at || log.createdAt || '未记录日期' }}</span><span class="timeline-content">{{ log.content || log.note || log.text || '跟进已记录' }} <span class="muted">· {{ log.by || demand.owner || '负责人待补' }}</span></span></div></div>
+            <div class="quick-followup-box" style="margin-bottom:12px;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px solid var(--line-soft);display:grid;gap:8px">
+              <div style="display:grid;grid-template-columns:minmax(0,1fr) 88px auto;gap:8px;align-items:center">
+                <input v-model="followupText" class="input" placeholder="输入客户跟进结果，按 Enter 立即保存…" @keydown.enter.prevent="saveFollowup">
+                <select v-model="followupChannel" class="select" style="min-height:34px;padding:4px 8px" aria-label="跟进渠道"><option>微信</option><option>电话</option><option>会议</option><option>邮件</option></select>
+                <button class="btn btn-pri btn-sm" type="button" @click="saveFollowup">保存</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="small muted">下次跟进：</span>
+                <input v-model="nextFollowup" class="input" style="width:145px;min-height:30px;padding:4px 8px;font-size:13px" type="date" aria-label="下次跟进日期">
+                <button v-for="p in [{k:'tomorrow',l:'明天'},{k:'plus3',l:'3天后'},{k:'nextMonday',l:'下周一'}]" :key="p.k" type="button" :class="['qv-pill', { active: nextFollowup === presetFollowDate(p.k) }]" style="padding:3px 10px;font-size:12px" @click="nextFollowup = presetFollowDate(p.k)">{{ p.l }}</button>
+              </div>
+            </div>
+            <div v-if="followups.length" class="timeline"><div v-for="log in followups" :key="log.id||log.at" class="timeline-item"><span class="timeline-date">{{ formatTime(log.at || log.createdAt) || '未记录日期' }}</span><span class="timeline-content">{{ log.content || log.note || log.text || '跟进已记录' }} <span class="muted">· {{ log.by || demand.owner || '负责人待补' }}</span></span></div></div>
             <div v-else class="empty">还没有跟进记录</div>
           </div>
         </section>
@@ -199,6 +215,7 @@ function addRegionRule(){if(!regionRule.name.trim())return;if(!draft.regionAccep
 function toggleChecklist(index){const next={...(demand.value.checklist||{}),[index]:!demand.value.checklist?.[index]};props.api.saveDemand({...cloneJson(demand.value),checklist:next})}
 function addDemandIntent(){try{props.api.saveIntentEvent('demand',demand.value.id,{type:intentType.value,status:'提出',note:intentNote.value});intentNote.value='';emit('notify','意向事件已留痕')}catch(e){emit('notify',e.message)}}
 function saveEdit(){try{props.api.saveDemand({...cloneJson(draft),id:demand.value.id,regionAcceptance:cloneJson(draft.regionAcceptance)});editing.value=false;emit('notify','需求信息已保存')}catch(error){emit('notify',error.message||'保存失败')}}
+function presetFollowDate(key){return props.api.computeQuickFollowUpDate?props.api.computeQuickFollowUpDate(key):''}
 function saveFollowup(){if(!followupText.value.trim()){emit('notify','请填写跟进内容');return}try{props.api.addFollowUp('demand',demand.value.id,{content:followupText.value,channel:followupChannel.value,nextFollowUpAt:nextFollowup.value,by:demand.value.owner,origin:'manual'});followupText.value='';showFollowup.value=false;emit('notify','跟进已保存')}catch(error){emit('notify',error.message||'保存失败')}}
 function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓名');return}const contacts=[...(demand.value.contacts||[]),{...contactForm}];props.api.saveDemand({...cloneJson(demand.value),contacts});Object.assign(contactForm,{name:'',title:'',phone:'',wechat:'',preferredChannel:'微信'});showContact.value=false;emit('notify','联系人已添加')}
 function removeContact(index){const contacts=(demand.value.contacts||[]).filter((_,i)=>i!==index);props.api.saveDemand({...cloneJson(demand.value),contacts});emit('notify','联系人已移除')}
