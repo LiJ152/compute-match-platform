@@ -60,6 +60,24 @@
               </div>
             </div>
           </div>
+
+          <div class="section-title" style="margin-top:14px">
+            <h2>常用微信快捷话术（最多 8 条）</h2>
+            <div class="actions">
+              <button class="btn btn-sm" type="button" @click="resetQuickPhrases">恢复默认</button>
+              <button class="btn btn-sm btn-pri" type="button" :disabled="quickPhrasesForm.length >= 8" @click="addQuickPhrase">＋ 新增话术</button>
+            </div>
+          </div>
+          <div style="display:grid;gap:8px;max-height:220px;overflow-y:auto">
+            <div v-for="(qp, idx) in quickPhrasesForm" :key="qp.id || idx" style="padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft);display:grid;gap:6px">
+              <div style="display:flex;gap:8px;align-items:center">
+                <input v-model="qp.title" class="input" style="max-width:180px;min-height:30px;padding:4px 8px" placeholder="话术标题" @change="saveQuickPhrases" />
+                <span class="toolbar-spacer"></span>
+                <button class="link-button danger" type="button" @click="removeQuickPhrase(idx)">删除</button>
+              </div>
+              <textarea v-model="qp.content" class="textarea" style="min-height:54px" placeholder="话术正文内容" @change="saveQuickPhrases"></textarea>
+            </div>
+          </div>
         </div>
 
         <!-- Tab 2: 数据与备份 -->
@@ -271,6 +289,27 @@ const netIncomeTarget = ref(Number(props.state.settings?.netIncomeTarget) || 100
 const lowBudgetThreshold = ref(Number(props.state.settings?.lowBudgetThreshold ?? 100000))
 const lowBudgetBasis = ref(props.state.settings?.lowBudgetBasis || 'monthly')
 const fontSize = ref(Number(props.state.settings?.fontSize) || 14)
+const quickPhrasesForm = ref(JSON.parse(JSON.stringify(props.state.settings?.quickPhrases?.length ? props.state.settings.quickPhrases : (props.api.DEFAULT_QUICK_PHRASES || []))))
+
+function saveQuickPhrases() {
+  const clean = quickPhrasesForm.value
+    .map((x, idx) => ({ id: x.id || `qp_${idx}_${Date.now()}`, title: String(x.title || '').trim() || `话术 ${idx + 1}`, content: String(x.content || '').trim() }))
+    .filter(x => x.content)
+  props.api.saveSettings({ quickPhrases: clean })
+  emit('notify', '快捷话术模板已保存')
+}
+function addQuickPhrase() {
+  if (quickPhrasesForm.value.length >= 8) return
+  quickPhrasesForm.value.push({ id: `qp_${Date.now()}`, title: '自定义话术', content: '' })
+}
+function removeQuickPhrase(idx) {
+  quickPhrasesForm.value.splice(idx, 1)
+  saveQuickPhrases()
+}
+function resetQuickPhrases() {
+  quickPhrasesForm.value = JSON.parse(JSON.stringify(props.api.DEFAULT_QUICK_PHRASES || []))
+  saveQuickPhrases()
+}
 
 watch(() => props.state.taxConfig, (value) => {
   Object.assign(taxForm, value, { defaults: { ...value.defaults } })

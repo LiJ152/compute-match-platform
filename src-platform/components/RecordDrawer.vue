@@ -15,6 +15,8 @@
           <button :class="['mode-tab', { active: targetMode === 'demand' }]" type="button" @click="targetMode = 'demand'">回填已有需求</button>
         </div>
 
+        <PriceUnitConverter @notify="$emit('notify', $event)" />
+
         <label v-if="targetMode === 'resource'" class="field" style="margin-top:10px">
           <span>选择要回填的已有资源</span>
           <select v-model="targetResourceId" class="select">
@@ -96,6 +98,16 @@
             <div class="section-title"><h2>新建登记项</h2><span class="muted small">仅勾选的项目会入库</span></div>
             <div class="draft-card" v-if="draft.demand">
               <label class="checkline"><input v-model="selected.demand" type="checkbox" /><strong>新建需求 · 来源聊天文本</strong></label>
+              <div v-if="duplicateDemandDrafts.length" class="banner" style="margin-top:8px">
+                <div>
+                  <strong>防重提醒：库中已有相似客户需求</strong>
+                  <div class="small" style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">
+                    <button v-for="dup in duplicateDemandDrafts" :key="dup.id" type="button" class="link-button" @click="switchToBackfill('demand', dup.id)">
+                      改为回填：{{ dup.title }}（{{ dup.subtitle }}）
+                    </button>
+                  </div>
+                </div>
+              </div>
               <div class="form-grid" style="margin-top:8px">
                 <label class="field"><span>客户名称（必填）</span><input v-model="draft.demand.customerName" class="input" placeholder="聊天对应的客户" /></label>
                 <label class="field"><span>客户说的品牌</span><select v-model="draft.demand.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
@@ -112,6 +124,16 @@
             </div>
             <div class="draft-card" v-if="draft.resource">
               <label class="checkline"><input v-model="selected.resource" type="checkbox" /><strong>新建资源 · 自动提取硬件与商务参数</strong></label>
+              <div v-if="duplicateResourceDrafts.length" class="banner" style="margin-top:8px">
+                <div>
+                  <strong>防重提醒：库中已有相似供应方货源</strong>
+                  <div class="small" style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">
+                    <button v-for="dup in duplicateResourceDrafts" :key="dup.id" type="button" class="link-button" @click="switchToBackfill('resource', dup.id)">
+                      改为回填：{{ dup.title }}（{{ dup.subtitle }}）
+                    </button>
+                  </div>
+                </div>
+              </div>
               <div class="form-grid" style="margin-top:8px">
                 <label class="field"><span>供应方名称（必填）</span><input v-model="draft.resource.supplierName" class="input" placeholder="聊天对应的供应方" /></label>
                 <label class="field"><span>品牌</span><select v-model="draft.resource.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
@@ -165,6 +187,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { DEMO, SPEC_DEMO, analyzeChat } from '../chatparse.js'
 import { CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS } from '../data.js'
 import RegionPicker from './RegionPicker.vue'
+import PriceUnitConverter from './PriceUnitConverter.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -181,6 +204,18 @@ const sourceText = ref(props.initialText || ''), dealId = ref(props.dealId), dra
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
 const activeDeal = computed(() => props.state.deals.find(d => d.id === dealId.value))
 const resourcesForDeal = computed(() => { const deal = activeDeal.value; const ids = new Set([deal?.primaryResourceId, ...(deal?.candidateResourceIds || [])].filter(Boolean)); return props.state.resources.filter(r => !ids.size || ids.has(r.id)) })
+const duplicateDemandDrafts = computed(() => (targetMode.value === 'new' && draft.value?.demand && props.api.findDuplicateRecords)
+  ? props.api.findDuplicateRecords('demand', draft.value.demand, { hideDemo: Boolean(props.state.settings?.hideDemo) })
+  : [])
+const duplicateResourceDrafts = computed(() => (targetMode.value === 'new' && draft.value?.resource && props.api.findDuplicateRecords)
+  ? props.api.findDuplicateRecords('resource', draft.value.resource, { hideDemo: Boolean(props.state.settings?.hideDemo) })
+  : [])
+function switchToBackfill(mode, id) {
+  targetMode.value = mode
+  if (mode === 'demand') targetDemandId.value = id
+  else targetResourceId.value = id
+  emit('notify', '已切换为回填已有记录，可核对后直接保存')
+}
 watch(() => props.dealId, value => { dealId.value = value || '' })
 watch(() => props.initialText, value => {
   if (value) {

@@ -18,6 +18,16 @@
         <span class="tag amber">字段可留空先存</span>
       </div>
       <div class="card-body">
+        <div v-if="duplicateDemands.length" class="banner" style="margin-bottom:10px">
+          <div>
+            <strong>防撞单/防重提醒：库里已有相似客户需求</strong>
+            <div class="small" style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">
+              <button v-for="dup in duplicateDemands" :key="dup.id" type="button" class="link-button" @click="$emit('navigate', 'demand-detail', dup.id)">
+                {{ dup.title }}（{{ dup.subtitle }} · {{ dup.reason }}）→
+              </button>
+            </div>
+          </div>
+        </div>
         <div class="form-grid cols-3">
           <label class="field required">
             <span class="field-label">1. 客户名称</span>
@@ -197,6 +207,9 @@ const initial = () => ({
   regionAcceptance: { mode: 'rules', rules: [] }, checklist: {}, status: '待核验', isDemo: false
 })
 const form = reactive(initial()), regionRule = reactive({ name: '', attitude: '未询问', reason: '' })
+const duplicateDemands = computed(() => (showForm.value && props.api.findDuplicateRecords)
+  ? props.api.findDuplicateRecords('demand', form, { hideDemo: Boolean(props.state.settings?.hideDemo) })
+  : [])
 const modelPick = computed({
   get: () => ({ category: form.category, brand: form.brand, productLine: form.productLine, model: form.model, customModel: form.customModel || '' }),
   set: v => { form.category = v.category; form.brand = v.brand; form.productLine = v.productLine; form.model = v.model; form.customModel = v.customModel }

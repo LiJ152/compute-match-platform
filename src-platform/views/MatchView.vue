@@ -52,7 +52,11 @@
         <template v-else>
           <div class="match-summary-bar">
             <span>共找到 <b class="num text-teal">{{ eligibleResources.length }}</b> 批可配货源<template v-if="excludedResources.length">（已自动过滤 {{ excludedResources.length }} 批不符货源）</template></span>
-            <button v-if="excludedResources.length && !widened" class="link-button" type="button" @click="widened = true">查看被过滤的货源</button>
+            <div class="actions">
+              <button v-if="excludedResources.length && !widened" class="link-button" type="button" @click="widened = true">查看被过滤的货源</button>
+              <button v-if="selectedCompareIds.length >= 2" class="btn btn-sm btn-orange" type="button" @click="openCompareModal">生成 {{ selectedCompareIds.length }} 节点对比文案</button>
+              <button v-if="selectedCompareIds.length" class="btn btn-sm" type="button" @click="selectedCompareIds = []">清空勾选</button>
+            </div>
           </div>
 
           <div v-if="!displayResources.length" class="card empty">
@@ -73,6 +77,10 @@
             <div class="match-card-head">
               <div>
                 <div class="match-title-row">
+                  <label class="checkline" style="margin:0;gap:5px" title="勾选 2~5 个节点生成横向对比发客文案" @click.stop>
+                    <input type="checkbox" :checked="selectedCompareIds.includes(item.resource.id)" @change="toggleCompare(item.resource.id)" />
+                    <span class="small muted">对比</span>
+                  </label>
                   <b>{{ item.resource.supplierName || '未命名机房' }}</b>
                   <span class="tag" :class="item.resource.sourceTier === '同行转介' ? 'purple' : 'gray'">
                     {{ sourceTierText(item.resource) }}
@@ -133,6 +141,35 @@
       @close="quoteTarget = null"
       @notify="$emit('notify', $event)"
     />
+
+    <div v-if="showCompareModal" class="modal-backdrop" @click.self="showCompareModal = false">
+      <section class="modal-card" style="width:min(680px,calc(100% - 32px));max-height:90vh;overflow:auto" role="dialog" aria-modal="true" aria-label="多节点横向对比发客文案">
+        <div class="card-h" style="padding:0 0 12px;border-bottom:1px dashed var(--line)">
+          <b>多节点横向对比发客文案（已自动脱敏）</b>
+          <button class="link-button" type="button" @click="showCompareModal = false">关闭</button>
+        </div>
+        <div style="display:grid;gap:8px;margin:12px 0">
+          <div v-for="(res, idx) in compareResources" :key="res.id" style="display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px solid var(--line-soft)">
+            <div>
+              <strong>节点 {{ String.fromCharCode(65 + idx) }} · {{ regionText(res.region) }}</strong>
+              <div class="small muted">上游：{{ res.supplierName }} · 底价 {{ latestQuote(res)?.amount ? money(latestQuote(res).amount) + ' ' + latestQuote(res).unit : '待报价' }}</div>
+            </div>
+            <label class="field" style="margin:0">
+              <span>对外报价（元）</span>
+              <input v-model="comparePrices[res.id]" type="number" min="0" class="input" placeholder="一单一议" />
+            </label>
+          </div>
+        </div>
+        <label class="field">
+          <span>脱敏对比文案预览（已隐藏所有上游名称、同行与底价）</span>
+          <textarea :value="compareTextPreview" readonly class="textarea" style="min-height:190px"></textarea>
+        </label>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="showCompareModal = false">关闭</button>
+          <button class="btn btn-pri" type="button" @click="copyCompareText">一键复制发微信</button>
+        </div>
+      </section>
+    </div>
   </section>
 </template>
 
@@ -147,7 +184,58 @@ const emit = defineEmits(['navigate', 'notify'])
 const demandId = ref('')
 const widened = ref(false)
 const quoteTarget = ref(null)
+const selectedCompareIds = ref([])
+const showCompareModal = ref(false)
+const comparePrices = reactive({})
 const hard = reactive({ model: true, quantity: true, region: true, invoice: true })
+
+watch(demandId, () => { selectedCompareIds.value = [] })
+const compareResources = computed(() => selectedCompareIds.value.map(id => props.state.resources.find(r => r.id === id)).filter(Boolean))
+const compareTextPreview = computed(() => props.api.buildMultiNodeCompareText(compareResources.value, {
+  demand: demand.value || {},
+  customPrices: comparePrices,
+  includeSpec: true
+}))
+function toggleCompare(id) {
+  const idx = selectedCompareIds.value.indexOf(id)
+  if (idx >= 0) {
+    selectedCompareIds.value.splice(idx, 1)
+  } else {
+    if (selectedCompareIds.value.length >= 5) return emit('notify', '最多勾选 5 个节点进行对比')
+    selectedCompareIds.value.push(id)
+  }
+}
+function openCompareModal() {
+  compareResources.value.forEach(r => {
+    if (comparePrices[r.id] === undefined || comparePrices[r.id] === '') {
+      comparePrices[r.id] = suggestedCustomerPrice(r)
+    }
+  })
+  showCompareModal.value = true
+}
+async function copyCompareText() {
+  const text = compareTextPreview.value
+  if (!text) return
+  try {
+    await navigator.clipboard?.writeText(text)
+    compareResources.value.forEach(r => {
+      props.api.recordQuoteDispatch?.({
+        customerName: demand.value?.customerName || '未指定客户',
+        resourceName: r.supplierName || '',
+        spec: r.modelText || r.model || '',
+        price: comparePrices[r.id] === '' ? null : comparePrices[r.id],
+        unit: latestQuote(r)?.unit || '元 / 台 / 月',
+        invoiceType: latestQuote(r)?.invoiceType || r.invoiceType || '专票',
+        channel: '多节点对比文案',
+        isDemo: Boolean(r.isDemo || demand.value?.isDemo)
+      })
+    })
+    emit('notify', '已复制脱敏多节点对比文案，并写入报价防串价日志')
+    showCompareModal.value = false
+  } catch {
+    emit('notify', '复制失败，请在文本框手动复制')
+  }
+}
 
 const visibleDemands = computed(() => props.state.demands.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const visibleResourcePool = computed(() => props.state.resources.filter(item => !props.state.settings?.hideDemo || !item.isDemo))

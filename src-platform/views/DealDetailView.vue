@@ -273,8 +273,20 @@
         <section class="card">
           <div class="card-h"><b>商机摘要</b><span class="tag blue">{{ stages[deal.stage] }}</span></div>
           <div class="card-body">
-            <div class="detail-item"><label>需求方</label><strong>{{ demand?.customerName || '待补' }}</strong></div>
-            <div class="detail-item"><label>候选货源</label><strong>{{ resourceNames || '待补' }}</strong></div>
+            <div class="detail-item">
+              <label>需求方</label>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong>{{ demand?.customerName || '待补' }}</strong>
+                <button v-if="demand?.customerName" class="link-button" type="button" style="font-size:12px" @click="$emit('open-profile', { company: demand.customerName })">全貌</button>
+              </div>
+            </div>
+            <div class="detail-item">
+              <label>候选货源</label>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong>{{ resourceNames || '待补' }}</strong>
+                <button v-if="resources[0]?.supplierName" class="link-button" type="button" style="font-size:12px" @click="$emit('open-profile', { company: resources[0].supplierName })">全貌</button>
+              </div>
+            </div>
             <div class="detail-item"><label>下一步</label><strong>{{ deal.nextStep || '待补' }}</strong></div>
             <div class="detail-item"><label>期限</label><strong>{{ deal.nextStepDue || '无截止' }}</strong></div>
             <div class="detail-item"><label>保护期</label><strong>{{ deal.fee?.protectionDays ?? '待补' }} 天</strong></div>
@@ -310,6 +322,15 @@
               <div class="calc-row"><span>所需最低服务费</span><strong class="num">{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</strong></div>
               <div class="calc-row"><span>上游最高可接价</span><strong class="num text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</strong></div>
             </div>
+            <PriceUnitConverter @notify="$emit('notify', $event)" />
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>常用微信快捷话术</b><span class="muted small">点击一键复制</span></div>
+          <div class="card-body" style="display:flex;gap:6px;flex-wrap:wrap">
+            <button v-for="qp in quickPhrases" :key="qp.id || qp.title" class="qv-pill" type="button" style="padding:4px 10px;font-size:12px" @click="copyQuickPhrase(qp)">
+              {{ qp.title }}
+            </button>
           </div>
         </section>
         <section class="card">
@@ -357,8 +378,9 @@ import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
+import PriceUnitConverter from '../components/PriceUnitConverter.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
-const emit = defineEmits(['navigate', 'notify', 'record'])
+const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
 const intentStatuses = ['提出', '预约', '已完成', '已取消', '客户取消']
 const deal = computed(() => props.state.deals.find(item => item.id === props.selectedId))
@@ -570,6 +592,15 @@ function addIntermediaryFee() {
     intermediaryForm.amount = ''
     emit('notify', '中介费用已加入撮合单')
   } catch (error) { emit('notify', error.message) }
+}
+const quickPhrases = computed(() => props.state.settings?.quickPhrases?.length ? props.state.settings.quickPhrases : (props.api.DEFAULT_QUICK_PHRASES || []))
+async function copyQuickPhrase(qp) {
+  try {
+    await navigator.clipboard?.writeText(qp.content)
+    emit('notify', `已复制话术「${qp.title}」`)
+  } catch {
+    emit('notify', '复制失败，请检查剪贴板权限')
+  }
 }
 function saveFollowup() {
   if (!followupText.value.trim()) return emit('notify', '请填写跟进内容')

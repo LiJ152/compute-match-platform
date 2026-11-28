@@ -126,8 +126,19 @@
         @notify="notify"
         @record="openRecord"
         @open-settings="openSettings"
+        @open-profile="openEntityProfile"
       />
     </main>
+
+    <EntityProfileDrawer
+      v-if="profileQuery"
+      :query="profileQuery"
+      :state="state"
+      :api="api"
+      @close="profileQuery = null"
+      @navigate="navigate"
+      @notify="notify"
+    />
 
     <RecordDrawer
       v-if="recordOpen"
@@ -176,6 +187,7 @@ import NewDealView from './views/NewDealView.vue'
 import IntermediaryView from './views/IntermediaryView.vue'
 import RecordDrawer from './components/RecordDrawer.vue'
 import GlobalSettingsModal from './components/GlobalSettingsModal.vue'
+import EntityProfileDrawer from './components/EntityProfileDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -415,6 +427,7 @@ function keyboard(event) {
     showNotices.value = false
     showSearch.value = false
     showGlobalSettings.value = false
+    profileQuery.value = null
   }
 }
 const cloudSyncLabel = computed(() => {

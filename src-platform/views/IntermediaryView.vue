@@ -116,6 +116,7 @@
                 </td>
                 <td @click.stop>
                   <div class="actions">
+                    <button class="link-button" type="button" @click="$emit('open-profile', { intermediaryId: item.id, company: item.name })">全貌</button>
                     <button class="link-button" type="button" @click="viewDetails(item)">画像</button>
                     <button class="link-button" type="button" @click="startEdit(item)">编辑</button>
                     <button class="link-button danger" type="button" @click="removePartner(item)">删除</button>
@@ -229,6 +230,7 @@
                 <td><span class="small">{{ c.tags || '—' }}</span></td>
                 <td>
                   <div class="actions">
+                    <button class="link-button" type="button" @click="$emit('open-profile', { name: c.name, company: c.company, phone: c.phone, wechat: c.wechat })">全貌</button>
                     <button v-if="c.wechat" class="link-button" type="button" @click="copyText(c.wechat, '微信号')">复制微信</button>
                     <button v-if="c.phone" class="link-button" type="button" @click="copyText(c.phone, '手机号')">复制电话</button>
                     <button v-if="c.sourceKind === 'demand'" class="link-button" type="button" @click="$emit('navigate', 'demand-detail', c.sourceId)">去需求</button>
@@ -411,7 +413,7 @@ const props = defineProps({
   api: { type: Object, required: true },
   selectedId: { type: String, default: '' }
 })
-const emit = defineEmits(['navigate', 'notify'])
+const emit = defineEmits(['navigate', 'notify', 'open-profile'])
 
 const activeView = ref('partners')
 const search = ref('')

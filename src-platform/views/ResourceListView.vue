@@ -26,6 +26,16 @@
         <span class="tag amber">其余硬件细节可折叠选填</span>
       </div>
       <div class="card-body">
+        <div v-if="duplicateResources.length" class="banner" style="margin-bottom:10px">
+          <div>
+            <strong>防重提醒：库里已有相似供应方货源</strong>
+            <div class="small" style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">
+              <button v-for="dup in duplicateResources" :key="dup.id" type="button" class="link-button" @click="locateDuplicateResource(dup.id)">
+                {{ dup.title }}（{{ dup.subtitle }} · {{ dup.reason }}）→
+              </button>
+            </div>
+          </div>
+        </div>
         <div class="form-grid cols-3">
           <label class="field required">
             <span>1. 机房 / 供应方名称</span>
@@ -240,6 +250,13 @@ const query = ref(''), categoryFilter = ref(''), stockFilter = ref(''), verified
 const showCatalogEditor = ref(false), catalogJson = ref('')
 const contactInput = reactive({ name: '', phone: '', wechat: '' })
 const form = reactive(makeEmpty()), quote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', taxRate: 13, invoiceType: '待补', sourceType: '人工确认', validUntil: '' })
+const duplicateResources = computed(() => (showForm.value && props.api.findDuplicateRecords)
+  ? props.api.findDuplicateRecords('resource', form, { excludeId: editingId.value, hideDemo: Boolean(props.state.settings?.hideDemo) })
+  : [])
+function locateDuplicateResource(id) {
+  const found = props.state.resources.find(r => r.id === id)
+  if (found) detailResource.value = found
+}
 
 watch(() => props.selectedId, (id) => {
   if (id) {

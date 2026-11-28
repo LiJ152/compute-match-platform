@@ -232,6 +232,15 @@
             />
             <button class="btn btn-sm" type="button" @click="readClipboardAndParse">读取剪贴板</button>
           </div>
+
+          <div v-if="quickPhrases.length" style="margin-top:6px">
+            <div class="small muted" style="margin-bottom:4px">常用微信快捷话术（点击复制）</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              <button v-for="qp in quickPhrases" :key="qp.id || qp.title" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="copyQuickPhrase(qp)">
+                {{ qp.title }}
+              </button>
+            </div>
+          </div>
         </div>
       </aside>
     </div>
@@ -340,6 +349,16 @@ async function copyDailyBrief() {
   try {
     await navigator.clipboard?.writeText(text)
     emit('notify', '已复制「今日算力撮合战报」到剪贴板')
+  } catch {
+    emit('notify', '复制失败，请检查浏览器剪贴板权限')
+  }
+}
+
+const quickPhrases = computed(() => props.state.settings?.quickPhrases?.length ? props.state.settings.quickPhrases : (props.api.DEFAULT_QUICK_PHRASES || []))
+async function copyQuickPhrase(qp) {
+  try {
+    await navigator.clipboard?.writeText(qp.content)
+    emit('notify', `已复制话术「${qp.title}」`)
   } catch {
     emit('notify', '复制失败，请检查浏览器剪贴板权限')
   }
