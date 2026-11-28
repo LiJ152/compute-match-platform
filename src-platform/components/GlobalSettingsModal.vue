@@ -38,12 +38,12 @@
             </div>
           </div>
 
-          <div class="setting-row">
+          <div class="setting-row" style="flex-wrap:wrap">
             <div class="setting-copy">
               <strong>默认供应方所在地</strong>
               <small>新建资源自动继承该地区，可逐条覆盖</small>
             </div>
-            <div class="setting-ctrl" style="min-width:260px">
+            <div class="setting-ctrl" style="flex:1;min-width:320px;max-width:560px">
               <RegionPicker v-model="defaultRegion" @update:modelValue="saveRegion" />
             </div>
           </div>
@@ -381,12 +381,12 @@ function saveBusiness() {
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); flex-wrap: wrap; }
 .setting-copy { display: grid; gap: 3px; }
 .setting-copy strong { font-size: .9rem; font-weight: 600; color: var(--ink); }
-.setting-copy small { font-size: .78rem; color: var(--ink-3); }
+.setting-copy small { font-size: .86rem; color: var(--ink-3); }
 .setting-ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .font-control { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); overflow: hidden; }
 .font-control button { border: 0; background: transparent; padding: 5px 9px; color: var(--ink-2); font-size: .8rem; font-weight: 600; }
 .font-control button:hover { background: var(--surface-tint); color: var(--ink); }
-.font-control span { padding: 0 8px; border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); font-size: .78rem; color: var(--ink-3); }
+.font-control span { padding: 0 8px; border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); font-size: .86rem; color: var(--ink-2); }
 .select-compact { width: auto; min-width: 132px; }
 .role-pills { display: inline-flex; padding: 2px; border-radius: var(--r-sm); background: var(--surface-tint); }
 .role-pills button { border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); padding: 5px 10px; font-size: .8rem; }
@@ -399,10 +399,10 @@ function saveBusiness() {
 .backup-upload { cursor: pointer; }
 .confirm-inline { grid-column: span 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; border: 1px solid #FECACA; border-radius: 7px; background: var(--red-soft); }
 .tax-config-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 12px; }
-.tax-config-grid .field { font-size: .78rem; }
+.tax-config-grid .field { font-size: .86rem; }
 .input-suffix { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .input-suffix .input { min-width: 0; }
-.input-suffix i { color: var(--ink-3); font-size: .78rem; font-style: normal; }
+.input-suffix i { color: var(--ink-3); font-size: .86rem; font-style: normal; }
 .tax-config-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 @media (max-width: 900px) { .tax-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .backup-grid { grid-template-columns: 1fr; } .confirm-inline { grid-column: span 1; } }
 @media (max-width: 600px) { .tax-config-actions { align-items: flex-start; flex-direction: column; } }

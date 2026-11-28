@@ -72,7 +72,7 @@
             <span class="field-label">心理预算（元 / 月）</span>
             <input v-model.number="form.budget" type="number" min="0" class="input" placeholder="可留空待补" />
           </label>
-          <label class="field">
+          <label class="field span-3">
             <span class="field-label">5. 要求机房地区</span>
             <RegionPicker v-model="form.region" />
           </label>
@@ -261,7 +261,7 @@ function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无�
 <style scoped>
 .new-demand { margin-bottom: 12px; }
 .quick-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
-.chip-btn { border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); padding: 2px 8px; font-size: .74rem; color: var(--ink-2); }
+.chip-btn { border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); padding: 3px 9px; font-size: .84rem; color: var(--ink-2); }
 .chip-btn:hover { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
 .spec-details { margin-top: 12px; border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 8px 12px; background: var(--surface-soft); }
 .spec-details summary { cursor: pointer; color: var(--ink-2); font-size: .84rem; font-weight: 500; }

@@ -164,8 +164,8 @@ function formatTime(at) {
 }
 .shot-thumb { width: 100%; height: 105px; object-fit: cover; border-radius: 6px; cursor: zoom-in; border: 1px solid var(--line-soft); }
 .shot-meta { display: grid; gap: 2px; }
-.shot-note { font-size: 0.78rem; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shot-del { justify-self: start; font-size: 0.74rem; }
+.shot-note { font-size: 0.86rem; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-del { justify-self: start; font-size: 0.86rem; }
 .preview-modal { width: min(860px, calc(100% - 32px)); max-height: 90vh; overflow: auto; }
 .shot-full { width: 100%; height: auto; border-radius: 6px; }
 </style>

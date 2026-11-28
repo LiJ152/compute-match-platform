@@ -486,10 +486,10 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.nav-count-inline { font-style: normal; font-size: 0.72rem; opacity: 0.75; }
+.nav-count-inline { font-style: normal; font-size: 0.85rem; opacity: 0.85; }
 .companion-switch {
   display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px;
-  border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 0.8rem;
+  border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 0.86rem;
 }
 .companion-switch:hover { background: rgba(255,255,255,0.65); }
 .switch-track {
@@ -502,7 +502,7 @@ onUnmounted(() => {
 .companion-switch.on .switch-label { color: var(--teal); font-weight: 600; }
 .cloud-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2); font-size: 0.76rem;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2); font-size: 0.86rem;
 }
 .cloud-pill:hover { border-color: var(--brand); color: var(--ink); }
 
@@ -525,8 +525,8 @@ onUnmounted(() => {
 }
 .notice-popover button { grid-template-columns: 1fr; font-size: 0.82rem; color: var(--ink-2); }
 .search-results button:hover, .notice-popover button:hover { background: var(--surface-soft); }
-.search-results small { grid-column: 2; color: var(--ink-3); font-size: 0.76rem; }
-.search-type { color: var(--brand); font-size: 0.78rem; font-weight: 600; }
+.search-results small { grid-column: 2; color: var(--ink-3); font-size: 0.86rem; }
+.search-type { color: var(--brand); font-size: 0.86rem; font-weight: 600; }
 .notice-title { display: flex; justify-content: space-between; padding: 4px 8px 8px; font-size: 0.85rem; font-weight: 600; }
 .notice-title span { color: var(--red); }
 

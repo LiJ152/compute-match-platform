@@ -378,7 +378,7 @@ function save(goToDetail) {
 .wizard-grid { display: grid; grid-template-columns: minmax(0,1fr) 310px; gap: 12px; align-items: start; }
 .wizard-main { min-width: 0; display: grid; gap: 11px; padding-bottom: 45px; }
 .steps6 { display: flex; justify-content: space-between; gap: 5px; padding: 7px; }
-.wizard-step { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-3); font-size:.78rem; cursor: pointer; }
+.wizard-step { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size:.88rem; cursor: pointer; }
 .wizard-step b { display: grid; width: 21px; height: 21px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: #fff; }
 .wizard-step.active { color: var(--brand); font-weight: 600; }
 .wizard-step.active b { border-color: var(--brand); background: var(--brand); color: #fff; }
@@ -388,19 +388,19 @@ function save(goToDetail) {
 .choice-card.selected { border-color: var(--brand); background: var(--brand-soft); }
 .choice-main { flex: 1; display: grid; gap: 4px; min-width: 0; }
 .choice-main b { font-size:.86rem; }
-.choice-main small,.choice-meta small { color: var(--ink-3); font-size:.75rem; }
-.choice-meta { display: grid; gap: 4px; min-width: 110px; color: var(--ink-2); font-size:.75rem; }
+.choice-main small,.choice-meta small { color: var(--ink-3); font-size:.86rem; }
+.choice-meta { display: grid; gap: 4px; min-width: 110px; color: var(--ink-2); font-size:.86rem; }
 .choice-check { display: flex; align-items: center; gap: 10px; flex: 1; }
 .resource-choice { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; }
-.resource-choice>small { grid-column: 1 / -1; margin-left: 27px; color: var(--ink-3); font-size:.75rem; }
+.resource-choice>small { grid-column: 1 / -1; margin-left: 27px; color: var(--ink-3); font-size:.86rem; }
 .search-input { max-width: 280px; }
 .quote-edit h3 { margin: 0 0 9px; font-size:.86rem; }
 .node-row { display: grid; grid-template-columns: 70px 1fr 140px 130px auto; gap: 7px; align-items: center; margin: 7px 0; }
 .intermediary-edit { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
-.check-item { display: flex; align-items: center; gap: 7px; margin: 5px 0; color: var(--ink-2); font-size:.78rem; }
+.check-item { display: flex; align-items: center; gap: 7px; margin: 5px 0; color: var(--ink-2); font-size:.88rem; }
 .wizard-main .sticky-actions { margin-bottom: -30px; }
 .calc-panel { position: sticky; top: 70px; }
-.calc-row { display: flex; justify-content: space-between; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); color: var(--ink-2); font-size:.78rem; }
+.calc-row { display: flex; justify-content: space-between; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); color: var(--ink-2); font-size:.88rem; }
 .calc-row b { color: var(--ink); }
 .calc-panel .banner { margin-top: 10px; }
 @media(max-width: 1399px) { .wizard-grid { grid-template-columns: minmax(0,1fr) 280px; } .steps6 { flex-wrap: wrap; } }

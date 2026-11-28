@@ -203,7 +203,7 @@ function dropOnColumn(col) {
 .col-head-left { display: flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 700; color: var(--ink); }
 .kanban-title b {
   min-width: 24px; padding: 2px 7px; border-radius: 6px; background: var(--surface-tint);
-  color: var(--ink-2); font-size: .75rem; text-align: center;
+  color: var(--ink-2); font-size: .86rem; text-align: center;
 }
 .deal-card {
   width: 100%; display: grid; gap: 7px; margin: 0 0 10px; padding: 13px 14px;
@@ -214,17 +214,17 @@ function dropOnColumn(col) {
 .deal-card:hover { border-color: var(--brand); transform: translateY(-1px); }
 .deal-card.overdue { border-left: 3px solid var(--red); }
 .deal-title { font-size: .92rem; font-weight: 600; color: var(--ink); line-height: 1.35; }
-.deal-sub { font-size: .78rem; color: var(--ink-3); }
+.deal-sub { font-size: .86rem; color: var(--ink-2); }
 .deal-dashed { height: 1px; border-top: 1px dashed var(--line-soft); margin: 2px 0; }
 .deal-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
 .deal-due { display: grid; text-align: right; gap: 1px; }
-.deal-due strong { font-size: .75rem; font-family: var(--font-mono); color: var(--ink-2); }
-.deal-due small { font-size: .72rem; color: var(--ink-3); max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stage-empty { padding: 30px 8px; font-size: .78rem; }
+.deal-due strong { font-size: .86rem; font-family: var(--font-mono); color: var(--ink-2); }
+.deal-due small { font-size: .84rem; color: var(--ink-3); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-empty { padding: 30px 8px; font-size: .86rem; }
 .list-card { overflow: hidden; }
 .table-link { padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size: .86rem; font-weight: 600; }
-.table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: .76rem; }
-.stage-select { width: 140px; min-height: 26px; padding: 3px 6px; font-size: .78rem; }
+.table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: .86rem; }
+.stage-select { width: 140px; min-height: 30px; padding: 3px 6px; font-size: .86rem; }
 @media (max-width: 1060px) { .kanban-4col { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .kanban-4col { grid-template-columns: 1fr; } }
 </style>

@@ -63,7 +63,7 @@
             <label class="field"><span>可租台数</span><input v-model.number="form.rentableMachines" type="number" min="0" class="input" /></label>
           </div>
 
-          <label class="field">
+          <label class="field span-3">
             <span>3. 机房所在地（默认继承设置）</span>
             <RegionPicker v-model="form.region" />
           </label>
@@ -372,7 +372,7 @@ function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过
 .resource-form, .catalog-editor { margin-bottom: 13px; }
 .catalog-json { min-height: 250px; font-family: var(--font-mono); white-space: pre; overflow: auto; }
 .quick-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }
-.chip-btn { border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); padding: 2px 8px; font-size: .74rem; color: var(--ink-2); }
+.chip-btn { border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); padding: 3px 9px; font-size: .84rem; color: var(--ink-2); }
 .chip-btn:hover { border-color: var(--brand); color: var(--brand-ink); background: var(--brand-soft); }
 .spec-details { margin: 12px 0 0; border: 1px dashed var(--line); border-radius: var(--r-sm); padding: 8px 12px; background: var(--surface-soft); }
 .spec-details summary { cursor: pointer; color: var(--ink-2); font-size: .84rem; font-weight: 500; }

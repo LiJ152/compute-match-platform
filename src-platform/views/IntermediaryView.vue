@@ -629,7 +629,7 @@ function money(value) {
 .v-pill { border: 0; border-radius: 999px; background: transparent; padding: 6px 14px; font-size: .84rem; color: var(--ink-2); font-weight: 500; }
 .v-pill.active { background: var(--brand); color: #fff; font-weight: 600; }
 .intermediary-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
-.hint { margin-top: 6px; color: var(--ink-3); font-size: .78rem; }
+.hint { margin-top: 6px; color: var(--ink-3); font-size: .86rem; }
 .kpi-warn { border-color: #E5C98E; background: var(--amber-soft); }
 .intermediary-table-card { overflow: hidden; }
 .intermediary-table { min-width: 960px; }
@@ -637,22 +637,22 @@ function money(value) {
 .tag-wrap { display: flex; flex-wrap: wrap; gap: 4px; }
 .contact-ways { display: grid; gap: 2px; }
 .deal-link { display: block; max-width: 150px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.inline-link { padding: 0; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.inline-link { padding: 0; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
 .inline-link:hover { text-decoration: underline; }
 .intermediary-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .conflict-list, .settlements { display: grid; gap: 9px; }
 .conflict-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border: 1px solid #E5C98E; border-radius: var(--r-sm); background: var(--amber-soft); }
 .conflict-copy b { font-size: .86rem; }
-.conflict-copy p { margin: 4px 0 0; color: var(--ink-2); font-size: .78rem; }
+.conflict-copy p { margin: 4px 0 0; color: var(--ink-2); font-size: .88rem; }
 .compact-empty { padding: 17px; }
 .settlement-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); }
 .settlement-row:last-of-type { border-bottom: 0; }
-.settlement-main b { display: block; overflow: hidden; color: var(--ink); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.settlement-main b { display: block; overflow: hidden; color: var(--ink); font-size: .88rem; text-overflow: ellipsis; white-space: nowrap; }
 .settlement-amount { text-align: right; }
 .intermediary-modal { width: min(640px, calc(100% - 32px)); max-height: min(88vh, 820px); overflow: auto; padding: 0; }
 .modal-heading { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px dashed var(--line); background: var(--card); }
 .modal-heading h2 { margin: 0; color: var(--ink); font-size: 1.08rem; }
-.modal-heading p { margin: 4px 0 0; color: var(--ink-2); font-size: .78rem; }
+.modal-heading p { margin: 4px 0 0; color: var(--ink-2); font-size: .88rem; }
 .intermediary-form, .intermediary-detail { padding: 16px 20px; }
 .detail-deal-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); font-size: .82rem; }
 @media (max-width: 1100px) { .intermediary-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .intermediary-bottom { grid-template-columns: 1fr; } }

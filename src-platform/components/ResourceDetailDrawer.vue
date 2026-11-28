@@ -166,8 +166,8 @@ function formatTime(at) {
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quote-list, .history-list { display: grid; gap: 6px; }
-.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); font-size:.78rem; }
-.quote-row-card small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.75rem; }
-.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px dashed var(--line-soft); font-size:.78rem; }
+.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); font-size:.88rem; }
+.quote-row-card small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.86rem; }
+.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px dashed var(--line-soft); font-size:.88rem; }
 .compact-empty { padding: 14px; }
 </style>

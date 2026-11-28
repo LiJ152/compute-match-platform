@@ -228,7 +228,7 @@ function createDeal(item) {
 .match-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; align-items: start; }
 .demand-panel { position: sticky; top: 80px; }
 .selected-demand { display: grid; gap: 5px; margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--r-sm); background: var(--surface-soft); font-size: .8rem; }
-.selected-demand small { color: var(--ink-2); font-size: .76rem; }
+.selected-demand small { color: var(--ink-2); font-size: .86rem; }
 .match-results { display: grid; gap: 12px; min-width: 0; }
 .match-summary-bar { display: flex; align-items: center; justify-content: space-between; font-size: .85rem; color: var(--ink-2); }
 .match-card { display: grid; gap: 10px; padding: 16px; }
@@ -240,7 +240,7 @@ function createDeal(item) {
 .match-price-col { display: grid; gap: 2px; text-align: right; }
 .match-price-col strong { font-size: 1.08rem; color: var(--brand-ink); }
 .dim-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.dim-chip { padding: 3px 9px; border-radius: 999px; font-size: .75rem; border: 1px solid transparent; }
+.dim-chip { padding: 3px 9px; border-radius: 999px; font-size: .86rem; border: 1px solid transparent; }
 .dim-chip.ok { background: var(--teal-soft); color: var(--teal); }
 .dim-chip.warn { background: var(--amber-soft); color: var(--amber); }
 .dim-chip.bad { background: var(--red-soft); color: var(--red); }

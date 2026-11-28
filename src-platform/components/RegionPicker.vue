@@ -1,19 +1,19 @@
 ﻿<template>
   <div class="region-picker-wrap">
     <div class="region-picker">
-      <select class="select" :value="province" @change="onProvince($event.target.value)" aria-label="省份">
+      <select class="select" :value="province" :title="province || '选择省份'" @change="onProvince($event.target.value)" aria-label="省份">
         <option value="">选择省份</option>
         <option v-for="p in provinces" :key="p" :value="p">{{ p }}</option>
       </select>
-      <select class="select" :value="city" :disabled="!province" @change="onCity($event.target.value)" aria-label="地级/兵团">
+      <select class="select" :value="city" :disabled="!province" :title="city || '选择地级市/州/兵团'" @change="onCity($event.target.value)" aria-label="地级/兵团">
         <option value="">选择地级市/州/兵团</option>
         <option v-for="c in cities" :key="c" :value="c">{{ c === '新疆兵团' ? '新疆兵团（师市）' : c }}</option>
       </select>
-      <select class="select" :value="county" :disabled="!city || !counties.length" @change="onCounty($event.target.value)" aria-label="区县（可选）">
+      <select class="select" :value="county" :disabled="!city || !counties.length" :title="county || '区县（可选）'" @change="onCounty($event.target.value)" aria-label="区县（可选）">
         <option value="">区县（可选）</option>
         <option v-for="co in counties" :key="co" :value="co">{{ co }}</option>
       </select>
-      <input class="input" :value="customTag" placeholder="自定义标签（如 园区名）" @input="onTag($event.target.value)" aria-label="地域自定义标签" />
+      <input class="input" :value="customTag" :title="customTag || '自定义标签（如 园区名）'" placeholder="自定义标签（如 园区名）" @input="onTag($event.target.value)" aria-label="地域自定义标签" />
     </div>
     <div class="region-search-row">
       <input v-model="searchQuery" class="input region-search-input" placeholder="快速定位省/市/县/新疆兵团（如：昌吉、阿拉尔、昆玉）" aria-label="快速定位地区" />
@@ -88,21 +88,25 @@ function pickSearchResult(item) {
 }
 </script>
 <style scoped>
-.region-picker-wrap { display: grid; gap: 6px; }
-.region-picker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.region-picker-wrap { display: grid; gap: 8px; width: 100%; }
+.region-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; align-items: center; }
+.region-picker .select,
+.region-picker .input {
+  height: 36px; min-height: 36px; font-size: 0.9rem; line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .region-search-row { position: relative; }
-.region-search-input { font-size: 0.78rem; min-height: 28px; }
+.region-search-input { height: 34px; min-height: 34px; font-size: 0.86rem; }
 .region-search-results {
   position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0;
   display: grid; gap: 2px; padding: 6px; border: 1px solid var(--line);
   border-radius: var(--r-sm); background: var(--card); box-shadow: var(--shadow-float);
-  max-height: 220px; overflow-y: auto;
+  max-height: 240px; overflow-y: auto;
 }
 .region-hit {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; padding: 6px 8px; border: 0; border-radius: 6px;
-  background: transparent; text-align: left; font-size: 0.8rem; color: var(--ink);
+  width: 100%; padding: 7px 10px; border: 0; border-radius: 6px;
+  background: transparent; text-align: left; font-size: 0.88rem; color: var(--ink);
 }
 .region-hit:hover { background: var(--surface-soft); }
-@media (max-width: 720px) { .region-picker { grid-template-columns: 1fr 1fr; } }
 </style>
