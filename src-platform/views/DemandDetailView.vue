@@ -1,0 +1,127 @@
+<template>
+  <section class="page" v-if="demand">
+    <div class="detail-head">
+      <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demand.model || '型号待补' }} · {{ demand.serviceType || '业务线待补' }} · <span class="demo-pill">演示记录</span></p></div>
+      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match')">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
+    </div>
+    <div v-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
+    <div class="two-col">
+      <div class="stack">
+        <section class="card">
+          <div class="card-h"><b>需求与商务约束</b><button class="btn btn-sm" @click="editing=!editing">{{ editing?'取消编辑':'编辑需求' }}</button></div>
+          <div class="card-body" v-if="!editing">
+            <div class="detail-grid">
+              <div class="detail-item"><label>类别 / 品牌 / 系列</label><strong>{{ [demand.category,demand.brand,demand.productLine].filter(Boolean).join(' · ')||'待补' }}</strong></div>
+              <div class="detail-item"><label>具体型号</label><strong>{{ demand.model || '待补' }} <span v-if="demand.modelSubstitutable?.length" class="muted">可替代 {{ demand.modelSubstitutable.join('、') }}</span></strong></div>
+              <div class="detail-item"><label>规模</label><strong>{{ quantity }}</strong></div>
+              <div class="detail-item"><label>用途 / 服务类型</label><strong>{{ demand.purpose || '待补' }} · {{ demand.serviceType || '待补' }}</strong></div>
+              <div class="detail-item"><label>租期 / 开始日期</label><strong>{{ demand.rentMonths ? demand.rentMonths+' 个月':'待补' }} · {{ demand.startDate || '待补' }}</strong></div>
+              <div class="detail-item"><label>预算口径</label><strong>{{ demand.budget ? money(demand.budget)+' / '+(demand.budgetPeriod||''):'待补' }} · {{ demand.budgetTaxIncluded?'含税':'未税' }}</strong></div>
+              <div class="detail-item"><label>地域要求</label><strong>{{ regionLabel(demand.region) || '待补' }}</strong></div>
+              <div class="detail-item"><label>发票要求 / 投标截止</label><strong>{{ demand.invoiceRequirement || '待补' }} · {{ demand.bidDeadline || '无截止日期' }}</strong></div>
+              <div class="detail-item"><label>负责人 / 来源</label><strong>{{ demand.owner || '待补' }} · {{ demand.source || '手动录入' }}</strong></div>
+            </div>
+          </div>
+          <div class="card-body" v-else>
+            <div class="form-grid cols-3">
+              <label class="field"><span>客户名称</span><input v-model="draft.customerName" class="input"></label>
+              <label class="field"><span>业务线</span><select v-model="draft.serviceType" class="select"><option>裸金属整机</option><option>服务器租赁</option><option>卡时服务</option><option>卡月服务</option><option>算力机柜整体租赁</option></select></label>
+              <label class="field"><span>地域</span><input v-model="draft.region" class="input"></label>
+              <label class="field"><span>GPU / NPU 型号</span><input v-model="draft.model" class="input"></label>
+              <label class="field"><span>卡数</span><input v-model.number="draft.totalCards" class="input" type="number"></label>
+              <label class="field"><span>租期（月）</span><input v-model.number="draft.rentMonths" class="input" type="number"></label>
+              <label class="field"><span>预算（元）</span><input v-model.number="draft.budget" class="input" type="number"></label>
+              <label class="field"><span>预算周期</span><select v-model="draft.budgetPeriod" class="select"><option>月</option><option>总额</option><option>年</option></select></label>
+              <label class="field"><span>发票要求</span><select v-model="draft.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
+              <label class="field"><span>状态</span><select v-model="draft.status" class="select"><option v-for="s in statuses" :key="s">{{s}}</option></select></label>
+            </div>
+            <div class="form-actions"><button class="btn" @click="editing=false">取消</button><button class="btn btn-pri" @click="saveEdit">保存修改</button></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>地域规则</b><span class="muted small">规则独立记录接受 / 有条件 / 拒绝 / 未询问</span></div>
+          <div class="card-body">
+            <div class="region-row"><span class="tag blue">{{ demand.regionAcceptance?.mode==='nationwide'?'接受全国':'按规则' }}</span><span v-if="!rules.length" class="muted small">暂无具体地域规则</span></div>
+            <div v-for="rule in rules" :key="rule.region+rule.attitude" class="region-row">
+              <strong>{{ rule.region }}</strong><span :class="['tag',attitudeClass(rule.attitude)]">{{ rule.attitude }}</span><span class="muted">{{ rule.reason || rule.originalText || '未备注原因' }}</span>
+            </div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>跟进时间线</b><button class="btn btn-sm" @click="showFollowup=true">＋ 添加跟进</button></div>
+          <div class="card-body">
+            <div v-if="followups.length" class="timeline"><div v-for="log in followups" :key="log.id||log.at" class="timeline-item"><span class="timeline-date">{{ log.at || log.createdAt || '未记录日期' }}</span><span class="timeline-content">{{ log.content || log.note || log.text || '跟进已记录' }} <span class="muted">· {{ log.by || demand.owner || '负责人待补' }}</span></span></div></div>
+            <div v-else class="empty">还没有跟进记录</div>
+          </div>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card">
+          <div class="card-h"><b>核验清单</b><span :class="['tag',missing.length?'amber':'teal']">{{ missing.length?'待补 '+missing.length:'已完成' }}</span></div>
+          <div class="card-body">
+            <div v-for="(label,index) in checklistLabels" :key="label" class="check-row">
+              <span :class="['check-mark',demand.checklist?.[index]?'done':'']">{{ demand.checklist?.[index]?'✓':'·' }}</span><span>{{ label }}</span><span class="muted">{{ demand.checklist?.[index]?'已核对':'待核对' }}</span>
+            </div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>关联撮合单</b><span>{{ relatedDeals.length }}</span></div>
+          <div class="card-body">
+            <button v-for="deal in relatedDeals" :key="deal.id" class="related-row" @click="$emit('navigate','deal-detail',deal.id)"><strong>{{ deal.title }}</strong><span class="tag blue">{{ stageName(deal.stage) }}</span><small>{{ deal.nextStep || '待补下一步' }}</small></button>
+            <div v-if="!relatedDeals.length" class="empty">尚未转为撮合单</div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>联系人</b><button class="btn btn-sm" @click="showContact=true">＋ 添加</button></div>
+          <div class="card-body">
+            <div v-for="(contact,index) in demand.contacts||[]" :key="contact.id||index" class="contact-row"><span class="contact-avatar">{{ (contact.name||contact||'?').slice(0,1) }}</span><span><strong>{{ contact.name||contact }}</strong><small>{{ contact.title||'联系人' }} · {{ contact.phone||'电话待补' }}</small></span></div>
+            <div v-if="!demand.contacts?.length" class="empty">联系人信息待补</div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><b>修改历史</b><span>{{ history.length }}</span></div>
+          <div class="card-body"><div v-for="item in history.slice(0,6)" :key="item.id||item.at+item.field" class="history-row"><strong>{{ item.field || '更新记录' }}</strong><small>{{ item.oldValue||'—' }} → {{ item.newValue||'—' }}</small><small class="muted">{{ item.by||'当前用户' }} · {{ item.at||'刚刚' }}</small></div><div v-if="!history.length" class="muted small">暂无字段修改记录</div></div>
+        </section>
+      </div>
+    </div>
+    <div v-if="showFollowup" class="modal-backdrop" @click.self="showFollowup=false"><section class="modal-card"><h2>添加跟进</h2><label class="field"><span>跟进内容</span><textarea v-model="followupText" class="textarea" placeholder="记录沟通内容和客户反馈"></textarea></label><div class="form-grid" style="margin-top:10px"><label class="field"><span>渠道</span><select v-model="followupChannel" class="select"><option>电话</option><option>微信</option><option>会议</option><option>邮件</option><option>其他</option></select></label><label class="field"><span>下次跟进日期</span><input v-model="nextFollowup" class="input" type="date"></label></div><div class="modal-actions"><button class="btn" @click="showFollowup=false">取消</button><button class="btn btn-pri" @click="saveFollowup">保存跟进</button></div></section></div>
+    <div v-if="showContact" class="modal-backdrop" @click.self="showContact=false"><section class="modal-card"><h2>添加联系人</h2><div class="form-grid"><label class="field"><span>姓名</span><input v-model="contactForm.name" class="input"></label><label class="field"><span>职务</span><input v-model="contactForm.title" class="input"></label><label class="field span-2"><span>电话 / 备注</span><input v-model="contactForm.phone" class="input"></label></div><div class="modal-actions"><button class="btn" @click="showContact=false">取消</button><button class="btn btn-pri" @click="addContact">保存联系人</button></div></section></div>
+  </section>
+  <section v-else class="page"><div class="empty"><strong>没有找到这条需求</strong><button class="btn" @click="$emit('navigate','demands')">返回需求库</button></div></section>
+</template>
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+import { STAGES } from '../data.js'
+const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
+const emit=defineEmits(['navigate','notify'])
+const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
+const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
+const editing=ref(false),showFollowup=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
+const draft=reactive({})
+const contactForm=reactive({name:'',title:'',phone:''})
+const checklistLabels=['产品线与型号','数量和单位','租期与开始日期','预算口径','地域要求','截止时间','发票要求']
+const rules=computed(()=>demand.value?.regionAcceptance?.rules||[])
+const history=computed(()=>demand.value?.fieldChanges||[])
+const followups=computed(()=>{const combined=[...(demand.value?.logs||[]),...props.state.followups.filter(x=>x.entityType==='demand'&&x.entityId===props.selectedId)];const unique=new Map();for(const item of combined){const key=item.id||[item.at||item.createdAt,item.content||item.note||item.text].join('|');unique.set(key,item)}return [...unique.values()].sort((a,b)=>String(b.at||b.createdAt).localeCompare(String(a.at||a.createdAt)))})
+const relatedDeals=computed(()=>props.state.deals.filter(d=>d.demandId===props.selectedId))
+const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['model','型号'],['totalCards','数量'],['rentMonths','租期'],['budget','预算'],['region','地域要求'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label)})
+const quantity=computed(()=>demand.value?.totalCards?demand.value.totalCards+' 卡':demand.value?.machineCount?demand.value.machineCount+' 台':'待补')
+function cloneJson(value){return JSON.parse(JSON.stringify(value))}
+watch(demand,(value)=>{if(value)Object.assign(draft,cloneJson(value))},{immediate:true})
+function saveEdit(){try{props.api.saveDemand({...cloneJson(draft),id:demand.value.id,regionAcceptance:cloneJson(draft.regionAcceptance)});editing.value=false;emit('notify','需求信息已保存')}catch(error){emit('notify',error.message||'保存失败')}}
+function saveFollowup(){if(!followupText.value.trim()){emit('notify','请填写跟进内容');return}try{props.api.addFollowUp('demand',demand.value.id,{content:followupText.value,channel:followupChannel.value,nextFollowUpAt:nextFollowup.value,by:demand.value.owner,origin:'manual'});followupText.value='';showFollowup.value=false;emit('notify','跟进已保存')}catch(error){emit('notify',error.message||'保存失败')}}
+function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓名');return}const contacts=[...(demand.value.contacts||[]),{...contactForm}];props.api.saveDemand({...cloneJson(demand.value),contacts});Object.assign(contactForm,{name:'',title:'',phone:''});showContact.value=false;emit('notify','联系人已添加')}
+function createDeal(){emit('navigate','new-deal',demand.value.id)}
+function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
+function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.label,value.mode].filter(Boolean).join(' · ')}
+function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
+function attitudeClass(a){return a==='拒绝'?'red':a==='有条件'?'amber':a==='接受'?'teal':'gray'}
+function stageName(s){return STAGES?.[s]||'阶段 '+(Number(s)+1)}
+</script>
+<style scoped>
+.region-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px}.region-row strong{min-width:80px;color:var(--ink);font-weight:600}
+.check-row{display:grid;grid-template-columns:18px 1fr auto;gap:7px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px;color:var(--ink-2)}.check-mark{display:grid;width:16px;height:16px;place-items:center;border-radius:50%;background:var(--amber-soft);color:var(--amber)}.check-mark.done{background:var(--teal-soft);color:var(--teal)}
+.related-row{display:grid;width:100%;grid-template-columns:1fr auto;gap:5px;padding:8px 0;border:0;border-bottom:1px solid var(--line-soft);background:#fff;text-align:left}.related-row strong{font-size:10px}.related-row small{grid-column:1/-1;color:var(--ink-3);font-size:9px}
+.contact-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line-soft)}.contact-avatar{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-size:10px}.contact-row span:last-child{display:grid;gap:3px}.contact-row strong{font-size:10px}.contact-row small{color:var(--ink-3);font-size:9px}
+.history-row{display:grid;gap:3px;padding:6px 0;border-bottom:1px solid var(--line-soft);font-size:9px}.history-row strong{font-size:10px;font-weight:600}
+</style>

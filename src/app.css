@@ -1,0 +1,13 @@
+:root { --van-primary-color: #1d4ed8; --ink: #111827; --sub: #6b7280; --mute: #9ca3af; --late: #dc2626; --gain: #047857; }
+html, body { margin: 0; background: #f5f6f8; color: var(--ink); -webkit-font-smoothing: antialiased; }
+body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+#app { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #f5f6f8; position: relative; }
+.page { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
+.head { padding: 18px 16px 10px; background: #fff; }
+.head h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+.head p { margin: 4px 0 0; color: var(--sub); font-size: 13px; }
+.late { color: var(--late) !important; font-weight: 600; }
+.gain { color: var(--gain); font-weight: 600; }
+.mute { color: var(--mute); }
+.sect { margin: 14px 16px 6px; font-size: 13px; color: var(--sub); display: flex; justify-content: space-between; }
+.demo-bar { background: #fffbeb; color: #92400e; font-size: 11px; text-align: center; padding: 3px; }
