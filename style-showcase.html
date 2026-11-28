@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>算力整合平台 · UI 风格选型对比（3 套方案）</title>
+  <style>
+    :root {
+      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* ========== 顶部悬浮风格选型栏 ========== */
+    .switcher-bar {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 10px 24px; background: rgba(15, 17, 21, 0.94); color: #F3F4F6;
+      border-bottom: 1px solid rgba(255,255,255,0.12); backdrop-filter: blur(12px);
+      flex-wrap: wrap;
+    }
+    .switcher-title { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #D1D5DB; }
+    .switcher-title b { color: #FFFFFF; font-size: 14px; }
+    .switcher-pills { display: flex; align-items: center; gap: 6px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,0.08); flex-wrap: wrap; }
+    .sw-btn {
+      display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 7px;
+      background: transparent; color: #9CA3AF; font-size: 13px; font-weight: 500; transition: all 0.16s ease;
+    }
+    .sw-btn:hover { color: #FFFFFF; background: rgba(255,255,255,0.06); }
+    .sw-btn.active { background: #FFFFFF; color: #111827; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+    .sw-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .sw-back {
+      padding: 6px 12px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.18);
+      color: #E5E7EB; text-decoration: none; font-size: 12px; transition: background 0.15s;
+    }
+    .sw-back:hover { background: rgba(255,255,255,0.1); color: #FFF; }
+
+    /* Toast */
+    .demo-toast {
+      position: fixed; right: 24px; bottom: 24px; z-index: 200;
+      padding: 11px 16px; border-radius: 8px; background: #111827; color: #F9FAFB;
+      border: 1px solid rgba(255,255,255,0.16); font-size: 13px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.3); opacity: 0; transform: translateY(8px);
+      pointer-events: none; transition: all 0.18s ease;
+    }
+    .demo-toast.show { opacity: 1; transform: translateY(0); }
+
+    .theme-view { display: none; min-height: calc(100vh - 55px); }
+    .theme-view.active { display: block; }
+
+    /* ==========================================================================
+       方案 A：墨玉暗夜 · 极客交易台 (Linear × Bloomberg Compute Terminal)
+       ========================================================================== */
+    .theme-a {
+      background: radial-gradient(900px 420px at 50% -60px, rgba(56, 189, 248, 0.08), transparent 70%), #090B0F;
+      color: #E5E7EB;
+    }
+    .a-shell { display: flex; min-height: calc(100vh - 55px); }
+    .a-rail {
+      width: 58px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 10px;
+      padding: 16px 0; background: #0C0F15; border-right: 1px solid rgba(255,255,255,0.07);
+    }
+    .a-logo {
+      width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+      background: linear-gradient(135deg, #10B981, #059669); color: #04120C; font-weight: 800; font-size: 15px;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.3); margin-bottom: 10px;
+    }
+    .a-nav-btn {
+      position: relative; width: 38px; height: 38px; border-radius: 9px; border: 1px solid transparent;
+      background: transparent; color: #6B7280; display: grid; place-items: center; transition: all 0.15s;
+    }
+    .a-nav-btn:hover { color: #E5E7EB; background: rgba(255,255,255,0.05); }
+    .a-nav-btn.active { color: #38BDF8; background: rgba(56, 189, 248, 0.1); border-color: rgba(56, 189, 248, 0.25); }
+    .a-nav-btn.active::before {
+      content: ""; position: absolute; left: -10px; top: 8px; bottom: 8px; width: 3px;
+      border-radius: 0 3px 3px 0; background: #38BDF8; box-shadow: 0 0 8px #38BDF8;
+    }
+    .a-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .a-ticker {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 24px;
+      border-bottom: 1px solid rgba(255,255,255,0.07); background: rgba(17, 20, 27, 0.72); flex-wrap: wrap;
+    }
+    .a-ticker-metrics { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .a-metric { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: #9CA3AF; }
+    .a-metric b { font-size: 15px; color: #F9FAFB; font-weight: 600; }
+    .a-metric b.green { color: #10B981; }
+    .a-metric b.sky { color: #38BDF8; }
+    .a-metric b.amber { color: #F59E0B; }
+    .a-cmd-bar { display: flex; align-items: center; gap: 8px; }
+    .a-btn {
+      padding: 6px 12px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.1);
+      background: #161B24; color: #D1D5DB; font-size: 12px; font-weight: 500; transition: all 0.15s;
+    }
+    .a-btn:hover { border-color: rgba(255,255,255,0.22); color: #FFF; }
+    .a-btn.pri { background: #10B981; border-color: #10B981; color: #052E16; font-weight: 600; }
+    .a-btn.pri:hover { background: #34D399; }
+
+    .a-grid {
+      display: grid; grid-template-columns: 1.05fr 1.25fr 0.9fr; gap: 14px;
+      padding: 18px 24px 28px; flex: 1; align-items: start;
+    }
+    .a-panel {
+      background: #11141B; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px;
+      overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+    }
+    .a-panel-h {
+      display: flex; align-items: center; justify-content: space-between; padding: 12px 16px;
+      border-bottom: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.02);
+    }
+    .a-panel-h b { font-size: 13px; font-weight: 600; color: #F3F4F6; letter-spacing: 0.01em; }
+    .a-panel-h span { font-size: 11px; color: #6B7280; }
+    .a-panel-b { padding: 14px 16px; display: grid; gap: 10px; }
+
+    .a-deal {
+      padding: 12px; border-radius: 9px; background: #161B24; border: 1px solid rgba(255,255,255,0.06);
+      display: grid; gap: 8px; transition: border-color 0.15s;
+    }
+    .a-deal:hover { border-color: rgba(56, 189, 248, 0.35); }
+    .a-deal-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .a-deal-top strong { font-size: 13px; color: #F9FAFB; }
+    .a-tag { padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 500; }
+    .a-tag.sky { background: rgba(56, 189, 248, 0.14); color: #38BDF8; }
+    .a-tag.green { background: rgba(16, 185, 129, 0.14); color: #10B981; }
+    .a-tag.amber { background: rgba(245, 158, 11, 0.14); color: #FBBF24; }
+    .a-tag.red { background: rgba(239, 68, 68, 0.15); color: #F87171; }
+    .a-progress { height: 4px; border-radius: 4px; background: rgba(255,255,255,0.07); overflow: hidden; }
+    .a-progress > i { display: block; height: 100%; background: linear-gradient(90deg, #38BDF8, #10B981); }
+
+    .a-cmd-input {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
+      background: #090B0F; color: #F3F4F6; font-size: 13px; outline: none;
+    }
+    .a-cmd-input:focus { border-color: #38BDF8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.12); }
+    .a-match-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 8px; background: #161B24; border: 1px solid rgba(255,255,255,0.06);
+    }
+    .a-match-row small { display: block; color: #9CA3AF; font-size: 11px; margin-top: 2px; }
+    .a-alert-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05);
+    }
+
+    /* ==========================================================================
+       方案 B：天青瓷白 · 现代新中式极简 (Apple × 宋瓷留白 × 建筑杂志美学)
+       ========================================================================== */
+    .theme-b {
+      background: #F4F7F8;
+      color: #141C21;
+    }
+    .b-topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      max-width: 1280px; margin: 0 auto; padding: 18px 28px 10px;
+    }
+    .b-brand { display: flex; align-items: center; gap: 10px; }
+    .b-seal {
+      width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+      background: #D6453A; color: #FFFFFF; font-weight: 700; font-size: 14px;
+      box-shadow: 0 4px 12px rgba(214, 69, 58, 0.25);
+    }
+    .b-brand strong { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: #141C21; }
+    .b-nav-island {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+      border-radius: 999px; background: #FFFFFF; box-shadow: 0 2px 12px rgba(20, 28, 33, 0.05);
+      border: 1px solid rgba(20, 28, 33, 0.05);
+    }
+    .b-nav-pill {
+      padding: 6px 15px; border-radius: 999px; border: 0; background: transparent;
+      color: #5A6B73; font-size: 13px; font-weight: 500; transition: all 0.15s;
+    }
+    .b-nav-pill:hover { color: #141C21; }
+    .b-nav-pill.active { background: #1B4D5C; color: #FFFFFF; font-weight: 600; }
+    .b-page { max-width: 1280px; margin: 0 auto; padding: 14px 28px 40px; display: grid; gap: 20px; }
+
+    .b-hero {
+      background: linear-gradient(135deg, #FFFFFF 0%, #F9FCFD 100%);
+      border-radius: 16px; padding: 26px 30px;
+      box-shadow: 0 4px 24px rgba(27, 77, 92, 0.06); border: 1px solid rgba(27, 77, 92, 0.07);
+      display: grid; grid-template-columns: 1.1fr 1.4fr; gap: 32px; align-items: center;
+    }
+    .b-hero-kicker { font-size: 12px; color: #1B4D5C; font-weight: 600; letter-spacing: 0.06em; }
+    .b-hero-num { font-size: 40px; font-weight: 300; color: #141C21; margin: 8px 0 6px; letter-spacing: -0.03em; }
+    .b-hero-sub { font-size: 13px; color: #64747C; display: flex; gap: 16px; flex-wrap: wrap; }
+    .b-funnel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .b-f-card {
+      padding: 16px; border-radius: 12px; background: #F4F7F8; border: 1px solid transparent;
+      text-align: left; transition: all 0.15s;
+    }
+    .b-f-card:hover { background: #FFFFFF; border-color: rgba(27, 77, 92, 0.16); box-shadow: 0 6px 18px rgba(27, 77, 92, 0.06); }
+    .b-f-card span { display: block; font-size: 12px; color: #64747C; }
+    .b-f-card strong { display: block; font-size: 24px; font-weight: 600; color: #1B4D5C; margin-top: 6px; }
+    .b-f-card.warm strong { color: #1F7A61; }
+
+    .b-two-col { display: grid; grid-template-columns: 1.4fr 0.9fr; gap: 20px; align-items: start; }
+    .b-card {
+      background: #FFFFFF; border-radius: 14px; padding: 20px 22px;
+      box-shadow: 0 2px 16px rgba(20, 28, 33, 0.045); border: 1px solid rgba(20, 28, 33, 0.05);
+    }
+    .b-card-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .b-card-h b { font-size: 15px; font-weight: 600; color: #141C21; }
+    .b-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 13px 0; border-bottom: 1px solid #EEF2F4;
+    }
+    .b-item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .b-pill { padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 500; }
+    .b-pill.celadon { background: #EAF2F4; color: #1B4D5C; }
+    .b-pill.jade { background: #E9F5F0; color: #1F7A61; }
+    .b-pill.cinnabar { background: #FCEEED; color: #D6453A; }
+    .b-btn {
+      padding: 8px 15px; border-radius: 9px; border: 1px solid #DCE4E7; background: #FFFFFF;
+      color: #141C21; font-size: 13px; font-weight: 500; transition: all 0.15s;
+    }
+    .b-btn:hover { background: #F4F7F8; }
+    .b-btn.pri { background: #1B4D5C; border-color: #1B4D5C; color: #FFFFFF; }
+    .b-btn.pri:hover { background: #143B47; }
+    .b-quote-preview {
+      margin: 12px 0; padding: 14px; border-radius: 10px; background: #F7F9FA; border: 1px solid #E5ECEE;
+      font-size: 12px; color: #3B4950; line-height: 1.7;
+    }
+
+    /* ==========================================================================
+       方案 C：精密机能 · 弱像素硬件调度台 (Teenage Engineering × Nothing OS)
+       ========================================================================== */
+    .theme-c {
+      background-color: #DCDFE3;
+      background-image: radial-gradient(rgba(17, 19, 21, 0.14) 1px, transparent 1px);
+      background-size: 16px 16px;
+      color: #111315;
+    }
+    .c-wrap { max-width: 1320px; margin: 0 auto; padding: 20px 24px 36px; display: grid; gap: 14px; }
+    .c-deck-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 12px 18px; background: #F4F5F6; border: 1.5px solid #111315; border-radius: 4px;
+      box-shadow: 3px 3px 0 #111315;
+    }
+    .c-model-plate { display: flex; align-items: center; gap: 12px; }
+    .c-led { width: 9px; height: 9px; border-radius: 50%; background: #00A86B; box-shadow: 0 0 6px #00A86B; border: 1px solid #111315; }
+    .c-led.orange { background: #FF4D00; box-shadow: 0 0 6px #FF4D00; }
+    .c-plate-tag {
+      padding: 3px 8px; background: #111315; color: #F4F5F6; font-size: 11px; font-weight: 700;
+      letter-spacing: 0.08em; border-radius: 2px;
+    }
+    .c-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .c-tab {
+      padding: 6px 12px; border: 1.5px solid #111315; border-radius: 2px; background: #FFFFFF;
+      color: #111315; font-size: 12px; font-weight: 600; box-shadow: 2px 2px 0 #111315;
+    }
+    .c-tab.active { background: #FF4D00; color: #FFFFFF; transform: translate(1px, 1px); box-shadow: 1px 1px 0 #111315; }
+
+    .c-grid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 14px; align-items: start; }
+    .c-module {
+      background: #F4F5F6; border: 1.5px solid #111315; border-radius: 4px; padding: 14px;
+      box-shadow: 3px 3px 0 #111315; display: grid; gap: 12px;
+    }
+    .c-mod-title {
+      display: flex; justify-content: space-between; align-items: center; font-size: 11px;
+      font-weight: 700; letter-spacing: 0.08em; color: #4B5563; border-bottom: 1.5px dashed #9CA3AF; padding-bottom: 6px;
+    }
+    .c-lcd {
+      background: #171B18; color: #D4F542; padding: 14px 16px; border-radius: 3px;
+      border: 2px solid #111315; box-shadow: inset 0 2px 8px rgba(0,0,0,0.6); display: grid; gap: 8px;
+    }
+    .c-lcd-label { font-size: 11px; color: #86A36E; letter-spacing: 0.08em; }
+    .c-lcd-val { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+    .c-dot-bar { display: grid; grid-template-columns: repeat(20, 1fr); gap: 3px; }
+    .c-dot-bar i { height: 8px; background: #2D362F; border-radius: 1px; }
+    .c-dot-bar i.on { background: #D4F542; }
+
+    .c-faders { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .c-fader {
+      padding: 10px; background: #FFFFFF; border: 1.5px solid #111315; border-radius: 2px;
+      display: grid; gap: 4px;
+    }
+    .c-fader span { font-size: 11px; color: #4B5563; font-weight: 600; }
+    .c-fader strong { font-size: 18px; color: #111315; }
+
+    .c-key-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .c-key {
+      padding: 12px 14px; border: 1.5px solid #111315; border-radius: 3px; background: #FFFFFF;
+      text-align: left; box-shadow: 3px 3px 0 #111315; transition: transform 0.08s;
+      display: grid; gap: 4px;
+    }
+    .c-key:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #111315; }
+    .c-key.orange { background: #FF4D00; color: #FFFFFF; }
+    .c-key.orange small { color: rgba(255,255,255,0.85); }
+    .c-key b { font-size: 13px; }
+    .c-key small { font-size: 11px; color: #6B7280; }
+
+    .c-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 11px 12px; background: #FFFFFF; border: 1.5px solid #111315; border-radius: 2px;
+    }
+    .c-row-left { display: flex; align-items: center; gap: 10px; }
+    .c-badge {
+      padding: 2px 7px; border: 1.5px solid #111315; border-radius: 2px; font-size: 11px; font-weight: 700;
+      background: #E5E7EB;
+    }
+    .c-badge.green { background: #D1FAE5; color: #065F46; }
+    .c-badge.orange { background: #FFEDD5; color: #9A3412; }
+
+    @media (max-width: 1024px) {
+      .a-grid, .b-hero, .b-two-col, .c-grid { grid-template-columns: 1fr; }
+      .c-key-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 顶部选型控制器 -->
+  <header class="switcher-bar">
+    <div class="switcher-title">
+      <b>算力整合平台 · UI 风格选型</b>
+      <span>点击切换实时体验（支持快捷键 1 / 2 / 3）</span>
+    </div>
+    <div class="switcher-pills" role="tablist" aria-label="UI 风格方案">
+      <button class="sw-btn active" data-theme="a" type="button"><span class="sw-dot" style="background:#10B981"></span>方案 A · 墨玉暗夜（极客交易台）</button>
+      <button class="sw-btn" data-theme="b" type="button"><span class="sw-dot" style="background:#1B4D5C"></span>方案 B · 天青瓷白（现代新中式）</button>
+      <button class="sw-btn" data-theme="c" type="button"><span class="sw-dot" style="background:#FF4D00"></span>方案 C · 精密机能（弱像素硬件台）</button>
+    </div>
+    <a class="sw-back" href="/platform.html">← 返回当前平台</a>
+  </header>
+
+  <!-- ==================== 方案 A：墨玉暗夜 · 极客交易台 ==================== -->
+  <section id="view-a" class="theme-view theme-a active">
+    <div class="a-shell">
+      <aside class="a-rail" aria-label="暗夜导航">
+        <div class="a-logo">算</div>
+        <button class="a-nav-btn active" title="工作台" onclick="toast('已定位：工作台')">◈</button>
+        <button class="a-nav-btn" title="需求库" onclick="toast('切换视图：需求库（3）')">☰</button>
+        <button class="a-nav-btn" title="货源库" onclick="toast('切换视图：货源库（3）')">▤</button>
+        <button class="a-nav-btn" title="快速配货" onclick="toast('切换视图：快速配货')">⇄</button>
+        <button class="a-nav-btn" title="商机看板" onclick="toast('切换视图：商机看板')">▥</button>
+        <button class="a-nav-btn" title="同行 / 渠道" onclick="toast('切换视图：同行 / 渠道')">◎</button>
+      </aside>
+
+      <div class="a-main">
+        <div class="a-ticker">
+          <div class="a-ticker-metrics">
+            <div class="a-metric"><span>预计税后净收入</span><b class="mono green">¥4,439.70</b></div>
+            <div class="a-metric"><span>待收服务费</span><b class="mono sky">¥5,300</b></div>
+            <div class="a-metric"><span>待付同行返佣</span><b class="mono amber">¥4,180</b></div>
+            <div class="a-metric"><span>可用 H200 现货</span><b class="mono">4 台 / 32 卡</b></div>
+          </div>
+          <div class="a-cmd-bar">
+            <button class="a-btn" type="button" onclick="toast('已开启微信分屏伴随窄栏')">微信分屏模式</button>
+            <button class="a-btn pri" type="button" onclick="toast('已打开剪贴板解析抽屉')">+ 粘贴解析录单</button>
+          </div>
+        </div>
+
+        <div class="a-grid">
+          <!-- 左列：活跃商机流 -->
+          <div class="a-panel">
+            <div class="a-panel-h"><b>活跃商机单</b><span>1 笔推进中</span></div>
+            <div class="a-panel-b">
+              <div class="a-deal">
+                <div class="a-deal-top">
+                  <strong>深圳智语大模型科技 · H200 8卡</strong>
+                  <span class="a-tag sky">试机 / 看机房</span>
+                </div>
+                <div style="font-size:12px;color:#9CA3AF">配货：克拉玛依智算运营中心 · 2 台（16 卡）</div>
+                <div class="a-progress"><i style="width:55%"></i></div>
+                <div style="display:flex;justify-content:space-between;font-size:12px">
+                  <span class="mono" style="color:#10B981">预计净赚 ¥4,439.70</span>
+                  <span style="color:#6B7280">2 天内跟进</span>
+                </div>
+              </div>
+
+              <div class="a-deal">
+                <div class="a-deal-top">
+                  <strong>北京政企智算实验室 · 910B 八卡</strong>
+                  <span class="a-tag red">线索超期</span>
+                </div>
+                <div style="font-size:12px;color:#9CA3AF">待配货：2 台（16 卡） · 预算 ¥200,000/月</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
+                  <span style="color:#F87171">需排除内蒙古机房</span>
+                  <button class="a-btn" type="button" onclick="toast('已跳转到快速配货：北京政企智算实验室')">去配货 →</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 中列：微信伴随指令台 -->
+          <div class="a-panel">
+            <div class="a-panel-h"><b>微信 / QQ 伴随指令台</b><span>Ctrl+V 秒处理</span></div>
+            <div class="a-panel-b">
+              <input class="a-cmd-input" placeholder="直接 Ctrl+V 粘贴客户需求或上游设备参数表，回车解析..." onkeydown="if(event.key==='Enter')toast('已识别：H200 SXM 141G · 8卡整机')" />
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button class="a-btn pri" type="button" onclick="toast('已复制 2x 高清脱敏报价图到剪贴板，去微信 Ctrl+V 发送')">复制高清报价图（发微信）</button>
+                <button class="a-btn" type="button" onclick="toast('已复制追问话术：请确认付款方式与电费口径')">复制追问话术</button>
+              </div>
+              <div style="margin-top:6px;font-size:12px;color:#9CA3AF;font-weight:600">快速配货比价（深圳智语大模型）</div>
+              <div class="a-match-row">
+                <div>
+                  <strong style="font-size:13px">克拉玛依智算运营中心</strong>
+                  <small>一手直签 · H200 SXM 141G · IB 组网 · 现货 4 台</small>
+                </div>
+                <div style="text-align:right">
+                  <div class="mono" style="color:#10B981;font-size:13px">¥138,000/台/月</div>
+                  <small>月毛利空间 +¥14,000</small>
+                </div>
+              </div>
+              <div class="a-match-row">
+                <div>
+                  <strong style="font-size:13px">苏州东吴算力科技</strong>
+                  <small>自营 · 昇腾 910B 64G · 2 台（跨卡型备选）</small>
+                </div>
+                <div style="text-align:right">
+                  <div class="mono" style="color:#38BDF8;font-size:13px">¥92,000/台/月</div>
+                  <small>5天后报价到期</small>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右列：风控与同行雷达 -->
+          <div class="a-panel">
+            <div class="a-panel-h"><b>风控与同行雷达</b><span>实时预警</span></div>
+            <div class="a-panel-b">
+              <div class="a-alert-row">
+                <div>
+                  <div style="font-size:12px;font-weight:600">苏州东吴 · 报价 5 天后到期</div>
+                  <div style="font-size:11px;color:#9CA3AF">Atlas 800T A2 · ¥92,000</div>
+                </div>
+                <span class="a-tag amber">临期</span>
+              </div>
+              <div class="a-alert-row">
+                <div>
+                  <div style="font-size:12px;font-weight:600">内蒙古矿算 · 待书面核验</div>
+                  <div style="font-size:11px;color:#9CA3AF">RTX 4090 · 赵工转介</div>
+                </div>
+                <button class="a-btn" type="button" onclick="toast('已复制内蒙古矿算的微信追问清单')">追问</button>
+              </div>
+              <div class="a-alert-row">
+                <div>
+                  <div style="font-size:12px;font-weight:600">云桥算力渠道（核心铁杆）</div>
+                  <div style="font-size:11px;color:#9CA3AF">下游带客 · 擅长华南 H200</div>
+                </div>
+                <span class="a-tag green">专票</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 方案 B：天青瓷白 · 现代新中式极简 ==================== -->
+  <section id="view-b" class="theme-view theme-b">
+    <header class="b-topbar">
+      <div class="b-brand">
+        <div class="b-seal">算</div>
+        <strong>算力整合平台</strong>
+      </div>
+      <nav class="b-nav-island" aria-label="新中式浮岛导航">
+        <button class="b-nav-pill active" type="button">工作台</button>
+        <button class="b-nav-pill" type="button" onclick="toast('切换页面：需求库')">需求库</button>
+        <button class="b-nav-pill" type="button" onclick="toast('切换页面：货源库')">货源库</button>
+        <button class="b-nav-pill" type="button" onclick="toast('切换页面：快速配货')">快速配货</button>
+        <button class="b-nav-pill" type="button" onclick="toast('切换页面：商机看板')">商机看板</button>
+        <button class="b-nav-pill" type="button" onclick="toast('切换页面：同行 / 渠道')">同行 / 渠道</button>
+      </nav>
+      <div style="display:flex;gap:8px">
+        <button class="b-btn" type="button" onclick="toast('已打开系统设置')">设置</button>
+        <button class="b-btn pri" type="button" onclick="toast('已读取剪贴板并打开解析草稿')">+ 粘贴录单</button>
+      </div>
+    </header>
+
+    <main class="b-page">
+      <section class="b-hero">
+        <div>
+          <span class="b-hero-kicker">今日经营总览 · 2026年11月28日</span>
+          <div class="b-hero-num mono">¥4,439.70</div>
+          <div class="b-hero-sub">
+            <span>预计税后净收入</span>
+            <span>·</span>
+            <span>待收服务费 <b class="mono">¥5,300</b></span>
+            <span>·</span>
+            <span>待付返佣 <b class="mono">¥4,180</b></span>
+          </div>
+        </div>
+        <div class="b-funnel">
+          <button class="b-f-card" type="button" onclick="toast('查看 3 条客户需求')">
+            <span>客户需求</span>
+            <strong class="mono">3</strong>
+          </button>
+          <button class="b-f-card" type="button" onclick="toast('查看配货报价中商机')">
+            <span>配货报价</span>
+            <strong class="mono">0</strong>
+          </button>
+          <button class="b-f-card" type="button" onclick="toast('查看试机/谈判商机')">
+            <span>试机 / 谈判</span>
+            <strong class="mono">1</strong>
+          </button>
+          <button class="b-f-card warm" type="button" onclick="toast('查看签约结佣')">
+            <span>签约 / 结佣</span>
+            <strong class="mono">0</strong>
+          </button>
+        </div>
+      </section>
+
+      <div class="b-two-col">
+        <section class="b-card">
+          <div class="b-card-h">
+            <b>今日推进与急办</b>
+            <button class="b-btn" type="button" onclick="toast('进入 4 列商机看板')">进入商机看板 →</button>
+          </div>
+          <div class="b-item">
+            <div>
+              <div style="font-weight:600;font-size:14px">深圳智语大模型科技 · H200 8卡整机</div>
+              <div style="font-size:12px;color:#64747C;margin-top:4px">配货：克拉玛依智算运营中心 · 跟进远程试机验收报告</div>
+            </div>
+            <div style="text-align:right">
+              <span class="b-pill celadon">试机 / 看机房</span>
+              <div class="mono" style="font-size:13px;color:#1F7A61;font-weight:600;margin-top:5px">净赚 ¥4,439.70</div>
+            </div>
+          </div>
+          <div class="b-item">
+            <div>
+              <div style="font-weight:600;font-size:14px">北京政企智算实验室 · 昇腾 910B 八卡</div>
+              <div style="font-size:12px;color:#64747C;margin-top:4px">核验需求并去配货 · 预算 ¥200,000/月</div>
+            </div>
+            <div style="text-align:right">
+              <span class="b-pill cinnabar">已超期</span>
+              <div style="margin-top:5px"><button class="b-btn" style="padding:4px 10px;font-size:12px" type="button" onclick="toast('已跳往快速配货')">快速配货</button></div>
+            </div>
+          </div>
+          <div class="b-item">
+            <div>
+              <div style="font-weight:600;font-size:14px">苏州东吴算力科技 · 报价 5 天后临期</div>
+              <div style="font-size:12px;color:#64747C;margin-top:4px">Atlas 800T A2 · 2 台可用 · ¥92,000 / 台 / 月</div>
+            </div>
+            <span class="b-pill jade">可复制追问</span>
+          </div>
+        </section>
+
+        <aside class="b-card">
+          <div class="b-card-h">
+            <b>微信 / QQ 伴随发单卡</b>
+            <span class="b-pill jade">已自动脱敏</span>
+          </div>
+          <div style="font-size:12px;color:#64747C">当前选中货源：克拉玛依 · H200 SXM 141G（4 台）</div>
+          <div class="b-quote-preview">
+            <div style="font-weight:600;color:#141C21;margin-bottom:4px">【算力方案报价单】致 深圳智语大模型科技</div>
+            • 核心配置：技嘉 · H200 SXM 141G（8卡/台）<br/>
+            • 组网交付：IB 组网（多机互联）· 现货即时开机<br/>
+            • 对客报价：<b class="mono" style="color:#1B4D5C">¥145,000 元/台/月</b>（含税专票）
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button class="b-btn pri" type="button" onclick="toast('高清报价图已写入剪贴板，去微信 Ctrl+V 发送')">复制高清报价图</button>
+            <button class="b-btn" type="button" onclick="toast('已复制微信缺项追问话术')">复制追问话术</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </section>
+
+  <!-- ==================== 方案 C：精密机能 · 弱像素硬件调度台 ==================== -->
+  <section id="view-c" class="theme-view theme-c">
+    <div class="c-wrap">
+      <header class="c-deck-head">
+        <div class="c-model-plate">
+          <span class="c-led"></span>
+          <span class="c-plate-tag mono">COMPUTE-DECK // MK-II</span>
+          <b style="font-size:15px">算力整合调度台</b>
+        </div>
+        <div class="c-tabs">
+          <button class="c-tab active" type="button">01 工作台</button>
+          <button class="c-tab" type="button" onclick="toast('02 需求库')">02 需求库</button>
+          <button class="c-tab" type="button" onclick="toast('03 货源库')">03 货源库</button>
+          <button class="c-tab" type="button" onclick="toast('04 快速配货')">04 快速配货</button>
+          <button class="c-tab" type="button" onclick="toast('05 商机看板')">05 商机看板</button>
+          <button class="c-tab" type="button" onclick="toast('06 同行渠道')">06 同行渠道</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="c-led orange"></span>
+          <span class="mono" style="font-size:11px;font-weight:700">WECHAT-SYNC: READY</span>
+        </div>
+      </header>
+
+      <div class="c-grid">
+        <!-- 左侧硬件仪表模块 -->
+        <aside class="c-module">
+          <div class="c-mod-title"><span>PROFIT TELEMETRY</span><span class="mono">UNIT: RMB</span></div>
+          <div class="c-lcd">
+            <span class="c-lcd-label mono">NET_INCOME_ESTIMATE</span>
+            <div class="c-lcd-val mono">¥4,439.70</div>
+            <div class="c-dot-bar" aria-hidden="true">
+              <i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+            <div class="mono" style="font-size:11px;color:#86A36E">REC: ¥5,300 // PAY: ¥4,180</div>
+          </div>
+
+          <div class="c-mod-title"><span>PIPELINE COUNTERS</span><span class="mono">4-STAGE</span></div>
+          <div class="c-faders">
+            <div class="c-fader"><span>01 客户需求</span><strong class="mono">03</strong></div>
+            <div class="c-fader"><span>02 配货报价</span><strong class="mono">00</strong></div>
+            <div class="c-fader"><span>03 试机谈判</span><strong class="mono">01</strong></div>
+            <div class="c-fader"><span>04 签约结佣</span><strong class="mono">00</strong></div>
+          </div>
+        </aside>
+
+        <!-- 右侧机能指令与清单区 -->
+        <div style="display:grid;gap:14px">
+          <div class="c-key-row">
+            <button class="c-key orange" type="button" onclick="toast('CMD_EXEC: 已读取剪贴板并解析参数表')">
+              <b class="mono">F1 // 粘贴解析录单</b>
+              <small>Ctrl+V 聊天或设备参数表秒建档</small>
+            </button>
+            <button class="c-key" type="button" onclick="toast('CMD_EXEC: 2x 高清脱敏报价图已复制')">
+              <b class="mono">F2 // 导出微信报价图</b>
+              <small>隐藏上游名称与底价，直接发微信</small>
+            </button>
+            <button class="c-key" type="button" onclick="toast('CMD_EXEC: 已复制待核验货源追问清单')">
+              <b class="mono">F3 // 复制追问话术</b>
+              <small>自动列出缺失的付款/电费/组网项</small>
+            </button>
+          </div>
+
+          <section class="c-module">
+            <div class="c-mod-title"><span>ACTIVE DISPATCH QUEUE</span><span class="mono">03 ITEMS</span></div>
+            <div class="c-row">
+              <div class="c-row-left">
+                <span class="c-led"></span>
+                <div>
+                  <div style="font-weight:700;font-size:13px">深圳智语大模型科技 · H200 8卡整机</div>
+                  <div class="mono" style="font-size:11px;color:#4B5563">SUPPLIER: 克拉玛依智算 · NET: ¥4,439.70</div>
+                </div>
+              </div>
+              <span class="c-badge green mono">STAGE 4 · 试机中</span>
+            </div>
+            <div class="c-row">
+              <div class="c-row-left">
+                <span class="c-led orange"></span>
+                <div>
+                  <div style="font-weight:700;font-size:13px">北京政企智算实验室 · 昇腾 910B 八卡</div>
+                  <div class="mono" style="font-size:11px;color:#4B5563">BUDGET: ¥200,000/MO · 要求华东/本地机房</div>
+                </div>
+              </div>
+              <span class="c-badge orange mono">OVERDUE · 去配货</span>
+            </div>
+            <div class="c-row">
+              <div class="c-row-left">
+                <span class="c-led"></span>
+                <div>
+                  <div style="font-weight:700;font-size:13px">内蒙古矿算集群 · RTX 4090 64卡（赵工转介）</div>
+                  <div class="mono" style="font-size:11px;color:#4B5563">QUOTE: ¥2.2/卡/小时 · 待书面核验</div>
+                </div>
+              </div>
+              <button class="c-tab mono" type="button" onclick="toast('已复制内蒙古矿算追问话术')">COPY_ASK</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="demo-toast" class="demo-toast" role="status"></div>
+
+  <script>
+    const buttons = document.querySelectorAll('.sw-btn');
+    const views = {
+      a: document.getElementById('view-a'),
+      b: document.getElementById('view-b'),
+      c: document.getElementById('view-c')
+    };
+    const toastEl = document.getElementById('demo-toast');
+    let toastTimer;
+
+    function switchTheme(key) {
+      if (!views[key]) return;
+      buttons.forEach(btn => btn.classList.toggle('active', btn.dataset.theme === key));
+      Object.entries(views).forEach(([k, el]) => el.classList.toggle('active', k === key));
+    }
+
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
+
+    buttons.forEach(btn => btn.addEventListener('click', () => switchTheme(btn.dataset.theme)));
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (e.key === '1') switchTheme('a');
+      if (e.key === '2') switchTheme('b');
+      if (e.key === '3') switchTheme('c');
+    });
+  </script>
+</body>
+</html>

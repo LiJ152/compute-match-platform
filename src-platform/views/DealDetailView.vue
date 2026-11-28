@@ -2,15 +2,16 @@
   <section v-if="deal" class="page">
     <div class="detail-head">
       <div>
-        <button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回撮合单</button>
+        <button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
         <h1>{{ deal.title }}</h1>
         <p>{{ demand?.customerName || '需求资料待补' }} · {{ demand?.modelText || demand?.model || demand?.serviceType || '型号待补' }}</p>
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="actions">
-        <button class="btn" @click="showCustomerQuote = true">生成对客报价</button>
-        <button v-if="deal.status !== '已关闭'" class="btn btn-danger" @click="showCloseModal = true">关闭撮合单</button>
+        <button class="btn btn-orange" @click="showCustomerQuote = true">生成高清报价图</button>
+        <button v-if="deal.status !== '已关闭'" class="btn btn-danger" @click="showCloseModal = true">关闭商机</button>
         <button v-else class="btn" @click="reopenDeal">重新开启</button>
+        <button class="btn btn-danger" @click="removeDeal">删除</button>
         <button class="btn" @click="$emit('record', deal.id)">记一笔</button>
         <button class="btn btn-pri" :disabled="deal.status === '已关闭'" @click="advanceStage">推进阶段</button>
       </div>
@@ -77,6 +78,28 @@
         </section>
 
         <section class="card">
+          <div class="card-h">
+            <b>试机 / PoC 验收小卡</b>
+            <span class="tag" :class="pocTone(pocForm.status)">{{ pocForm.status || '未安排' }}</span>
+          </div>
+          <div class="card-body">
+            <div class="form-grid cols-3">
+              <label class="field">试机状态
+                <select v-model="pocForm.status" class="select" :disabled="!canEdit">
+                  <option>未安排</option><option>预约中</option><option>试机中</option><option>验收通过</option><option>未通过</option>
+                </select>
+              </label>
+              <label class="field">试机开始<input v-model="pocForm.startAt" class="input" type="date" :disabled="!canEdit" /></label>
+              <label class="field">试机截止<input v-model="pocForm.endAt" class="input" type="date" :disabled="!canEdit" /></label>
+              <label class="field">机房运维对接人<input v-model="pocForm.opsContact" class="input" :disabled="!canEdit" placeholder="如：陈工（运维）" /></label>
+              <label class="field span-2">测试账号 / 环境说明<input v-model="pocForm.accountNote" class="input" :disabled="!canEdit" placeholder="如：2小时 SSH 压测窗口" /></label>
+              <label class="field span-3">压测与验卡结论<input v-model="pocForm.resultNote" class="input" :disabled="!canEdit" placeholder="记录 NCCL 带宽、有无掉卡、客户确认结果" /></label>
+            </div>
+            <button v-if="canEdit" class="btn btn-sm" style="margin-top:10px" @click="savePoc">保存试机记录</button>
+          </div>
+        </section>
+
+        <section class="card">
           <div class="card-h"><b>签约与交付</b><span>供需双方直签 · 平台另签居间服务合同</span></div>
           <div class="card-body">
             <div class="form-grid">
@@ -84,6 +107,9 @@
               <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="待补" /></label>
               <label class="field">供需合同编号<input v-model="contract.number" class="input" :disabled="!canEdit" placeholder="待签约" /></label>
               <label class="field">签约日期<input v-model="contract.signedAt" class="input" type="date" :disabled="!canEdit" /></label>
+              <label class="field">起租日期（用于到期续租提醒）<input v-model="contract.leaseStartAt" class="input" type="date" :disabled="!canEdit" /></label>
+              <label class="field">租期（月）<input v-model.number="contract.leaseMonths" class="input" type="number" min="1" :disabled="!canEdit" placeholder="如 6" /></label>
+              <label class="field">预计合同到期日<input :value="computedLeaseEnd" class="input" readonly tabindex="-1" placeholder="填写起租日与租期自动计算" /></label>
               <label class="field">交付状态<select v-model="delivery.status" class="select" :disabled="!canEdit"><option>待补</option><option>待交付</option><option>交付中</option><option>已验收</option></select></label>
               <label class="field">验收日期<input v-model="delivery.acceptedAt" class="input" type="date" :disabled="!canEdit" /></label>
               <label class="field span-2">交付与验收记录<textarea v-model="delivery.note" class="textarea" :disabled="!canEdit" placeholder="记录交付节点与书面验收资料" /></label>
@@ -176,6 +202,13 @@
         </section>
 
         <section class="card">
+          <div class="card-h"><b>微信截图与书面证据留档</b><span>Ctrl+V 直接粘贴聊天截图防扯皮</span></div>
+          <div class="card-body">
+            <ScreenshotEvidencePanel entity-type="deal" :entity-id="deal.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
+          </div>
+        </section>
+
+        <section class="card">
           <div class="card-h"><b>跟进时间线</b><span>阶段推进自动留痕</span></div>
           <div class="card-body">
             <div v-for="item in timeline" :key="item.id || item.at" class="timeline-item">
@@ -195,10 +228,10 @@
 
       <aside class="stack side-summary">
         <section class="card">
-          <div class="card-h"><b>撮合单摘要</b><span class="tag blue">{{ stages[deal.stage] }}</span></div>
+          <div class="card-h"><b>商机摘要</b><span class="tag blue">{{ stages[deal.stage] }}</span></div>
           <div class="card-body">
             <div class="detail-item"><label>需求方</label><strong>{{ demand?.customerName || '待补' }}</strong></div>
-            <div class="detail-item"><label>候选资源</label><strong>{{ resourceNames || '待补' }}</strong></div>
+            <div class="detail-item"><label>候选货源</label><strong>{{ resourceNames || '待补' }}</strong></div>
             <div class="detail-item"><label>下一步</label><strong>{{ deal.nextStep || '待补' }}</strong></div>
             <div class="detail-item"><label>期限</label><strong>{{ deal.nextStepDue || '无截止' }}</strong></div>
             <div class="detail-item"><label>保护期</label><strong>{{ deal.fee?.protectionDays ?? '待补' }} 天</strong></div>
@@ -206,18 +239,21 @@
           </div>
         </section>
         <section class="card">
-          <div class="card-h"><b>收益测算</b><span v-if="!canSeeNet" class="tag gray">仅老板视角</span></div>
+          <div class="card-h"><b>收益测算</b><span v-if="!canSeeNet" class="tag gray">已隐藏</span></div>
           <div class="card-body">
             <template v-if="canSeeNet">
-              <div class="calc-row"><span>服务费不含税</span><strong>{{ money(profit.serviceFeeNetAmount) }}</strong></div>
-              <div class="calc-row"><span>应纳增值税</span><strong>{{ money(profit.vatPayableAmount) }}</strong></div>
-              <div class="calc-row"><span>附加税</span><strong>{{ money(profit.surchargeAmount) }}</strong></div>
-              <div class="calc-row"><span>中介净成本</span><strong>{{ money(profit.intermediaryCostsAmount) }}</strong></div>
-              <div class="calc-row"><span>预计所得税</span><strong>{{ money(profit.incomeTaxAmount) }}</strong></div>
-              <div class="calc-total"><small>税后净收入</small><strong>{{ money(profit.netIncome) }}</strong></div>
-              <div class="small muted">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 税率参数待财务确认</div>
+              <div class="lcd-screen mini-lcd">
+                <div class="lcd-mini-label">预计税后净收入</div>
+                <div class="lcd-mini-val num">{{ money(profit.netIncome) }}</div>
+                <div class="lcd-mini-sub">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}%</div>
+              </div>
+              <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(profit.serviceFeeNetAmount) }}</strong></div>
+              <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(profit.vatPayableAmount) }}</strong></div>
+              <div class="calc-row"><span>附加税</span><strong class="num">{{ money(profit.surchargeAmount) }}</strong></div>
+              <div class="calc-row"><span>同行净成本</span><strong class="num">{{ money(profit.intermediaryCostsAmount) }}</strong></div>
+              <div class="calc-row"><span>预计所得税</span><strong class="num">{{ money(profit.incomeTaxAmount) }}</strong></div>
             </template>
-            <div v-else class="callout">商务视角不展示净收入与税率参数。</div>
+            <div v-else class="callout">隐私演示模式已隐藏净收入与税率参数。</div>
           </div>
         </section>
         <section class="card">
@@ -264,6 +300,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record'])
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
@@ -296,6 +333,8 @@ const quoteForms = reactive({
 })
 const contract = reactive({})
 const delivery = reactive({})
+const pocForm = reactive({ status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '' })
+const computedLeaseEnd = computed(() => props.api.computeLeaseEndDate?.(contract.leaseStartAt, contract.leaseMonths || contract.rentMonths) || contract.leaseEndAt || '')
 const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', protectionDays: '', trigger: '', nodes: [] })
 const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', unit: '元 / 单' })
 const intentForm = reactive({ type: '要报价', status: '提出', scheduledAt: '', note: '' })
@@ -336,7 +375,9 @@ const expiredWarnings = computed(() => {
 watch(deal, item => {
   if (!item) return
   Object.assign(contract, item.contract || {})
+  if (!contract.leaseMonths && item.contract?.rentMonths) contract.leaseMonths = item.contract.rentMonths
   Object.assign(delivery, item.delivery || {})
+  Object.assign(pocForm, { status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', ...(item.poc || {}) })
   Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
   quoteForms.upstream.taxRate = defaultRateForDeal.value
   quoteForms.customer.taxRate = defaultRateForDeal.value
@@ -365,8 +406,18 @@ function addQuote(side) {
     emit('notify', '报价新版本已保存，历史版本已保留')
   } catch (error) { emit('notify', error.message) }
 }
+function pocTone(status) {
+  return status === '验收通过' ? 'teal' : status === '未通过' ? 'red' : status === '试机中' || status === '预约中' ? 'amber' : 'gray'
+}
+function savePoc() {
+  try {
+    props.api.saveDealPoc(deal.value.id, { ...pocForm })
+    emit('notify', '试机 / PoC 验收记录已保存')
+  } catch (e) { emit('notify', e.message || '保存失败') }
+}
 function saveContract() {
-  props.api.saveDeal({ ...deal.value, contract: { ...contract }, delivery: { ...delivery } })
+  const leaseEndAt = computedLeaseEnd.value
+  props.api.saveDeal({ ...deal.value, contract: { ...contract, leaseEndAt }, delivery: { ...delivery } })
   emit('notify', '签约与交付记录已保存')
 }
 function addFeeNode() {
@@ -432,7 +483,13 @@ function confirmCloseDeal() {
 }
 function reopenDeal() {
   props.api.saveDeal({ ...deal.value, status: '进行中', closedReason: '', closedAt: '' })
-  emit('notify', '撮合单已重新开启')
+  emit('notify', '商机已重新开启')
+}
+function removeDeal() {
+  if (!window.confirm(`确认删除商机「${deal.value.title}」？此操作不可撤销。`)) return
+  props.api.deleteDeal(deal.value.id)
+  emit('notify', '商机已删除')
+  emit('navigate', 'deals')
 }
 function advanceStage() {
   if (Number(deal.value.stage) >= 8) return emit('notify', '当前已到服务费结算阶段')
@@ -449,9 +506,9 @@ function advanceStage() {
 .stage-line { grid-template-columns: repeat(9,minmax(0,1fr)); padding: 15px 12px 10px; }
 .stage-node { font-size:.75rem; }
 .quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-top: 13px; }
-.quote-pane { padding: 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: #fbfcfe; }
+.quote-pane { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
 .quote-pane h3 { margin: 0 0 9px; color: var(--ink-2); font-size:.86rem; }
-.quote-current { display: grid; gap: 6px; padding: 9px; border-radius: 6px; background: #fff; border: 1px solid var(--line-soft); font-size:.78rem; }
+.quote-current { display: grid; gap: 6px; padding: 10px; border-radius: var(--r-sm); background: var(--card); border: 1px solid var(--line-soft); font-size:.78rem; }
 .quote-current small { color: var(--ink-3); font-size:.75rem; }
 .add-form { margin-top: 9px; color: var(--brand); font-size:.78rem; }
 .add-form summary { margin-bottom: 8px; cursor: pointer; }
@@ -462,14 +519,19 @@ function advanceStage() {
 .detail-item { min-height: 42px; }
 .section-title { margin: 12px 0 7px; }
 .compact-input { width: 100%; min-width: 80px; min-height: 27px; padding: 3px 6px; font-size:.75rem; }
-.intermediary-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size:.78rem; }
+.intermediary-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); font-size:.78rem; }
 .intermediary-row small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.75rem; }
-.add-intermediary { margin: 12px 0 8px; padding: 10px; border-radius: 7px; background: #f7f8fb; }
-.timeline-item { display: grid; grid-template-columns: 115px 1fr; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); color: var(--ink-2); font-size:.78rem; }
+.add-intermediary { margin: 12px 0 8px; padding: 12px; border-radius: var(--r-sm); background: var(--surface-soft); }
+.timeline-item { display: grid; grid-template-columns: 115px 1fr; gap: 9px; padding: 7px 0; border-bottom: 1px dashed var(--line-soft); color: var(--ink-2); font-size:.78rem; }
 .timeline-item time { color: var(--ink-3); font-size:.75rem; }
 .timeline-item small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.75rem; }
 .followup-form { display: grid; gap: 8px; margin-top: 10px; }
-.calc-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; color: var(--ink-2); font-size:.78rem; }
+.mini-lcd { padding: 12px 14px; margin-bottom: 10px; }
+.lcd-mini-label { font-size: .72rem; color: #8CD6A8; }
+.lcd-mini-val { font-size: 1.55rem; font-weight: 700; color: #8EF0B5; margin: 4px 0 2px; }
+.lcd-mini-sub { font-size: .72rem; color: #9DB5A6; }
+.calc-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--line-soft); color: var(--ink-2); font-size:.78rem; }
+.calc-row:last-child { border-bottom: 0; }
 .calc-total { display: grid; gap: 4px; margin: 8px 0; padding: 9px; border-radius: 6px; background: var(--teal-soft); color: #0e7f6e; }
 .calc-total strong { font-size: 18px; }
 .evidence-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size:.78rem; }

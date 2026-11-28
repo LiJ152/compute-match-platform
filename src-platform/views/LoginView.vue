@@ -1,31 +1,84 @@
 ﻿<template>
-  <main class="login-page">
-    <section class="login-story">
-      <div class="brand" style="border:0;padding:0;margin:0 0 28px">
-        <div class="brand-mark"><span></span><span></span><span></span></div>
-        <div class="brand-copy"><strong>算力整合平台</strong><small>资源核验 · 供需匹配 · 居间跟进</small></div>
+  <main class="login-gate">
+    <section class="card gate-card" role="main" aria-label="系统登录">
+      <div class="gate-head">
+        <div class="brand-mark" aria-hidden="true">算</div>
+        <div>
+          <h1>算力整合平台</h1>
+          <p>{{ cloudMode ? '云端私有工作台 · 请输入单人管理账号登录' : '本地预览模式 · 点击即可进入工作台' }}</p>
+        </div>
       </div>
-      <h1>算力资源撮合工作台</h1>
-      <p>面向平台内部商务协作，支持需求与资源管理、逐项匹配、撮合进度记录及服务费测算。供需双方直接签约，平台单列居间服务费。</p>
-      <div class="demo-pill">演示环境 · 所有示例记录均有标记</div>
-    </section>
-    <section class="login-card">
-      <div class="muted small" style="margin-bottom:12px">平台演示入口</div>
-      <h2>进入工作台</h2>
-      <p>当前移动测试版没有独立账号登录服务，此入口仅切换本机演示视角。</p>
-      <label class="field" style="margin:22px 0 12px"><span class="field-label">进入视角</span>
-        <select v-model="role" class="select"><option value="me">我的视角 · 商务负责人</option><option value="boss">老板视角 · 演示全量数据</option></select>
-      </label>
-      <button class="btn btn-pri" style="width:100%;height:38px" @click="enter">进入平台</button>
-      <div class="divider"></div>
-      <div class="callout">演示角色仅用于本机界面验证，不代表已接入账号认证或正式权限管理。</div>
+
+      <form v-if="cloudMode" class="gate-form" @submit.prevent="submitLogin">
+        <label class="field">
+          <span>登录账号</span>
+          <input v-model.trim="username" class="input" autocomplete="username" required placeholder="默认 admin" />
+        </label>
+        <label class="field">
+          <span>登录密码</span>
+          <input v-model="password" class="input" type="password" autocomplete="current-password" required placeholder="请输入登录密码" />
+        </label>
+        <div v-if="errorMsg" class="banner red" style="padding:8px 12px;font-size:.82rem">{{ errorMsg }}</div>
+        <button class="btn btn-orange gate-submit" type="submit" :disabled="submitting">
+          {{ submitting ? '正在验证...' : '登录工作台' }}
+        </button>
+      </form>
+
+      <div v-else class="gate-form">
+        <button class="btn btn-orange gate-submit" type="button" @click="$emit('enter')">进入工作台</button>
+      </div>
+
+      <div class="gate-foot">
+        <i class="led-dot green"></i>
+        <small class="muted">{{ cloudMode ? '数据加密保存于私有服务器，每日自动快照备份' : '当前为本地离线模式' }}</small>
+      </div>
     </section>
   </main>
 </template>
+
 <script setup>
-import { computed } from 'vue'
-import { state } from '../data.js'
-const emit = defineEmits(['enter'])
-const role = computed({ get: () => state.role || 'me', set: value => { state.role = value } })
-function enter(){ emit('enter') }
+import { ref } from 'vue'
+
+const props = defineProps({
+  cloudMode: { type: Boolean, default: false }
+})
+const emit = defineEmits(['enter', 'authenticated'])
+
+const username = ref('admin')
+const password = ref('')
+const errorMsg = ref('')
+const submitting = ref(false)
+
+async function submitLogin() {
+  errorMsg.value = ''
+  submitting.value = true
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username.value, password: password.value })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMsg.value = data.error || '账号或密码错误'
+      return
+    }
+    emit('authenticated', data)
+  } catch {
+    errorMsg.value = '无法连接到云端服务，请检查网络或服务状态'
+  } finally {
+    submitting.value = false
+  }
+}
 </script>
+
+<style scoped>
+.login-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.gate-card { width: min(420px, 100%); padding: 28px 28px 22px; display: grid; gap: 20px; }
+.gate-head { display: flex; align-items: center; gap: 14px; }
+.gate-head h1 { margin: 0; font-size: 1.32rem; font-weight: 700; color: var(--ink); }
+.gate-head p { margin: 4px 0 0; font-size: .82rem; color: var(--ink-3); }
+.gate-form { display: grid; gap: 13px; }
+.gate-submit { width: 100%; height: 40px; margin-top: 4px; font-size: .92rem; }
+.gate-foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px dashed var(--line-soft); }
+</style>

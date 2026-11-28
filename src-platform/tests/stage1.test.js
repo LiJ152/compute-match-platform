@@ -180,3 +180,91 @@ test("12. saveSettings 支持 fontSize 持久化并钳制在 12~18 之间", () =
   data.saveSettings({ fontSize: 8 });
   assert.equal(data.state.settings.fontSize, 12);
 });
+
+test("13. deleteDemand / deleteResource / deleteDeal / deleteIntermediary 支持引用保护与正常删除", () => {
+  data.resetDemo();
+  const demoDeal = data.state.deals[0];
+  assert.throws(() => data.deleteDemand(demoDeal.demandId), /进行中商机/);
+  assert.throws(() => data.deleteResource(demoDeal.primaryResourceId), /主货源/);
+  assert.throws(() => data.deleteIntermediary("int_demo_co"), /未结清返佣/);
+
+  const tempDemand = data.saveDemand({ customerName: "临时测试需求", isDemo: false });
+  data.deleteDemand(tempDemand.id);
+  assert.ok(!data.state.demands.some((d) => d.id === tempDemand.id));
+
+  const tempRes = data.saveResource({ supplierName: "临时测试机房", isDemo: false });
+  data.deleteResource(tempRes.id);
+  assert.ok(!data.state.resources.some((r) => r.id === tempRes.id));
+
+  data.deleteDeal(demoDeal.id);
+  assert.equal(data.state.deals.length, 0);
+  data.resetDemo();
+});
+
+test("14. renewResourceValidity 可一键顺延报价与库存有效期 7 天并刷新状态", () => {
+  data.resetDemo();
+  const target = data.state.resources[0];
+  const oldQuoteValid = target.quotes[0].validUntil;
+  const renewed = data.renewResourceValidity(target.id, 7);
+  assert.ok(renewed.quotes[0].validUntil > oldQuoteValid);
+  assert.ok(renewed.stock.validUntil > oldQuoteValid);
+  data.setResourceListingStatus(target.id, "下架");
+  assert.equal(target.listingStatus, "下架");
+  data.resetDemo();
+});
+
+test("15. saveScreenshotEvidence 与 deleteEvidence 可正常写入并清理截图凭据", () => {
+  data.resetDemo();
+  const deal = data.state.deals[0];
+  const { evidence, attachment } = data.saveScreenshotEvidence("deal", deal.id, {
+    dataUrl: "data:image/jpeg;base64,AAAA",
+    note: "微信确认试机截图"
+  });
+  assert.equal(evidence.sourceType, "书面证明");
+  assert.ok(data.state.attachments.some((a) => a.id === attachment.id));
+  data.deleteEvidence(evidence.id);
+  assert.ok(!data.state.evidence.some((e) => e.id === evidence.id));
+  assert.ok(!data.state.attachments.some((a) => a.id === attachment.id));
+  data.resetDemo();
+});
+
+test("16. saveContact / getAllContacts / deleteContact 正常汇总全渠道联系人并支持删除", () => {
+  data.resetDemo();
+  const c = data.saveContact({ name: "李运维", company: "庆阳算力", channelType: "技术运维", wechat: "qy_ops" });
+  const all = data.getAllContacts();
+  assert.ok(all.some((x) => x.id === c.id && x.sourceKind === "contact"));
+  assert.ok(all.some((x) => x.sourceKind === "demand"));
+  assert.ok(all.some((x) => x.sourceKind === "resource"));
+  assert.ok(all.some((x) => x.sourceKind === "intermediary"));
+  data.deleteContact(c.id);
+  assert.ok(!data.state.contacts.some((x) => x.id === c.id));
+  data.resetDemo();
+});
+
+test("17. recordQuoteDispatch 与 getRecentQuotesForCustomer 支持对客报价防串价查询", () => {
+  data.resetDemo();
+  data.recordQuoteDispatch({ customerName: "智语测试客户", price: 148000, spec: "H200 8卡", channel: "微信报价图" });
+  const logs = data.getRecentQuotesForCustomer("智语测试客户");
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].price, 148000);
+  data.resetDemo();
+});
+
+test("18. saveDealPoc 与 computeLeaseEndDate 正确保存试机状态并推算租约到期日", () => {
+  data.resetDemo();
+  const deal = data.state.deals[0];
+  const poc = data.saveDealPoc(deal.id, { status: "验收通过", startAt: "2026-12-01", endAt: "2026-12-03", opsContact: "陈工" });
+  assert.equal(poc.status, "验收通过");
+  assert.equal(deal.poc.opsContact, "陈工");
+  assert.equal(data.computeLeaseEndDate("2026-01-15", 6), "2026-07-15");
+  data.resetDemo();
+});
+
+test("19. buildFinancialCsv 输出带 BOM 的财务对账表并包含黄金算例净收入", () => {
+  data.resetDemo();
+  const csv = data.buildFinancialCsv({ includeDemo: true });
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.match(csv, /预计税后净收入/);
+  assert.match(csv, /4439\.7/);
+  data.resetDemo();
+});

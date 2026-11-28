@@ -2,7 +2,7 @@
   <section class="page" v-if="demand">
     <div class="detail-head">
       <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p></div>
-      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="copyFollowUp">复制微信追问清单</button><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
+      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="copyFollowUp">复制微信追问清单</button><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">快速配货</button><button class="btn btn-danger" @click="removeDemand">删除需求</button><button class="btn btn-orange" @click="createDeal">新建商机</button></div>
     </div>
     <div v-if="followUpPreview" class="callout" style="margin-bottom:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -129,10 +129,10 @@
           </div>
         </section>
         <section class="card">
-          <div class="card-h"><b>关联撮合单</b><span>{{ relatedDeals.length }}</span></div>
+          <div class="card-h"><b>关联商机</b><span>{{ relatedDeals.length }}</span></div>
           <div class="card-body">
             <button v-for="deal in relatedDeals" :key="deal.id" class="related-row" @click="$emit('navigate','deal-detail',deal.id)"><strong>{{ deal.title }}</strong><span class="tag blue">{{ stageName(deal.stage) }}</span><small>{{ deal.nextStep || '待补下一步' }}</small></button>
-            <div v-if="!relatedDeals.length" class="empty">尚未转为撮合单</div>
+            <div v-if="!relatedDeals.length" class="empty">尚未转为商机</div>
           </div>
         </section>
         <section class="card">
@@ -197,6 +197,11 @@ function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓�
 function removeContact(index){const contacts=(demand.value.contacts||[]).filter((_,i)=>i!==index);props.api.saveDemand({...cloneJson(demand.value),contacts});emit('notify','联系人已移除')}
 function formatTime(at){return at?String(at).replace('T',' ').slice(0,16):'刚刚'}
 function createDeal(){emit('navigate','new-deal',demand.value.id)}
+function removeDemand(){
+  if(!window.confirm(`确认删除需求「${demand.value.customerName}」？此操作不可撤销。`))return
+  try{props.api.deleteDemand(demand.value.id);emit('notify','需求已删除');emit('navigate','demands')}
+  catch(e){emit('notify',e.message||'删除失败')}
+}
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' · ')}
 function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
@@ -207,8 +212,8 @@ function stageName(s){return STAGES?.[s]||'阶段 '+(Number(s)+1)}
 .region-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:.78rem}.region-row strong{min-width:80px;color:var(--ink);font-weight:600}
 .spec-details{margin-top:10px;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:.86rem}.spec-details[open] summary{margin-bottom:8px}
 .check-row{display:grid;grid-template-columns:18px 1fr auto;gap:7px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:.78rem;color:var(--ink-2)}.check-btn{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}.check-mark{display:grid;width:16px;height:16px;place-items:center;border-radius:50%;background:var(--amber-soft);color:var(--amber)}.check-mark.done{background:var(--teal-soft);color:var(--teal)}
-.region-edit-block{margin-top:10px;padding:10px;border-radius:7px;background:#f8f9fc}.region-rule-row{display:grid;grid-template-columns:1fr 110px 1.4fr auto;gap:7px;margin-top:8px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:.92rem}
-.related-row{display:grid;width:100%;grid-template-columns:1fr auto;gap:5px;padding:8px 0;border:0;border-bottom:1px solid var(--line-soft);background:#fff;text-align:left}.related-row strong{font-size:.78rem}.related-row small{grid-column:1/-1;color:var(--ink-3);font-size:.75rem}
+.region-edit-block{margin-top:10px;padding:10px;border-radius:var(--r-sm);background:var(--surface-soft)}.region-rule-row{display:grid;grid-template-columns:1fr 110px 1.4fr auto;gap:7px;margin-top:8px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:.92rem}
+.related-row{display:grid;width:100%;grid-template-columns:1fr auto;gap:5px;padding:8px 0;border:0;border-bottom:1px dashed var(--line-soft);background:transparent;text-align:left}.related-row strong{font-size:.78rem}.related-row small{grid-column:1/-1;color:var(--ink-3);font-size:.75rem}
 .contact-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line-soft)}.contact-avatar{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-size:.78rem}.contact-row span:last-child{display:grid;gap:3px}.contact-row strong{font-size:.78rem}.contact-row small{color:var(--ink-3);font-size:.75rem}
 .history-row{display:grid;gap:3px;padding:6px 0;border-bottom:1px solid var(--line-soft);font-size:.75rem}.history-row strong{font-size:.78rem;font-weight:600}
 </style>

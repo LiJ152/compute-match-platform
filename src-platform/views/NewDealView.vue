@@ -1,7 +1,7 @@
 ﻿<template>
   <section class="page">
     <div class="page-head">
-      <div><button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回撮合单</button><h1>新建撮合单</h1><p>需求 → 候选资源 → 基本信息 → 报价 → 服务费 → 中介费用</p></div>
+      <div><button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button><h1>新建商机</h1><p>需求 → 候选货源 → 基本信息 → 报价 → 服务费 → 同行返佣</p></div>
       <div class="page-head-actions"><span v-if="savedAt" class="small muted">草稿已保存 {{ savedAt }}</span><span v-if="missing.length" class="tag amber">{{ missing.length }} 项待补</span><span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span></div>
     </div>
     <div class="wizard-grid">
@@ -314,8 +314,8 @@ function save(goToDetail) {
 .wizard-step.active b { border-color: var(--brand); background: var(--brand); color: #fff; }
 .wizard-step.done b { border-color: var(--teal); background: var(--teal); color: #fff; }
 .choice-list { display: grid; gap: 7px; margin-top: 10px; }
-.choice-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
-.choice-card.selected { border-color: var(--brand); background: #f5f8ff; }
+.choice-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
+.choice-card.selected { border-color: var(--brand); background: var(--brand-soft); }
 .choice-main { flex: 1; display: grid; gap: 4px; min-width: 0; }
 .choice-main b { font-size:.86rem; }
 .choice-main small,.choice-meta small { color: var(--ink-3); font-size:.75rem; }
@@ -326,7 +326,7 @@ function save(goToDetail) {
 .search-input { max-width: 280px; }
 .quote-edit h3 { margin: 0 0 9px; font-size:.86rem; }
 .node-row { display: grid; grid-template-columns: 70px 1fr 140px 130px auto; gap: 7px; align-items: center; margin: 7px 0; }
-.intermediary-edit { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: #fbfcfe; }
+.intermediary-edit { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
 .check-item { display: flex; align-items: center; gap: 7px; margin: 5px 0; color: var(--ink-2); font-size:.78rem; }
 .wizard-main .sticky-actions { margin-bottom: -30px; }
 .calc-panel { position: sticky; top: 70px; }

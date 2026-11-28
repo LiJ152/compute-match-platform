@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createPlatformServer } from "../../server/index.mjs";
+
+test("云端服务端：鉴权门禁、原子持久化、每日快照与密码修改全链路", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-srv-"));
+  const server = createPlatformServer({
+    dataDir: tmpDir,
+    distDir: path.resolve("dist-platform"),
+    adminUser: "admin",
+    adminPass: "Suanli@2026"
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. 未登录拦截
+    const unauthGet = await fetch(`${base}/api/state`);
+    assert.equal(unauthGet.status, 401);
+    const unauthPut = await fetch(`${base}/api/state`, { method: "PUT", body: "{}" });
+    assert.equal(unauthPut.status, 401);
+
+    // 2. 错密码登录返回 401
+    const badLogin = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "wrong" })
+    });
+    assert.equal(badLogin.status, 401);
+
+    // 3. 正确密码登录签发 HttpOnly Cookie
+    const goodLogin = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    assert.equal(goodLogin.status, 200);
+    const setCookie = goodLogin.headers.get("set-cookie");
+    assert.ok(setCookie && setCookie.includes("suanli_session="));
+    const cookieHeader = setCookie.split(";")[0];
+
+    // 4. 写入业务状态并生成每日快照
+    const payload = {
+      demands: [{ id: "d1", customerName: "云端测试客户" }],
+      resources: [],
+      deals: []
+    };
+    const putRes = await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({ state: payload })
+    });
+    assert.equal(putRes.status, 200);
+
+    const today = new Date().toISOString().slice(0, 10);
+    assert.ok(fs.existsSync(path.join(tmpDir, "backups", `${today}.json`)));
+
+    // 5. 读回状态
+    const getRes = await fetch(`${base}/api/state`, { headers: { Cookie: cookieHeader } });
+    const getData = await getRes.json();
+    assert.equal(getData.exists, true);
+    assert.equal(getData.state.demands[0].customerName, "云端测试客户");
+
+    // 6. 修改密码后旧密码失效，新密码生效
+    const chgRes = await fetch(`${base}/api/auth/password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookieHeader },
+      body: JSON.stringify({ oldPassword: "Suanli@2026", newPassword: "NewPass#999" })
+    });
+    assert.equal(chgRes.status, 200);
+
+    const oldPassLogin = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    assert.equal(oldPassLogin.status, 401);
+
+    const newPassLogin = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "NewPass#999" })
+    });
+    assert.equal(newPassLogin.status, 200);
+
+    // 7. 退出登录
+    const logoutRes = await fetch(`${base}/api/auth/logout`, { method: "POST" });
+    assert.equal(logoutRes.status, 200);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

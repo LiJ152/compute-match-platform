@@ -1,4 +1,4 @@
-import { reactive, watch } from "vue";
+import { reactive, ref, watch } from "vue";
 import { DEFAULT_TAX_CONFIG, calculateProfit, calculateQuoteGross, calculateQuoteNetAndTax } from "./calculations.js";
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -165,6 +165,8 @@ function emptyState() {
     evidence: [],
     attachments: [],
     fieldHistory: [],
+    contacts: [],
+    quoteDispatchLogs: [],
     settings: {
       demoBanner: true,
       migratedFrom: null,
@@ -179,7 +181,7 @@ function emptyState() {
       fontSize: 14
     },
     taxConfig: clone(DEFAULT_TAX_CONFIG),
-    role: "me"
+    role: "boss"
   };
 }
 
@@ -204,7 +206,7 @@ function migrateLegacy(legacy) {
   const result = emptyState();
   if (!legacy || typeof legacy !== "object") return result;
   result.settings.migratedFrom = LEGACY_KEY;
-  result.role = legacy.role === "boss" ? "boss" : "me";
+  result.role = legacy.role === "me" ? "me" : "boss";
 
   const stageMap = [0, 1, 2, 3, 5, 6, 7];
   (legacy.up || []).forEach((item) => {
@@ -327,7 +329,7 @@ function migrateLegacy(legacy) {
 function normalizeLoaded(value) {
   const base = emptyState();
   const result = { ...base, ...value };
-  ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory"].forEach((key) => {
+  ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs"].forEach((key) => {
     result[key] = Array.isArray(value[key]) ? value[key] : [];
   });
   const savedCatalogVersion = Number(value.settings?.catalogVersion) || 1;
@@ -358,7 +360,7 @@ function normalizeLoaded(value) {
     ...(value.taxConfig || {}),
     defaults: { ...clone(DEFAULT_TAX_CONFIG.defaults), ...(value.taxConfig?.defaults || {}) }
   };
-  result.role = value.role === "boss" ? "boss" : "me";
+  result.role = value.role === "me" ? "me" : "boss";
   return result;
 }
 
@@ -370,6 +372,8 @@ function createBuiltinDemoState() {
   const resXj = {
     id: "res_demo_xj",
     supplierName: "克拉玛依智算运营中心",
+    sourceTier: "一手直签",
+    intermediaryId: "",
     ownership: "园区运营",
     serviceType: "服务器租赁",
     category: "GPU",
@@ -513,6 +517,8 @@ function createBuiltinDemoState() {
     siteVisitAllowed: false,
     machineSpec: {},
     stockConfirmMethod: "待确认",
+    sourceTier: "同行转介",
+    intermediaryId: "int_demo_person",
     stock: { qty: 64, confirmedAt: "", validUntil: "", sourceType: "", note: "群消息报盘，待书面核验", status: "" },
     quotes: [{
       id: "quote_demo_res_nm",
@@ -546,6 +552,9 @@ function createBuiltinDemoState() {
       id: "int_demo_co",
       name: "云桥算力渠道有限公司",
       type: "公司",
+      channelRole: "下游带客同行",
+      specialtyTags: "华南大模型客户, H200/H100 整机需求",
+      reliability: "核心铁杆",
       contact: "周经理 13800138111",
       invoiceCapability: "专票",
       defaultTaxRate: result.taxConfig.defaults.companyIntermediary,
@@ -562,6 +571,9 @@ function createBuiltinDemoState() {
       id: "int_demo_person",
       name: "赵工（独立居间人）",
       type: "个人",
+      channelRole: "上游找货同行",
+      specialtyTags: "内蒙古 4090 现货, 华东昇腾 910B",
+      reliability: "合作良好",
       contact: "13700137222",
       invoiceCapability: "无票",
       defaultTaxRate: null,
@@ -587,7 +599,7 @@ function createBuiltinDemoState() {
       customerName: "深圳智语大模型科技",
       region: { province: "广东省", city: "深圳市", customTag: "" },
       source: "转介绍",
-      intermediaryId: "",
+      intermediaryId: "int_demo_co",
       owner: "王磊",
       contacts: [{ name: "刘总", title: "技术VP", phone: "13600136001", wechat: "sz_liuvp", preferredChannel: "微信" }],
       serviceType: "服务器租赁",
@@ -825,6 +837,7 @@ function createBuiltinDemoState() {
     ],
     contract: { customerEntity: "深圳智语大模型科技有限公司", supplierEntity: "克拉玛依智算科技有限公司", unitPrice: 145000, quantity: 2, rentMonths: 12 },
     delivery: { status: "待交付", note: "等待试机验收结论" },
+    poc: { status: "试机中", startAt: todayStr, endAt: dateOffset(1), opsContact: "陈工（克拉玛依运维）", accountNote: "2小时 SSH 压测窗口", resultNote: "等待 NCCL 带宽回传" },
     fee,
     intermediaryFees,
     taxConfigSnapshot: clone(result.taxConfig),
@@ -836,6 +849,36 @@ function createBuiltinDemoState() {
     updatedAt: createdAt
   };
   result.deals.push(deal);
+
+  result.quoteDispatchLogs.push({
+    id: "qlog_demo_1",
+    customerName: "深圳智语大模型科技",
+    resourceName: "克拉玛依智算运营中心",
+    spec: "H200 8卡整机",
+    price: 145000,
+    unit: "元 / 台 / 月",
+    priceMode: "含税",
+    invoiceType: "专票",
+    channel: "微信报价图",
+    sentAt: dateOffset(-2) + "T10:30:00.000Z",
+    isDemo: true
+  });
+
+  result.contacts.push({
+    id: "contact_demo_ops",
+    name: "周敏（财务专票）",
+    company: "克拉玛依智算科技有限公司",
+    channelType: "财务开票",
+    roleTitle: "高级财务经理",
+    wechat: "klmy_finance",
+    qq: "",
+    phone: "13909908899",
+    tags: "专票对账, 居间结算",
+    notes: "负责克拉玛依智算开具 6% 居间专票与对公打款",
+    isDemo: true,
+    createdAt,
+    updatedAt: createdAt
+  });
 
   return result;
 }
@@ -856,12 +899,67 @@ function initialState() {
 
 export const state = reactive(initialState());
 
+export const cloudSyncStatus = ref("idle");
+let cloudSyncEnabled = false;
+let skipNextCloudPush = false;
+let cloudSyncTimer = null;
+
+export async function flushCloudSync() {
+  if (!cloudSyncEnabled || typeof fetch !== "function") return false;
+  cloudSyncStatus.value = "syncing";
+  try {
+    const res = await fetch("/api/state", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ state })
+    });
+    if (!res.ok) throw new Error("云端同步失败");
+    cloudSyncStatus.value = "synced";
+    return true;
+  } catch {
+    cloudSyncStatus.value = "error";
+    return false;
+  }
+}
+
+export function setCloudSyncEnabled(enabled) {
+  cloudSyncEnabled = Boolean(enabled);
+  if (!cloudSyncEnabled) {
+    clearTimeout(cloudSyncTimer);
+    cloudSyncStatus.value = "idle";
+  }
+}
+
+export function hydrateFromCloud(remoteState) {
+  if (!remoteState || typeof remoteState !== "object") return false;
+  skipNextCloudPush = true;
+  const normalized = normalizeLoaded(remoteState);
+  Object.keys(state).forEach((key) => {
+    if (!Object.prototype.hasOwnProperty.call(normalized, key)) delete state[key];
+  });
+  Object.assign(state, normalized);
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {}
+  cloudSyncStatus.value = "synced";
+  return true;
+}
+
 function persist() {
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
     if (state.settings.saveStatus === "failed") state.settings.saveStatus = "saved";
   } catch {
     state.settings.saveStatus = "failed";
+  }
+  if (cloudSyncEnabled) {
+    if (skipNextCloudPush) {
+      skipNextCloudPush = false;
+      return;
+    }
+    cloudSyncStatus.value = "syncing";
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => { flushCloudSync(); }, 600);
   }
 }
 
@@ -1760,6 +1858,124 @@ export function addEvidence(entityType, entityId, input = {}) {
   return evidence;
 }
 
+export function deleteDemand(id) {
+  const activeDeal = state.deals.find((d) => d.status !== "已关闭" && d.demandId === id);
+  if (activeDeal) throw new Error("该需求已关联进行中商机，请先关闭或删除对应商机后再删除。");
+  state.demands = state.demands.filter((d) => d.id !== id);
+  state.matches = state.matches.filter((m) => m.demandId !== id);
+  persist();
+  return true;
+}
+
+export function deleteResource(id) {
+  const activeDeal = state.deals.find((d) => d.status !== "已关闭" && d.primaryResourceId === id);
+  if (activeDeal) throw new Error("该货源正作为进行中商机的主货源，请先调整或关闭商机后再删除。");
+  state.resources = state.resources.filter((r) => r.id !== id);
+  state.deals.forEach((d) => {
+    if (Array.isArray(d.candidateResourceIds)) {
+      d.candidateResourceIds = d.candidateResourceIds.filter((rid) => rid !== id);
+    }
+  });
+  state.matches = state.matches.filter((m) => m.resourceId !== id);
+  persist();
+  return true;
+}
+
+export function deleteDeal(id) {
+  state.deals = state.deals.filter((d) => d.id !== id);
+  state.matches.forEach((m) => {
+    if (m.dealId === id) m.dealId = "";
+  });
+  persist();
+  return true;
+}
+
+export function deleteIntermediary(id) {
+  const SETTLED = new Set(["已付清", "已支付", "已收付", "已收款", "已结清"]);
+  const hasUnsettled = state.deals.some((d) =>
+    d.status !== "已关闭" &&
+    (d.intermediaryFees || []).some((entry) => entry.intermediaryId === id && !SETTLED.has(entry.status || entry.fee?.status))
+  );
+  if (hasUnsettled) throw new Error("该同行存在未结清返佣的活跃商机，暂不可删除。");
+  state.intermediaries = state.intermediaries.filter((i) => i.id !== id);
+  state.demands.forEach((d) => { if (d.intermediaryId === id) d.intermediaryId = ""; });
+  state.resources.forEach((r) => { if (r.intermediaryId === id) r.intermediaryId = ""; });
+  persist();
+  return true;
+}
+
+export function renewResourceValidity(id, days = 7) {
+  const resource = state.resources.find((r) => r.id === id);
+  if (!resource) throw new Error("找不到该货源。");
+  const todayStr = dateToday();
+  const addDays = (baseStr, offset) => {
+    const base = baseStr && baseStr > todayStr ? new Date(baseStr + "T00:00:00") : new Date(todayStr + "T00:00:00");
+    base.setDate(base.getDate() + Math.max(1, Number(offset) || 7));
+    return base.toISOString().slice(0, 10);
+  };
+  const latestQuote = [...(resource.quotes || [])].reverse().find((q) => !q.supersededAt && q.status !== "已被新版本取代");
+  if (latestQuote) {
+    latestQuote.validUntil = addDays(latestQuote.validUntil, days);
+    latestQuote.status = quoteStatus(latestQuote);
+  }
+  resource.stock = resource.stock || {};
+  resource.stock.validUntil = addDays(resource.stock.validUntil, days);
+  if (!resource.stock.confirmedAt) resource.stock.confirmedAt = todayStr;
+  resource.stock.status = stockStatus(resource.stock);
+  resource.stockStatus = resource.stock.status;
+  resource.stockConfirmationStatus = stockConfirmationStatus(resource.stock);
+  resource.quoteStatus = latestQuote?.status || resource.quoteStatus || "待报价";
+  resource.verifiedStatus = resourceVerifyStatus(resource);
+  resource.updatedAt = now();
+  persist();
+  return resource;
+}
+
+export function setResourceListingStatus(id, listingStatus) {
+  const resource = state.resources.find((r) => r.id === id);
+  if (!resource) throw new Error("找不到该货源。");
+  resource.listingStatus = listingStatus || "上架";
+  resource.updatedAt = now();
+  persist();
+  return resource;
+}
+
+export function saveScreenshotEvidence(entityType, entityId, { dataUrl, note = "微信截图留档", fileName = "" } = {}) {
+  const raw = String(dataUrl || "");
+  if (!raw.startsWith("data:image/")) throw new Error("请粘贴或选择有效的图片截图。");
+  const attachment = saveAttachment(entityType, entityId, {
+    name: fileName || `微信截图-${dateToday()}.jpg`,
+    size: raw.length,
+    type: "image/jpeg",
+    contentDataUrl: raw
+  });
+  const evidence = addEvidence(entityType, entityId, {
+    kind: "截图留档",
+    sourceType: "书面证明",
+    fileIds: [attachment.id],
+    note: note || "微信截图留档"
+  });
+  persist();
+  return { evidence, attachment };
+}
+
+export function deleteEvidence(evidenceId) {
+  const target = state.evidence.find((e) => e.id === evidenceId);
+  if (!target) return false;
+  state.evidence = state.evidence.filter((e) => e.id !== evidenceId);
+  const entity = find(target.entityType, target.entityId);
+  if (entity && Array.isArray(entity.evidenceIds)) {
+    entity.evidenceIds = entity.evidenceIds.filter((id) => id !== evidenceId);
+  }
+  const fileIds = target.fileIds || [];
+  fileIds.forEach((fid) => {
+    const stillUsed = state.evidence.some((e) => (e.fileIds || []).includes(fid));
+    if (!stillUsed) state.attachments = state.attachments.filter((a) => a.id !== fid);
+  });
+  persist();
+  return true;
+}
+
 export function saveSettings(patch = {}) {
   if (typeof patch.defaultRegion === "string") state.settings.defaultRegion = patch.defaultRegion;
   if (typeof patch.demoBanner === "boolean") state.settings.demoBanner = patch.demoBanner;
@@ -1830,7 +2046,7 @@ export function resetDemo() {
   return state;
 }
 
-const BACKUP_COLLECTION_KEYS = ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory"];
+const BACKUP_COLLECTION_KEYS = ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs"];
 
 export function exportBackupData({ includeDemo = true } = {}) {
   const snapshot = clone(state);
@@ -1885,6 +2101,221 @@ export function getQuoteStatus(quote) {
   return quoteStatus(quote || {});
 }
 
+export function saveContact(input = {}) {
+  const name = String(input.name || "").trim();
+  if (!name) throw new Error("联系人姓名为必填项。");
+  if (!Array.isArray(state.contacts)) state.contacts = [];
+  const old = input.id ? state.contacts.find((c) => c.id === input.id) : null;
+  const entry = {
+    id: old?.id || input.id || makeId("contact"),
+    name,
+    company: String(input.company || old?.company || "").trim(),
+    channelType: input.channelType || old?.channelType || "调货同行",
+    roleTitle: String(input.roleTitle || old?.roleTitle || "").trim(),
+    wechat: String(input.wechat || old?.wechat || "").trim(),
+    qq: String(input.qq || old?.qq || "").trim(),
+    phone: String(input.phone || old?.phone || "").trim(),
+    tags: String(input.tags || old?.tags || "").trim(),
+    notes: String(input.notes || old?.notes || "").trim(),
+    isDemo: input.isDemo ?? old?.isDemo ?? false,
+    createdAt: old?.createdAt || now(),
+    updatedAt: now()
+  };
+  if (old) {
+    const idx = state.contacts.findIndex((c) => c.id === old.id);
+    if (idx !== -1) state.contacts[idx] = entry;
+  } else {
+    state.contacts.unshift(entry);
+  }
+  persist();
+  return entry;
+}
+
+export function deleteContact(id) {
+  state.contacts = (state.contacts || []).filter((c) => c.id !== id);
+  persist();
+  return true;
+}
+
+export function getAllContacts({ hideDemo = false } = {}) {
+  const list = [];
+  (state.contacts || []).forEach((c) => {
+    if (hideDemo && c.isDemo) return;
+    list.push({
+      ...c,
+      sourceKind: "contact",
+      sourceId: c.id,
+      sourceLabel: c.company || "独立联系人",
+      isStandalone: true
+    });
+  });
+  (state.demands || []).forEach((d) => {
+    if (hideDemo && d.isDemo) return;
+    (d.contacts || []).forEach((c, idx) => {
+      const name = typeof c === "string" ? c : c?.name;
+      if (!name && !c?.wechat && !c?.phone) return;
+      list.push({
+        id: `dem_${d.id}_${idx}`,
+        name: name || c?.wechat || c?.phone || "未命名",
+        company: d.customerName || "",
+        channelType: "下游客户",
+        roleTitle: c?.title || "客户联系人",
+        wechat: c?.wechat || "",
+        qq: c?.qq || "",
+        phone: c?.phone || "",
+        tags: d.modelText || d.model || "",
+        notes: d.purpose || "",
+        isDemo: Boolean(d.isDemo),
+        sourceKind: "demand",
+        sourceId: d.id,
+        sourceLabel: d.customerName || "需求客户",
+        isStandalone: false
+      });
+    });
+  });
+  (state.resources || []).forEach((r) => {
+    if (hideDemo && r.isDemo) return;
+    (r.contacts || []).forEach((c, idx) => {
+      const name = typeof c === "string" ? c : c?.name;
+      if (!name && !c?.wechat && !c?.phone) return;
+      list.push({
+        id: `res_${r.id}_${idx}`,
+        name: name || c?.wechat || c?.phone || "未命名",
+        company: r.supplierName || "",
+        channelType: "上游机房",
+        roleTitle: c?.title || "机房对接人",
+        wechat: c?.wechat || "",
+        qq: c?.qq || "",
+        phone: c?.phone || "",
+        tags: r.modelText || r.model || "",
+        notes: typeof r.region === "string" ? r.region : [r.region?.province, r.region?.city].filter(Boolean).join(" "),
+        isDemo: Boolean(r.isDemo),
+        sourceKind: "resource",
+        sourceId: r.id,
+        sourceLabel: r.supplierName || "货源机房",
+        isStandalone: false
+      });
+    });
+  });
+  (state.intermediaries || []).forEach((i) => {
+    if (hideDemo && i.isDemo) return;
+    if (!i.contact && !i.name) return;
+    const phoneMatch = String(i.contact || "").match(/1[3-9]\d{9}/);
+    list.push({
+      id: `int_${i.id}`,
+      name: i.contact || i.name,
+      company: i.name,
+      channelType: "调货同行",
+      roleTitle: i.channelRole || i.type || "同行渠道",
+      wechat: "",
+      qq: "",
+      phone: phoneMatch ? phoneMatch[0] : "",
+      tags: i.specialtyTags || "",
+      notes: i.notes || "",
+      isDemo: Boolean(i.isDemo),
+      sourceKind: "intermediary",
+      sourceId: i.id,
+      sourceLabel: i.name,
+      isStandalone: false
+    });
+  });
+  return list;
+}
+
+export function recordQuoteDispatch(input = {}) {
+  if (!Array.isArray(state.quoteDispatchLogs)) state.quoteDispatchLogs = [];
+  const logEntry = {
+    id: makeId("qlog"),
+    customerName: String(input.customerName || "").trim() || "未指定客户",
+    resourceName: String(input.resourceName || "").trim(),
+    spec: String(input.spec || "").trim(),
+    price: input.price === "" || input.price == null ? null : Number(input.price),
+    unit: input.unit || "元 / 台 / 月",
+    priceMode: input.priceMode || "含税",
+    invoiceType: input.invoiceType || "专票",
+    channel: input.channel || "微信报价图",
+    sentAt: now(),
+    isDemo: Boolean(input.isDemo)
+  };
+  state.quoteDispatchLogs.unshift(logEntry);
+  if (state.quoteDispatchLogs.length > 200) state.quoteDispatchLogs.length = 200;
+  persist();
+  return logEntry;
+}
+
+export function getRecentQuotesForCustomer(customerName, limit = 5) {
+  const needle = String(customerName || "").trim().toLowerCase();
+  if (!needle) return [];
+  return (state.quoteDispatchLogs || [])
+    .filter((q) => String(q.customerName || "").trim().toLowerCase() === needle)
+    .slice(0, limit);
+}
+
+export function saveDealPoc(dealId, poc = {}) {
+  const deal = state.deals.find((d) => d.id === dealId);
+  if (!deal) throw new Error("找不到对应商机。");
+  deal.poc = {
+    status: poc.status || "未安排",
+    startAt: poc.startAt || "",
+    endAt: poc.endAt || "",
+    opsContact: String(poc.opsContact || "").trim(),
+    accountNote: String(poc.accountNote || "").trim(),
+    resultNote: String(poc.resultNote || "").trim()
+  };
+  deal.updatedAt = now();
+  log(deal, `更新试机状态：${deal.poc.status}${deal.poc.endAt ? "（截至 " + deal.poc.endAt + "）" : ""}`);
+  persist();
+  return deal.poc;
+}
+
+export function computeLeaseEndDate(startDate, months) {
+  if (!startDate || !(Number(months) > 0)) return "";
+  const d = new Date(startDate + "T00:00:00Z");
+  if (Number.isNaN(d.getTime())) return "";
+  d.setUTCMonth(d.getUTCMonth() + Math.round(Number(months)));
+  return d.toISOString().slice(0, 10);
+}
+
+export function buildFinancialCsv({ includeDemo = false } = {}) {
+  const SETTLED = new Set(["已收付", "已收款", "已付清", "已支付", "已结清"]);
+  const esc = (v) => {
+    const s = String(v ?? "");
+    return /[,"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const headers = ["商机名称", "客户", "配对货源", "当前阶段", "状态", "服务费含税(元)", "待收服务费(元)", "同行返佣总额(元)", "待付返佣(元)", "预计税后净收入(元)", "合同到期日", "创建时间"];
+  const rows = [headers.map(esc).join(",")];
+  (state.deals || []).filter((d) => includeDemo || !d.isDemo).forEach((d) => {
+    const customer = state.demands.find((x) => x.id === d.demandId)?.customerName || "";
+    const resNames = (d.candidateResourceIds || (d.primaryResourceId ? [d.primaryResourceId] : []))
+      .map((id) => state.resources.find((r) => r.id === id)?.supplierName)
+      .filter(Boolean)
+      .join(" / ");
+    const feeGross = Number(d.fee?.amount || 0);
+    const feeNodes = d.fee?.nodes || [];
+    const feeReceivable = feeNodes.length
+      ? feeNodes.filter((n) => !SETTLED.has(n.status)).reduce((s, n) => s + (Number(n.amount) || 0), 0)
+      : (SETTLED.has(d.fee?.status) ? 0 : feeGross);
+    const intGross = (d.intermediaryFees || []).reduce((s, e) => s + (Number(e.fee?.amount ?? e.amount) || 0), 0);
+    const intPayable = (d.intermediaryFees || []).reduce((s, e) => {
+      const nodes = e.nodes || e.fee?.nodes || [];
+      if (nodes.length) return s + nodes.filter((n) => !SETTLED.has(n.status)).reduce((ns, n) => ns + (Number(n.amount) || 0), 0);
+      return SETTLED.has(e.status || e.fee?.status) ? s : s + (Number(e.fee?.amount ?? e.amount) || 0);
+    }, 0);
+    let net = 0;
+    try {
+      net = Number(dealProfit(d)?.netIncome || 0);
+    } catch {
+      net = Number(d.profit?.netIncome || 0);
+    }
+    const leaseEnd = d.contract?.leaseEndAt || computeLeaseEndDate(d.contract?.leaseStartAt, d.contract?.leaseMonths || d.contract?.rentMonths);
+    rows.push([
+      d.title, customer, resNames, STAGES[d.stage] || d.stage, d.status || "进行中",
+      feeGross, feeReceivable, intGross, intPayable, net, leaseEnd, String(d.createdAt || "").slice(0, 10)
+    ].map(esc).join(","));
+  });
+  return "\uFEFF" + rows.join("\r\n");
+}
+
 export { calculateProfit };
 export { STAGES };
 
@@ -1910,6 +2341,22 @@ export const platformData = {
   buildCustomerQuoteText,
   createDealFromMatch,
   addEvidence,
+  deleteDemand,
+  deleteResource,
+  deleteDeal,
+  deleteIntermediary,
+  renewResourceValidity,
+  setResourceListingStatus,
+  saveScreenshotEvidence,
+  deleteEvidence,
+  saveContact,
+  deleteContact,
+  getAllContacts,
+  recordQuoteDispatch,
+  getRecentQuotesForCustomer,
+  saveDealPoc,
+  computeLeaseEndDate,
+  buildFinancialCsv,
   calculateProfit,
   changeTaxConfig,
   saveModelCatalog,

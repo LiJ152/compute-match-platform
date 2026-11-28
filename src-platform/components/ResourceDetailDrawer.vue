@@ -4,12 +4,15 @@
       <div class="drawer-head">
         <div>
           <h2 id="resource-detail-title">{{ resource.supplierName || '未命名供应方' }}</h2>
-          <span class="muted small">{{ resource.serviceType || '服务类型待补' }} · {{ resource.ownership || '归属待确认' }}</span>
+          <span class="muted small">{{ resource.serviceType || '服务类型待补' }} · {{ resource.sourceTier || '一手直签' }}</span>
         </div>
         <div class="actions">
-          <button class="btn btn-sm" @click="showCustomerQuote = true">生成对客报价</button>
-          <button class="btn btn-sm" @click="copyFollowUp">复制微信追问清单</button>
-          <button class="btn btn-sm btn-pri" @click="$emit('edit', resource)">编辑此资源</button>
+          <button class="btn btn-sm btn-orange" @click="showCustomerQuote = true">生成报价图</button>
+          <button class="btn btn-sm" @click="copyFollowUp">复制追问</button>
+          <button v-if="api.renewResourceValidity" class="btn btn-sm" @click="renew7Days">续期7天</button>
+          <button v-if="api.setResourceListingStatus" class="btn btn-sm" @click="toggleListing">{{ resource.listingStatus === '下架' ? '重新上架' : '下架' }}</button>
+          <button class="btn btn-sm btn-pri" @click="$emit('edit', resource)">编辑</button>
+          <button v-if="api.deleteResource" class="btn btn-sm btn-danger" @click="removeResource">删除</button>
           <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
         </div>
       </div>
@@ -57,6 +60,11 @@
           说明：{{ resource.stock?.note || '暂无库存补充说明' }}
         </div>
 
+        <div v-if="state && api?.saveScreenshotEvidence">
+          <div class="section-title"><h2>微信截图与书面证据留档</h2></div>
+          <ScreenshotEvidencePanel entity-type="resource" :entity-id="resource.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
+        </div>
+
         <div class="section-title"><h2>报价版本记录</h2><span>{{ (resource.quotes || []).length }} 个版本</span></div>
         <div v-if="(resource.quotes || []).length" class="quote-list">
           <div v-for="q in [...resource.quotes].reverse()" :key="q.id" class="quote-row-card">
@@ -97,12 +105,15 @@
 import { computed, ref } from 'vue'
 import { formatFieldLabel, formatFieldValue, buildResourceFollowUpText } from '../data.js'
 import CustomerQuoteModal from './CustomerQuoteModal.vue'
+import ScreenshotEvidencePanel from './ScreenshotEvidencePanel.vue'
 
 const props = defineProps({
   resource: { type: Object, required: true },
+  state: { type: Object, default: null },
+  api: { type: Object, default: () => ({}) },
   isBoss: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'edit', 'notify'])
+const emit = defineEmits(['close', 'edit', 'deleted', 'notify'])
 const followUpPreview = ref('')
 const showCustomerQuote = ref(false)
 const latestQuote = computed(() => [...(props.resource.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代'))
@@ -117,7 +128,25 @@ async function copyFollowUp() {
     emit('notify', '已生成追问清单，请在下方文本框复制')
   }
 }
-
+function renew7Days() {
+  try {
+    props.api.renewResourceValidity(props.resource.id, 7)
+    emit('notify', '已将报价与库存有效期顺延 7 天')
+  } catch (e) { emit('notify', e.message) }
+}
+function toggleListing() {
+  const next = props.resource.listingStatus === '下架' ? '上架' : '下架'
+  props.api.setResourceListingStatus(props.resource.id, next)
+  emit('notify', `货源已${next}`)
+}
+function removeResource() {
+  if (!window.confirm(`确认删除货源「${props.resource.supplierName}」？此操作不可撤销。`)) return
+  try {
+    props.api.deleteResource(props.resource.id)
+    emit('notify', '货源已删除')
+    emit('deleted')
+  } catch (e) { emit('notify', e.message || '删除失败') }
+}
 const contactSummary = computed(() => {
   const list = props.resource.contacts || []
   if (!list.length) return '待补'
@@ -137,8 +166,8 @@ function formatTime(at) {
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .two-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .quote-list, .history-list { display: grid; gap: 6px; }
-.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 7px; background: #fbfcfe; font-size:.78rem; }
+.quote-row-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); font-size:.78rem; }
 .quote-row-card small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.75rem; }
-.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size:.78rem; }
+.history-row { display: grid; gap: 3px; padding: 6px 0; border-bottom: 1px dashed var(--line-soft); font-size:.78rem; }
 .compact-empty { padding: 14px; }
 </style>

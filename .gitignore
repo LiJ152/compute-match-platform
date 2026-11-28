@@ -3,3 +3,4 @@ dist/
 dist-platform/
 .workflow/
 *.log
+server-data/

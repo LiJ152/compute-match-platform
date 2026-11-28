@@ -42,8 +42,9 @@
           <textarea v-model="sourceText" class="textarea chat-area" placeholder="支持微信聊天记录，或上游/下游发来的服务器参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）"></textarea>
         </div>
         <div class="drawer-actions">
-          <button class="btn" type="button" @click="sourceText = DEMO">填入聊天示例</button>
-          <button class="btn" type="button" @click="sourceText = SPEC_DEMO">填入详细参数表示例</button>
+          <button class="btn" type="button" @click="pasteAndPrepare">读取剪贴板并解析</button>
+          <button class="btn" type="button" @click="sourceText = DEMO">聊天示例</button>
+          <button class="btn" type="button" @click="sourceText = SPEC_DEMO">参数表示例</button>
           <button class="btn btn-pri" type="button" @click="prepare">一键解析为草稿</button>
         </div>
 
@@ -160,24 +161,53 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { DEMO, SPEC_DEMO, analyzeChat } from '../chatparse.js'
 import { CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS } from '../data.js'
 import RegionPicker from './RegionPicker.vue'
 
-const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, dealId: { type: String, default: '' } })
-const emit = defineEmits(['close', 'saved'])
+const props = defineProps({
+  state: { type: Object, required: true },
+  api: { type: Object, required: true },
+  dealId: { type: String, default: '' },
+  initialText: { type: String, default: '' },
+  autoParse: { type: Boolean, default: false }
+})
+const emit = defineEmits(['close', 'saved', 'notify'])
 const targetMode = ref('new')
 const targetResourceId = ref('')
 const targetDemandId = ref('')
-const sourceText = ref(''), dealId = ref(props.dealId), draft = ref(null)
+const sourceText = ref(props.initialText || ''), dealId = ref(props.dealId), draft = ref(null)
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
 const activeDeal = computed(() => props.state.deals.find(d => d.id === dealId.value))
 const resourcesForDeal = computed(() => { const deal = activeDeal.value; const ids = new Set([deal?.primaryResourceId, ...(deal?.candidateResourceIds || [])].filter(Boolean)); return props.state.resources.filter(r => !ids.size || ids.has(r.id)) })
 watch(() => props.dealId, value => { dealId.value = value || '' })
+watch(() => props.initialText, value => {
+  if (value) {
+    sourceText.value = value
+    if (props.autoParse) prepare()
+  }
+})
+onMounted(() => {
+  if (props.initialText && props.autoParse) prepare()
+})
+
+async function pasteAndPrepare() {
+  try {
+    const text = (await navigator.clipboard?.readText()) || ''
+    if (!text.trim()) {
+      emit('notify', '剪贴板里暂时没有文本，请先复制后再试')
+      return
+    }
+    sourceText.value = text
+    prepare()
+  } catch {
+    emit('notify', '浏览器未授权读取剪贴板，请直接 Ctrl+V 粘贴到文本框')
+  }
+}
 
 function prepare() {
-  if (!sourceText.value.trim()) { alert('请先粘贴沟通内容或参数表'); return }
+  if (!sourceText.value.trim()) { emit('notify', '请先粘贴沟通内容或参数表'); return }
   const parsed = analyzeChat(sourceText.value)
   draft.value = {
     ...parsed,
@@ -311,13 +341,13 @@ function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
 </script>
 
 <style scoped>
-.mode-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: #f3f4f6; }
-.mode-tab { flex: 1; border: 0; border-radius: 5px; background: transparent; padding: 6px 8px; font-size: 0.85rem; color: var(--ink-2); }
-.mode-tab.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.mode-tabs { display: flex; gap: 4px; padding: 3px; border-radius: var(--r-sm); background: var(--surface-tint); }
+.mode-tab { flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 6px 8px; font-size: 0.85rem; color: var(--ink-2); }
+.mode-tab.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 4px rgba(20, 38, 48, 0.08); }
 .chat-area { min-height: 150px; }
 .drawer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
 .draft-section { margin-top: 16px; }
-.draft-card { margin: 9px 0; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+.draft-card { margin: 9px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
 .draft-card > .textarea { margin: 0 0 8px; }
 .drawer-save { position: sticky; bottom: -17px; display: flex; justify-content: flex-end; gap: 7px; margin: 12px -18px -17px; padding: 11px 18px; border-top: 1px solid var(--line); background: #fff; }
 .note-empty { padding: 38px 15px; }

@@ -1,55 +1,165 @@
 ﻿<template>
   <div class="modal-backdrop" @click.self="$emit('close')">
-    <section class="modal-card tax-settings-modal" role="dialog" aria-modal="true" aria-label="全局业务与税率设置">
+    <section class="modal-card settings-modal" role="dialog" aria-modal="true" aria-label="系统设置">
       <div class="card-h">
-        <b>全局业务与税率设置</b>
-        <span class="tag amber">示例值 · 待财务确认</span>
+        <div class="settings-title-wrap">
+          <b>系统设置</b>
+          <div class="settings-tabs" role="tablist" aria-label="设置分类">
+            <button :class="['tab-pill', { active: activeTab === 'appearance' }]" type="button" @click="activeTab = 'appearance'">外观与习惯</button>
+            <button :class="['tab-pill', { active: activeTab === 'data' }]" type="button" @click="activeTab = 'data'">数据与备份</button>
+            <button :class="['tab-pill', { active: activeTab === 'business' }]" type="button" @click="activeTab = 'business'">业务与税率</button>
+          </div>
+        </div>
         <button class="link-button" type="button" @click="$emit('close')">关闭</button>
       </div>
+
       <div class="card-body">
-        <div class="section-title" style="margin-top:0"><h2>税率参数</h2><span>变更只用于新单，历史撮合单保留创建时快照</span></div>
-        <div class="tax-config-grid">
-          <label class="field">服务器租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.serverRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">卡时 / 卡月服务 <span class="input-suffix"><input v-model.number="taxForm.defaults.computeService" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">算力机柜租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.cabinetRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">居间服务费 <span class="input-suffix"><input v-model.number="taxForm.defaults.brokerage" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">公司中介 <span class="input-suffix"><input v-model.number="taxForm.defaults.companyIntermediary" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">个人代开参考下限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMin" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">个人代开参考上限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMax" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">附加率 <span class="input-suffix"><input v-model.number="taxForm.additionalRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">所得税率 <span class="input-suffix"><input v-model.number="taxForm.incomeTaxRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">印花税率 <span class="input-suffix"><input v-model.number="taxForm.stampRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">纳税人身份
-            <select v-model="taxForm.taxpayerType" class="select"><option>一般纳税人</option><option>小规模纳税人</option></select>
-          </label>
-          <label class="field">中介费用预警阈值 <span class="input-suffix"><input v-model.number="taxForm.intermediaryLimitRatio" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+        <!-- Tab 1: 外观与习惯 -->
+        <div v-show="activeTab === 'appearance'" class="settings-pane">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>界面基准字号</strong>
+              <small>实时缩放全平台文字与控件尺寸（12px ~ 18px）</small>
+            </div>
+            <div class="setting-ctrl">
+              <div class="font-control" role="group" aria-label="字体大小调节">
+                <button type="button" title="缩小字号" @click="stepFont(-1)">A-</button>
+                <span class="num">{{ fontSize }}px</span>
+                <button type="button" title="放大字号" @click="stepFont(1)">A+</button>
+              </div>
+              <select v-model.number="fontSize" class="select select-compact" @change="applyFontSize(fontSize)">
+                <option :value="12">12px（紧凑）</option>
+                <option :value="13">13px（偏小）</option>
+                <option :value="14">14px（默认）</option>
+                <option :value="15">15px（舒适）</option>
+                <option :value="16">16px（大号）</option>
+                <option :value="18">18px（超大）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>默认供应方所在地</strong>
+              <small>新建资源自动继承该地区，可逐条覆盖</small>
+            </div>
+            <div class="setting-ctrl" style="min-width:260px">
+              <RegionPicker v-model="defaultRegion" @update:modelValue="saveRegion" />
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>对外演示隐私模式</strong>
+              <small>默认「全权限」展示预计税后净收入；投屏给客户/外人时可切为「隐藏净收入」</small>
+            </div>
+            <div class="setting-ctrl">
+              <div class="role-pills">
+                <button type="button" :class="{ selected: state.role === 'boss' }" @click="setRole('boss')">全权限（默认）</button>
+                <button type="button" :class="{ selected: state.role !== 'boss' }" @click="setRole('me')">隐藏净收入</button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="section-title"><h2>工作台规则与默认值</h2><span>影响督办分流与新建资源默认地域</span></div>
-        <div class="tax-config-grid">
-          <label class="field">税后净收入目标 <span class="input-suffix"><input v-model.number="netIncomeTarget" class="input" type="number" min="1" step="1000"><i>元</i></span></label>
-          <label class="field">低预算线上触达阈值 <span class="input-suffix"><input v-model.number="lowBudgetThreshold" class="input" type="number" min="0" step="1000"><i>元</i></span></label>
-          <label class="field">低预算判定口径
-            <select v-model="lowBudgetBasis" class="select">
-              <option value="monthly">按月折算预算</option>
-              <option value="total">按合同总预算</option>
-            </select>
-          </label>
-          <label class="field">界面基准字号
-            <select v-model.number="fontSize" class="select">
-              <option :value="12">12px（紧凑）</option>
-              <option :value="13">13px（偏小）</option>
-              <option :value="14">14px（默认）</option>
-              <option :value="15">15px（舒适）</option>
-              <option :value="16">16px（大号）</option>
-              <option :value="18">18px（超大）</option>
-            </select>
-          </label>
+        <!-- Tab 2: 数据与备份 -->
+        <div v-show="activeTab === 'data'" class="settings-pane">
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>仅看真实业务数据（隐藏演示种子）</strong>
+              <small>开启后工作台、需求库、资源库、撮合单仅展示你录入的真实数据</small>
+            </div>
+            <div class="setting-ctrl">
+              <button
+                type="button"
+                class="demo-pill"
+                :class="{ 'real-only': state.settings.hideDemo }"
+                @click="toggleHideDemo"
+              >
+                <span></span>{{ state.settings.hideDemo ? '已隐藏演示数据' : '当前含演示数据' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="callout" style="margin:12px 0">
+            当前业务数据保存在浏览器本机存储中。建议定期导出 JSON 备份文件，防止清缓存或换电脑时丢失真单。
+          </div>
+
+          <div class="backup-grid">
+            <button class="btn btn-pri" type="button" @click="downloadBackup(false)">导出真实业务备份 (.json)</button>
+            <button class="btn" type="button" @click="downloadBackup(true)">导出全量备份（含演示）(.json)</button>
+            <button class="btn" type="button" @click="downloadCsv">导出财务对账单 (.csv)</button>
+            <label class="btn backup-upload">
+              从 JSON 备份文件恢复
+              <input type="file" accept=".json,application/json" hidden @change="onImportBackup" />
+            </label>
+            <button v-if="!confirmReset" class="btn btn-danger" type="button" @click="confirmReset = true">重置演示数据</button>
+            <div v-else class="confirm-inline">
+              <span class="small text-red">确认清空新增演示记录并恢复初始种子？</span>
+              <button class="btn btn-sm" type="button" @click="confirmReset = false">取消</button>
+              <button class="btn btn-sm btn-danger" type="button" @click="confirmResetDemo">确认重置</button>
+            </div>
+          </div>
+
+          <template v-if="cloudMode">
+            <div class="section-title">
+              <h2>账号安全（云端门禁）</h2>
+              <span>修改私有工作台登录密码或安全退出</span>
+            </div>
+            <div class="form-grid cols-3">
+              <label class="field">原密码<input v-model="pwForm.oldPassword" class="input" type="password" placeholder="当前密码" /></label>
+              <label class="field">新密码<input v-model="pwForm.newPassword" class="input" type="password" placeholder="至少 6 位" /></label>
+              <label class="field">确认新密码<input v-model="pwForm.confirmPassword" class="input" type="password" placeholder="再次输入新密码" /></label>
+            </div>
+            <div class="tax-config-actions">
+              <button class="btn btn-danger" type="button" @click="$emit('logout')">退出登录</button>
+              <button class="btn btn-pri" type="button" @click="changePassword">更新登录密码</button>
+            </div>
+          </template>
         </div>
-        <div class="field" style="margin-top:12px"><span>默认供应方所在地（新建资源自动继承，可逐条覆盖）</span><RegionPicker v-model="defaultRegion" /></div>
-        <div class="tax-config-actions">
-          <span class="small muted">低预算阈值以下线索仅进线上触达队列，不生成电话任务。</span>
-          <button class="btn btn-pri" type="button" @click="saveAll">保存全局设置</button>
+
+        <!-- Tab 3: 业务与税率 -->
+        <div v-show="activeTab === 'business'" class="settings-pane">
+          <div class="section-title" style="margin-top:0">
+            <h2>工作台督办规则</h2>
+            <span>影响低预算线上触达队列与目标进度</span>
+          </div>
+          <div class="tax-config-grid">
+            <label class="field">税后净收入目标 <span class="input-suffix"><input v-model.number="netIncomeTarget" class="input" type="number" min="1" step="1000"><i>元</i></span></label>
+            <label class="field">低预算线上触达阈值 <span class="input-suffix"><input v-model.number="lowBudgetThreshold" class="input" type="number" min="0" step="1000"><i>元</i></span></label>
+            <label class="field">低预算判定口径
+              <select v-model="lowBudgetBasis" class="select">
+                <option value="monthly">按月折算预算</option>
+                <option value="total">按合同总预算</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="section-title">
+            <h2>税率参数</h2>
+            <span class="tag amber">示例值 · 待财务确认（仅作用于新撮合单）</span>
+          </div>
+          <div class="tax-config-grid">
+            <label class="field">服务器租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.serverRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">卡时 / 卡月服务 <span class="input-suffix"><input v-model.number="taxForm.defaults.computeService" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">算力机柜租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.cabinetRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">居间服务费 <span class="input-suffix"><input v-model.number="taxForm.defaults.brokerage" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">公司中介 <span class="input-suffix"><input v-model.number="taxForm.defaults.companyIntermediary" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">个人代开参考下限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMin" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">个人代开参考上限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMax" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">附加率 <span class="input-suffix"><input v-model.number="taxForm.additionalRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">所得税率 <span class="input-suffix"><input v-model.number="taxForm.incomeTaxRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">印花税率 <span class="input-suffix"><input v-model.number="taxForm.stampRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            <label class="field">纳税人身份
+              <select v-model="taxForm.taxpayerType" class="select"><option>一般纳税人</option><option>小规模纳税人</option></select>
+            </label>
+            <label class="field">中介费用预警阈值 <span class="input-suffix"><input v-model.number="taxForm.intermediaryLimitRatio" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+          </div>
+
+          <div class="tax-config-actions">
+            <span class="small muted">低预算阈值以下线索仅进线上触达队列，不生成电话任务。</span>
+            <button class="btn btn-pri" type="button" @click="saveBusiness">保存业务与税率设置</button>
+          </div>
         </div>
       </div>
     </section>
@@ -62,9 +172,42 @@ import RegionPicker from './RegionPicker.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
-  api: { type: Object, required: true }
+  api: { type: Object, required: true },
+  initialTab: { type: String, default: 'appearance' },
+  cloudMode: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'saved', 'notify'])
+const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-restored', 'logout'])
+
+const pwForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+async function changePassword() {
+  if (!pwForm.oldPassword || pwForm.newPassword.length < 6) {
+    emit('notify', '请填写原密码且新密码至少 6 位')
+    return
+  }
+  if (pwForm.newPassword !== pwForm.confirmPassword) {
+    emit('notify', '两次输入的新密码不一致')
+    return
+  }
+  try {
+    const res = await fetch('/api/auth/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPassword: pwForm.oldPassword, newPassword: pwForm.newPassword })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { emit('notify', data.error || '密码修改失败'); return }
+    Object.assign(pwForm, { oldPassword: '', newPassword: '', confirmPassword: '' })
+    emit('notify', '登录密码已更新')
+  } catch {
+    emit('notify', '网络错误，密码修改失败')
+  }
+}
+
+const activeTab = ref(props.initialTab || 'appearance')
+const confirmReset = ref(false)
+watch(() => props.initialTab, (val) => {
+  if (val) activeTab.value = val
+})
 
 const taxForm = reactive({ ...props.state.taxConfig, defaults: { ...props.state.taxConfig.defaults } })
 const defaultRegion = ref(props.state.settings?.defaultRegion || '')
@@ -77,36 +220,134 @@ watch(() => props.state.taxConfig, (value) => {
   Object.assign(taxForm, value, { defaults: { ...value.defaults } })
 }, { deep: true })
 
-function saveAll() {
+function applyFontSize(size) {
+  const clamped = Math.min(18, Math.max(12, Number(size) || 14))
+  fontSize.value = clamped
+  props.api.saveSettings({ fontSize: clamped })
+  emit('notify', `界面字号已调整为 ${clamped}px`)
+}
+function stepFont(delta) {
+  applyFontSize(fontSize.value + delta)
+}
+function saveRegion(val) {
+  props.api.saveSettings({ defaultRegion: val || '' })
+  emit('notify', '默认供应方地区已更新')
+}
+function setRole(role) {
+  props.state.role = role
+  emit('notify', role === 'boss' ? '已切换为全权限模式' : '已切换为隐私演示模式（隐藏净收入）')
+}
+function toggleHideDemo() {
+  const next = !props.state.settings.hideDemo
+  props.api.saveSettings({ hideDemo: next })
+  emit('notify', next ? '已切换为仅看真实业务数据' : '已显示含演示数据')
+}
+
+function downloadCsv() {
+  const csv = props.api.buildFinancialCsv({ includeDemo: !props.state.settings.hideDemo })
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `算力经纪财务对账单-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+  emit('notify', '财务对账单 (.csv) 已导出')
+}
+
+function downloadBackup(includeDemo) {
+  const payload = props.api.exportBackupData({ includeDemo })
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `算力撮合备份-${includeDemo ? '全量' : '真实业务'}-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  emit('notify', includeDemo ? '全量备份已导出' : '真实业务备份已导出')
+}
+
+async function onImportBackup(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
   try {
+    const text = await file.text()
+    const summary = props.api.importBackupData(text)
+    emit('backup-restored', `已恢复：需求 ${summary.demands}、资源 ${summary.resources}、撮合单 ${summary.deals}、中介 ${summary.intermediaries}`)
+    emit('close')
+  } catch (error) {
+    emit('notify', error.message || '备份恢复失败')
+  } finally {
+    event.target.value = ''
+  }
+}
+
+function confirmResetDemo() {
+  confirmReset.value = false
+  emit('reset-demo')
+  emit('close')
+}
+
+function saveBusiness() {
+  const prevRole = props.state.role
+  try {
+    // 单人平台下即使用户切在隐私演示态也允许保存自身配置，保存后还原原显示态
+    props.state.role = 'boss'
     props.api.changeTaxConfig({
       ...taxForm,
       defaults: { ...taxForm.defaults },
       confirmationStatus: '待财务确认'
     })
     props.api.saveSettings({
-      defaultRegion: defaultRegion.value,
       netIncomeTarget: Number(netIncomeTarget.value) || 1000000,
       lowBudgetThreshold: Number(lowBudgetThreshold.value) >= 0 ? Number(lowBudgetThreshold.value) : 100000,
-      lowBudgetBasis: lowBudgetBasis.value,
-      fontSize: fontSize.value
+      lowBudgetBasis: lowBudgetBasis.value
     })
-    emit('saved', '全局设置已保存，税率标记仍为待财务确认')
+    props.state.role = prevRole
+    emit('saved', '业务规则与税率设置已保存')
     emit('close')
   } catch (error) {
-    emit('notify', error.message || '全局设置保存失败')
+    props.state.role = prevRole
+    emit('notify', error.message || '设置保存失败')
   }
 }
 </script>
 
 <style scoped>
-.tax-settings-modal { width: min(880px, calc(100% - 32px)); max-height: 88vh; overflow: auto; }
+.settings-modal { width: min(860px, calc(100% - 32px)); max-height: 88vh; overflow: auto; padding: 0; }
+.settings-modal .card-h { padding: 12px 18px; height: auto; min-height: 50px; flex-wrap: wrap; }
+.settings-modal .card-body { padding: 16px 18px 20px; }
+.settings-title-wrap { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.settings-tabs { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-tint); gap: 2px; }
+.tab-pill { border: 0; border-radius: 999px; background: transparent; padding: 5px 12px; font-size: .82rem; color: var(--ink-2); }
+.tab-pill.active { background: var(--brand); color: #fff; font-weight: 600; }
+.settings-pane { display: grid; gap: 12px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); flex-wrap: wrap; }
+.setting-copy { display: grid; gap: 3px; }
+.setting-copy strong { font-size: .9rem; font-weight: 600; color: var(--ink); }
+.setting-copy small { font-size: .78rem; color: var(--ink-3); }
+.setting-ctrl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.font-control { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); overflow: hidden; }
+.font-control button { border: 0; background: transparent; padding: 5px 9px; color: var(--ink-2); font-size: .8rem; font-weight: 600; }
+.font-control button:hover { background: var(--surface-tint); color: var(--ink); }
+.font-control span { padding: 0 8px; border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); font-size: .78rem; color: var(--ink-3); }
+.select-compact { width: auto; min-width: 132px; }
+.role-pills { display: inline-flex; padding: 2px; border-radius: var(--r-sm); background: var(--surface-tint); }
+.role-pills button { border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); padding: 5px 10px; font-size: .8rem; }
+.role-pills button.selected { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 38, 48, .08); }
+.demo-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid #FDE68A; border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-size: .82rem; font-weight: 500; }
+.demo-pill span { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.demo-pill.real-only { border-color: #CCFBF1; background: var(--teal-soft); color: var(--teal); }
+.demo-pill.real-only span { background: var(--teal); }
+.backup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.backup-upload { cursor: pointer; }
+.confirm-inline { grid-column: span 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; border: 1px solid #FECACA; border-radius: 7px; background: var(--red-soft); }
 .tax-config-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 12px; }
-.tax-config-grid .field { font-size:.78rem; }
+.tax-config-grid .field { font-size: .78rem; }
 .input-suffix { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .input-suffix .input { min-width: 0; }
-.input-suffix i { color: var(--ink-3); font-size:.78rem; font-style: normal; }
-.tax-config-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
-@media (max-width: 1280px) { .tax-config-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .tax-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tax-config-actions { align-items: flex-start; flex-direction: column; } }
+.input-suffix i { color: var(--ink-3); font-size: .78rem; font-style: normal; }
+.tax-config-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+@media (max-width: 900px) { .tax-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .backup-grid { grid-template-columns: 1fr; } .confirm-inline { grid-column: span 1; } }
+@media (max-width: 600px) { .tax-config-actions { align-items: flex-start; flex-direction: column; } }
 </style>

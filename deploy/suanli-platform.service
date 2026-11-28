@@ -1,0 +1,14 @@
+[Unit]
+Description=Suanli Compute Match Platform (Node.js)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/suanli-platform
+EnvironmentFile=-/opt/suanli-platform/.env
+ExecStart=/usr/bin/node /opt/suanli-platform/server/index.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
