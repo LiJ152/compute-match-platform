@@ -18,7 +18,15 @@
           <label class="field"><span class="field-label">租期（月）</span><input v-model.number="form.rentMonths" type="number" min="0" class="input" placeholder="待补"></label>
           <label class="field"><span class="field-label">要求发票</span><select v-model="form.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
         </div>
-        <div class="field" style="margin-top:10px"><span class="field-label">GPU / NPU 型号（类别 → 品牌 → 系列 → 型号，切换上级清空下级）</span><ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/></div>
+        <div class="form-grid cols-2" style="margin-top:10px">
+          <label class="field"><span class="field-label">客户说的品牌</span><select v-model="form.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
+          <label class="field"><span class="field-label">型号 / 规格（客户原话）</span><input v-model="form.modelText" class="input" placeholder="如 4090 八卡整机 / H200 / 昇腾 910B"></label>
+          <label v-if="form.customerBrand==='其他'" class="field"><span class="field-label">自定义品牌</span><input v-model="form.customerBrandCustom" class="input" placeholder="客户提到的品牌"></label>
+        </div>
+        <details class="spec-details">
+          <summary>精确芯片型号（可选，供精准匹配；切换上级清空下级）</summary>
+          <ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/>
+        </details>
         <div class="field" style="margin-top:10px"><span class="field-label">需求地域（省市字典 + 自定义标签）</span><RegionPicker v-model="form.region"/></div>
         <div class="region-block">
           <div class="field-label">地域接受规则 <span class="muted">· 不预设单一地区</span></div>
@@ -46,7 +54,7 @@
         <tbody>
           <tr v-for="item in filtered" :key="item.id" :class="{demo:item.isDemo}" @click="$emit('navigate','demand-detail',item.id)">
             <td><span class="row-title">{{ item.customerName || '客户待补' }}</span><span class="row-sub">{{ item.owner || '负责人待补' }} · {{ item.source || '手动录入' }}</span></td>
-            <td><span class="row-title">{{ item.model==='其他' ? (item.customModel||'其他型号') : (item.model || '型号待补') }}</span><span class="row-sub">{{ [item.category,item.brand,item.productLine].filter(Boolean).join(' · ') || item.serviceType }}</span></td>
+            <td><span class="row-title">{{ demandSpec(item) }}</span><span class="row-sub">{{ demandBrand(item) || [item.category,item.brand,item.productLine].filter(Boolean).join(' · ') || item.serviceType }}</span></td>
             <td>{{ quantity(item) }}<span class="row-sub">{{ item.rentMonths ? item.rentMonths+' 个月' : '租期待补' }}</span></td>
             <td><span class="row-title">{{ regionLabel(item.region) || '地域待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '发票要求待补' }}</span></td>
             <td>{{ item.budget ? money(item.budget) : '预算待补' }}<span class="row-sub">{{ item.bidDeadline || '无截止日期' }}</span></td>
@@ -62,32 +70,34 @@
 </template>
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { DEMAND_SOURCES } from '../data.js'
+import { DEMAND_SOURCES, CUSTOMER_BRANDS } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true}})
 const emit=defineEmits(['navigate','notify'])
 const query=ref(''),statusFilter=ref(''),regionFilter=ref(''),invoiceFilter=ref(''),showForm=ref(false)
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
-const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:true})
+const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',customerBrand:'',customerBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:true})
 const form=reactive(initial()),regionRule=reactive({name:'',attitude:'未询问',reason:''})
 const modelPick=computed({get:()=>({category:form.category,brand:form.brand,productLine:form.productLine,model:form.model,customModel:form.customModel||''}),set:v=>{form.category=v.category;form.brand=v.brand;form.productLine=v.productLine;form.model=v.model;form.customModel=v.customModel}})
 const filtered=computed(()=>props.state.demands.filter(d=>{
  const q=query.value.toLowerCase()
- const matchesQuery=!q||[d.customerName,d.model,regionLabel(d.region),d.owner,...(d.contacts||[]).map(c=>c.name||c)].join(' ').toLowerCase().includes(q)
+ const matchesQuery=!q||[d.customerName,d.model,d.modelText,d.customerBrand,d.customerBrandCustom,regionLabel(d.region),d.owner,...(d.contacts||[]).map(c=>c.name||c)].join(' ').toLowerCase().includes(q)
  const rules=d.regionAcceptance?.rules||[]
  return matchesQuery&&(!statusFilter.value||d.status===statusFilter.value)&&(!regionFilter.value||rules.some(r=>r.attitude===regionFilter.value||r.acceptance===regionFilter.value))&&(!invoiceFilter.value||d.invoiceRequirement===invoiceFilter.value)
 }))
 function addRegionRule(){if(!regionRule.name.trim())return;form.regionAcceptance.rules.push({region:regionRule.name.trim(),attitude:regionRule.attitude,reason:regionRule.reason.trim()});regionRule.name='';regionRule.reason=''}
-function missing(d){return ['customerName','serviceType','category','model','totalCards','rentMonths','budget','invoiceRequirement'].filter(k=>!d[k]&&d[k]!==0).concat(regionLabel(d.region)?[]:['region'])}
+function missing(d){return ['customerName','serviceType','totalCards','rentMonths','budget','invoiceRequirement'].filter(k=>!d[k]&&d[k]!==0).concat(regionLabel(d.region)?[]:['region']).concat((d.model||d.modelText||d.customerBrand)?[]:['model/brand'])}
 function cloneJson(value){return JSON.parse(JSON.stringify(value))}
 function createDemand(){if(!form.customerName.trim()){emit('notify','请填写客户名称');return}try{const saved=props.api.saveDemand({...cloneJson(form),regionAcceptance:cloneJson(form.regionAcceptance),status:missing(form).length?'待核验':'需求确认中'});showForm.value=false;Object.assign(form,initial());emit('notify','需求已保存：'+saved.customerName)}catch(error){emit('notify',error.message||'保存失败，请重试')}}
 function quantity(d){return d.totalCards?d.totalCards+' 卡':d.machineCount?d.machineCount+' 台':'待补'}
+function demandSpec(d){return d.modelText||(d.model==='其他'?(d.customModel||'其他型号'):d.model)||'规格待补'}
+function demandBrand(d){const b=d.customerBrand==='其他'?(d.customerBrandCustom||'其他品牌'):d.customerBrand;return b||d.brand||''}
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' · ')}
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
 function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
 </script>
 <style scoped>
-.new-demand{margin-bottom:12px}.region-block{margin-top:12px;padding:10px;border-radius:7px;background:#f8f9fc}.region-rule-row{display:grid;grid-template-columns:1fr 120px 1.5fr auto;gap:7px;margin-top:7px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:12px}.form-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:12px}.list-footer{display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:9px}
+.new-demand{margin-bottom:12px}.spec-details{margin-top:10px;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:11px}.spec-details[open] summary{margin-bottom:8px}.region-block{margin-top:12px;padding:10px;border-radius:7px;background:#f8f9fc}.region-rule-row{display:grid;grid-template-columns:1fr 120px 1.5fr auto;gap:7px;margin-top:7px}.rule-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.rule-chips button{padding:0;border:0;background:transparent;color:inherit;font-size:12px}.form-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:12px}.list-footer{display:flex;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--line-soft);color:var(--ink-3);font-size:9px}
 .demand-table tbody tr{cursor:pointer}
 </style>

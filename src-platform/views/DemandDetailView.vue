@@ -1,7 +1,7 @@
 <template>
   <section class="page" v-if="demand">
     <div class="detail-head">
-      <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demand.model==='其他' ? (demand.customModel||'其他型号') : (demand.model || '型号待补') }} · {{ demand.serviceType || '业务线待补' }} · <span class="demo-pill">演示记录</span></p></div>
+      <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} · <span class="demo-pill">演示记录</span></p></div>
       <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match')">供需匹配</button><button class="btn btn-pri" @click="createDeal">新建撮合单</button></div>
     </div>
     <div v-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
@@ -12,7 +12,8 @@
           <div class="card-body" v-if="!editing">
             <div class="detail-grid">
               <div class="detail-item"><label>类别 / 品牌 / 系列</label><strong>{{ [demand.category,demand.brand,demand.productLine].filter(Boolean).join(' · ')||'待补' }}</strong></div>
-              <div class="detail-item"><label>具体型号</label><strong>{{ demand.model==='其他' ? (demand.customModel||'其他型号') : (demand.model || '待补') }} <span v-if="demand.modelSubstitutable?.length" class="muted">可替代 {{ demand.modelSubstitutable.join('、') }}</span></strong></div>
+              <div class="detail-item"><label>客户说的品牌</label><strong>{{ demandBrand(demand) || '待补' }}</strong></div>
+              <div class="detail-item"><label>型号 / 规格（客户原话）</label><strong>{{ demandSpec(demand) }} <span v-if="demand.model && demand.model!=='其他'" class="muted">精确 {{ demand.model }}</span><span v-if="demand.modelSubstitutable?.length" class="muted">可替代 {{ demand.modelSubstitutable.join('、') }}</span></strong></div>
               <div class="detail-item"><label>规模</label><strong>{{ quantity }}</strong></div>
               <div class="detail-item"><label>用途 / 服务类型</label><strong>{{ demand.purpose || '待补' }} · {{ demand.serviceType || '待补' }}</strong></div>
               <div class="detail-item"><label>租期 / 开始日期</label><strong>{{ demand.rentMonths ? demand.rentMonths+' 个月':'待补' }} · {{ demand.startDate || '待补' }}</strong></div>
@@ -34,7 +35,15 @@
               <label class="field"><span>发票要求</span><select v-model="draft.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
               <label class="field"><span>状态</span><select v-model="draft.status" class="select"><option v-for="s in statuses" :key="s">{{s}}</option></select></label>
             </div>
-            <div class="field" style="margin-top:10px"><span>GPU / NPU 型号（四级级联，切换上级清空下级）</span><ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/></div>
+            <div class="form-grid cols-2" style="margin-top:10px">
+              <label class="field"><span>客户说的品牌</span><select v-model="draft.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
+              <label class="field"><span>型号 / 规格（客户原话）</span><input v-model="draft.modelText" class="input" placeholder="如 4090 八卡整机 / H200 / 昇腾 910B"></label>
+              <label v-if="draft.customerBrand==='其他'" class="field"><span>自定义品牌</span><input v-model="draft.customerBrandCustom" class="input" placeholder="客户提到的品牌"></label>
+            </div>
+            <details class="spec-details">
+              <summary>精确芯片型号（可选，供精准匹配；切换上级清空下级）</summary>
+              <ModelCascade v-model="modelPick" :catalog="state.settings.modelCatalog"/>
+            </details>
             <div class="field" style="margin-top:10px"><span>地域（省市字典 + 自定义标签）</span><RegionPicker v-model="draft.region"/></div>
             <div class="form-actions"><button class="btn" @click="editing=false">取消</button><button class="btn btn-pri" @click="saveEdit">保存修改</button></div>
           </div>
@@ -92,7 +101,7 @@
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { STAGES, DEMAND_SOURCES } from '../data.js'
+import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
@@ -108,7 +117,9 @@ const rules=computed(()=>demand.value?.regionAcceptance?.rules||[])
 const history=computed(()=>demand.value?.fieldChanges||[])
 const followups=computed(()=>{const combined=[...(demand.value?.logs||[]),...props.state.followups.filter(x=>x.entityType==='demand'&&x.entityId===props.selectedId)];const unique=new Map();for(const item of combined){const key=item.id||[item.at||item.createdAt,item.content||item.note||item.text].join('|');unique.set(key,item)}return [...unique.values()].sort((a,b)=>String(b.at||b.createdAt).localeCompare(String(a.at||a.createdAt)))})
 const relatedDeals=computed(()=>props.state.deals.filter(d=>d.demandId===props.selectedId))
-const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['model','型号'],['totalCards','数量'],['rentMonths','租期'],['budget','预算'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label).concat(regionLabel(d.region)?[]:['地域要求'])})
+const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['totalCards','数量'],['rentMonths','租期'],['budget','预算'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label).concat(regionLabel(d.region)?[]:['地域要求']).concat((d.model||d.modelText||d.customerBrand)?[]:['品牌/型号'])})
+function demandSpec(d){return d?.modelText||(d?.model==='其他'?(d?.customModel||'其他型号'):d?.model)||'规格待补'}
+function demandBrand(d){const b=d?.customerBrand==='其他'?(d?.customerBrandCustom||'其他品牌'):d?.customerBrand;return b||d?.brand||''}
 const quantity=computed(()=>demand.value?.totalCards?demand.value.totalCards+' 卡':demand.value?.machineCount?demand.value.machineCount+' 台':'待补')
 function cloneJson(value){return JSON.parse(JSON.stringify(value))}
 watch(demand,(value)=>{if(value)Object.assign(draft,cloneJson(value))},{immediate:true})
@@ -124,6 +135,7 @@ function stageName(s){return STAGES?.[s]||'阶段 '+(Number(s)+1)}
 </script>
 <style scoped>
 .region-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px}.region-row strong{min-width:80px;color:var(--ink);font-weight:600}
+.spec-details{margin-top:10px;border:1px solid var(--line-soft);border-radius:8px;padding:8px 12px}.spec-details summary{cursor:pointer;color:var(--ink-2);font-size:11px}.spec-details[open] summary{margin-bottom:8px}
 .check-row{display:grid;grid-template-columns:18px 1fr auto;gap:7px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line-soft);font-size:10px;color:var(--ink-2)}.check-mark{display:grid;width:16px;height:16px;place-items:center;border-radius:50%;background:var(--amber-soft);color:var(--amber)}.check-mark.done{background:var(--teal-soft);color:var(--teal)}
 .related-row{display:grid;width:100%;grid-template-columns:1fr auto;gap:5px;padding:8px 0;border:0;border-bottom:1px solid var(--line-soft);background:#fff;text-align:left}.related-row strong{font-size:10px}.related-row small{grid-column:1/-1;color:var(--ink-3);font-size:9px}
 .contact-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line-soft)}.contact-avatar{display:grid;width:24px;height:24px;place-items:center;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-size:10px}.contact-row span:last-child{display:grid;gap:3px}.contact-row strong{font-size:10px}.contact-row small{color:var(--ink-3);font-size:9px}

@@ -46,6 +46,9 @@ export const DEFAULT_MODEL_CATALOG = {
 // 算力服务器整机 / 板卡品牌（市面主流，可选填）
 export const SERVER_BRANDS = ["浪潮", "新华三", "联想", "中科曙光", "超聚变", "中兴", "华为", "宝德", "同方", "长城", "技嘉", "华硕", "微星", "戴尔", "慧与", "超微", "七彩虹", "索泰", "影驰", "映众", "耕升", "PNY", "丽台", "其他"];
 
+// 客户口径品牌（芯片品牌 + 整机/板卡品牌合并去重；客户沟通以品牌为主）
+export const CUSTOMER_BRANDS = [...new Set(["NVIDIA", "AMD", "Intel", "华为昇腾", "寒武纪", "海光", "沐曦", "摩尔线程", "天数智芯", "燧原", "壁仞", "昆仑芯", "平头哥", "景嘉微", "象帝先", ...SERVER_BRANDS])];
+
 // 旧记录型号 → 新字典映射（迁移用；未命中者落「其他+自定义文本」，原文不丢）
 const MODEL_UPGRADE_RENAMES = {
   NVIDIA: {
@@ -511,9 +514,11 @@ export function saveDemand(input = {}) {
   entity.regionAcceptance = { mode: "未询问", rules: [], ...(old?.regionAcceptance || {}), ...(input.regionAcceptance || {}) };
   entity.checklist = { ...(old?.checklist || {}), ...(input.checklist || {}) };
   entity.logs = clone(old?.logs || []);
-  const required = ["customerName", "serviceType", "category", "model", "rentMonths", "budget", "budgetPeriod", "budgetTaxIncluded", "invoiceRequirement"];
+  const required = ["customerName", "serviceType", "rentMonths", "budget", "budgetPeriod", "budgetTaxIncluded", "invoiceRequirement"];
   entity.missingFields = missing(entity, required);
-  entity.completeness = Math.round(((required.length - entity.missingFields.length) / required.length) * 100);
+  // 客户口径：品牌或型号原话任一即可，芯片级联为可选精化
+  if (!entity.model && !entity.modelText && !entity.customerBrand) entity.missingFields.push("model/brand");
+  entity.completeness = Math.round(((required.length + 1 - entity.missingFields.length) / (required.length + 1)) * 100);
   entity.status = input.status || old?.status || (entity.missingFields.length ? "待核验" : "需求确认中");
   changes("demand", entity, old, input);
   return update(list, entity);

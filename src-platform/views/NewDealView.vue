@@ -180,7 +180,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { QUOTE_UNITS, FEE_UNITS } from '../data.js'
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
-function modelText(item){return item?.model==='其他'?(item.customModel||'其他型号'):(item?.model||item?.serviceType||'型号待补')}
+function modelText(item){const brand=item?.customerBrand==='其他'?(item?.customerBrandCustom||''):(item?.customerBrand||item?.brand||'');const spec=item?.modelText||(item?.model==='其他'?(item?.customModel||'其他型号'):item?.model);return [brand,spec].filter(Boolean).join(' ')||item?.serviceType||'规格待补'}
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
@@ -232,7 +232,7 @@ const checklist = computed(() => [
 
 watch(selectedDemand, item => {
   if (!item) return
-  if (!draft.title) draft.title = item.customerName + ' · ' + (item.model || item.serviceType || '算力需求')
+  if (!draft.title) draft.title = item.customerName + ' · ' + modelText(item)
   if (!draft.scale) draft.scale = [item.machineCount ? item.machineCount + ' 台' : '', item.rentMonths ? item.rentMonths + ' 个月' : ''].filter(Boolean).join(' × ')
   draft.upstream.taxRate = demandTaxRate.value
   draft.customer.taxRate = demandTaxRate.value

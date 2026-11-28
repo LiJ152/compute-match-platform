@@ -12,14 +12,14 @@
           <label class="field">需求记录
             <select v-model="demandId" class="select">
               <option value="">选择需求</option>
-              <option v-for="item in state.demands" :key="item.id" :value="item.id">{{ item.customerName }} · {{ item.model || item.serviceType }}</option>
+              <option v-for="item in state.demands" :key="item.id" :value="item.id">{{ item.customerName }} · {{ item.customerBrand || item.brand || '' }} {{ item.modelText || item.model || item.serviceType }}</option>
             </select>
           </label>
           <template v-if="demand">
             <div class="selected-demand">
               <span class="tag blue">需求字段</span>
               <b>{{ demand.customerName }}</b>
-              <small>{{ demand.serviceType }} · {{ demand.model || '型号待补' }}</small>
+              <small>{{ demand.serviceType }} · {{ demand.customerBrand || demand.brand || '' }} {{ demand.modelText || demand.model || '规格待补' }}</small>
               <small>数量 {{ demand.machineCount || demand.totalCards || '待补' }} · 租期 {{ demand.rentMonths || '待补' }} 个月</small>
               <small>地域 {{ regionSummary(demand) }} · 发票 {{ demand.invoiceRequirement || '待补' }}</small>
               <span class="demo-pill">演示数据</span>
@@ -167,9 +167,22 @@ function evaluateResource(demandItem, resource) {
     dimensionsResult.push({ dimension, conclusion, note })
     if (conclusion === '部分符合' || conclusion === '待补') diffReasons.push(dimension + '：' + note)
   }
-  const modelMatches = !demandItem.model || demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model)
-  if (!modelMatches && hard.model) hardReasons.push('型号不匹配')
-  add('型号', !demandItem.model ? '待补资料' : modelMatches ? '符合' : '不符合', !demandItem.model ? '需求型号待补' : modelMatches ? resource.model : '需求 ' + demandItem.model + '，资源 ' + (resource.model || '待补'))
+  // 客户口径匹配：品牌比对 + 型号原话模糊匹配（芯片精确型号仍可选精化）
+  const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, '')
+  const resourceModel = resource.model === '其他' ? (resource.customModel || '') : (resource.model || '')
+  const demandBrandName = demandItem.customerBrand === '其他' ? (demandItem.customerBrandCustom || '') : (demandItem.customerBrand || demandItem.brand || '')
+  const brandMatches = !demandBrandName || demandBrandName === resource.brand || demandBrandName === resource.machineBrand || norm(resource.machineBrandCustom).includes(norm(demandBrandName)) || norm(resource.brand).includes(norm(demandBrandName))
+  const exactMatches = Boolean(demandItem.model) && (demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model))
+  const specText = demandItem.modelText || (demandItem.model === '其他' ? demandItem.customModel : '') || ''
+  const resourceSpecText = [resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(' ')
+  const tokens = norm(specText).match(/[a-z0-9]+/g) || []
+  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || norm(specText).includes(norm(resourceModel)) || (tokens.length > 0 && tokens.every(t => norm(resourceSpecText).includes(t))))
+  const hasSpec = Boolean(demandItem.model || specText)
+  const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches)
+  if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? '品牌不匹配' : '型号不匹配')
+  const demandLabel = [demandBrandName, specText || demandItem.model].filter(Boolean).join(' ')
+  const resourceLabel = [resourceModel || '待补', resource.machineBrand].filter(Boolean).join(' · ')
+  add('型号', !hasSpec && !demandBrandName ? '待补资料' : modelMatches ? '符合' : '不符合', !hasSpec && !demandBrandName ? '需求品牌/型号待补' : modelMatches ? resourceLabel : '需求 ' + demandLabel + '，资源 ' + resourceLabel)
 
   const requiredQty = Number(demandItem.machineCount || demandItem.totalCards)
   const availableQty = Number(resource.rentableMachines || resource.rentableCards || resource.stock?.qty)
@@ -228,7 +241,7 @@ function saveEvaluation(item) {
 function createDeal(item) {
   try {
     const match = props.api.saveMatch({ demandId: demand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: item.dimensions.filter(row => row.conclusion === '待补').map(row => row.dimension), isDemo: item.resource.isDemo || demand.value.isDemo })
-    const deal = props.api.createDealFromMatch(match.id, { title: demand.value.customerName + ' · ' + (demand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: match.isDemo })
+    const deal = props.api.createDealFromMatch(match.id, { title: demand.value.customerName + ' · ' + (demand.value.modelText || demand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: match.isDemo })
     emit('notify', '撮合单已创建并留下建单跟进')
     emit('navigate', 'deal-detail', deal.id)
   } catch (error) { emit('notify', error.message) }
