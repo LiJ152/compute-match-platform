@@ -307,7 +307,11 @@ function normalizeLoaded(value) {
   });
   const savedCatalogVersion = Number(value.settings?.catalogVersion) || 1;
   let modelCatalog = clone(value.settings?.modelCatalog || DEFAULT_MODEL_CATALOG);
-  if (savedCatalogVersion < CATALOG_VERSION) {
+  // 版本号可能被热更新提前写入而内容未升级：以「缺失默认品牌」为准兜底，保证升级幂等
+  const needsUpgrade = savedCatalogVersion < CATALOG_VERSION
+    || !modelCatalog?.GPU?.AMD
+    || !modelCatalog?.NPU?.平头哥;
+  if (needsUpgrade) {
     modelCatalog = upgradeCatalog(modelCatalog);
     result.resources.forEach((record) => {
       upgradeRecordModel(record, modelCatalog);
