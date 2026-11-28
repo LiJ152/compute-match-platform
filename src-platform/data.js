@@ -6,29 +6,100 @@ const LEGACY_KEY = "cuohe-test-v1";
 const STAGES = ["有需求", "找货源", "上游报价", "报给下游", "试机/看机房", "谈判", "签约", "交付", "服务费结算"];
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 
+// 字典版本：v2 按知识库核验修正（昇腾 Atlas 层级、天数/燧原系列归位、补型号、新增昆仑芯、RTX 5090 归 Blackwell、NVIDIA 保留容量/接口版本）
+export const CATALOG_VERSION = 2;
 export const DEFAULT_MODEL_CATALOG = {
   GPU: {
     NVIDIA: {
       Hopper: ["H200 SXM 141G", "H200 NVL 141G", "H100 SXM 80G", "H100 PCIe 80G", "H100 NVL 94G", "H800 SXM 80G", "H800 PCIe 80G", "H20 96G", "H20 141G"],
-      Blackwell: ["B200", "B100", "GB200 NVL72"],
-      Ampere: ["A100", "A800", "A30", "A10"],
-      Ada: ["RTX 4090", "RTX 4090D", "RTX 5090", "L20", "L40", "L40S", "L4"],
-      消费级: ["RTX 3090", "RTX 3080", "RTX 4080"]
+      Blackwell: ["B200 180G", "B100 192G", "GB200 NVL72", "RTX 5090"],
+      Ampere: ["A100 40G SXM", "A100 80G SXM", "A100 80G PCIe", "A800 40G", "A800 80G", "A30", "A10"],
+      Ada: ["RTX 4090 24G", "RTX 4090D", "L20 48G", "L40 48G", "L40S", "L4"],
+      消费级: ["RTX 3090 24G", "RTX 3080", "RTX 4080"]
     },
     其他: { 其他: ["其他"] }
   },
   NPU: {
-    华为昇腾: { 昇腾: ["910B", "910C", "310P"] },
-    寒武纪: { 思元: ["590"] },
-    海光: { 深算: ["K100"] },
-    沐曦: { 曦云: ["C500"] },
-    摩尔线程: { 训推一体: ["S4000"] },
-    天数智芯: { 智铠: ["天垓"] },
-    燧原: { 邃思: ["云燧"] },
-    壁仞: { 壁砺: ["BR100"] },
+    华为昇腾: {
+      "Atlas A2（910B）": ["Atlas 800T A2 训练服务器", "Atlas 800I A2 推理服务器 32G", "Atlas 800I A2 推理服务器 64G", "Atlas 300I A2", "910B 32G", "910B 64G"],
+      "Atlas A3（910C）": ["Atlas 800T A3 超节点", "Atlas 800I A3 超节点", "Atlas 900 A3 SuperPoD", "910C"],
+      "Atlas 训练（910）": ["Atlas 800 训练服务器 9000", "Atlas 800 训练服务器 9010", "Atlas 300T 训练卡", "910"],
+      "Atlas 推理（310P）": ["Atlas 300I Pro", "Atlas 300I Duo", "Atlas 300V Pro", "310P"]
+    },
+    寒武纪: { 思元: ["思元 590", "思元 370-S4 24G", "思元 370-S8 48G", "思元 270"] },
+    海光: { 深算: ["K100", "K100-AI 64G", "BW1000 64G"] },
+    沐曦: { 曦云: ["C500", "C550"], 曦思: ["N100"] },
+    摩尔线程: { MTT: ["S4000", "S3000", "S80"] },
+    天数智芯: { 天垓: ["天垓 100", "天垓 150"], 智铠: ["智铠 100"] },
+    燧原: { 云燧: ["T20", "T21", "i20", "S60 48G"] },
+    壁仞: { 壁砺: ["BR100", "BR104"] },
+    昆仑芯: { 昆仑: ["P800 96G", "R200"] },
     其他: { 其他: ["其他"] }
   }
 };
+
+// 旧记录型号 → 新字典映射（迁移用；未命中者落「其他+自定义文本」，原文不丢）
+const MODEL_UPGRADE_RENAMES = {
+  NVIDIA: {
+    A100: { model: "A100 80G SXM" }, A800: { model: "A800 80G" },
+    B200: { model: "B200 180G" }, B100: { model: "B100 192G" },
+    "RTX 4090": { model: "RTX 4090 24G" }, "RTX 3090": { model: "RTX 3090 24G" },
+    L20: { model: "L20 48G" }, L40: { model: "L40 48G" },
+    "RTX 5090": { model: "RTX 5090", productLine: "Blackwell" }
+  },
+  华为昇腾: {
+    "910B": { model: "910B 64G", productLine: "Atlas A2（910B）" },
+    "910C": { model: "910C", productLine: "Atlas A3（910C）" },
+    "310P": { model: "310P", productLine: "Atlas 推理（310P）" },
+    "910": { model: "910", productLine: "Atlas 训练（910）" }
+  },
+  寒武纪: { 590: { model: "思元 590" } },
+  摩尔线程: { S4000: { model: "S4000", productLine: "MTT" } },
+  天数智芯: { 天垓: { model: "天垓 100", productLine: "天垓" } },
+  燧原: { 云燧: { model: "T20", productLine: "云燧" } }
+};
+
+function catalogHas(catalog, category, brand, line, model) {
+  const models = catalog?.[category]?.[brand]?.[line];
+  return Array.isArray(models) && models.includes(model);
+}
+
+function upgradeRecordModel(record, catalog) {
+  if (!record || !record.model || record.model === "其他") return;
+  const category = record.category || "GPU";
+  const brand = record.brand || "";
+  if (catalogHas(catalog, category, brand, record.productLine, record.model)) return;
+  const rename = MODEL_UPGRADE_RENAMES[brand]?.[record.model];
+  if (rename) {
+    const line = rename.productLine || record.productLine;
+    if (catalogHas(catalog, category, brand, line, rename.model)) {
+      record.productLine = line;
+      record.model = rename.model;
+      return;
+    }
+  }
+  record.customModel = record.customModel || record.model;
+  record.productLine = "其他";
+  record.model = "其他";
+}
+
+function renameSubstitutes(list, brand) {
+  if (!Array.isArray(list)) return list;
+  return list.map((name) => MODEL_UPGRADE_RENAMES[brand]?.[name]?.model || name);
+}
+
+// 升级字典：新默认为基；旧字典里「默认没有的品牌」（老板自定义）原样保留
+function upgradeCatalog(oldCatalog) {
+  const merged = clone(DEFAULT_MODEL_CATALOG);
+  for (const [category, brands] of Object.entries(oldCatalog || {})) {
+    for (const [brand, lines] of Object.entries(brands || {})) {
+      if (!merged[category]?.[brand]) {
+        merged[category] = { ...(merged[category] || {}), [brand]: clone(lines) };
+      }
+    }
+  }
+  return merged;
+}
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const now = () => new Date().toISOString();
@@ -50,7 +121,7 @@ function emptyState() {
     evidence: [],
     attachments: [],
     fieldHistory: [],
-    settings: { demoBanner: true, migratedFrom: null, saveStatus: "saved", modelCatalog: clone(DEFAULT_MODEL_CATALOG) },
+    settings: { demoBanner: true, migratedFrom: null, saveStatus: "saved", modelCatalog: clone(DEFAULT_MODEL_CATALOG), catalogVersion: CATALOG_VERSION },
     taxConfig: clone(DEFAULT_TAX_CONFIG),
     role: "me"
   };
@@ -67,7 +138,10 @@ function readLegacy() {
 
 function modelFrom(value) {
   const match = String(value || "").match(/\b(H\d{2,3}|A\d{2,3}|RTX\s?\d{4}[A-Z]?)\b/i);
-  return match ? match[1].replace(/\s/g, "").toUpperCase() : "";
+  if (!match) return "";
+  const bare = match[1].replace(/\s/g, "").toUpperCase();
+  const legacyMap = { H200: "H200 SXM 141G", H100: "H100 SXM 80G", H800: "H800 SXM 80G", H20: "H20 96G", A100: "A100 80G SXM", A800: "A800 80G", RTX4090: "RTX 4090 24G", RTX3090: "RTX 3090 24G" };
+  return legacyMap[bare] || bare;
 }
 
 function migrateLegacy(legacy) {
@@ -82,14 +156,14 @@ function migrateLegacy(legacy) {
     result.resources.push({
       id: item.id || makeId("resource"),
       supplierName: item.name || "",
-      serviceType: /卡时/.test(item.price || "") ? "卡时服务" : "裸金属整机租赁",
+      serviceType: /卡时/.test(item.price || "") ? "卡时服务" : "裸金属整机",
       category: /国产/.test(item.stock || "") ? "NPU" : "GPU",
       brand: model.startsWith("H") ? "NVIDIA" : "",
       productLine: model.startsWith("H") ? "Hopper" : "",
       model: model,
       customModel: "",
       contacts: item.who ? [{ name: item.who, phone: "" }] : [],
-      region: { city: item.place || "" },
+      region: item.place || "",
       machineSpec: {},
       rentableMachines: null,
       stock: { qty: null, confirmedAt: item.checked || "", validUntil: "", evidenceId: "", note: "旧测试版演示数据，待书面核验", status: "待确认" },
@@ -110,12 +184,12 @@ function migrateLegacy(legacy) {
     result.demands.push({
       id: item.id || makeId("demand"),
       customerName: item.name || "",
-      region: { mode: "未询问", rules: [] },
+      region: "",
       source: "手动",
       intermediaryId: "",
       owner: result.role === "boss" ? "老板视角" : "当前用户",
       contacts: item.who ? [{ name: item.who, phone: "" }] : [],
-      serviceType: /卡时|卡月/.test(item.need || "") ? "卡时服务" : "算力租赁",
+      serviceType: /卡时|卡月/.test(item.need || "") ? "卡时服务" : "服务器租赁",
       purpose: "",
       category: model.startsWith("910") ? "NPU" : "GPU",
       brand: model.startsWith("H") ? "NVIDIA" : "",
@@ -200,10 +274,24 @@ function normalizeLoaded(value) {
   ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory"].forEach((key) => {
     result[key] = Array.isArray(value[key]) ? value[key] : [];
   });
+  const savedCatalogVersion = Number(value.settings?.catalogVersion) || 1;
+  let modelCatalog = clone(value.settings?.modelCatalog || DEFAULT_MODEL_CATALOG);
+  if (savedCatalogVersion < CATALOG_VERSION) {
+    modelCatalog = upgradeCatalog(modelCatalog);
+    result.resources.forEach((record) => {
+      upgradeRecordModel(record, modelCatalog);
+      record.replacementModels = renameSubstitutes(record.replacementModels, record.brand);
+    });
+    result.demands.forEach((record) => {
+      upgradeRecordModel(record, modelCatalog);
+      record.modelSubstitutable = renameSubstitutes(record.modelSubstitutable, record.brand);
+    });
+  }
   result.settings = {
     ...base.settings,
     ...(value.settings || {}),
-    modelCatalog: clone(value.settings?.modelCatalog || DEFAULT_MODEL_CATALOG)
+    modelCatalog,
+    catalogVersion: CATALOG_VERSION
   };
   result.taxConfig = {
     ...clone(DEFAULT_TAX_CONFIG),
