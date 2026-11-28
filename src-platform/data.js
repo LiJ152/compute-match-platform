@@ -175,7 +175,8 @@ function emptyState() {
       hideDemo: false,
       netIncomeTarget: 1000000,
       lowBudgetThreshold: 100000,
-      lowBudgetBasis: "monthly"
+      lowBudgetBasis: "monthly",
+      fontSize: 14
     },
     taxConfig: clone(DEFAULT_TAX_CONFIG),
     role: "me"
@@ -1616,6 +1617,56 @@ export function buildDemandFollowUpText(demand = {}) {
   return `${contactName}您好，为了给您更快精准匹配「${specName}」的合适机房并出报价，麻烦再帮忙确认几项：\n` + questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
 }
 
+export function buildCustomerQuoteText({
+  resource = {},
+  deal = {},
+  demand = {},
+  customerPrice = null,
+  customerUnit = "",
+  priceMode = "含税",
+  invoiceType = "专票",
+  validUntil = "",
+  note = ""
+} = {}) {
+  const regionText = typeof resource.region === "string"
+    ? resource.region
+    : [resource.region?.province, resource.region?.city].filter(Boolean).join(" ") || "待确认";
+  const brandModel = [
+    resource.machineBrand === "其他" ? resource.machineBrandCustom : resource.machineBrand,
+    resource.modelText || (resource.model === "其他" ? resource.customModel : resource.model)
+  ].filter(Boolean).join(" · ") || demand.modelText || "算力服务器";
+  const vram = resource.vram ? `（显存 ${resource.vram}）` : "";
+  const scale = [
+    resource.cardsPerMachine ? `单机 ${resource.cardsPerMachine} 卡` : "",
+    resource.rentableMachines ? `可供 ${resource.rentableMachines} 台` : ""
+  ].filter(Boolean).join(" / ") || "待确认";
+  const specParts = [
+    resource.machineSpec?.cpu ? `CPU：${resource.machineSpec.cpu}` : "",
+    resource.machineSpec?.memory ? `内存：${resource.machineSpec.memory}` : "",
+    resource.machineSpec?.storage ? `存储：${resource.machineSpec.storage}` : "",
+    resource.machineSpec?.interconnect ? `节点内互联：${resource.machineSpec.interconnect}` : "",
+    resource.clusterNetwork && resource.clusterNetwork !== "待确认" ? `集群组网：${resource.clusterNetwork}` : "",
+    resource.machineSpec?.bandwidth ? `网络带宽：${resource.machineSpec.bandwidth}` : ""
+  ].filter(Boolean);
+  const inclusions = formatFieldValue(resource.feeInclusions || {});
+  const priceLine = customerPrice != null && customerPrice !== ""
+    ? `¥${Number(customerPrice).toLocaleString("zh-CN")} ${customerUnit || "元 / 台 / 月"}（${priceMode || "含税"} · ${invoiceType || "专票"}）`
+    : "待报价确认";
+
+  const lines = [
+    `【算力方案报价单】${demand.customerName ? `致 ${demand.customerName}` : ""}`,
+    `1. 核心配置：${brandModel}${vram}`,
+    `2. 规模与节点：${scale} · 机房区域：${regionText}`,
+    specParts.length ? `3. 硬件与网络：${specParts.join("；")}` : "",
+    `4. 交付与商务：${resource.deliveryMode || "待确认"} · 付款 ${resource.paymentMethod || "待确认"} · 起租 ${resource.minRentalUnit || "1 台"} / 租期 ${resource.rentTerm || "待确认"}`,
+    `5. 验证与包含：${resource.trialSupported ? "支持远程试机" : "试机待协商"} / ${resource.siteVisitAllowed ? "可预约看机房" : "看机房待协商"}${inclusions !== "待确认" && inclusions !== "—" ? ` · 费用含：${inclusions}` : ""}`,
+    `6. 报价金额：${priceLine}`,
+    `7. 报价有效期：${validUntil || "7 日内有效（以正式书面盖章为准）"}`,
+    note ? `补充说明：${note}` : ""
+  ].filter(Boolean);
+  return lines.join("\n");
+}
+
 export function saveIntentEvent(entityType, entityId, input = {}) {
   if (entityType !== "deal" && entityType !== "demand") throw new Error("意向事件仅支持关联撮合单或需求。");
   const entity = find(entityType, entityId);
@@ -1721,6 +1772,9 @@ export function saveSettings(patch = {}) {
   }
   if (patch.lowBudgetBasis === "monthly" || patch.lowBudgetBasis === "total") {
     state.settings.lowBudgetBasis = patch.lowBudgetBasis;
+  }
+  if (patch.fontSize !== undefined && Number.isFinite(Number(patch.fontSize))) {
+    state.settings.fontSize = Math.min(18, Math.max(12, Math.round(Number(patch.fontSize))));
   }
   return state.settings;
 }
@@ -1853,6 +1907,7 @@ export const platformData = {
   saveIntentEvent,
   buildResourceFollowUpText,
   buildDemandFollowUpText,
+  buildCustomerQuoteText,
   createDealFromMatch,
   addEvidence,
   calculateProfit,

@@ -7,6 +7,7 @@
           <span class="muted small">{{ resource.serviceType || '服务类型待补' }} · {{ resource.ownership || '归属待确认' }}</span>
         </div>
         <div class="actions">
+          <button class="btn btn-sm" @click="showCustomerQuote = true">生成对客报价</button>
           <button class="btn btn-sm" @click="copyFollowUp">复制微信追问清单</button>
           <button class="btn btn-sm btn-pri" @click="$emit('edit', resource)">编辑此资源</button>
           <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
@@ -79,12 +80,23 @@
         <div v-else class="muted small">暂无字段变更记录</div>
       </div>
     </aside>
+    <CustomerQuoteModal
+      v-if="showCustomerQuote"
+      :resource="resource"
+      :initial-price="latestQuote?.amount ?? ''"
+      :initial-unit="latestQuote?.unit || '元 / 台 / 月'"
+      :initial-invoice="latestQuote?.invoiceType || resource.invoiceType || '专票'"
+      :initial-valid-until="latestQuote?.validUntil || ''"
+      @close="showCustomerQuote = false"
+      @notify="$emit('notify', $event)"
+    />
   </div>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
 import { formatFieldLabel, formatFieldValue, buildResourceFollowUpText } from '../data.js'
+import CustomerQuoteModal from './CustomerQuoteModal.vue'
 
 const props = defineProps({
   resource: { type: Object, required: true },
@@ -92,6 +104,8 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'edit', 'notify'])
 const followUpPreview = ref('')
+const showCustomerQuote = ref(false)
+const latestQuote = computed(() => [...(props.resource.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代'))
 
 async function copyFollowUp() {
   const text = buildResourceFollowUpText(props.resource)

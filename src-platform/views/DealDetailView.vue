@@ -8,6 +8,7 @@
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="actions">
+        <button class="btn" @click="showCustomerQuote = true">生成对客报价</button>
         <button v-if="deal.status !== '已关闭'" class="btn btn-danger" @click="showCloseModal = true">关闭撮合单</button>
         <button v-else class="btn" @click="reopenDeal">重新开启</button>
         <button class="btn" @click="$emit('record', deal.id)">记一笔</button>
@@ -244,12 +245,25 @@
       <div class="modal-actions"><button class="btn" @click="showCloseModal = false">取消</button><button class="btn btn-danger" @click="confirmCloseDeal">确认关闭</button></div>
     </section>
   </div>
+  <CustomerQuoteModal
+    v-if="showCustomerQuote && deal"
+    :resource="resources[0] || {}"
+    :deal="deal"
+    :demand="demand || {}"
+    :initial-price="currentQuote('customer')?.amount ?? ''"
+    :initial-unit="currentQuote('customer')?.unit || '元 / 台 / 月'"
+    :initial-invoice="currentQuote('customer')?.invoiceType || '专票'"
+    :initial-valid-until="currentQuote('customer')?.validUntil || ''"
+    @close="showCustomerQuote = false"
+    @notify="$emit('notify', $event)"
+  />
 </template>
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
+import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record'])
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
@@ -286,6 +300,7 @@ const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', tax
 const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', unit: '元 / 单' })
 const intentForm = reactive({ type: '要报价', status: '提出', scheduledAt: '', note: '' })
 const showCloseModal = ref(false)
+const showCustomerQuote = ref(false)
 const closeReason = ref('')
 const followupText = ref('')
 const followupDate = ref('')

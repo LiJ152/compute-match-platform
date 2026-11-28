@@ -1,9 +1,22 @@
-// 聊天记录导入分析：本地规则提取，生成待人工确认草稿（正式版可替换为大模型解析，接口不变）
-import { REGION_CATALOG } from "./data.js";
+// 聊天记录与详细设备参数导入分析：本地规则提取，生成待人工确认草稿（正式版可替换为大模型解析，接口不变）
+import { DEFAULT_MODEL_CATALOG, REGION_CATALOG } from "./data.js";
 
 export const DEMO = `王经理：技嘉 H200 八卡整机剩 2 台，价格还是 13.8 万/台/月，年付
 我：刘总那边要 2 台，租 12 个月，预算 15 万以内，人在深圳
 王经理：下午发你盖章报价单`;
+
+export const SPEC_DEMO = `【超聚变 H200 8卡算力服务器现货资源】
+整机品牌：超聚变 8688H V7
+GPU型号：NVIDIA H200 SXM 141G × 8卡（NVLink全互联）
+CPU：双路 Intel Xeon 8468
+内存：2TB DDR5
+存储：8×3.84TB NVMe SSD
+网络：8×400G IB 组网（支持多机集群）
+机房位置：宁夏中卫算力园区
+可租数量：4台现货即时开机，1台起租，6个月起租
+报价：13.5 万/台/月（含税13%专票），押一付三
+费用包含：含电费、含基础100M公网带宽，支持远程试机与看机房
+报价有效至：2026-12-31`;
 
 const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 const CHIP_BRANDS = ["NVIDIA", "AMD", "Intel", "华为昇腾", "寒武纪", "海光", "沐曦", "摩尔线程", "天数智芯", "燧原", "壁仞", "昆仑芯", "平头哥", "景嘉微", "象帝先"];
@@ -40,6 +53,108 @@ function addDays(n) {
   return d.toISOString().slice(0, 10);
 }
 
+function matchCatalogModel(raw, models) {
+  if (!models.length) return { category: "", brand: "", productLine: "", model: "", vram: "" };
+  const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+  const rawNorm = norm(raw);
+  for (const [category, brands] of Object.entries(DEFAULT_MODEL_CATALOG)) {
+    for (const [brand, lines] of Object.entries(brands)) {
+      if (brand === "其他") continue;
+      for (const [productLine, items] of Object.entries(lines)) {
+        // 先尝试带容量的全称匹配，再按主型号前缀匹配
+        const exact = items.find((item) => rawNorm.includes(norm(item)));
+        const candidate = exact || items.find((item) => models.some((m) => norm(item).startsWith(norm(m))));
+        if (candidate) {
+          const vramMatch = candidate.match(/(\d+(?:\.\d+)?)\s*G\b/i);
+          return { category, brand, productLine, model: candidate, vram: vramMatch ? `${vramMatch[1]}G` : "" };
+        }
+      }
+    }
+  }
+  return { category: "", brand: "", productLine: "", model: "", vram: "" };
+}
+
+function extractLineValue(raw, keyRe) {
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const m = line.match(keyRe);
+    if (m && m[1]) return m[1].trim().replace(/[；;，,]+$/, "");
+  }
+  return "";
+}
+
+function parseHardwareSpec(raw) {
+  const cpu = extractLineValue(raw, /(?:CPU|处理器)\s*[:：]\s*(.+)/i)
+    || (raw.match(/((?:双路|单路|2\*|2×)?\s*(?:Intel\s*Xeon|AMD\s*EPYC|鲲鹏|海光)[^\n，,;；]*)/i)?.[1]?.trim() || "");
+  const memory = extractLineValue(raw, /(?:内存|RAM|系统内存)\s*[:：]\s*(.+)/i)
+    || (raw.match(/(\d+(?:\.\d+)?\s*(?:TB|GB|G)\s*(?:DDR[45]|ECC)?(?:\s*内存)?)/i)?.[1]?.trim() || "");
+  const storage = extractLineValue(raw, /(?:存储|硬盘|数据盘|系统盘)\s*[:：]\s*(.+)/i)
+    || (raw.match(/((?:\d+\s*[×*xX]\s*)?\d+(?:\.\d+)?\s*(?:TB|GB)\s*(?:NVMe|SSD|U\.2|SAS)[^\n，,;；]*)/i)?.[1]?.trim() || "");
+  let interconnect = "";
+  if (/NVLink|NVSwitch/i.test(raw)) interconnect = "NVLink";
+  else if (/HCCS/i.test(raw)) interconnect = "HCCS";
+  else if (/PCIe/i.test(raw)) interconnect = "PCIe";
+  const netLine = extractLineValue(raw, /(?:网络|跨节点网络|网卡|互联)\s*[:：]\s*(.+)/i);
+  const bandwidth = netLine
+    || (raw.match(/((?:\d+\s*[×*xX]\s*)?\d+\s*G\s*(?:IB|InfiniBand|RoCE|以太网)[^\n，,;；]*)/i)?.[1]?.trim() || "");
+  return { cpu, memory, storage, interconnect, bandwidth };
+}
+
+function parseBusinessConditions(raw) {
+  let paymentMethod = "";
+  if (/押一付一/.test(raw)) paymentMethod = "押一付一";
+  else if (/押一付三/.test(raw)) paymentMethod = "押一付三";
+  else if (/半年付/.test(raw)) paymentMethod = "半年付";
+  else if (/季付/.test(raw)) paymentMethod = "季付";
+  else if (/年付/.test(raw)) paymentMethod = "年付";
+  else if (/月结/.test(raw)) paymentMethod = "月结后付";
+
+  let deliveryMode = "";
+  if (/现货|即时开机|立即可用/.test(raw)) deliveryMode = "现货即时开机";
+  else if (/3\s*天内/.test(raw)) deliveryMode = "3天内交付";
+  else if (/1\s*周|7\s*天/.test(raw)) deliveryMode = "1周内交付";
+  else if (/期货|排期|排产/.test(raw)) deliveryMode = "期货排期";
+
+  let clusterNetwork = "";
+  if (/不支持多机/.test(raw)) clusterNetwork = "不支持多机互联";
+  else if (/\bIB\b|InfiniBand/i.test(raw)) clusterNetwork = "IB 组网（多机互联）";
+  else if (/RoCE/i.test(raw)) clusterNetwork = "RoCE 组网（多机互联）";
+  else if (/普通以太网|单机独立|万兆网/.test(raw)) clusterNetwork = "普通以太网（单机独立）";
+
+  const feeInclusions = {
+    electricityIncluded: /含电费|包电/.test(raw),
+    bandwidthIncluded: /含.*带宽|包.*带宽/.test(raw),
+    idleNoCharge: /关机不收|关机免费/.test(raw),
+    note: extractLineValue(raw, /(?:费用包含|包含费用)\s*[:：]\s*(.+)/i)
+  };
+
+  const minRentalUnit = raw.match(/(\d+\s*(?:台|卡)\s*起租)/)?.[1] || "";
+  const rentTerm = raw.match(/(\d+\s*个月起)/)?.[1] || "";
+  const trialSupported = /支持(?:远程)?试机|可(?:远程)?试机/.test(raw);
+  const siteVisitAllowed = /看机房|参观机房|接待现场/.test(raw);
+  const invoiceType = /专票/.test(raw) ? "专票" : /普票/.test(raw) ? "普票" : /无票/.test(raw) ? "无票" : "待补";
+  const priceMode = /未税|不含税/.test(raw) ? "未税" : "含税";
+  const taxMatch = raw.match(/(\d+(?:\.\d+)?)\s*%/);
+  const taxRate = taxMatch ? Number(taxMatch[1]) : null;
+  const validMatch = raw.match(/有效(?:期|至)\s*[:：]?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2})/);
+  const validUntil = validMatch ? validMatch[1].replace(/\//g, "-") : "";
+
+  return {
+    paymentMethod: paymentMethod || "待确认",
+    deliveryMode: deliveryMode || "待确认",
+    clusterNetwork: clusterNetwork || "待确认",
+    feeInclusions,
+    minRentalUnit,
+    rentTerm,
+    trialSupported,
+    siteVisitAllowed,
+    invoiceType,
+    priceMode,
+    taxRate,
+    validUntil
+  };
+}
+
 export function analyzeChat(text) {
   const raw = String(text || "");
   const lines = raw.split(/\n+/).map((s) => s.trim()).filter(Boolean);
@@ -54,6 +169,7 @@ export function analyzeChat(text) {
   const brands = findBrands(raw);
   const serverBrand = brands.find((b) => SERVER_BRANDS.includes(b)) || "";
   const models = [...new Set((raw.match(MODEL_RE) || []).map((m) => m.replace(/\s+/g, " ").toUpperCase()))];
+  const catalogMatch = matchCatalogModel(raw, models);
   const cardsMatch = raw.match(/([0-9一二两三四五六七八九十]+)\s*卡/);
   const machinesMatch = raw.match(/([0-9一二两三四五六七八九十]+)\s*台/);
   const cards = cardsMatch ? toNum(cardsMatch[1]) : null;
@@ -75,6 +191,10 @@ export function analyzeChat(text) {
   const budgetMatch = raw.match(/预算\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/);
   const budget = budgetMatch ? Number(budgetMatch[1]) * (budgetMatch[2] === "万" ? 10000 : 1) : null;
 
+  const machineSpec = parseHardwareSpec(raw);
+  const biz = parseBusinessConditions(raw);
+  const hasHardwareSpec = Boolean(machineSpec.cpu || machineSpec.memory || machineSpec.storage || machineSpec.bandwidth || machineSpec.interconnect);
+
   const wantsIntent = /要报价|提供报价|报价单/.test(raw) || /看机房|看机/.test(raw) || /试机|测试机器/.test(raw);
   const intentType = /看机房|看机/.test(raw) ? "看机房" : /试机|测试机器/.test(raw) ? "试机" : "要报价";
   let next = "";
@@ -82,14 +202,26 @@ export function analyzeChat(text) {
   else if (/确认|商量|问问/.test(raw)) next = "等对方确认";
 
   const demandSignal = /要|需要|想买|想租|求购|采购|预算|客户/.test(raw);
-  const resourceSignal = /现货|可供|出租|手里|库存|剩|可租/.test(raw);
+  const resourceSignal = /现货|可供|出租|手里|库存|剩|可租/.test(raw) || hasHardwareSpec;
+
+  const purpose = /预训练/.test(raw) ? "大模型预训练" : /微调/.test(raw) ? "模型微调" : /推理/.test(raw) ? "推理部署" : /渲染/.test(raw) ? "渲染" : "";
+  const networkNeed = /\bIB\b|RoCE|多机互联/i.test(raw) ? "需多机高速互联（IB / RoCE）" : "待确认";
+  const paymentPreference = biz.paymentMethod === "月结后付" ? "月结" : /预付|押/.test(biz.paymentMethod) ? "接受预付 / 押金" : "待确认";
 
   const demandDraft = demandSignal ? {
     customerName: "",
     customerBrand: brands[0] || "",
     customerBrandCustom: "",
     modelText,
+    category: catalogMatch.category || "GPU",
+    brand: catalogMatch.brand || "",
+    productLine: catalogMatch.productLine || "",
+    model: catalogMatch.model || "",
     serviceType: /卡时/.test(raw) ? "卡时服务" : "服务器租赁",
+    purpose,
+    networkNeed,
+    paymentPreference,
+    invoiceRequirement: biz.invoiceType === "专票" || biz.invoiceType === "普票" ? biz.invoiceType : "不限",
     totalCards: cards,
     machineCount: machines,
     rentMonths,
@@ -104,14 +236,46 @@ export function analyzeChat(text) {
     machineBrand: serverBrand || brands[0] || "",
     machineBrandCustom: "",
     modelText,
+    category: catalogMatch.category || "GPU",
+    brand: catalogMatch.brand || "",
+    productLine: catalogMatch.productLine || "",
+    model: catalogMatch.model || "",
+    vram: catalogMatch.vram || "",
     serviceType: /卡时/.test(raw) ? "卡时服务" : "服务器租赁",
-    rentableMachines: machines,
-    cardsPerMachine: cards && machines ? cards : 8,
-    stockQty,
+    rentableMachines: machines || stockQty,
+    cardsPerMachine: cards && (machines || stockQty) ? cards : 8,
+    stockQty: stockQty ?? machines,
     quoteAmount: priceValue,
     quoteUnit,
+    priceMode: biz.priceMode,
+    taxRate: biz.taxRate,
+    invoiceType: biz.invoiceType,
+    validUntil: biz.validUntil,
+    paymentMethod: biz.paymentMethod,
+    deliveryMode: biz.deliveryMode,
+    clusterNetwork: biz.clusterNetwork,
+    feeInclusions: biz.feeInclusions,
+    minRentalUnit: biz.minRentalUnit,
+    rentTerm: biz.rentTerm,
+    trialSupported: biz.trialSupported,
+    siteVisitAllowed: biz.siteVisitAllowed,
+    machineSpec,
     region
   } : null;
 
-  return { summary, due, next, stockQty, quoteAmount: priceValue, quoteUnit, intent: wantsIntent, intentType, demandDraft, resourceDraft };
+  return {
+    summary,
+    due,
+    next,
+    stockQty: stockQty ?? (hasHardwareSpec ? machines : null),
+    quoteAmount: priceValue,
+    quoteUnit,
+    intent: wantsIntent,
+    intentType,
+    machineSpec,
+    businessConditions: biz,
+    catalogMatch,
+    demandDraft,
+    resourceDraft
+  };
 }
