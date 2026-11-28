@@ -1,18 +1,18 @@
 <template>
   <section class="page">
     <div class="page-head">
-      <div><h1>供需匹配</h1><p>先按硬条件筛选，再逐维比较并保存人工结论 · 演示数据</p></div>
+      <div><h1>供需匹配</h1><p>先按硬条件筛选，再逐维比较并保存人工结论</p></div>
       <button class="btn" @click="$emit('navigate', 'demands')">返回需求库</button>
     </div>
     <div class="banner demo-banner"><b>匹配参考</b><span>系统只呈现字段对照与排除原因，不生成无依据的综合分数。库存待确认的资源只能作为候选。</span></div>
     <div class="match-layout">
       <aside class="card demand-panel">
-        <div class="card-h"><b>选择需求</b><span>{{ state.demands.length }} 项</span></div>
+        <div class="card-h"><b>选择需求</b><span>{{ visibleDemands.length }} 项</span></div>
         <div class="card-body">
           <label class="field">需求记录
             <select v-model="demandId" class="select">
               <option value="">选择需求</option>
-              <option v-for="item in state.demands" :key="item.id" :value="item.id">{{ item.customerName }} · {{ item.customerBrand || item.brand || '' }} {{ item.modelText || item.model || item.serviceType }}</option>
+              <option v-for="item in visibleDemands" :key="item.id" :value="item.id">{{ item.customerName }} · {{ item.customerBrand || item.brand || '' }} {{ item.modelText || item.model || item.serviceType }}</option>
             </select>
           </label>
           <template v-if="demand">
@@ -22,7 +22,7 @@
               <small>{{ demand.serviceType }} · {{ demand.customerBrand || demand.brand || '' }} {{ demand.modelText || demand.model || '规格待补' }}</small>
               <small>数量 {{ demand.machineCount || demand.totalCards || '待补' }} · 租期 {{ demand.rentMonths || '待补' }} 个月</small>
               <small>地域 {{ regionSummary(demand) }} · 发票 {{ demand.invoiceRequirement || '待补' }}</small>
-              <span class="demo-pill">演示数据</span>
+              <span v-if="demand.isDemo" class="demo-pill">演示数据</span>
             </div>
             <div class="section-title"><h2>硬条件</h2><span>直接影响候选资格</span></div>
             <label class="checkline"><input v-model="hard.model" type="checkbox" />要求型号或替代型号匹配</label>
@@ -107,7 +107,7 @@
         </section>
 
         <section v-if="selectedResource" class="card selected-comparison">
-          <div class="card-h"><b>{{ selectedResource.supplierName }} · 逐项差异</b><span class="demo-pill">演示数据</span></div>
+          <div class="card-h"><b>{{ selectedResource.supplierName }} · 逐项差异</b><span v-if="selectedResource.isDemo" class="demo-pill">演示数据</span></div>
           <div class="card-body comparison-summary">
             <div v-for="row in selectedComparison.dimensions" :key="row.dimension" class="comparison-row">
               <b>{{ row.dimension }}</b><span>{{ row.conclusion }}</span><small>{{ row.note }}</small>
@@ -135,8 +135,10 @@ const dimensions = [
   { key: 'price', label: '价格' }, { key: 'invoice', label: '发票税率' }, { key: 'stock', label: '库存' }, { key: 'evidence', label: '证据' }
 ]
 const soft = reactive(Object.fromEntries(dimensions.map(item => [item.key, true])))
+const visibleDemands = computed(() => props.state.demands.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
+const visibleResourcePool = computed(() => props.state.resources.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const demand = computed(() => props.state.demands.find(item => item.id === demandId.value))
-const evaluatedResources = computed(() => demand.value ? props.state.resources.map(resource => evaluateResource(demand.value, resource)) : [])
+const evaluatedResources = computed(() => demand.value ? visibleResourcePool.value.map(resource => evaluateResource(demand.value, resource)) : [])
 const eligibleResources = computed(() => evaluatedResources.value.filter(item => !item.hardReasons.length))
 const excludedResources = computed(() => evaluatedResources.value.filter(item => item.hardReasons.length))
 const visibleResources = computed(() => widened.value ? evaluatedResources.value : eligibleResources.value)

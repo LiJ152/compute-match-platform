@@ -4,8 +4,8 @@
       <div>
         <button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回撮合单</button>
         <h1>{{ deal.title }}</h1>
-        <p>{{ demand?.customerName || '需求资料待补' }} · {{ demand?.model || demand?.serviceType || '型号待补' }}</p>
-        <span class="demo-pill">演示数据</span>
+        <p>{{ demand?.customerName || '需求资料待补' }} · {{ demand?.modelText || demand?.model || demand?.serviceType || '型号待补' }}</p>
+        <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="actions">
         <button class="btn" @click="$emit('record', deal.id)">记一笔</button>

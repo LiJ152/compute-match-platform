@@ -64,7 +64,7 @@
           <tr v-if="!filtered.length"><td colspan="7" class="empty"><strong>没有符合条件的需求</strong>调整筛选条件，或新建需求。</td></tr>
         </tbody>
       </table></div>
-      <div class="list-footer"><span>演示数据已在每条记录标记。需求可先保存待补项，补齐后再转撮合单。</span><span>{{ filtered.length }} 条</span></div>
+      <div class="list-footer"><span>新增需求默认为真实业务记录；演示记录带琥珀色标记，可在顶栏切换「仅看真实」。</span><span>{{ filtered.length }} 条</span></div>
     </section>
   </section>
 </template>
@@ -77,10 +77,11 @@ const props=defineProps({state:{type:Object,required:true},api:{type:Object,requ
 const emit=defineEmits(['navigate','notify','record'])
 const query=ref(''),statusFilter=ref(''),regionFilter=ref(''),invoiceFilter=ref(''),showForm=ref(false)
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
-const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',customerBrand:'',customerBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:true})
+const initial=()=>({customerName:'',region:'',source:'手动',owner:'王磊',contacts:[],serviceType:'服务器租赁',purpose:'',customerBrand:'',customerBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',modelSubstitutable:[],totalCards:null,machineCount:null,cardsPerMachine:null,rentMonths:null,startDate:'',budget:null,budgetPeriod:'月',budgetTaxIncluded:true,bidDeadline:'',invoiceRequirement:'不限',regionAcceptance:{mode:'rules',rules:[]},checklist:{},status:'待核验',isDemo:false})
 const form=reactive(initial()),regionRule=reactive({name:'',attitude:'未询问',reason:''})
 const modelPick=computed({get:()=>({category:form.category,brand:form.brand,productLine:form.productLine,model:form.model,customModel:form.customModel||''}),set:v=>{form.category=v.category;form.brand=v.brand;form.productLine=v.productLine;form.model=v.model;form.customModel=v.customModel}})
 const filtered=computed(()=>props.state.demands.filter(d=>{
+ if(props.state.settings?.hideDemo&&d.isDemo)return false
  const q=query.value.toLowerCase()
  const matchesQuery=!q||[d.customerName,d.model,d.modelText,d.customerBrand,d.customerBrandCustom,regionLabel(d.region),d.owner,...(d.contacts||[]).map(c=>c.name||c)].join(' ').toLowerCase().includes(q)
  const rules=d.regionAcceptance?.rules||[]

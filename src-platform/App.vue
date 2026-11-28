@@ -68,7 +68,16 @@
           <button class="icon-button" aria-label="协作待办" @click="showNotices = !showNotices">
             <span>♧</span><i v-if="lateCount"></i>
           </button>
-          <button class="demo-pill" @click="resetDemoConfirm = true"><span></span>演示数据</button>
+          <button
+            class="demo-pill"
+            :class="{ 'real-only': state.settings.hideDemo }"
+            title="点击切换是否隐藏演示数据"
+            @click="toggleHideDemo"
+          >
+            <span></span>{{ state.settings.hideDemo ? '仅看真实' : '含演示数据' }}
+          </button>
+          <button v-if="state.role === 'boss'" class="btn btn-sm" @click="showGlobalSettings = true">全局设置</button>
+          <button class="btn btn-sm" @click="showBackupModal = true">数据备份</button>
           <button v-if="state.settings.saveStatus==='failed'" class="save-status save-failed" @click="retryPersist">本机保存失败 · 重试</button>
           <span v-else class="save-status">本机已保存</span>
           <div v-if="showNotices" class="notice-popover">
@@ -104,6 +113,34 @@
       @saved="onRecordSaved"
     />
 
+    <GlobalSettingsModal
+      v-if="showGlobalSettings"
+      :state="state"
+      :api="api"
+      @close="showGlobalSettings = false"
+      @saved="notify"
+      @notify="notify"
+    />
+
+    <div v-if="showBackupModal" class="modal-backdrop" @click.self="showBackupModal = false">
+      <section class="modal-card backup-modal" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b id="backup-title">本机数据备份与恢复</b>
+          <button class="link-button" type="button" @click="showBackupModal = false">关闭</button>
+        </div>
+        <p class="small muted" style="margin:0 0 12px">当前数据保存在浏览器本机存储中。建议定期导出 JSON 备份文件，防止清缓存或换设备丢失真单。</p>
+        <div class="backup-actions">
+          <button class="btn btn-pri" type="button" @click="downloadBackup(false)">导出真实业务备份 (.json)</button>
+          <button class="btn" type="button" @click="downloadBackup(true)">导出全量备份（含演示）(.json)</button>
+          <label class="btn backup-upload">
+            从 JSON 备份文件恢复
+            <input type="file" accept=".json,application/json" hidden @change="onImportBackup" />
+          </label>
+          <button class="btn btn-danger" type="button" @click="showBackupModal = false; resetDemoConfirm = true">重置演示数据</button>
+        </div>
+      </section>
+    </div>
+
     <div v-if="resetDemoConfirm" class="modal-backdrop" @click.self="resetDemoConfirm = false">
       <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reset-title">
         <h2 id="reset-title">重置演示数据？</h2>
@@ -117,7 +154,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { state, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, createDealFromMatch, addEvidence, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings } from './data.js'
+import { state, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, createDealFromMatch, addEvidence, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DemandListView from './views/DemandListView.vue'
@@ -129,11 +166,14 @@ import MatchView from './views/MatchView.vue'
 import NewDealView from './views/NewDealView.vue'
 import IntermediaryView from './views/IntermediaryView.vue'
 import RecordDrawer from './components/RecordDrawer.vue'
+import GlobalSettingsModal from './components/GlobalSettingsModal.vue'
 
 const page = ref('dashboard')
 const selectedId = ref('')
 const search = ref('')
 const showNotices = ref(false)
+const showGlobalSettings = ref(false)
+const showBackupModal = ref(false)
 const resetDemoConfirm = ref(false)
 const recordOpen = ref(false)
 const recordDealId = ref('')
@@ -141,7 +181,7 @@ const toast = ref('')
 const screenWarning = ref(window.innerWidth < 1280)
 let toastTimer
 
-const api = { makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, createDealFromMatch, addEvidence, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings }
+const api = { makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, createDealFromMatch, addEvidence, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData }
 const routeTitles = {
   dashboard: '工作台',
   demands: '需求库',
@@ -168,16 +208,19 @@ const currentView = computed(() => ({
 })[page.value] || DashboardView)
 const selectedDemand = computed(() => state.demands.find(item => item.id === selectedId.value))
 const selectedDeal = computed(() => state.deals.find(item => item.id === selectedId.value))
-const lateCount = computed(() => state.deals.filter(item => item.stage < 8 && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
-const demandCount = computed(() => state.demands.length)
-const reviewCount = computed(() => state.resources.filter(item => !['已书面核验', '书面已确认'].includes(item.verifiedStatus)).length)
+const visibleDemands = computed(() => state.demands.filter(item => !state.settings.hideDemo || !item.isDemo))
+const visibleResources = computed(() => state.resources.filter(item => !state.settings.hideDemo || !item.isDemo))
+const visibleDeals = computed(() => state.deals.filter(item => !state.settings.hideDemo || !item.isDemo))
+const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 8 && item.status !== '已关闭' && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
+const demandCount = computed(() => visibleDemands.value.length)
+const reviewCount = computed(() => visibleResources.value.filter(item => !['已书面核验', '书面已确认'].includes(item.verifiedStatus)).length)
 const searchResults = computed(() => {
   const needle = search.value.trim().toLowerCase()
   if (!needle) return []
   const result = []
-  for (const item of state.demands) if ([item.customerName, item.model, item.region].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'demand', typeLabel: '需求', title: item.customerName, subtitle: item.model || item.serviceType || '待补型号' })
-  for (const item of state.resources) if ([item.supplierName, item.model, item.region].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'resource', typeLabel: '资源', title: item.supplierName, subtitle: item.model || item.serviceType || '待补型号' })
-  for (const item of state.deals) if ([item.title, item.id].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'deal', typeLabel: '撮合单', title: item.title, subtitle: item.nextStep || '暂无下一步' })
+  for (const item of visibleDemands.value) if ([item.customerName, item.modelText, item.model, item.region?.city, item.region?.province].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'demand', typeLabel: '需求', title: item.customerName, subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
+  for (const item of visibleResources.value) if ([item.supplierName, item.modelText, item.model, item.region?.city, item.region?.province].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'resource', typeLabel: '资源', title: item.supplierName, subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
+  for (const item of visibleDeals.value) if ([item.title, item.id].join(' ').toLowerCase().includes(needle)) result.push({ id: item.id, type: 'deal', typeLabel: '撮合单', title: item.title, subtitle: item.nextStep || '暂无下一步' })
   return result.slice(0, 8)
 })
 
@@ -212,6 +255,37 @@ function openSearchResult(result) {
 }
 function searchFirst() {
   if (searchResults.value[0]) openSearchResult(searchResults.value[0])
+}
+function toggleHideDemo() {
+  const next = !state.settings.hideDemo
+  saveSettings({ hideDemo: next })
+  notify(next ? '已切换为仅看真实业务数据' : '已显示含演示数据')
+}
+function downloadBackup(includeDemo) {
+  const payload = exportBackupData({ includeDemo })
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `算力撮合备份-${includeDemo ? '全量' : '真实业务'}-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  notify(includeDemo ? '全量备份已导出' : '真实业务备份已导出')
+}
+async function onImportBackup(event) {
+  const file = event.target.files?.[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    const summary = importBackupData(text)
+    showBackupModal.value = false
+    notify(`已恢复：需求 ${summary.demands}、资源 ${summary.resources}、撮合单 ${summary.deals}、中介 ${summary.intermediaries}`)
+    go('dashboard')
+  } catch (error) {
+    notify(error.message || '备份恢复失败')
+  } finally {
+    event.target.value = ''
+  }
 }
 function resetDemo() {
   resetPlatformDemo()
@@ -263,6 +337,8 @@ onUnmounted(() => {
 .search-results button{display:grid;width:100%;grid-template-columns:52px 1fr;gap:4px 8px;padding:9px 8px;border:0;border-radius:6px;background:#fff;text-align:left;color:var(--ink);cursor:pointer}
 .search-results button:hover,.notice-popover button:hover{background:#f3f6fb}.search-results small{grid-column:2;color:var(--ink-3);font-size:11px}.search-type{color:var(--brand);font-size:11px}.icon-button{position:relative;border:0;background:transparent;color:var(--ink-2);font-size:18px;cursor:pointer}.icon-button i{position:absolute;top:1px;right:0;width:6px;height:6px;border-radius:50%;background:var(--red)}
 .demo-pill{display:flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid #f0d9ae;border-radius:6px;background:var(--amber-soft);color:#a86a0a;font-size:11px;cursor:pointer}.demo-pill span{width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.demo-pill.real-only{border-color:#bfe8de;background:var(--teal-soft);color:#0e7f6e}.demo-pill.real-only span{background:var(--teal)}
+.backup-modal{width:min(460px,calc(100% - 32px))}.backup-actions{display:grid;gap:9px}.backup-upload{cursor:pointer}
 .save-status{color:var(--ink-3);font-size:10px;white-space:nowrap}.save-failed{padding:5px 8px;border:1px solid #efc0ba;border-radius:6px;background:#fdf0ee;color:#b9402f;cursor:pointer}
 .notice-popover{right:54px;width:260px}.notice-title{display:flex;justify-content:space-between;padding:6px 8px 10px;font-size:12px;font-weight:600}.notice-title span{color:var(--red)}.notice-popover button{display:block;width:100%;padding:9px 8px;border:0;border-radius:5px;background:#fff;text-align:left;font-size:11px;color:var(--ink-2);cursor:pointer}
 .screen-warning{padding:8px 24px;background:#fff3df;color:#9a680e;font-size:12px}.crumb-current{color:var(--ink-3)}

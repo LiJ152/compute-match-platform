@@ -131,10 +131,11 @@ const lines=computed(()=>Object.keys(catalog.value[form.category]?.[form.brand]|
 const models=computed(()=>catalog.value[form.category]?.[form.brand]?.[form.productLine]||[])
 const allModels=computed(()=>Object.values(catalog.value).flatMap(c=>Object.values(c).flatMap(x=>Object.values(x).flat())).filter(x=>x!=='其他'))
 const filtered=computed(()=>props.state.resources.filter(r=>{
+ if(props.state.settings?.hideDemo&&r.isDemo)return false
  const text=[r.supplierName,r.model,r.modelText,r.customModel,r.machineBrand,r.machineBrandCustom,regionText(r.region),r.brand].join(' ').toLowerCase()
  return (!query.value||text.includes(query.value.toLowerCase()))&&(!categoryFilter.value||r.category===categoryFilter.value)&&(!stockFilter.value||r.stockStatus===stockFilter.value)&&(!verifiedFilter.value||r.verifiedStatus===verifiedFilter.value)
 }))
-function makeEmpty(){return {supplierName:'',serviceType:'服务器租赁',machineBrand:'',machineBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',replacementModels:[],vram:'',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:props.state.settings?.defaultRegion||'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',note:'',status:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,verifiedStatus:'待核验',isDemo:true}}
+function makeEmpty(){return {supplierName:'',serviceType:'服务器租赁',machineBrand:'',machineBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',replacementModels:[],vram:'',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:props.state.settings?.defaultRegion||'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',note:'',status:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,verifiedStatus:'待核验',isDemo:false}}
 const autoCards=computed(()=>Math.max(0,(Number(form.rentableMachines)||0)*(Number(form.cardsPerMachine)||0)))
 function vramFromModel(model){const m=String(model||'').match(/(\d+(?:\.\d+)?)\s*G\b/i);return m?m[1]+'G':''}
 function changeCategory(){form.brand='';form.productLine='';form.model='';form.customModel='';form.vram=''}

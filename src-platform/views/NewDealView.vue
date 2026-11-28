@@ -2,7 +2,7 @@
   <section class="page">
     <div class="page-head">
       <div><button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回撮合单</button><h1>新建撮合单</h1><p>需求 → 候选资源 → 基本信息 → 报价 → 服务费 → 中介费用</p></div>
-      <div class="page-head-actions"><span v-if="savedAt" class="small muted">草稿已保存 {{ savedAt }}</span><span v-if="missing.length" class="tag amber">{{ missing.length }} 项待补</span><span class="demo-pill">演示数据</span></div>
+      <div class="page-head-actions"><span v-if="savedAt" class="small muted">草稿已保存 {{ savedAt }}</span><span v-if="missing.length" class="tag amber">{{ missing.length }} 项待补</span><span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span></div>
     </div>
     <div class="wizard-grid">
       <div class="wizard-main">
@@ -32,7 +32,7 @@
         <section v-else-if="currentStep === 1" class="card">
           <div class="card-h"><b>2. 选择候选资源</b><span>允许多选，不表示库存已确认</span></div>
           <div class="card-body">
-            <div v-for="resource in state.resources" :key="resource.id" class="choice-card resource-choice">
+            <div v-for="resource in visibleResources" :key="resource.id" class="choice-card resource-choice">
               <label class="choice-check">
                 <input v-model="draft.candidateResourceIds" type="checkbox" :value="resource.id" />
                 <span class="choice-main"><b>{{ resource.supplierName || '供应方待补' }} · {{ modelText(resource) }}</b><small>{{ resource.serviceType }} · {{ regionLabel(resource.region) || '地域待补' }}</small></span>
@@ -204,7 +204,8 @@ const draft = reactive({
   intermediaryFees: []
 })
 const selectedDemand = computed(() => props.state.demands.find(item => item.id === draft.demandId))
-const filteredDemands = computed(() => props.state.demands.filter(item => !demandSearch.value || [item.customerName, item.model, item.region?.city].join(' ').toLowerCase().includes(demandSearch.value.trim().toLowerCase())))
+const visibleResources = computed(() => props.state.resources.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
+const filteredDemands = computed(() => props.state.demands.filter(item => (!props.state.settings?.hideDemo || !item.isDemo) && (!demandSearch.value || [item.customerName, item.modelText, item.model, item.region?.city].join(' ').toLowerCase().includes(demandSearch.value.trim().toLowerCase()))))
 const missing = computed(() => [
   ['需求', Boolean(draft.demandId)], ['标题', Boolean(draft.title.trim())], ['资源规模', Boolean(draft.scale.trim())],
   ['下一步期限', Boolean(draft.nextStepDue)], ['下一步行动', Boolean(draft.nextStep.trim())]
@@ -257,7 +258,7 @@ function saveQuoteIfPresent(dealId, side, form) {
   const signature = JSON.stringify({ amount: Number(form.amount), unit: form.unit, priceMode: form.priceMode, invoiceType: form.invoiceType, validUntil: form.validUntil, changeReason: form.changeReason })
   const signatureKey = side === 'upstream' ? 'upstreamSavedSignature' : 'customerSavedSignature'
   if (draft[signatureKey] === signature) return
-  const quote = { ...form, amount: Number(form.amount), validUntil: form.validUntil || '', isDemo: true }
+  const quote = { ...form, amount: Number(form.amount), validUntil: form.validUntil || '', isDemo: Boolean(selectedDemand.value?.isDemo) }
   if (props.state.role !== 'boss') delete quote.taxRate
   else quote.taxRate = Number(form.taxRate)
   props.api.saveQuote(dealId, side, quote)
@@ -270,6 +271,7 @@ function save(goToDetail) {
     return
   }
   try {
+    const isDemoDeal = Boolean(selectedDemand.value?.isDemo)
     const deal = props.api.saveDeal({
       id: draft.dealId || undefined,
       title: draft.title || '待补撮合单',
@@ -285,7 +287,7 @@ function save(goToDetail) {
       fee: {},
       intermediaryFees: [],
       logs: [],
-      isDemo: true
+      isDemo: isDemoDeal
     })
     draft.dealId = deal.id
     saveQuoteIfPresent(deal.id, 'upstream', draft.upstream)
@@ -304,12 +306,12 @@ function save(goToDetail) {
           intermediaryId: entry.intermediaryId, role: entry.role, payer: entry.payer, reportAt: entry.reportAt,
           protectionDays: Number(entry.protectionDays) || 0, status: '未约定',
           fee: { amount: Number(entry.amount), method: entry.method, priceMode: '含税', invoiceType: entry.invoiceType, taxBearer: entry.taxBearer, pointRate: props.state.role === 'boss' ? Number(entry.pointRate) : 0, taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined },
-          isDemo: true
+          isDemo: isDemoDeal
         })
       }
     }
     if (!draft.followUpSaved) {
-      props.api.addFollowUp('deal', deal.id, { channel: '系统', content: '建单', origin: '建单', nextFollowUpAt: draft.nextStepDue, nextFollowUpNote: draft.nextStep, isDemo: true })
+      props.api.addFollowUp('deal', deal.id, { channel: '系统', content: '建单', origin: '建单', nextFollowUpAt: draft.nextStepDue, nextFollowUpNote: draft.nextStep, isDemo: isDemoDeal })
       draft.followUpSaved = true
     }
     try { localStorage.removeItem('算力整合平台-v2.2:new-deal-draft') } catch {}

@@ -21,14 +21,14 @@
       </div>
     </header>
 
-    <div class="demo-callout banner warn" role="note">
-      当前记录为演示资料。合作关系、报备与费用需按实际确认材料维护。
+    <div v-if="!state.settings.hideDemo && state.intermediaries.some(i => i.isDemo)" class="demo-callout banner warn" role="note">
+      当前列表包含演示资料（带「演示」标记）。新增中介默认为真实合作档案，可点顶栏「仅看真实」隐藏演示数据。
     </div>
 
     <div class="kpis intermediary-kpis" aria-label="中介档案汇总">
       <article class="card kpi">
         <div class="l">中介总数</div>
-        <div class="v num">{{ state.intermediaries.length }}<small> 位 / 家</small></div>
+        <div class="v num">{{ visibleIntermediaries.length }}<small> 位 / 家</small></div>
         <div class="hint">公司 {{ typeCounts.company }} · 个体 {{ typeCounts.individual }} · 个人 {{ typeCounts.person }}</div>
       </article>
       <article class="card kpi">
@@ -55,38 +55,14 @@
       </article>
     </div>
 
-    <div v-if="showTaxSettings" class="modal-backdrop" @click.self="showTaxSettings=false">
-      <section class="modal-card tax-settings-modal" role="dialog" aria-modal="true" aria-label="全局税率设置">
-      <div class="card-h">
-        <b>全局税率设置</b>
-        <span class="tag amber">示例值 · 待财务确认</span>
-        <button class="link-button" type="button" @click="showTaxSettings=false">关闭</button>
-      </div>
-      <div class="card-body">
-        <div class="tax-config-grid">
-          <label class="field">服务器租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.serverRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">卡时 / 卡月服务 <span class="input-suffix"><input v-model.number="taxForm.defaults.computeService" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">算力机柜租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.cabinetRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">居间服务费 <span class="input-suffix"><input v-model.number="taxForm.defaults.brokerage" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">公司中介 <span class="input-suffix"><input v-model.number="taxForm.defaults.companyIntermediary" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">个人代开参考下限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMin" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">个人代开参考上限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMax" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">附加率 <span class="input-suffix"><input v-model.number="taxForm.additionalRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">所得税率 <span class="input-suffix"><input v-model.number="taxForm.incomeTaxRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">印花税率 <span class="input-suffix"><input v-model.number="taxForm.stampRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          <label class="field">纳税人身份
-            <select v-model="taxForm.taxpayerType" class="select"><option>一般纳税人</option><option>小规模纳税人</option></select>
-          </label>
-          <label class="field">中介费用预警阈值 <span class="input-suffix"><input v-model.number="taxForm.intermediaryLimitRatio" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-        </div>
-        <div class="field" style="margin-top:12px"><span>默认供应方所在地（新建资源自动继承，可逐条覆盖）</span><RegionPicker v-model="defaultRegion"/></div>
-        <div class="tax-config-actions">
-          <span class="small muted">变更只用于新单；已有撮合单使用创建时保留的税率快照。</span>
-          <button class="btn btn-pri" type="button" @click="saveTaxConfig">保存默认参数</button>
-        </div>
-      </div>
-      </section>
-    </div>
+    <GlobalSettingsModal
+      v-if="showTaxSettings"
+      :state="state"
+      :api="api"
+      @close="showTaxSettings = false"
+      @saved="emit('notify', $event)"
+      @notify="emit('notify', $event)"
+    />
 
     <section class="card intermediary-table-card" aria-label="中介列表">
       <div class="card-h">
@@ -307,7 +283,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import RegionPicker from '../components/RegionPicker.vue'
+import GlobalSettingsModal from '../components/GlobalSettingsModal.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -320,27 +296,23 @@ const search = ref('')
 const typeFilter = ref('')
 const editing = ref(false)
 const showTaxSettings = ref(false)
-const defaultRegion = ref(props.state.settings?.defaultRegion || '')
 const detailItem = ref(null)
 const form = reactive(emptyForm())
-const taxForm = reactive({ ...props.state.taxConfig, defaults: { ...props.state.taxConfig.defaults } })
 watch(() => form.type, (type) => {
   form.defaultTaxRate = type === '公司' ? String(props.state.taxConfig.defaults.companyIntermediary ?? '') : ''
 })
-watch(() => props.state.taxConfig, (value) => {
-  Object.assign(taxForm, value, { defaults: { ...value.defaults } })
-}, { deep: true })
 const canSeeTax = computed(() => props.state.role === 'boss')
 const tableColumnCount = computed(() => canSeeTax.value ? 9 : 8)
+const visibleIntermediaries = computed(() => props.state.intermediaries.filter(item => !props.state.settings.hideDemo || !item.isDemo))
 const typeCounts = computed(() => ({
-  company: props.state.intermediaries.filter(item => item.type === '公司').length,
-  individual: props.state.intermediaries.filter(item => item.type === '个体工商户').length,
-  person: props.state.intermediaries.filter(item => item.type === '个人').length
+  company: visibleIntermediaries.value.filter(item => item.type === '公司').length,
+  individual: visibleIntermediaries.value.filter(item => item.type === '个体工商户').length,
+  person: visibleIntermediaries.value.filter(item => item.type === '个人').length
 }))
 
-const allEntries = computed(() => props.state.deals.flatMap(deal =>
-  (deal.intermediaryFees || []).map(entry => ({ ...entry, deal }))
-))
+const allEntries = computed(() => props.state.deals
+  .filter(deal => !props.state.settings.hideDemo || !deal.isDemo)
+  .flatMap(deal => (deal.intermediaryFees || []).map(entry => ({ ...entry, deal }))))
 const outstandingEntries = computed(() => allEntries.value.filter(entry => !isPaid(entry)))
 const inTransitGross = computed(() => outstandingEntries.value
   .filter(entry => isPlatformPayer(entry.payer))
@@ -365,7 +337,7 @@ const deductibleInputVat = computed(() => {
     return sum + Number(result.deductibleInputVatAmount || 0)
   }, 0)
 })
-const filteredIntermediaries = computed(() => props.state.intermediaries.filter(item => {
+const filteredIntermediaries = computed(() => visibleIntermediaries.value.filter(item => {
   const query = search.value.trim().toLowerCase()
   const matchesQuery = !query || [item.name, item.contact, item.notes].join(' ').toLowerCase().includes(query)
   return matchesQuery && (!typeFilter.value || item.type === typeFilter.value)
@@ -423,7 +395,7 @@ function emptyForm(intermediaryType = '公司') {
     defaultTaxRate: String(defaultTaxRate ?? ''),
     settlementAccount: '',
     notes: '',
-    isDemo: true
+    isDemo: false
   }
 }
 function resetForm(item = null) {
@@ -436,7 +408,7 @@ function resetForm(item = null) {
     defaultTaxRate: item.defaultTaxRate == null ? '' : String(item.defaultTaxRate),
     settlementAccount: item.settlementAccount || '',
     notes: item.notes || '',
-    isDemo: item.isDemo ?? true
+    isDemo: Boolean(item.isDemo)
   } : {})
 }
 function startCreate() {
@@ -469,27 +441,13 @@ function save() {
         form.invoiceCapability === '待确认' && '发票能力',
         !form.settlementAccount && '结算资料'
       ].filter(Boolean),
-      isDemo: true
+      isDemo: Boolean(form.isDemo)
     }
     const saved = props.api.saveIntermediary(payload)
     closePanel()
     emit('notify', saved.missingFields.length ? '中介档案已保存，仍有资料待补' : '中介档案已保存')
   } catch (error) {
     emit('notify', error.message || '保存中介档案失败')
-  }
-}
-function saveTaxConfig() {
-  try {
-    props.api.changeTaxConfig({
-      ...taxForm,
-      defaults: { ...taxForm.defaults },
-      confirmationStatus: '待财务确认'
-    })
-    props.api.saveSettings({ defaultRegion: defaultRegion.value })
-    showTaxSettings.value = false
-    emit('notify', '全局设置已保存，税率标记仍为待财务确认')
-  } catch (error) {
-    emit('notify', error.message || '平台税率参数保存失败')
   }
 }
 function openDeal(deal) {

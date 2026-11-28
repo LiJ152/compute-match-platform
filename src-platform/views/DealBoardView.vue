@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h1>撮合单看板</h1>
-        <p>九阶段跟进 · 上游与对客报价独立管理 · 演示数据</p>
+        <p>九阶段跟进 · 上游与对客报价独立管理</p>
       </div>
       <div class="page-head-actions">
         <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" @click="view = 'kanban'">阶段看板</button>
@@ -61,7 +61,7 @@
             <span v-if="regionNote(deal)" class="deal-next">地域规则：{{ regionNote(deal) }}</span>
             <span class="deal-next">{{ deal.nextStep || '待补下一步' }}</span>
             <span class="row-sub">{{ deal.owner || '未分配' }} · {{ dueLabel(deal) }} · 停留 {{ daysInStage(deal) }} 天</span>
-            <span class="demo-pill">演示数据</span>
+            <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
           </button>
           <div v-if="!dealsByStage(stage.index).length" class="empty stage-empty">拖动撮合单到此阶段</div>
         </section>
@@ -81,7 +81,7 @@
             >
               <span><b>{{ deal.title }}</b><small>{{ demandName(deal.demandId) }} · {{ deal.nextStep || '待补下一步' }}</small></span>
               <span class="row-sub">{{ dueLabel(deal) }} · {{ deal.owner || '未分配' }}</span>
-              <span class="tag amber">演示</span>
+              <span v-if="deal.isDemo" class="tag amber">演示</span>
             </button>
             <div v-if="!dealsByStage(stage.index).length" class="empty stage-empty">暂无该阶段撮合单</div>
           </div>
@@ -142,6 +142,7 @@ const dragging = ref('')
 const owners = computed(() => [...new Set(props.state.deals.map(item => item.owner).filter(Boolean))])
 
 const filteredDeals = computed(() => props.state.deals.filter(deal => {
+  if (props.state.settings?.hideDemo && deal.isDemo) return false
   if (!showClosed.value && deal.status === '已关闭') return false
   if (ownerFilter.value && deal.owner !== ownerFilter.value) return false
   if (deadlineFilter.value === 'overdue' && !isOverdue(deal)) return false

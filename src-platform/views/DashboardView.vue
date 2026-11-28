@@ -1,7 +1,7 @@
 <template>
   <section class="page">
     <div class="page-head">
-      <div><h1>工作台</h1><p>今日待办、资料复核与撮合进度汇总 <span class="demo-pill">演示数据</span></p></div>
+      <div><h1>工作台</h1><p>今日待办、资料复核与撮合进度汇总 <span v-if="!state.settings?.hideDemo" class="demo-pill">含演示数据</span></p></div>
       <div class="page-head-actions"><button class="btn" @click="$emit('record')">聊天导入</button><button class="btn btn-pri" @click="$emit('navigate','new-deal')">新建撮合单</button></div>
     </div>
     <div class="kpis">
