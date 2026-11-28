@@ -67,30 +67,12 @@
           <div class="card-body">
             <div class="quote-edit">
               <h3>上游报价</h3>
-              <div class="form-grid cols-3">
-                <label class="field">金额<input v-model="draft.upstream.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
-                <label class="field">单位<select v-model="draft.upstream.unit" class="select"><option value="">待补</option><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
-                <label class="field">价格模式<select v-model="draft.upstream.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.upstream.taxRate" class="input" type="number" min="0" step="0.01" /></label>
-                <label class="field">票种<select v-model="draft.upstream.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-                <label class="field">报价有效期<input v-model="draft.upstream.validUntil" class="input" type="date" /></label>
-                <label class="field">证据等级<select v-model="draft.upstream.sourceType" class="select"><option>公开来源</option><option>人工确认</option><option>书面证明</option></select></label>
-                <label class="field span-2">变更原因<input v-model="draft.upstream.changeReason" class="input" placeholder="记录报价来源和变化原因" /></label>
-              </div>
+              <QuoteFormFields v-model="draft.upstream" :can-see-tax="state.role === 'boss'" />
             </div>
             <div class="divider"></div>
             <div class="quote-edit">
               <h3>对客报价</h3>
-              <div class="form-grid cols-3">
-                <label class="field">金额<input v-model="draft.customer.amount" class="input" type="number" min="0" step="0.01" placeholder="可待补" /></label>
-                <label class="field">单位<select v-model="draft.customer.unit" class="select"><option value="">待补</option><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
-                <label class="field">价格模式<select v-model="draft.customer.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.customer.taxRate" class="input" type="number" min="0" step="0.01" /></label>
-                <label class="field">票种<select v-model="draft.customer.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-                <label class="field">报价有效期<input v-model="draft.customer.validUntil" class="input" type="date" /></label>
-                <label class="field">证据等级<select v-model="draft.customer.sourceType" class="select"><option>公开来源</option><option>人工确认</option><option>书面证明</option></select></label>
-                <label class="field span-2">变更原因<input v-model="draft.customer.changeReason" class="input" placeholder="报价记录需能追溯" /></label>
-              </div>
+              <QuoteFormFields v-model="draft.customer" :can-see-tax="state.role === 'boss'" />
             </div>
             <div v-if="Number(draft.customer.amount) && Number(draft.upstream.amount) && Number(draft.customer.amount) < Number(draft.upstream.amount)" class="banner red">对客报价低于上游报价，请重新核对金额或计价单位。</div>
           </div>
@@ -178,7 +160,8 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { QUOTE_UNITS, FEE_UNITS } from '../data.js'
+import { FEE_UNITS } from '../data.js'
+import QuoteFormFields from '../components/QuoteFormFields.vue'
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
 function modelText(item){const brand=item?.customerBrand==='其他'?(item?.customerBrandCustom||''):(item?.customerBrand||item?.machineBrand||item?.brand||'');const spec=item?.modelText||(item?.model==='其他'?(item?.customModel||'其他型号'):item?.model);return [brand,spec].filter(Boolean).join(' ')||item?.serviceType||'规格待补'}
 

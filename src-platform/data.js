@@ -1273,7 +1273,10 @@ export function saveIntermediaryFee(dealId, input = {}) {
 }
 
 export function saveMatch(input = {}) {
-  const { list, old, entity } = prepare("match", input);
+  const existing = !input.id && input.demandId && input.resourceId
+    ? state.matches.find((item) => item.demandId === input.demandId && item.resourceId === input.resourceId)
+    : null;
+  const { list, old, entity } = prepare("match", existing ? { ...input, id: existing.id } : input);
   entity.dimensions = Array.isArray(input.dimensions) ? clone(input.dimensions) : clone(old?.dimensions || []);
   entity.diffReasons = Array.isArray(input.diffReasons) ? clone(input.diffReasons) : clone(old?.diffReasons || []);
   entity.missingFields = Array.isArray(input.missingFields) ? clone(input.missingFields) : clone(old?.missingFields || []);
@@ -1281,6 +1284,175 @@ export function saveMatch(input = {}) {
   entity.evaluatedAt = input.evaluatedAt || now();
   entity.evaluatedBy = input.evaluatedBy || actor();
   return update(list, entity);
+}
+
+export function evaluateMatch(demandItem, resource, hard = { model: true, quantity: true, region: true, invoice: true }, role = "me") {
+  const hardReasons = [];
+  const dimensionsResult = [];
+  const diffReasons = [];
+  const add = (dimension, conclusion, note) => {
+    dimensionsResult.push({ dimension, conclusion, note });
+    if (conclusion === "部分符合" || conclusion === "待补") diffReasons.push(dimension + "：" + note);
+  };
+  const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+  const normalizedRegion = (value) => typeof value === "string"
+    ? value
+    : [value?.province, value?.city, value?.customTag, value?.label].filter(Boolean).join(" ");
+
+  const resourceModel = resource.model === "其他" ? (resource.customModel || "") : (resource.model || "");
+  const demandBrandName = demandItem.customerBrand === "其他" ? (demandItem.customerBrandCustom || "") : (demandItem.customerBrand || demandItem.brand || "");
+  const brandMatches = !demandBrandName
+    || demandBrandName === resource.brand
+    || demandBrandName === resource.machineBrand
+    || norm(resource.machineBrandCustom).includes(norm(demandBrandName))
+    || norm(resource.brand).includes(norm(demandBrandName));
+  const exactMatches = Boolean(demandItem.model) && (demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model));
+  const specText = demandItem.modelText || (demandItem.model === "其他" ? demandItem.customModel : "") || "";
+  const resourceSpecText = [resource.modelText, resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(" ");
+  const tokens = norm(specText).match(/[a-z0-9]+/g) || [];
+  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || norm(specText).includes(norm(resourceModel)) || (tokens.length > 0 && tokens.every((t) => norm(resourceSpecText).includes(t))));
+  const hasSpec = Boolean(demandItem.model || specText);
+  const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches);
+  if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? "品牌不匹配" : "型号不匹配");
+  const demandLabel = [demandBrandName, specText || demandItem.model].filter(Boolean).join(" ");
+  const resourceLabel = [resource.modelText || resourceModel || "待补", resource.machineBrand].filter(Boolean).join(" · ");
+  add("型号", !hasSpec && !demandBrandName ? "待补资料" : modelMatches ? "符合" : "不符合", !hasSpec && !demandBrandName ? "需求品牌/型号待补" : modelMatches ? resourceLabel : "需求 " + demandLabel + "，资源 " + resourceLabel);
+
+  // 数量单位双向折算：非机柜场景优先统一折算为总卡数对比
+  const isCabinet = /机柜/.test(demandItem.serviceType || "") || /机柜/.test(resource.serviceType || "");
+  const resCpm = Number(resource.cardsPerMachine) || 0;
+  const demCpm = Number(demandItem.cardsPerMachine) || resCpm;
+  const reqCards = !isCabinet
+    ? (Number(demandItem.totalCards) > 0
+      ? Number(demandItem.totalCards)
+      : (Number(demandItem.machineCount) > 0 && demCpm > 0 ? Number(demandItem.machineCount) * demCpm : 0))
+    : 0;
+  const availCards = !isCabinet
+    ? (Number(resource.rentableCards) > 0
+      ? Number(resource.rentableCards)
+      : (Number(resource.rentableMachines) > 0 && resCpm > 0
+        ? Number(resource.rentableMachines) * resCpm
+        : (Number(resource.stock?.qty) > 0 ? (resCpm > 0 ? Number(resource.stock.qty) * resCpm : Number(resource.stock.qty)) : 0)))
+    : 0;
+  const useCards = reqCards > 0 && availCards > 0;
+  const requiredQty = useCards ? reqCards : Number(demandItem.machineCount || demandItem.totalCards || 0);
+  const availableQty = useCards ? availCards : Number(resource.rentableMachines || resource.rentableCards || resource.stock?.qty || 0);
+  const quantityMatches = !requiredQty || !availableQty || availableQty >= requiredQty;
+  if (requiredQty && availableQty && availableQty < requiredQty && hard.quantity) hardReasons.push("数量不足");
+  const qtyNote = !requiredQty
+    ? "需求数量待补"
+    : !availableQty
+      ? "资源数量或库存待确认"
+      : useCards
+        ? `需求 ${reqCards} 卡，资源可租 ${availCards} 卡${Number(resource.rentableMachines) > 0 && resCpm > 0 ? `（${resource.rentableMachines} 台×${resCpm} 卡）` : ""}`
+        : `需求 ${requiredQty}，资源 ${availableQty}`;
+  add("数量", !requiredQty || !availableQty ? "待补" : quantityMatches ? "符合" : "不符合", qtyNote);
+
+  const cardMatch = !demandItem.cardsPerMachine || !resource.cardsPerMachine || Number(demandItem.cardsPerMachine) === Number(resource.cardsPerMachine);
+  add("单机卡数", demandItem.cardsPerMachine == null || resource.cardsPerMachine == null ? "待补" : cardMatch ? "符合" : "部分符合", demandItem.cardsPerMachine == null || resource.cardsPerMachine == null ? "资料待补" : cardMatch ? String(resource.cardsPerMachine) + " 卡/台" : "需求 " + demandItem.cardsPerMachine + "，资源 " + resource.cardsPerMachine);
+
+  // 租期解析：兼容 "6 个月起" / "最短 6 个月" 与纯数字
+  const reqMonths = Number(demandItem.rentMonths) || 0;
+  const rawTerm = String(resource.rentTerm || "").trim();
+  const termNum = Number(rawTerm.match(/(\d+(?:\.\d+)?)/)?.[1] || 0) * (/年/.test(rawTerm) ? 12 : 1);
+  let termConclusion = "待补";
+  let termNote = "租期范围待补";
+  if (reqMonths && termNum) {
+    const isMinTerm = /起|最短|至少/.test(rawTerm);
+    const termOk = isMinTerm ? reqMonths >= termNum : reqMonths <= termNum;
+    termConclusion = termOk ? "符合" : "部分符合";
+    termNote = termOk
+      ? `需求 ${reqMonths} 个月满足资源「${rawTerm}」`
+      : (isMinTerm ? `资源要求最短 ${termNum} 个月，需求 ${reqMonths} 个月` : `租期范围需要确认（资源：${rawTerm}）`);
+  }
+  add("租期", termConclusion, termNote);
+
+  const resourceRegion = normalizedRegion(resource.region);
+  const rules = demandItem.regionAcceptance?.rules || [];
+  const matchingRule = rules.find((rule) => {
+    const place = String(rule.region || rule.city || rule.province || "");
+    return place && resourceRegion.includes(place);
+  });
+  const regionRejected = Boolean(matchingRule?.attitude === "拒绝");
+  if (regionRejected && hard.region) hardReasons.push("客户拒绝该地域");
+  add("地域", regionRejected ? "不符合" : matchingRule?.attitude === "有条件" ? "部分符合" : !resourceRegion ? "待补" : "符合", regionRejected ? (matchingRule.reason || matchingRule.quote || "客户规则为拒绝") : matchingRule?.attitude === "有条件" ? (matchingRule.reason || matchingRule.quote || "需满足地域条件") : resourceRegion || "地域待补");
+
+  const delivery = resource.availableFrom || resource.stock?.confirmedAt;
+  add("交付", delivery ? "部分符合" : "待补", delivery ? "可根据时间字段进一步确认交付" : "交付时间待确认");
+
+  const quote = (resource.quotes || []).find((item) => item.status === "有效" && !item.supersededAt) || resource.quotes?.[0];
+  add("价格", quote?.amount != null ? "部分符合" : "待补", quote?.amount != null ? String(quote.amount) + " " + (quote.unit || "") + " · " + (quote.status || "状态待核验") : "报价待补");
+
+  const invoiceType = resource.contractAndInvoice?.invoiceType || quote?.invoiceType || resource.invoiceType;
+  const invoiceMismatch = demandItem.invoiceRequirement === "专票" && invoiceType && invoiceType !== "专票" && invoiceType !== "待补";
+  if (invoiceMismatch && hard.invoice) hardReasons.push("发票能力不符");
+  add("发票税率", !invoiceType || invoiceType === "待补" ? "待补" : invoiceMismatch ? "不符合" : "符合", !invoiceType || invoiceType === "待补" ? "发票能力待补" : invoiceMismatch ? "需求专票，资源为" + invoiceType : invoiceType + (role === "boss" && quote?.taxRate != null ? ` · 税率 ${quote.taxRate}%` : ""));
+
+  const stock = resource.stockStatus || resource.stock?.status || "待确认";
+  add("库存", stock === "可租" ? "符合" : "待补", stock + " · 最近确认 " + (resource.stock?.confirmedAt || "待补"));
+  const proof = resource.verifiedStatus || "待核验";
+  add("证据", proof === "已书面核验" ? "符合" : "待补", proof + " · 库存与报价凭据分别确认");
+
+  let conclusion = hardReasons.length
+    ? "不符合"
+    : diffReasons.some((item) => item.includes("不符合"))
+      ? "部分符合"
+      : dimensionsResult.some((item) => item.conclusion === "待补" || item.conclusion === "待补资料")
+        ? "待补资料"
+        : dimensionsResult.some((item) => item.conclusion === "部分符合")
+          ? "部分符合"
+          : "符合";
+  if (hardReasons.length) conclusion = "不符合";
+  return { resource, hardReasons, dimensions: dimensionsResult, diffReasons, conclusion };
+}
+
+export function attachResourceToDeal(dealId, resourceId, matchId = "") {
+  const deal = state.deals.find((item) => item.id === dealId);
+  if (!deal) throw new Error("找不到目标撮合单。");
+  const resource = state.resources.find((item) => item.id === resourceId);
+  if (!resource) throw new Error("找不到要并入的资源。");
+  if (!Array.isArray(deal.candidateResourceIds)) deal.candidateResourceIds = [];
+  if (!deal.candidateResourceIds.includes(resourceId)) deal.candidateResourceIds.push(resourceId);
+  if (!deal.primaryResourceId) deal.primaryResourceId = resourceId;
+  if (matchId) {
+    const match = state.matches.find((item) => item.id === matchId);
+    if (match) {
+      match.dealId = deal.id;
+      match.updatedAt = now();
+    }
+  }
+  deal.updatedAt = now();
+  log(deal, "并入候选资源：" + (resource.supplierName || resource.id));
+  addFollowUp("deal", deal.id, { channel: "系统", content: "并入候选资源：" + (resource.supplierName || resource.id), origin: "匹配并单" });
+  return deal;
+}
+
+export function saveIntentEvent(entityType, entityId, input = {}) {
+  if (entityType !== "deal" && entityType !== "demand") throw new Error("意向事件仅支持关联撮合单或需求。");
+  const entity = find(entityType, entityId);
+  if (!entity) throw new Error("找不到关联记录。");
+  if (!Array.isArray(entity.intentEvents)) entity.intentEvents = [];
+  const time = now();
+  const idx = input.id ? entity.intentEvents.findIndex((item) => item.id === input.id) : -1;
+  const oldItem = idx >= 0 ? entity.intentEvents[idx] : null;
+  const event = {
+    ...(oldItem || {}),
+    id: input.id || makeId("intent"),
+    type: input.type || oldItem?.type || "要报价",
+    status: input.status || oldItem?.status || "提出",
+    proposedAt: input.proposedAt || oldItem?.proposedAt || dateToday(),
+    scheduledAt: input.scheduledAt ?? oldItem?.scheduledAt ?? "",
+    note: input.note ?? oldItem?.note ?? "",
+    by: input.by || oldItem?.by || actor(),
+    origin: input.origin || oldItem?.origin || "手动",
+    createdAt: oldItem?.createdAt || time,
+    updatedAt: time
+  };
+  if (idx >= 0) entity.intentEvents.splice(idx, 1, event);
+  else entity.intentEvents.unshift(event);
+  entity.updatedAt = time;
+  log(entity, `${oldItem ? "更新" : "登记"}客户意向：${event.type} · ${event.status}`);
+  return event;
 }
 
 export function createDealFromMatch(matchId, input = {}) {
@@ -1487,6 +1659,9 @@ export const platformData = {
   saveIntermediaryFee,
   saveIntermediary,
   saveMatch,
+  evaluateMatch,
+  attachResourceToDeal,
+  saveIntentEvent,
   createDealFromMatch,
   addEvidence,
   calculateProfit,

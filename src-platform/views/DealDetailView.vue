@@ -8,15 +8,26 @@
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="actions">
+        <button v-if="deal.status !== '已关闭'" class="btn btn-danger" @click="showCloseModal = true">关闭撮合单</button>
+        <button v-else class="btn" @click="reopenDeal">重新开启</button>
         <button class="btn" @click="$emit('record', deal.id)">记一笔</button>
-        <button class="btn btn-pri" @click="advanceStage">推进阶段</button>
+        <button class="btn btn-pri" :disabled="deal.status === '已关闭'" @click="advanceStage">推进阶段</button>
       </div>
     </div>
 
     <div v-if="deal.status === '已关闭'" class="banner red">
       <b>已关闭</b><span>{{ deal.closedReason || '关闭原因未记录' }}</span>
     </div>
-    <div v-if="!demand" class="banner">
+    <div v-if="priceInverted" class="banner red" style="margin-top:8px">
+      <b>价格倒挂预警</b><span>同单位下对客报价（{{ currentQuote('customer')?.amount }}）低于上游报价（{{ currentQuote('upstream')?.amount }}），请核对金额或单位。</span>
+    </div>
+    <div v-if="intermediaryOverLimit" class="banner red" style="margin-top:8px">
+      <b>中介费用超限预警</b><span>当前中介费用占服务费 {{ intermediaryRatioPercent }}%，已超过 {{ state.taxConfig.intermediaryLimitRatio ?? 60 }}% 预警阈值。</span>
+    </div>
+    <div v-if="expiredWarnings.length" class="banner" style="margin-top:8px">
+      <b>临期 / 过期提醒</b><span>{{ expiredWarnings.join('；') }}</span>
+    </div>
+    <div v-if="!demand" class="banner" style="margin-top:8px">
       关联需求缺失。此撮合单仍可补充跟进与报价，需求关系需要修复后才能用于完整匹配。
     </div>
 
@@ -49,16 +60,7 @@
                 <div v-else class="empty compact-empty">暂无报价版本</div>
                 <details v-if="canEdit" class="add-form">
                   <summary>添加{{ side.label }}报价版本</summary>
-                  <div class="form-grid">
-                    <label class="field">金额<input v-model="quoteForms[side.key].amount" class="input" type="number" min="0" step="0.01" /></label>
-                    <label class="field">单位<select v-model="quoteForms[side.key].unit" class="select"><option value="">待补</option><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
-                    <label class="field">价格模式<select v-model="quoteForms[side.key].priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                    <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="quoteForms[side.key].taxRate" class="input" type="number" min="0" step="0.01" /></label>
-                    <label class="field">发票类型<select v-model="quoteForms[side.key].invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-                    <label class="field">有效期<input v-model="quoteForms[side.key].validUntil" class="input" type="date" /></label>
-                    <label class="field">凭据<select v-model="quoteForms[side.key].evidenceId" class="select"><option value="">待书面</option><option v-for="item in evidenceOptions" :key="item.id" :value="item.id">{{ item.sourceType }} · {{ item.note || item.kind }}</option></select></label>
-                    <label class="field span-2">变更原因<input v-model="quoteForms[side.key].changeReason" class="input" placeholder="记录价格变化原因" /></label>
-                  </div>
+                  <QuoteFormFields v-model="quoteForms[side.key]" :can-see-tax="canSeeNet" :evidence-options="evidenceOptions" style="margin-bottom:8px" />
                   <button class="btn btn-pri btn-sm" @click="addQuote(side.key)">保存新版本</button>
                 </details>
                 <div class="quote-history">
@@ -99,6 +101,8 @@
               <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
               <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
               <label class="field">结算状态<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
+              <label class="field">客户保护期（天）<input v-model.number="feeForm.protectionDays" class="input" type="number" min="0" placeholder="如 90" :disabled="!canEdit" /></label>
+              <label class="field span-2">服务费触发条件<input v-model="feeForm.trigger" class="input" placeholder="如 供需直签主合同且首付款到账后 5 个工作日" :disabled="!canEdit" /></label>
             </div>
             <div class="section-title"><h2>服务费收款 / 开票节点</h2><button v-if="canEdit" class="btn btn-sm" @click="addFeeNode">添加节点</button></div>
             <div class="table-wrap">
@@ -143,6 +147,30 @@
               <div class="span-2"><button class="btn btn-sm" @click="addIntermediaryFee">添加中介费用</button></div>
             </div>
             <p class="small muted">专票按不含税口径判断可抵扣；普票与无票按规则计入成本。默认税率需财务确认。</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><b>客户意向事件</b><span>要报价 · 看机房 · 试机独立留痕</span></div>
+          <div class="card-body">
+            <div v-for="ev in allIntentEvents" :key="ev.id" class="intermediary-row">
+              <div>
+                <b>{{ ev.type }}</b>
+                <span class="tag" :class="ev.scope === 'demand' ? 'gray' : 'blue'" style="margin-left:5px">{{ ev.scope === 'demand' ? '来自需求' : '本撮合单' }}</span>
+                <small>提出 {{ ev.proposedAt || '未记' }}<template v-if="ev.scheduledAt"> · 预约 {{ ev.scheduledAt }}</template><template v-if="ev.note"> · {{ ev.note }}</template></small>
+              </div>
+              <select class="select compact-input" :value="ev.status" @change="changeIntentStatus(ev, $event.target.value)">
+                <option v-for="s in intentStatuses" :key="s">{{ s }}</option>
+              </select>
+            </div>
+            <div v-if="!allIntentEvents.length" class="empty compact-empty">暂无客户要报价、看机房或试机意向记录</div>
+            <div v-if="canEdit" class="add-intermediary form-grid cols-3">
+              <label class="field">意向事项<select v-model="intentForm.type" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select></label>
+              <label class="field">当前状态<select v-model="intentForm.status" class="select"><option v-for="s in intentStatuses" :key="s">{{ s }}</option></select></label>
+              <label class="field">预约日期<input v-model="intentForm.scheduledAt" class="input" type="date" /></label>
+              <label class="field span-2">沟通依据 / 备注<input v-model="intentForm.note" class="input" placeholder="如 客户提出需要看新疆机房/要含税报价单" /></label>
+              <div style="display:flex;align-items:flex-end"><button class="btn btn-sm" @click="addIntent">登记意向</button></div>
+            </div>
           </div>
         </section>
 
@@ -208,14 +236,24 @@
     <div class="page-head"><div><h1>撮合单详情</h1><p>选择一张撮合单后查看报价、跟进和结算</p></div><button class="btn" @click="$emit('navigate', 'deals')">返回看板</button></div>
     <div class="card empty"><strong>尚未选择撮合单</strong><button class="btn btn-pri" @click="$emit('navigate', 'deals')">打开撮合单看板</button></div>
   </section>
+  <div v-if="showCloseModal" class="modal-backdrop" @click.self="showCloseModal = false">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-label="关闭撮合单">
+      <h2 style="margin:0 0 8px;font-size:16px">关闭撮合单</h2>
+      <p class="small muted" style="margin:0 0 10px">关闭后撮合单将归档且不再进入待办，必须填写关闭原因。</p>
+      <label class="field"><span>关闭原因（必填）</span><textarea v-model="closeReason" class="textarea" placeholder="如 客户预算不足取消、客户选择外省方案"></textarea></label>
+      <div class="modal-actions"><button class="btn" @click="showCloseModal = false">取消</button><button class="btn btn-danger" @click="confirmCloseDeal">确认关闭</button></div>
+    </section>
+  </div>
 </template>
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { INTERMEDIARY_FEE_STATUSES, QUOTE_UNITS, FEE_UNITS } from '../data.js'
+import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS } from '../data.js'
+import QuoteFormFields from '../components/QuoteFormFields.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record'])
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
+const intentStatuses = ['提出', '预约', '已完成', '已取消', '客户取消']
 const deal = computed(() => props.state.deals.find(item => item.id === props.selectedId))
 const demand = computed(() => props.state.demands.find(item => item.id === deal.value?.demandId))
 const resources = computed(() => (deal.value?.candidateResourceIds || []).map(id => props.state.resources.find(item => item.id === id)).filter(Boolean))
@@ -228,24 +266,65 @@ const timeline = computed(() => {
   const followups = props.state.followups.filter(item => item.entityType === 'deal' && item.entityId === deal.value?.id)
   return [...followups, ...(deal.value?.logs || [])].sort((a, b) => new Date(b.at || b.d || 0) - new Date(a.at || a.d || 0))
 })
+const allIntentEvents = computed(() => [
+  ...(deal.value?.intentEvents || []).map(ev => ({ ...ev, scope: 'deal', targetId: deal.value.id })),
+  ...(demand.value?.intentEvents || []).map(ev => ({ ...ev, scope: 'demand', targetId: demand.value.id }))
+])
+const defaultRateForDeal = computed(() => {
+  const st = demand.value?.serviceType || ''
+  if (/卡时|卡月|智算/.test(st)) return String(props.state.taxConfig.defaults.computeService ?? 6)
+  if (/机柜/.test(st)) return String(props.state.taxConfig.defaults.cabinetRental ?? 9)
+  return String(props.state.taxConfig.defaults.serverRental ?? 13)
+})
 const quoteForms = reactive({
-  upstream: { amount: '', unit: '', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', changeReason: '' },
-  customer: { amount: '', unit: '', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', changeReason: '' }
+  upstream: { amount: '', unit: '', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', sourceType: '人工确认', changeReason: '' },
+  customer: { amount: '', unit: '', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', sourceType: '人工确认', changeReason: '' }
 })
 const contract = reactive({})
 const delivery = reactive({})
-const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', nodes: [] })
+const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', protectionDays: '', trigger: '', nodes: [] })
 const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', unit: '元 / 单' })
+const intentForm = reactive({ type: '要报价', status: '提出', scheduledAt: '', note: '' })
+const showCloseModal = ref(false)
+const closeReason = ref('')
 const followupText = ref('')
 const followupDate = ref('')
 const followupNext = ref('')
 const profit = computed(() => props.api.calculateProfit({ fee: deal.value?.fee || {}, intermediaryFees: deal.value?.intermediaryFees || [], taxConfig: deal.value?.taxConfigSnapshot || props.state.taxConfig, role: props.state.role, contract: deal.value?.contract || {} }))
+const priceInverted = computed(() => {
+  const up = currentQuote('upstream')
+  const cu = currentQuote('customer')
+  return Boolean(up && cu && up.unit && cu.unit && up.unit === cu.unit && Number(cu.amount) < Number(up.amount))
+})
+const intermediaryRatioPercent = computed(() => {
+  const feeAmt = Number(deal.value?.fee?.amount) || 0
+  if (!feeAmt) return 0
+  const intAmt = (deal.value?.intermediaryFees || []).reduce((sum, e) => sum + (Number(e.fee?.amount ?? e.fee?.value) || 0), 0)
+  return Math.round((intAmt / feeAmt) * 100)
+})
+const intermediaryOverLimit = computed(() => {
+  const limit = Number(props.state.taxConfig?.intermediaryLimitRatio ?? 60)
+  return intermediaryRatioPercent.value > limit
+})
+const expiredWarnings = computed(() => {
+  const list = []
+  const up = currentQuote('upstream')
+  const cu = currentQuote('customer')
+  if (up?.status === '已过期') list.push('上游报价已过期')
+  if (cu?.status === '已过期') list.push('对客报价已过期')
+  resources.value.forEach(r => {
+    if (r.stockStatus === '已过期') list.push(`${r.supplierName} 库存确认已过期`)
+  })
+  return list
+})
 
 watch(deal, item => {
   if (!item) return
   Object.assign(contract, item.contract || {})
   Object.assign(delivery, item.delivery || {})
-  Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
+  Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
+  quoteForms.upstream.taxRate = defaultRateForDeal.value
+  quoteForms.customer.taxRate = defaultRateForDeal.value
 }, { immediate: true })
 
 function currentQuote(side) { return [...(deal.value?.quotes || [])].filter(item => item.side === side && !item.supersededAt).sort((a, b) => b.version - a.version)[0] }
@@ -313,6 +392,32 @@ function saveFollowup() {
   props.api.addFollowUp('deal', deal.value.id, { content: followupText.value, nextFollowUpAt: followupDate.value, nextFollowUpNote: followupNext.value, channel: '手动' })
   followupText.value = ''
   emit('notify', '跟进记录已保存')
+}
+function addIntent() {
+  try {
+    props.api.saveIntentEvent('deal', deal.value.id, { ...intentForm })
+    intentForm.scheduledAt = ''
+    intentForm.note = ''
+    emit('notify', '客户意向事件已登记')
+  } catch (error) { emit('notify', error.message || '登记失败') }
+}
+function changeIntentStatus(ev, status) {
+  try {
+    props.api.saveIntentEvent(ev.scope, ev.targetId, { id: ev.id, status })
+    emit('notify', '意向状态已更新：' + status)
+  } catch (error) { emit('notify', error.message || '更新失败') }
+}
+function confirmCloseDeal() {
+  try {
+    props.api.updateDealStage(deal.value.id, 'closed', closeReason.value)
+    showCloseModal.value = false
+    closeReason.value = ''
+    emit('notify', '撮合单已关闭')
+  } catch (error) { emit('notify', error.message || '关闭失败') }
+}
+function reopenDeal() {
+  props.api.saveDeal({ ...deal.value, status: '进行中', closedReason: '', closedAt: '' })
+  emit('notify', '撮合单已重新开启')
 }
 function advanceStage() {
   if (Number(deal.value.stage) >= 8) return emit('notify', '当前已到服务费结算阶段')

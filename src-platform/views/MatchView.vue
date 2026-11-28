@@ -85,10 +85,13 @@
                     <td v-if="soft.evidence">{{ evidenceStatus(item.resource) }}</td>
                     <td>
                       <span class="tag" :class="tone(item.conclusion)">{{ item.conclusion }}</span>
+                      <span v-if="savedMatchFor(item.resource.id)" class="tag blue" style="margin-left:4px">已保存</span>
                       <small>{{ item.diffReasons.join('；') || '未见已知差异' }}</small>
+                      <small v-if="savedMatchFor(item.resource.id)" class="muted">已评估 · {{ formatShortDate(savedMatchFor(item.resource.id).evaluatedAt) }}</small>
                       <div v-if="!item.hardReasons.length" class="row compact-actions">
-                        <button class="link-button" @click="saveEvaluation(item)">保存评估</button>
-                        <button class="link-button" @click="createDeal(item)">加入撮合单</button>
+                        <button class="link-button" @click="saveEvaluation(item)">{{ savedMatchFor(item.resource.id) ? '更新评估' : '保存评估' }}</button>
+                        <button v-if="existingDealsForDemand.length" class="link-button" @click="attachToExistingDeal(item)">并入已有撮合单</button>
+                        <button class="link-button" @click="createDeal(item)">新建撮合单</button>
                       </div>
                     </td>
                   </tr>
@@ -115,6 +118,32 @@
             <div class="callout">库存确认时间与报价有效期分别核对。口头或公开来源仅列待核验，不能标记为已书面核验。</div>
           </div>
         </section>
+
+        <section class="card">
+          <div class="card-h">
+            <b>已保存匹配评估矩阵</b>
+            <span>{{ savedMatches.length }} 组评估（{{ savedMatchDemandCount }} 条需求 × {{ savedMatchResourceCount }} 家资源）</span>
+          </div>
+          <div v-if="savedMatches.length" class="table-wrap">
+            <table class="table">
+              <thead><tr><th>需求方</th><th>上游资源</th><th>评估结论</th><th>差异 / 待补说明</th><th>评估时间</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="m in savedMatches" :key="m.id" :class="{ demo: m.isDemo }">
+                  <td><button class="link-button" @click="demandId = m.demandId">{{ demandNameById(m.demandId) }}</button></td>
+                  <td>{{ resourceNameById(m.resourceId) }}</td>
+                  <td><span class="tag" :class="tone(m.conclusion)">{{ m.conclusion }}</span></td>
+                  <td><small>{{ (m.diffReasons || []).join('；') || '无差异' }}</small></td>
+                  <td>{{ formatShortDate(m.evaluatedAt) }}</td>
+                  <td>
+                    <button v-if="m.dealId" class="link-button" @click="$emit('navigate', 'deal-detail', m.dealId)">查看撮合单</button>
+                    <span v-else class="muted small">未建单</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="empty">暂无已保存的匹配评估记录，请在上方列表中点击「保存评估」。</div>
+        </section>
       </div>
     </div>
   </section>
@@ -138,22 +167,23 @@ const soft = reactive(Object.fromEntries(dimensions.map(item => [item.key, true]
 const visibleDemands = computed(() => props.state.demands.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const visibleResourcePool = computed(() => props.state.resources.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const demand = computed(() => props.state.demands.find(item => item.id === demandId.value))
-const evaluatedResources = computed(() => demand.value ? visibleResourcePool.value.map(resource => evaluateResource(demand.value, resource)) : [])
+const evaluatedResources = computed(() => demand.value ? visibleResourcePool.value.map(resource => props.api.evaluateMatch(demand.value, resource, hard, props.state.role)) : [])
 const eligibleResources = computed(() => evaluatedResources.value.filter(item => !item.hardReasons.length))
 const excludedResources = computed(() => evaluatedResources.value.filter(item => item.hardReasons.length))
 const visibleResources = computed(() => widened.value ? evaluatedResources.value : eligibleResources.value)
 const selectedResource = computed(() => props.state.resources.find(item => item.id === selectedResourceId.value))
-const selectedComparison = computed(() => selectedResource.value && demand.value ? evaluateResource(demand.value, selectedResource.value) : { dimensions: [] })
+const selectedComparison = computed(() => selectedResource.value && demand.value ? props.api.evaluateMatch(demand.value, selectedResource.value, hard, props.state.role) : { dimensions: [] })
+const existingDealsForDemand = computed(() => demand.value ? props.state.deals.filter(d => d.demandId === demand.value.id && d.status !== '已关闭') : [])
+const savedMatches = computed(() => props.state.matches.filter(m => !props.state.settings?.hideDemo || !m.isDemo))
+const savedMatchDemandCount = computed(() => new Set(savedMatches.value.map(m => m.demandId)).size)
+const savedMatchResourceCount = computed(() => new Set(savedMatches.value.map(m => m.resourceId)).size)
 
-watch(() => props.state.demands, rows => {
-  if (!demandId.value && rows.length) demandId.value = rows[0].id
+watch([() => props.selectedId, visibleDemands], ([sid, rows]) => {
+  if (sid && rows.some(r => r.id === sid)) demandId.value = sid
+  else if (!demandId.value && rows.length) demandId.value = rows[0].id
 }, { immediate: true })
 watch(demandId, () => { selectedResourceId.value = '' })
 
-function normalizedRegion(value) {
-  if (typeof value === 'string') return value
-  return [value?.province, value?.city, value?.label].filter(Boolean).join(' ')
-}
 function regionSummary(item) {
   const region = item.regionAcceptance
   if (!region || region.mode === '未询问') return '待询问'
@@ -161,73 +191,15 @@ function regionSummary(item) {
   const rules = region.rules || []
   return rules.map(rule => (rule.region || rule.city || rule.province || '地域') + ' ' + (rule.attitude || '')).join('、') || '按规则'
 }
-function evaluateResource(demandItem, resource) {
-  const hardReasons = []
-  const dimensionsResult = []
-  const diffReasons = []
-  const add = (dimension, conclusion, note) => {
-    dimensionsResult.push({ dimension, conclusion, note })
-    if (conclusion === '部分符合' || conclusion === '待补') diffReasons.push(dimension + '：' + note)
-  }
-  // 客户口径匹配：品牌比对 + 型号原话模糊匹配（芯片精确型号仍可选精化）
-  const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, '')
-  const resourceModel = resource.model === '其他' ? (resource.customModel || '') : (resource.model || '')
-  const demandBrandName = demandItem.customerBrand === '其他' ? (demandItem.customerBrandCustom || '') : (demandItem.customerBrand || demandItem.brand || '')
-  const brandMatches = !demandBrandName || demandBrandName === resource.brand || demandBrandName === resource.machineBrand || norm(resource.machineBrandCustom).includes(norm(demandBrandName)) || norm(resource.brand).includes(norm(demandBrandName))
-  const exactMatches = Boolean(demandItem.model) && (demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model))
-  const specText = demandItem.modelText || (demandItem.model === '其他' ? demandItem.customModel : '') || ''
-  const resourceSpecText = [resource.modelText, resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(' ')
-  const tokens = norm(specText).match(/[a-z0-9]+/g) || []
-  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || norm(specText).includes(norm(resourceModel)) || (tokens.length > 0 && tokens.every(t => norm(resourceSpecText).includes(t))))
-  const hasSpec = Boolean(demandItem.model || specText)
-  const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches)
-  if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? '品牌不匹配' : '型号不匹配')
-  const demandLabel = [demandBrandName, specText || demandItem.model].filter(Boolean).join(' ')
-  const resourceLabel = [resource.modelText || resourceModel || '待补', resource.machineBrand].filter(Boolean).join(' · ')
-  add('型号', !hasSpec && !demandBrandName ? '待补资料' : modelMatches ? '符合' : '不符合', !hasSpec && !demandBrandName ? '需求品牌/型号待补' : modelMatches ? resourceLabel : '需求 ' + demandLabel + '，资源 ' + resourceLabel)
-
-  const requiredQty = Number(demandItem.machineCount || demandItem.totalCards)
-  const availableQty = Number(resource.rentableMachines || resource.rentableCards || resource.stock?.qty)
-  const quantityMatches = !requiredQty || !availableQty || availableQty >= requiredQty
-  if (requiredQty && availableQty && availableQty < requiredQty && hard.quantity) hardReasons.push('数量不足')
-  add('数量', !requiredQty || !availableQty ? '待补' : quantityMatches ? '符合' : '不符合', !requiredQty ? '需求数量待补' : !availableQty ? '资源数量或库存待确认' : '需求 ' + requiredQty + '，资源 ' + availableQty)
-
-  const cardMatch = !demandItem.cardsPerMachine || !resource.cardsPerMachine || Number(demandItem.cardsPerMachine) === Number(resource.cardsPerMachine)
-  add('单机卡数', demandItem.cardsPerMachine == null || resource.cardsPerMachine == null ? '待补' : cardMatch ? '符合' : '部分符合', demandItem.cardsPerMachine == null || resource.cardsPerMachine == null ? '资料待补' : cardMatch ? String(resource.cardsPerMachine) + ' 卡/台' : '需求 ' + demandItem.cardsPerMachine + '，资源 ' + resource.cardsPerMachine)
-
-  const termMatch = !demandItem.rentMonths || !resource.rentTerm || Number(demandItem.rentMonths) <= Number(resource.rentTerm)
-  add('租期', !demandItem.rentMonths || !resource.rentTerm ? '待补' : termMatch ? '符合' : '部分符合', !demandItem.rentMonths || !resource.rentTerm ? '租期范围待补' : termMatch ? '需求租期在资源可租期内' : '租期范围需要确认')
-
-  const resourceRegion = normalizedRegion(resource.region)
-  const rules = demandItem.regionAcceptance?.rules || []
-  const matchingRule = rules.find(rule => {
-    const place = String(rule.region || rule.city || rule.province || '')
-    return place && resourceRegion.includes(place)
-  })
-  const regionRejected = Boolean(matchingRule?.attitude === '拒绝')
-  if (regionRejected && hard.region) hardReasons.push('客户拒绝该地域')
-  add('地域', regionRejected ? '不符合' : matchingRule?.attitude === '有条件' ? '部分符合' : !resourceRegion ? '待补' : '符合', regionRejected ? (matchingRule.reason || matchingRule.quote || '客户规则为拒绝') : matchingRule?.attitude === '有条件' ? (matchingRule.reason || matchingRule.quote || '需满足地域条件') : resourceRegion || '地域待补')
-
-  const delivery = resource.availableFrom || resource.stock?.confirmedAt
-  add('交付', delivery ? '部分符合' : '待补', delivery ? '可根据时间字段进一步确认交付' : '交付时间待确认')
-
-  const quote = (resource.quotes || []).find(item => item.status === '有效' && !item.supersededAt) || resource.quotes?.[0]
-  add('价格', quote?.amount != null ? '部分符合' : '待补', quote?.amount != null ? String(quote.amount) + ' ' + (quote.unit || '') + ' · ' + (quote.status || '状态待核验') : '报价待补')
-
-  const invoiceType = resource.contractAndInvoice?.invoiceType || quote?.invoiceType
-  const invoiceMismatch = demandItem.invoiceRequirement === '专票' && invoiceType && invoiceType !== '专票'
-  if (invoiceMismatch && hard.invoice) hardReasons.push('发票能力不符')
-  add('发票税率', !invoiceType ? '待补' : invoiceMismatch ? '不符合' : '符合', !invoiceType ? '发票能力待补' : invoiceMismatch ? '需求专票，资源为' + invoiceType : invoiceType + ' · 税率待财务确认')
-
-  const stock = resource.stockStatus || resource.stock?.status || '待确认'
-  add('库存', stock === '可租' ? '符合' : '待补', stock + ' · 最近确认 ' + (resource.stock?.confirmedAt || '待补'))
-  const proof = resource.verifiedStatus || '待核验'
-  add('证据', proof === '已书面核验' ? '符合' : '待补', proof + ' · 库存与报价凭据分别确认')
-
-  let conclusion = hardReasons.length ? '不符合' : diffReasons.some(item => item.includes('不符合')) ? '部分符合' : dimensionsResult.some(item => item.conclusion === '待补') ? '待补资料' : dimensionsResult.some(item => item.conclusion === '部分符合') ? '部分符合' : '符合'
-  if (hardReasons.length) conclusion = '不符合'
-  return { resource, hardReasons, dimensions: dimensionsResult, diffReasons, conclusion }
+function savedMatchFor(resourceId) {
+  if (!demand.value) return null
+  return props.state.matches.find(m => m.demandId === demand.value.id && m.resourceId === resourceId) || null
 }
+function formatShortDate(value) {
+  return value ? String(value).slice(0, 10) : '刚刚'
+}
+function demandNameById(id) { return props.state.demands.find(d => d.id === id)?.customerName || '未知需求' }
+function resourceNameById(id) { return props.state.resources.find(r => r.id === id)?.supplierName || '未知资源' }
 function dimensionLabel(rows, dimension) {
   const row = rows.find(item => item.dimension === dimension)
   return row ? row.conclusion + ' · ' + row.note : '不参与比较'
@@ -236,14 +208,23 @@ function evidenceStatus(resource) { return resource.verifiedStatus || '待核验
 function tone(conclusion) { return conclusion === '符合' ? 'teal' : conclusion === '不符合' ? 'red' : conclusion === '部分符合' ? 'amber' : 'gray' }
 function saveEvaluation(item) {
   try {
-    props.api.saveMatch({ demandId: demand.value.id, resourceId: item.resource.id, hardFilterResult: item.hardReasons.length ? '不符合' : '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: item.dimensions.filter(row => row.conclusion === '待补').map(row => row.dimension), evaluatedAt: new Date().toISOString(), isDemo: item.resource.isDemo || demand.value.isDemo })
+    props.api.saveMatch({ demandId: demand.value.id, resourceId: item.resource.id, hardFilterResult: item.hardReasons.length ? '不符合' : '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: item.dimensions.filter(row => row.conclusion === '待补' || row.conclusion === '待补资料').map(row => row.dimension), evaluatedAt: new Date().toISOString(), isDemo: Boolean(item.resource.isDemo || demand.value.isDemo) })
     emit('notify', '匹配评估已保存')
+  } catch (error) { emit('notify', error.message) }
+}
+function attachToExistingDeal(item) {
+  const target = existingDealsForDemand.value[0]
+  if (!target) return createDeal(item)
+  try {
+    const match = props.api.saveMatch({ demandId: demand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: item.dimensions.filter(row => row.conclusion === '待补' || row.conclusion === '待补资料').map(row => row.dimension), isDemo: Boolean(item.resource.isDemo || demand.value.isDemo) })
+    props.api.attachResourceToDeal(target.id, item.resource.id, match.id)
+    emit('notify', `已将 ${item.resource.supplierName} 并入撮合单：${target.title}`)
   } catch (error) { emit('notify', error.message) }
 }
 function createDeal(item) {
   try {
-    const match = props.api.saveMatch({ demandId: demand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: item.dimensions.filter(row => row.conclusion === '待补').map(row => row.dimension), isDemo: item.resource.isDemo || demand.value.isDemo })
-    const deal = props.api.createDealFromMatch(match.id, { title: demand.value.customerName + ' · ' + (demand.value.modelText || demand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: match.isDemo })
+    const match = props.api.saveMatch({ demandId: demand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: item.dimensions.filter(row => row.conclusion === '待补' || row.conclusion === '待补资料').map(row => row.dimension), isDemo: Boolean(item.resource.isDemo || demand.value.isDemo) })
+    const deal = props.api.createDealFromMatch(match.id, { title: demand.value.customerName + ' · ' + (demand.value.modelText || demand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: Boolean(match.isDemo) })
     emit('notify', '撮合单已创建并留下建单跟进')
     emit('navigate', 'deal-detail', deal.id)
   } catch (error) { emit('notify', error.message) }
