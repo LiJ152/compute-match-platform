@@ -291,6 +291,61 @@ export function createPlatformServer(options = {}) {
         return sendJson(res, 200, { ok: true });
       }
 
+      if (pathname === "/api/state/rev" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        if (!fs.existsSync(stateFile)) {
+          return sendJson(res, 200, { exists: false, rev: 0, updatedAt: null });
+        }
+        const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+        return sendJson(res, 200, { exists: true, rev: Number(raw.rev) || 0, updatedAt: raw.updatedAt || null });
+      }
+
+      if (pathname === "/api/backups" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const files = fs.readdirSync(backupDir).filter((f) => f.endsWith(".json"));
+        const backups = files.map((name) => {
+          const stat = fs.statSync(path.join(backupDir, name));
+          return {
+            name,
+            type: name.startsWith("prev-") ? "rolling" : "daily",
+            size: stat.size,
+            mtime: stat.mtime.toISOString(),
+            mtimeMs: stat.mtimeMs
+          };
+        }).sort((a, b) => b.mtimeMs - a.mtimeMs).map(({ mtimeMs, ...rest }) => rest);
+        return sendJson(res, 200, { ok: true, backups });
+      }
+
+      if (pathname === "/api/backups/restore" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = JSON.parse((await readBody(req)) || "{}");
+        const name = String(body.name || "").trim();
+        if (!name || name.includes("/") || name.includes("\\") || name.includes("..") || !/^[a-zA-Z0-9._-]+\.json$/.test(name)) {
+          return sendJson(res, 403, { error: "Forbidden" });
+        }
+        const targetPath = path.resolve(backupDir, name);
+        if (!targetPath.startsWith(backupDir + path.sep)) {
+          return sendJson(res, 403, { error: "Forbidden" });
+        }
+        if (!fs.existsSync(targetPath) || fs.statSync(targetPath).isDirectory()) {
+          return sendJson(res, 404, { error: "快照文件不存在" });
+        }
+        const parsed = JSON.parse(fs.readFileSync(targetPath, "utf8"));
+        const payload = parsed?.state && typeof parsed.state === "object" ? parsed.state : parsed;
+        if (!payload || !Array.isArray(payload.demands) || !Array.isArray(payload.resources) || !Array.isArray(payload.deals)) {
+          return sendJson(res, 400, { error: "无效的快照业务数据格式" });
+        }
+        const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
+        const currentRev = Number(prev?.rev) || 0;
+        const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
+        if (prev) writeBackups(prev, record);
+        atomicWriteJson(stateFile, record);
+        return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt, state: payload });
+      }
+
       if (pathname === "/api/state" && req.method === "GET") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });

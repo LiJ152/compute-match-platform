@@ -279,3 +279,73 @@ export function calculateQuoteNetAndTax(quote) {
 export function getRateBps(rate) {
   return rateToBasisPoints(rate);
 }
+
+/**
+ * 反推谈单利润空间：根据目标对客含税单价与最低保底税后净利，
+ * 通过定点二分精确反推所需最低服务费及上游最高可接受报价。
+ */
+export function reverseCalculateDeal({
+  targetCustomerPrice = 0,
+  minNetIncome = 0,
+  unitCount = 1,
+  rentMonths = 1,
+  serviceFeeTaxRate = 6,
+  intermediaries = [],
+  taxConfig = DEFAULT_TAX_CONFIG
+} = {}) {
+  const targetPriceCents = amountToCents(targetCustomerPrice);
+  const minNetCents = amountToCents(minNetIncome);
+  if (targetPriceCents < 0 || minNetCents < 0) {
+    throw new RangeError("目标报价与保底净利不能为负数。");
+  }
+  const units = Math.max(1, Number(unitCount) || 1);
+  const months = Math.max(1, Number(rentMonths) || 1);
+  const scale = units * months;
+
+  let low = 0;
+  let high = Math.max(10_000_000, minNetCents * 4 + 10_000_000);
+  while (
+    calculateProfit({
+      serviceFee: { amountCents: high, priceMode: "含税", taxRate: serviceFeeTaxRate },
+      intermediaries,
+      taxConfig,
+      rentMonths: months
+    }).netIncomeCents < minNetCents
+  ) {
+    high *= 2;
+    if (high > 1e13) break;
+  }
+
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const res = calculateProfit({
+      serviceFee: { amountCents: mid, priceMode: "含税", taxRate: serviceFeeTaxRate },
+      intermediaries,
+      taxConfig,
+      rentMonths: months
+    });
+    if (res.netIncomeCents >= minNetCents) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+
+  const requiredServiceFeeGrossCents = low;
+  const profitAtRequired = calculateProfit({
+    serviceFee: { amountCents: requiredServiceFeeGrossCents, priceMode: "含税", taxRate: serviceFeeTaxRate },
+    intermediaries,
+    taxConfig,
+    rentMonths: months
+  });
+  const requiredPerUnitCents = Math.ceil(requiredServiceFeeGrossCents / scale);
+  const maxUpstreamCents = Math.max(0, targetPriceCents - requiredPerUnitCents);
+
+  return {
+    requiredServiceFeeGrossCents,
+    requiredServiceFeeGrossAmount: money(requiredServiceFeeGrossCents),
+    maxAcceptableUpstreamPrice: money(maxUpstreamCents),
+    achievedNetIncome: profitAtRequired.netIncome,
+    intermediaryCostsAmount: profitAtRequired.intermediaryCostsAmount
+  };
+}

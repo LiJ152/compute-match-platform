@@ -121,6 +121,14 @@
         <!-- Tab 3: 预警、试机与续租 -->
         <div v-show="queueTab === 'expiring'" class="card-body">
           <div v-if="!alertBadgeCount" class="empty compact-empty">暂无试机提醒、续租机会或临期预警</div>
+          <div v-for="r in expiredQuoteResources" :key="'reprice-' + r.id" class="review-row" @click="$emit('navigate', 'resources', r.id)">
+            <i class="led-dot red"></i>
+            <span class="review-copy"><strong>待重新核价：{{ r.supplierName }}</strong><small>{{ r.modelText || r.model || '算力资源' }} · 报价已过期，建议向供应商复核</small></span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="renew7Days(r.id)">续期7天</button>
+              <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', 'resources', r.id)">去核价</button>
+            </div>
+          </div>
           <div v-for="p in pocAlerts" :key="'poc-' + p.id" class="review-row" @click="$emit('navigate', 'deal-detail', p.id)">
             <i class="led-dot" :class="p.daysLeft <= 0 ? 'red' : 'amber'"></i>
             <span class="review-copy"><strong>试机催结论：{{ p.title }}</strong><small>试机截止 {{ p.endAt }} · {{ p.opsContact || '点击查看试机小卡' }}</small></span>
@@ -461,7 +469,8 @@ const renewalAlerts = computed(() => {
     .filter(x => x && x.daysLeft >= 0 && x.daysLeft <= 30)
     .sort((a, b) => a.daysLeft - b.daysLeft)
 })
-const alertBadgeCount = computed(() => pocAlerts.value.length + renewalAlerts.value.length + expiringWarnings.value.length + reviewItems.value.length)
+const expiredQuoteResources = computed(() => visibleResources.value.filter(r => r.listingStatus !== '下架' && latestQuoteOf(r)?.status === '已过期'))
+const alertBadgeCount = computed(() => pocAlerts.value.length + renewalAlerts.value.length + expiringWarnings.value.length + reviewItems.value.length + expiredQuoteResources.value.length)
 
 function exportCsv() {
   const csv = props.api.buildFinancialCsv({ includeDemo: !hideDemo.value })

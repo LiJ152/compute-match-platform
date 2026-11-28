@@ -97,6 +97,11 @@
       <button class="btn btn-sm btn-danger" type="button" @click="syncNow">立即重试</button>
     </div>
 
+    <div v-if="cloudMode && remoteNewRev > 0" class="companion-banner" style="background:var(--brand-soft,#e8f0fe);border-color:var(--brand,#1b4d5c);color:var(--brand-ink,#143a45)">
+      <span>检测到其他设备已更新云端数据（v{{ remoteNewRev }}），可刷新加载最新版本。</span>
+      <button class="btn btn-sm btn-pri" type="button" @click="refreshFromCloud">点击刷新加载最新</button>
+    </div>
+
     <main class="main-shell">
       <component
         :is="currentView"
@@ -144,7 +149,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
-import { state, cloudSyncStatus, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DemandListView from './views/DemandListView.vue'
@@ -176,7 +181,9 @@ const recordDealId = ref('')
 const recordInitialText = ref('')
 const recordAutoParse = ref(false)
 const toast = ref('')
+const remoteNewRev = ref(0)
 let toastTimer
+let revPollTimer
 
 watch(() => [route.meta?.page, route.params?.id], ([nextPage, nextId]) => {
   if (nextPage) page.value = String(nextPage)
@@ -184,13 +191,13 @@ watch(() => [route.meta?.page, route.params?.id], ([nextPage, nextId]) => {
 })
 
 const api = {
-  makeId, saveDemand, saveResource, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote,
+  makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote,
   saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal,
   saveIntentEvent, buildResourceFollowUpText, buildDemandFollowUpText, createDealFromMatch, addEvidence,
   deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus,
   saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch,
-  getRecentQuotesForCustomer, saveDealPoc, computeLeaseEndDate, formatLocalDate, buildFinancialCsv,
-  calculateProfit, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData
+  getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv,
+  calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData
 }
 
 const currentView = computed(() => ({
@@ -418,12 +425,36 @@ function onVisibilityChange() {
 function onPlatformError(event) {
   if (event?.detail) notify('系统提示：' + event.detail)
 }
+async function refreshFromCloud() {
+  const ok = await loadCloudLatest()
+  if (ok) {
+    remoteNewRev.value = 0
+    notify('已加载云端最新版本')
+  } else {
+    notify('加载云端最新版本失败，请稍后重试')
+  }
+}
+async function pollCloudRev() {
+  if (!cloudMode.value || document.visibilityState !== 'visible' || page.value === 'login') return
+  try {
+    const res = await fetch('/api/state/rev')
+    if (!res.ok) return
+    const info = await res.json()
+    const localRev = getCloudRev()
+    if (info.exists && localRev != null && Number(info.rev) > Number(localRev)) {
+      remoteNewRev.value = Number(info.rev)
+    } else if (info.exists && localRev != null && Number(info.rev) <= Number(localRev)) {
+      remoteNewRev.value = 0
+    }
+  } catch {}
+}
 onMounted(async () => {
   window.addEventListener('keydown', keyboard)
   window.addEventListener('beforeunload', onUnloadSync)
   window.addEventListener('pagehide', onUnloadSync)
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('platform:error', onPlatformError)
+  revPollTimer = setInterval(pollCloudRev, 30000)
   try {
     const res = await fetch('/api/auth/me')
     if (res.ok) {
@@ -450,6 +481,7 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('platform:error', onPlatformError)
   clearTimeout(toastTimer)
+  clearInterval(revPollTimer)
 })
 </script>
 

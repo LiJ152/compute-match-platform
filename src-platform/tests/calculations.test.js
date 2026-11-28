@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateProfit, decimalToScaledInteger, DEFAULT_TAX_CONFIG, getRateBps } from "../calculations.js";
+import { calculateProfit, decimalToScaledInteger, DEFAULT_TAX_CONFIG, getRateBps, reverseCalculateDeal } from "../calculations.js";
 
 test("rate inputs are percentage numbers: 1 means 1%, never 100%", () => {
   assert.equal(getRateBps(1), 100);
@@ -131,4 +131,22 @@ test("P1-7: calculateProfit supports fractional rentMonths without BigInt RangeE
   });
   assert.equal(res.netIncomeCents, 1_000_000);
   assert.equal(res.monthlyNetIncomeAmount, Number((res.netIncomeAmount / 1.5).toFixed(2)));
+});
+
+test("D5: reverseCalculateDeal 反推最低服务费与上游最高可接价并精确满足保底净利", () => {
+  const rev = reverseCalculateDeal({
+    targetCustomerPrice: 145000,
+    minNetIncome: 4439.7,
+    unitCount: 1,
+    rentMonths: 1,
+    serviceFeeTaxRate: 6,
+    intermediaries: [
+      { amount: 3180, priceMode: "含税", taxRate: 6, invoiceType: "专票", payer: "平台" },
+      { amount: 1000, priceMode: "含税", taxRate: 0, invoiceType: "无票", payer: "平台", taxBearer: "平台", pointRate: 3 }
+    ],
+    taxConfig: { ...DEFAULT_TAX_CONFIG, additionalRate: 12, stampRate: 0, incomeTaxRate: 25, taxpayerType: "一般纳税人" }
+  });
+  assert.equal(rev.requiredServiceFeeGrossAmount, 10600);
+  assert.equal(rev.achievedNetIncome, 4439.7);
+  assert.equal(rev.maxAcceptableUpstreamPrice, 134400);
 });

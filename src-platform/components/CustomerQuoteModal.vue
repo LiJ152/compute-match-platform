@@ -32,7 +32,12 @@
           <select v-model="form.invoiceType" class="select"><option>专票</option><option>普票</option><option>待补</option></select>
         </label>
         <label class="field">报价有效至<input v-model="form.validUntil" class="input" type="date" /></label>
-        <label class="field span-3">补充说明<input v-model="form.note" class="input" placeholder="如：含远程测试窗口" /></label>
+        <label class="field">脱敏节点代号
+          <select v-model="form.nodeLabel" class="select">
+            <option>节点 A</option><option>节点 B</option><option>节点 C</option>
+          </select>
+        </label>
+        <label class="field span-2">补充说明<input v-model="form.note" class="input" placeholder="如：含远程测试窗口" /></label>
       </div>
       <label class="field">
         <span>对外报价文本预览（可直接发微信或生成 B+C 高清报价图）</span>
@@ -70,6 +75,7 @@ const form = reactive({
   priceMode: '含税',
   invoiceType: props.initialInvoice || '专票',
   validUntil: props.initialValidUntil || '',
+  nodeLabel: '节点 A',
   note: ''
 })
 
@@ -99,6 +105,7 @@ const quoteText = computed(() => buildCustomerQuoteText({
   priceMode: form.priceMode,
   invoiceType: form.invoiceType,
   validUntil: form.validUntil,
+  nodeLabel: form.nodeLabel,
   note: form.note
 }))
 
@@ -138,6 +145,7 @@ function renderQuoteCardCanvas() {
   ].filter(Boolean).join(' / ') || '待确认'
 
   const rows = [
+    ['方案节点', `${form.nodeLabel || '节点 A'}（已隐藏上游主体）`],
     ['核心配置', `${brandModel}${r.vram ? `（显存 ${r.vram}）` : ''}`],
     ['规模与地域', `${scale} · ${regionText}`],
     ['交付与付款', `${r.deliveryMode || '待确认'} · ${r.paymentMethod || '待确认'}`],

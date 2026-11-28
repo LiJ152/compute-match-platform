@@ -137,6 +137,12 @@
             <label class="field"><span>具体型号</span><select v-model="form.model" class="select" @change="onModel"><option value="">选择型号</option><option v-for="model in models" :key="model">{{ model }}</option><option value="其他">其他</option></select></label>
             <label class="field"><span>显存</span><input v-model="form.vram" class="input" placeholder="如 141G" /></label>
           </div>
+          <div class="form-grid cols-4" style="margin-top:10px">
+            <label class="field"><span>直供 / 转手</span><select v-model="form.supplierCredit.supplyChain" class="select"><option>待确认</option><option>一手直供</option><option>二级代理</option><option>多手转手</option></select></label>
+            <label class="field"><span>试机通过率</span><select v-model="form.supplierCredit.pocPassRate" class="select"><option>待确认</option><option>高（一次性通过）</option><option>中（偶发调优）</option><option>低（多次异常）</option></select></label>
+            <label class="field"><span>交付准时度</span><select v-model="form.supplierCredit.deliveryPunctuality" class="select"><option>待确认</option><option>准时交付</option><option>轻微延期</option><option>经常延期</option></select></label>
+            <label class="field"><span>开票配合度</span><select v-model="form.supplierCredit.invoiceCooperation" class="select"><option>待确认</option><option>配合顺畅</option><option>需催促</option><option>不配合</option></select></label>
+          </div>
         </details>
 
         <div class="form-actions">
@@ -158,10 +164,11 @@
       <div class="table-wrap"><table class="table">
         <thead><tr><th style="width:18%">供应方 / 来源</th><th style="width:19%">卡型与规模</th><th style="width:13%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:11%">库存状态</th><th style="width:10%">核验状态</th><th style="width:13%">微信快捷操作</th></tr></thead>
         <tbody>
-          <tr v-for="resource in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" style="cursor:pointer" @click="detailResource = resource">
+          <tr v-for="resource in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
               <span class="row-title">{{ resource.supplierName }}</span>
               <span class="row-sub">{{ sourceTierLabel(resource) }} · {{ regionText(resource.region) || '地域待补' }}</span>
+              <div v-if="creditSummary(resource)" class="small muted" style="margin-top:2px">{{ creditSummary(resource) }}</div>
             </td>
             <td>
               <span class="row-title">{{ displayModel(resource) }}</span>
@@ -173,6 +180,7 @@
             </td>
             <td>
               {{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount) + ' ' + currentQuote(resource).unit : '待报价' }}
+              <span v-if="isQuoteExpired(resource)" class="tag red" style="margin-left:4px">需重新核价</span>
               <span class="row-sub">{{ currentQuote(resource)?.validUntil ? '有效至 ' + currentQuote(resource).validUntil : '有效期待补' }}</span>
             </td>
             <td><span :class="['tag', stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span></td>
@@ -251,6 +259,7 @@ function makeEmpty() {
     listingStatus: '上架', stock: { qty: 0, confirmedAt: '', validUntil: '', note: '', status: '' }, stockConfirmMethod: '待确认',
     contractEntity: '', invoiceType: '待补', taxRate: 13, trialSupported: false, siteVisitAllowed: false, paymentMethod: '待确认',
     deliveryMode: '待确认', clusterNetwork: '待确认', feeInclusions: { electricityIncluded: false, bandwidthIncluded: false, idleNoCharge: false, note: '' },
+    supplierCredit: { supplyChain: '待确认', pocPassRate: '待确认', deliveryPunctuality: '待确认', invoiceCooperation: '待确认' },
     verifiedStatus: '待核验', isDemo: false
   }
 }
@@ -263,7 +272,7 @@ function onModel() { if (form.model === '其他') { form.customModel = ''; form.
 function regionText(region) { if (!region) return ''; if (typeof region === 'string') return region; return [region.province, region.city, region.customTag].filter(Boolean).join(' / ') }
 
 function editResource(resource) {
-  Object.assign(form, cloneJson({ ...makeEmpty(), ...resource, region: resource.region || '', machineSpec: { ...makeEmpty().machineSpec, ...resource.machineSpec }, stock: { ...makeEmpty().stock, ...resource.stock }, feeInclusions: { ...makeEmpty().feeInclusions, ...resource.feeInclusions } }))
+  Object.assign(form, cloneJson({ ...makeEmpty(), ...resource, region: resource.region || '', machineSpec: { ...makeEmpty().machineSpec, ...resource.machineSpec }, stock: { ...makeEmpty().stock, ...resource.stock }, feeInclusions: { ...makeEmpty().feeInclusions, ...resource.feeInclusions }, supplierCredit: { ...makeEmpty().supplierCredit, ...resource.supplierCredit } }))
   Object.assign(contactInput, { name: resource.contacts?.[0]?.name || '', phone: resource.contacts?.[0]?.phone || '', wechat: resource.contacts?.[0]?.wechat || '' })
   editingId.value = resource.id
   const latest = [...(resource.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代') || {}
@@ -348,6 +357,12 @@ function sourceTierLabel(r) {
 }
 function displayModel(r) { return r.modelText || (r.model === '其他' ? (r.customModel || '其他型号') : r.model) || '型号待补' }
 function currentQuote(r) { return [...(r.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代') || r.quotes?.[r.quotes.length - 1] }
+function isQuoteExpired(r) { return currentQuote(r)?.status === '已过期' }
+function creditSummary(r) {
+  const c = r.supplierCredit
+  if (!c) return ''
+  return [c.supplyChain, c.pocPassRate, c.deliveryPunctuality, c.invoiceCooperation].filter(v => v && v !== '待确认').join(' · ')
+}
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }
 function stockClass(s) { return s === '可租' ? 'teal' : s === '已过期' || s === '暂不可用' ? 'red' : 'amber' }
 function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过期·暂不可用' ? 'red' : s === '待书面材料' ? 'amber' : 'gray' }

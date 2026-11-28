@@ -103,6 +103,23 @@
 
           <template v-if="cloudMode">
             <div class="section-title">
+              <h2>服务器历史快照恢复</h2>
+              <button class="btn btn-sm" type="button" @click="loadBackups">刷新快照列表</button>
+            </div>
+            <div v-if="backupsLoading" class="small muted">正在读取服务器快照…</div>
+            <div v-else-if="serverBackups.length" class="backup-list" style="display:grid;gap:6px;margin-bottom:14px;max-height:180px;overflow-y:auto">
+              <div v-for="b in serverBackups" :key="b.name" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft)">
+                <div style="min-width:0">
+                  <b style="font-size:.82rem">{{ b.name }}</b>
+                  <span class="tag" :class="b.type === 'daily' ? 'teal' : 'gray'" style="margin-left:6px">{{ b.type === 'daily' ? '每日快照' : '滚动快照' }}</span>
+                  <div class="small muted">{{ formatBackupTime(b.mtime) }} · {{ Math.max(1, Math.round(b.size / 1024)) }} KB</div>
+                </div>
+                <button class="btn btn-sm btn-danger" type="button" @click="restoreBackup(b.name)">恢复</button>
+              </div>
+            </div>
+            <div v-else class="small muted" style="margin-bottom:12px">暂无服务器快照（每次云端保存会自动生成）。</div>
+
+            <div class="section-title">
               <h2>账号安全（云端门禁）</h2>
               <span>修改私有工作台登录密码或安全退出</span>
             </div>
@@ -179,6 +196,42 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-restored', 'logout'])
 
 const pwForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const serverBackups = ref([])
+const backupsLoading = ref(false)
+async function loadBackups() {
+  if (!props.cloudMode) return
+  backupsLoading.value = true
+  try {
+    const res = await fetch('/api/backups')
+    if (res.ok) {
+      const data = await res.json()
+      serverBackups.value = data.backups || []
+    }
+  } catch {} finally {
+    backupsLoading.value = false
+  }
+}
+async function restoreBackup(name) {
+  if (!window.confirm(`确认从服务器快照「${name}」恢复数据？当前云端数据会先自动备份。`)) return
+  try {
+    const res = await fetch('/api/backups/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { emit('notify', data.error || '快照恢复失败'); return }
+    if (data.state && props.api.hydrateFromCloud) {
+      props.api.hydrateFromCloud(data.state, data.rev)
+    }
+    emit('backup-restored', `已从服务器快照「${name}」恢复`)
+  } catch {
+    emit('notify', '网络错误，快照恢复失败')
+  }
+}
+function formatBackupTime(iso) {
+  return iso ? String(iso).replace('T', ' ').slice(0, 19) : ''
+}
 async function changePassword() {
   if (!pwForm.oldPassword || pwForm.newPassword.length < 6) {
     emit('notify', '请填写原密码且新密码至少 6 位')
@@ -208,6 +261,9 @@ const confirmReset = ref(false)
 watch(() => props.initialTab, (val) => {
   if (val) activeTab.value = val
 })
+watch(() => [activeTab.value, props.cloudMode], ([tab, cloud]) => {
+  if (tab === 'data' && cloud) loadBackups()
+}, { immediate: true })
 
 const taxForm = reactive({ ...props.state.taxConfig, defaults: { ...props.state.taxConfig.defaults } })
 const defaultRegion = ref(props.state.settings?.defaultRegion || '')

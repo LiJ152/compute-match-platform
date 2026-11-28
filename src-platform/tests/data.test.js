@@ -241,3 +241,42 @@ test("P3-3 & P3-5 & P3-6: 登出清空缓存、hydrate不吞首笔同步、CSV�
   assert.equal(data.state.demands.length, 0);
   assert.equal(values.get("算力整合平台-v2.2"), undefined);
 });
+
+test("D4 & D6: 防跳单报备留痕、节点脱敏报价、试机验收清单与供应商履约4标签", () => {
+  const res = data.saveResource({ supplierName: "秘密上游机房A", modelText: "H200 8卡整机", cardsPerMachine: 8, rentableMachines: 2 });
+  const credit = data.saveResourceCredit(res.id, {
+    supplyChain: "一手直供",
+    pocPassRate: "高（一次性通过）",
+    deliveryPunctuality: "准时交付",
+    invoiceCooperation: "配合顺畅"
+  });
+  assert.equal(credit.supplyChain, "一手直供");
+
+  const deal = data.saveDeal({ title: "报备与试机测试单", candidateResourceIds: [res.id], fee: { amount: 10000, taxRate: 6 } });
+  const reg = data.saveDealRegistration(deal.id, {
+    firstRecommendedAt: "2026-11-28",
+    reportedTo: "王经理",
+    protectionDays: 90,
+    note: "微信群已报备"
+  });
+  assert.equal(reg.reportedTo, "王经理");
+  assert.equal(reg.protectionDays, 90);
+
+  const poc = data.saveDealPoc(deal.id, {
+    status: "试机中",
+    checklist: { accountReady: true, gpuVramVerified: true, bandwidthMeasured: false, customerSigned: false }
+  });
+  assert.equal(poc.checklist.accountReady, true);
+  assert.equal(poc.checklist.bandwidthMeasured, false);
+
+  const quoteTxt = data.buildCustomerQuoteText({
+    resource: res,
+    deal,
+    demand: { customerName: "目标客户X" },
+    customerPrice: 145000,
+    nodeLabel: "节点 A"
+  });
+  assert.match(quoteTxt, /节点 A/);
+  assert.ok(!quoteTxt.includes("秘密上游机房A"));
+  assert.ok(!quoteTxt.includes("10000"));
+});

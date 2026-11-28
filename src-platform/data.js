@@ -1,8 +1,8 @@
 import { reactive, ref, watch } from "vue";
-import { DEFAULT_TAX_CONFIG, calculateProfit, calculateQuoteGross, calculateQuoteNetAndTax } from "./calculations.js";
+import { DEFAULT_TAX_CONFIG, calculateProfit, calculateQuoteGross, calculateQuoteNetAndTax, reverseCalculateDeal } from "./calculations.js";
 import { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions } from "./regions.js";
 
-export { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions };
+export { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions, reverseCalculateDeal };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
 const LEGACY_KEY = "cuohe-test-v1";
@@ -983,6 +983,10 @@ export function setCloudSyncEnabled(enabled) {
 
 export function isCloudSyncEnabled() {
   return cloudSyncEnabled;
+}
+
+export function getCloudRev() {
+  return cloudRev;
 }
 
 export function flushCloudSyncKeepalive() {
@@ -2002,6 +2006,7 @@ export function buildCustomerQuoteText({
   priceMode = "含税",
   invoiceType = "专票",
   validUntil = "",
+  nodeLabel = "节点 A",
   note = ""
 } = {}) {
   const regionText = typeof resource.region === "string"
@@ -2031,6 +2036,7 @@ export function buildCustomerQuoteText({
 
   const lines = [
     `【算力方案报价单】${demand.customerName ? `致 ${demand.customerName}` : ""}`,
+    `方案节点：${nodeLabel || "节点 A"}（已脱敏）`,
     `1. 核心配置：${brandModel}${vram}`,
     `2. 规模与节点：${scale} · 机房区域：${regionText}`,
     specParts.length ? `3. 硬件与网络：${specParts.join("；")}` : "",
@@ -2581,12 +2587,48 @@ export function saveDealPoc(dealId, poc = {}) {
     endAt: poc.endAt || "",
     opsContact: String(poc.opsContact || "").trim(),
     accountNote: String(poc.accountNote || "").trim(),
-    resultNote: String(poc.resultNote || "").trim()
+    resultNote: String(poc.resultNote || "").trim(),
+    checklist: {
+      accountReady: Boolean(poc.checklist?.accountReady),
+      gpuVramVerified: Boolean(poc.checklist?.gpuVramVerified),
+      bandwidthMeasured: Boolean(poc.checklist?.bandwidthMeasured),
+      customerSigned: Boolean(poc.checklist?.customerSigned)
+    }
   };
   deal.updatedAt = now();
   log(deal, `更新试机状态：${deal.poc.status}${deal.poc.endAt ? "（截至 " + deal.poc.endAt + "）" : ""}`);
   persist();
   return deal.poc;
+}
+
+export function saveDealRegistration(dealId, reg = {}) {
+  const deal = state.deals.find((d) => d.id === dealId);
+  if (!deal) throw new Error("找不到对应商机。");
+  deal.registration = {
+    firstRecommendedAt: reg.firstRecommendedAt || "",
+    reportedTo: String(reg.reportedTo || "").trim(),
+    protectionDays: reg.protectionDays === "" || reg.protectionDays == null ? 90 : Math.max(0, Number(reg.protectionDays) || 0),
+    note: String(reg.note || "").trim(),
+    updatedAt: now()
+  };
+  deal.updatedAt = now();
+  log(deal, `更新防跳单报备留痕：报备对象「${deal.registration.reportedTo || "待补"}」· 保护期 ${deal.registration.protectionDays} 天`);
+  persist();
+  return deal.registration;
+}
+
+export function saveResourceCredit(resourceId, credit = {}) {
+  const resource = state.resources.find((r) => r.id === resourceId);
+  if (!resource) throw new Error("找不到对应货源。");
+  resource.supplierCredit = {
+    supplyChain: credit.supplyChain || "待确认",
+    pocPassRate: credit.pocPassRate || "待确认",
+    deliveryPunctuality: credit.deliveryPunctuality || "待确认",
+    invoiceCooperation: credit.invoiceCooperation || "待确认"
+  };
+  resource.updatedAt = now();
+  persist();
+  return resource.supplierCredit;
 }
 
 export function computeLeaseEndDate(startDate, months) {
@@ -2708,12 +2750,16 @@ export const platformData = {
   recordQuoteDispatch,
   getRecentQuotesForCustomer,
   saveDealPoc,
+  saveDealRegistration,
+  saveResourceCredit,
   computeLeaseEndDate,
   deriveContractQuantity,
   formatLocalDate,
   dateToday,
   buildFinancialCsv,
   calculateProfit,
+  reverseCalculateDeal,
+  getCloudRev,
   changeTaxConfig,
   saveModelCatalog,
   retryPersist,

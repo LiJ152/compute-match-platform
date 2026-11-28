@@ -187,3 +187,37 @@ test("P3-8: /api/uploads 鉴权、MIME 白名单、大小上限、路径穿越�
     }
   } finally { server.close(); }
 });
+
+test("D1 & D2: /api/state/rev 版本探测与 /api/backups 快照列表及安全恢复", async () => {
+  const { server, base } = await boot();
+  try {
+    const unauthRev = await fetch(`${base}/api/state/rev`);
+    assert.equal(unauthRev.status, 401);
+    const unauthBackups = await fetch(`${base}/api/backups`);
+    assert.equal(unauthBackups.status, 401);
+
+    const { cookie } = await login(base);
+    const h = { "Content-Type": "application/json", Cookie: cookie };
+    await fetch(`${base}/api/state`, { method: "PUT", headers: h, body: JSON.stringify({ state: { ...minimalState, demands: [{ id: "d1", customerName: "快照客户1" }] } }) });
+    await fetch(`${base}/api/state`, { method: "PUT", headers: h, body: JSON.stringify({ state: { ...minimalState, demands: [{ id: "d2", customerName: "快照客户2" }] }, baseRev: 1 }) });
+
+    const revRes = await fetch(`${base}/api/state/rev`, { headers: { Cookie: cookie } });
+    assert.equal(revRes.status, 200);
+    assert.equal((await revRes.json()).rev, 2);
+
+    const listRes = await fetch(`${base}/api/backups`, { headers: { Cookie: cookie } });
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json();
+    const prevSnap = listData.backups.find((b) => b.name.startsWith("prev-"));
+    assert.ok(prevSnap);
+
+    const badRestore = await fetch(`${base}/api/backups/restore`, { method: "POST", headers: h, body: JSON.stringify({ name: "../auth.json" }) });
+    assert.equal(badRestore.status, 403);
+
+    const okRestore = await fetch(`${base}/api/backups/restore`, { method: "POST", headers: h, body: JSON.stringify({ name: prevSnap.name }) });
+    assert.equal(okRestore.status, 200);
+    const restored = await okRestore.json();
+    assert.equal(restored.rev, 3);
+    assert.equal(restored.state.demands[0].customerName, "快照客户1");
+  } finally { server.close(); }
+});

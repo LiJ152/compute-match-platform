@@ -95,6 +95,12 @@
               <label class="field span-2">测试账号 / 环境说明<input v-model="pocForm.accountNote" class="input" :disabled="!canEdit" placeholder="如：2小时 SSH 压测窗口" /></label>
               <label class="field span-3">压测与验卡结论<input v-model="pocForm.resultNote" class="input" :disabled="!canEdit" placeholder="记录 NCCL 带宽、有无掉卡、客户确认结果" /></label>
             </div>
+            <div class="form-grid cols-2" style="margin-top:8px;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px dashed var(--line)">
+              <label class="checkline"><input v-model="pocForm.checklist.accountReady" type="checkbox" :disabled="!canEdit" />测试账号与窗口已就绪</label>
+              <label class="checkline"><input v-model="pocForm.checklist.gpuVramVerified" type="checkbox" :disabled="!canEdit" />卡型与显存核验通过</label>
+              <label class="checkline"><input v-model="pocForm.checklist.bandwidthMeasured" type="checkbox" :disabled="!canEdit" />IB / RoCE 带宽实测达标</label>
+              <label class="checkline"><input v-model="pocForm.checklist.customerSigned" type="checkbox" :disabled="!canEdit" />客户已确认试机验收</label>
+            </div>
             <button v-if="canEdit" class="btn btn-sm" style="margin-top:10px" @click="savePoc">保存试机记录</button>
           </div>
         </section>
@@ -202,6 +208,19 @@
         </section>
 
         <section class="card">
+          <div class="card-h"><b>防跳单报备留痕</b><span>保护期与报备对象记录</span></div>
+          <div class="card-body">
+            <div class="form-grid cols-3">
+              <label class="field">首次推荐日期<input v-model="regForm.firstRecommendedAt" class="input" type="date" :disabled="!canEdit" /></label>
+              <label class="field">报备对象（上游对接人）<input v-model="regForm.reportedTo" class="input" :disabled="!canEdit" placeholder="如：王经理 / A智算" /></label>
+              <label class="field">保护期（天）<input v-model.number="regForm.protectionDays" class="input" type="number" min="0" :disabled="!canEdit" /></label>
+              <label class="field span-3">报备备注<input v-model="regForm.note" class="input" :disabled="!canEdit" placeholder="如：微信群已书面报备客户名称与需求" /></label>
+            </div>
+            <button v-if="canEdit" class="btn btn-sm" style="margin-top:8px" @click="saveRegistration">保存报备留痕</button>
+          </div>
+        </section>
+
+        <section class="card">
           <div class="card-h"><b>微信截图与书面证据留档</b><span>Ctrl+V 直接粘贴聊天截图防扯皮</span></div>
           <div class="card-body">
             <ScreenshotEvidencePanel entity-type="deal" :entity-id="deal.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
@@ -254,6 +273,19 @@
               <div class="calc-row"><span>预计所得税</span><strong class="num">{{ money(profit.incomeTaxAmount) }}</strong></div>
             </template>
             <div v-else class="callout">隐私演示模式已隐藏净收入与税率参数。</div>
+          </div>
+        </section>
+        <section v-if="canSeeNet" class="card">
+          <div class="card-h"><b>谈单利润反推工具</b><span>按客户还价反推底价</span></div>
+          <div class="card-body">
+            <div class="form-grid" style="gap:8px">
+              <label class="field">客户还价含税单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
+              <label class="field">最低保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
+            </div>
+            <div v-if="reverseResult" style="margin-top:8px;display:grid;gap:4px">
+              <div class="calc-row"><span>所需最低服务费</span><strong class="num">{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</strong></div>
+              <div class="calc-row"><span>上游最高可接价</span><strong class="num text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</strong></div>
+            </div>
           </div>
         </section>
         <section class="card">
@@ -333,7 +365,25 @@ const quoteForms = reactive({
 })
 const contract = reactive({})
 const delivery = reactive({})
-const pocForm = reactive({ status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '' })
+const pocForm = reactive({ status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', checklist: { accountReady: false, gpuVramVerified: false, bandwidthMeasured: false, customerSigned: false } })
+const regForm = reactive({ firstRecommendedAt: '', reportedTo: '', protectionDays: 90, note: '' })
+const reverseForm = reactive({ targetCustomerPrice: 0, minNetIncome: 0 })
+const reverseResult = computed(() => {
+  if (!(Number(reverseForm.targetCustomerPrice) > 0) && !(Number(reverseForm.minNetIncome) > 0)) return null
+  try {
+    return props.api.reverseCalculateDeal?.({
+      targetCustomerPrice: Number(reverseForm.targetCustomerPrice) || 0,
+      minNetIncome: Number(reverseForm.minNetIncome) || 0,
+      unitCount: Number(deal.value?.contract?.quantity) || 1,
+      rentMonths: Number(deal.value?.contract?.leaseMonths || deal.value?.contract?.rentMonths) || 1,
+      serviceFeeTaxRate: Number(feeForm.taxRate) || props.state.taxConfig.defaults.brokerage || 6,
+      intermediaries: deal.value?.intermediaryFees || [],
+      taxConfig: deal.value?.taxConfigSnapshot || props.state.taxConfig
+    }) || null
+  } catch {
+    return null
+  }
+})
 const computedLeaseEnd = computed(() => props.api.computeLeaseEndDate?.(contract.leaseStartAt, contract.leaseMonths || contract.rentMonths) || contract.leaseEndAt || '')
 const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', protectionDays: '', trigger: '', nodes: [] })
 const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', unit: '元 / 单' })
@@ -377,7 +427,10 @@ watch(deal, item => {
   Object.assign(contract, item.contract || {})
   if (!contract.leaseMonths && item.contract?.rentMonths) contract.leaseMonths = item.contract.rentMonths
   Object.assign(delivery, item.delivery || {})
-  Object.assign(pocForm, { status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', ...(item.poc || {}) })
+  Object.assign(pocForm, { status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', ...(item.poc || {}), checklist: { accountReady: false, gpuVramVerified: false, bandwidthMeasured: false, customerSigned: false, ...(item.poc?.checklist || {}) } })
+  Object.assign(regForm, { firstRecommendedAt: '', reportedTo: '', protectionDays: 90, note: '', ...(item.registration || {}) })
+  reverseForm.targetCustomerPrice = Number(currentQuote('customer')?.amount) || 0
+  reverseForm.minNetIncome = Number(item.profit?.netIncome) || 0
   Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
   quoteForms.upstream.taxRate = defaultRateForDeal.value
   quoteForms.customer.taxRate = defaultRateForDeal.value
@@ -420,9 +473,15 @@ function pocTone(status) {
 }
 function savePoc() {
   try {
-    props.api.saveDealPoc(deal.value.id, { ...pocForm })
+    props.api.saveDealPoc(deal.value.id, { ...pocForm, checklist: { ...pocForm.checklist } })
     emit('notify', '试机 / PoC 验收记录已保存')
   } catch (e) { emit('notify', e.message || '保存失败') }
+}
+function saveRegistration() {
+  try {
+    props.api.saveDealRegistration(deal.value.id, { ...regForm })
+    emit('notify', '防跳单报备留痕已保存')
+  } catch (e) { emit('notify', e.message || '报备保存失败') }
 }
 function saveContract() {
   const leaseEndAt = computedLeaseEnd.value

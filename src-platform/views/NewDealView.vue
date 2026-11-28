@@ -153,6 +153,16 @@
           <div class="small muted">金额按定点数计算，报价与服务费税率随单据留存快照。</div>
           <div v-if="draft.intermediaryFees.length && feeRatio > 0.6" class="banner red">中介费用占服务费比例超过 60% 默认阈值，请复核。</div>
           <div v-if="Number(draft.customer.amount) && Number(draft.upstream.amount) && Number(draft.customer.amount) < Number(draft.upstream.amount)" class="banner red">对客报价低于上游报价</div>
+          <div v-if="state.role === 'boss'" class="divider"></div>
+          <div v-if="state.role === 'boss'" style="display:grid;gap:6px">
+            <b style="font-size:.82rem">谈单利润反推</b>
+            <label class="field">客户还价单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
+            <label class="field">保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
+            <template v-if="reverseResult">
+              <div class="calc-row"><span>最低服务费</span><b>{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</b></div>
+              <div class="calc-row"><span>上游最高可接</span><b class="text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</b></div>
+            </template>
+          </div>
         </div>
       </aside>
     </div>
@@ -195,6 +205,29 @@ const missing = computed(() => [
   ['下一步期限', Boolean(draft.nextStepDue)], ['下一步行动', Boolean(draft.nextStep.trim())]
 ].filter(item => !item[1]).map(item => item[0]))
 const resolvedQuantity = computed(() => deriveContractQuantity(selectedDemand.value, draft.quantity))
+const reverseForm = reactive({ targetCustomerPrice: 0, minNetIncome: 0 })
+const reverseResult = computed(() => {
+  if (!(Number(reverseForm.targetCustomerPrice) > 0) && !(Number(reverseForm.minNetIncome) > 0)) return null
+  try {
+    return props.api.reverseCalculateDeal?.({
+      targetCustomerPrice: Number(reverseForm.targetCustomerPrice) || 0,
+      minNetIncome: Number(reverseForm.minNetIncome) || 0,
+      unitCount: resolvedQuantity.value,
+      rentMonths: selectedDemand.value?.rentMonths || 1,
+      serviceFeeTaxRate: Number(draft.fee.taxRate) || props.state.taxConfig.defaults.brokerage || 6,
+      intermediaries: draft.skipIntermediaries ? [] : draft.intermediaryFees.map(entry => ({
+        payer: entry.payer,
+        taxBearer: entry.taxBearer,
+        invoiceType: entry.invoiceType,
+        pointRate: Math.max(0, Number(entry.pointRate) || 0),
+        fee: { amount: Math.max(0, Number(entry.amount) || 0), method: entry.method, priceMode: '含税', invoiceType: entry.invoiceType, taxBearer: entry.taxBearer }
+      })),
+      taxConfig: props.state.taxConfig
+    }) || null
+  } catch {
+    return null
+  }
+})
 const profit = computed(() => {
   const rawFeeTaxRate = draft.fee.taxRate === '' || draft.fee.taxRate == null ? props.state.taxConfig.defaults.brokerage : Number(draft.fee.taxRate)
   const feeTaxRate = Number.isFinite(rawFeeTaxRate) && rawFeeTaxRate >= 0 ? rawFeeTaxRate : props.state.taxConfig.defaults.brokerage

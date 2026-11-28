@@ -87,7 +87,8 @@
               </div>
               <div class="match-price-col">
                 <span class="muted small">上游底价</span>
-                <strong class="num">{{ latestQuote(item.resource)?.amount ? money(latestQuote(item.resource).amount) + ' ' + latestQuote(item.resource).unit : '待报价' }}</strong>
+                <strong class="num" :style="latestQuote(item.resource)?.status === '已过期' ? 'opacity:0.55;text-decoration:line-through' : ''">{{ latestQuote(item.resource)?.amount ? money(latestQuote(item.resource).amount) + ' ' + latestQuote(item.resource).unit : '待报价' }}</strong>
+                <span v-if="latestQuote(item.resource)?.status === '已过期'" class="tag red">需重新核价</span>
                 <small v-if="spreadHint(item.resource)" class="text-teal">{{ spreadHint(item.resource) }}</small>
               </div>
             </div>
