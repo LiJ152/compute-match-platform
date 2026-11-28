@@ -85,7 +85,29 @@ test("an expired stock confirmation overrides a previous written-confirmation la
   });
   assert.equal(resource.stockStatus, "已过期");
   assert.ok(resource.missingFields.includes("machineSpec.cpu"));
-  assert.ok(resource.missingFields.includes("authValidUntil"));
+  assert.ok(resource.missingFields.includes("minRentalUnit"));
+});
+
+test("written stock confirmation and written quote drive status without evidence files", () => {
+  const resource = data.saveResource({
+    id: "written-stock",
+    supplierName: "书面确认供应方",
+    stockConfirmMethod: "书面材料",
+    stock: { qty: 2, confirmedAt: "2026-11-01", validUntil: "2027-11-01" },
+    quotes: [{ id: "q-written", amount: 100000, unit: "元 / 台 / 月", priceMode: "含税", taxRate: 13, sourceType: "书面证明", validUntil: "2027-01-01" }]
+  });
+  assert.equal(resource.stockStatus, "可租");
+  assert.equal(resource.stockConfirmationStatus, "书面已确认");
+  assert.equal(resource.quotes[0].status, "有效");
+  assert.equal(resource.verifiedStatus, "已书面核验");
+  const oral = data.saveResource({
+    id: "oral-stock",
+    supplierName: "口头确认供应方",
+    stockConfirmMethod: "口头确认",
+    stock: { qty: 1, confirmedAt: "2026-11-01", validUntil: "2027-11-01" }
+  });
+  assert.equal(oral.stockStatus, "待确认");
+  assert.equal(oral.stockConfirmationStatus, "口头确认待书面");
 });
 
 test("keeps personal intermediary tax assumptions separate from company defaults", () => {

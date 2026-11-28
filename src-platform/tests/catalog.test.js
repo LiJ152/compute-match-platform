@@ -32,7 +32,10 @@ const data = await import("../data.js?catalog-test=20261128");
 
 test("catalog v2 upgrade renames legacy models and fixes series placement", () => {
   const catalog = data.state.settings.modelCatalog;
-  assert.equal(data.state.settings.catalogVersion, 2);
+  assert.equal(data.state.settings.catalogVersion, 3);
+  assert.ok(catalog.GPU.AMD.Instinct.includes("MI300X 192G"));
+  assert.ok(catalog.GPU.景嘉微.JM11.includes("JY1032 64G"));
+  assert.ok(catalog.NPU.平头哥.含光.includes("含光 800"));
   assert.ok(catalog.NPU.昆仑芯.昆仑.includes("P800 96G"));
   assert.ok(catalog.GPU.NVIDIA.Blackwell.includes("RTX 5090"));
   assert.ok(!catalog.GPU.NVIDIA.Ada.includes("RTX 5090"));

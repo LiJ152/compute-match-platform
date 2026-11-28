@@ -6,8 +6,8 @@ const LEGACY_KEY = "cuohe-test-v1";
 const STAGES = ["有需求", "找货源", "上游报价", "报给下游", "试机/看机房", "谈判", "签约", "交付", "服务费结算"];
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 
-// 字典版本：v2 按知识库核验修正（昇腾 Atlas 层级、天数/燧原系列归位、补型号、新增昆仑芯、RTX 5090 归 Blackwell、NVIDIA 保留容量/接口版本）
-export const CATALOG_VERSION = 2;
+// 字典版本：v3 补全主流品牌（AMD/Intel/景嘉微/象帝先/平头哥 + 整机品牌字典）；v2 按知识库核验修正层级与型号
+export const CATALOG_VERSION = 3;
 export const DEFAULT_MODEL_CATALOG = {
   GPU: {
     NVIDIA: {
@@ -17,6 +17,10 @@ export const DEFAULT_MODEL_CATALOG = {
       Ada: ["RTX 4090 24G", "RTX 4090D", "L20 48G", "L40 48G", "L40S", "L4"],
       消费级: ["RTX 3090 24G", "RTX 3080", "RTX 4080"]
     },
+    AMD: { Instinct: ["MI355X 288G", "MI350X 288G", "MI325X 256G", "MI300X 192G", "MI250 128G", "MI210 64G"] },
+    Intel: { Gaudi: ["Gaudi 3 128G", "Gaudi 2 96G"], "数据中心 GPU": ["Flex 170 16G", "Max 1100 48G"] },
+    景嘉微: { JM9: ["JM9271", "JM9231"], JM7: ["JM7200"], JM11: ["JY1032 64G", "JY1008 16G"] },
+    象帝先: { 天钧: ["天钧一号", "天钧二号", "天钧三号"] },
     其他: { 其他: ["其他"] }
   },
   NPU: {
@@ -34,9 +38,13 @@ export const DEFAULT_MODEL_CATALOG = {
     燧原: { 云燧: ["T20", "T21", "i20", "S60 48G"] },
     壁仞: { 壁砺: ["BR100", "BR104"] },
     昆仑芯: { 昆仑: ["P800 96G", "R200"] },
+    平头哥: { 含光: ["含光 800"] },
     其他: { 其他: ["其他"] }
   }
 };
+
+// 算力服务器整机品牌（市面主流，可选填）
+export const SERVER_BRANDS = ["浪潮", "新华三", "联想", "中科曙光", "超聚变", "中兴", "华为", "宝德", "同方", "长城", "其他"];
 
 // 旧记录型号 → 新字典映射（迁移用；未命中者落「其他+自定义文本」，原文不丢）
 const MODEL_UPGRADE_RENAMES = {
@@ -464,13 +472,13 @@ function stockStatus(stock) {
   if (stock.status === "暂不可用") return "暂不可用";
   if (stock.status === "建议复核") return "建议复核";
   if (!stock.confirmedAt) return "待确认";
-  if (stock.evidenceId && stock.sourceType === "书面证明") return "可租";
+  if (stock.sourceType === "书面证明") return "可租";
   return "待确认";
 }
 
 function stockConfirmationStatus(stock) {
   if (stock.validUntil && stock.validUntil < dateToday()) return "确认已过期";
-  if (stock.evidenceId && stock.sourceType === "书面证明") return "书面已确认";
+  if (stock.confirmedAt && stock.sourceType === "书面证明") return "书面已确认";
   if (stock.confirmedAt && stock.sourceType === "人工确认") return "口头确认待书面";
   return "待确认";
 }
@@ -478,22 +486,17 @@ function stockConfirmationStatus(stock) {
 function quoteStatus(quote) {
   if (quote.supersededAt || quote.status === "已被新版本取代") return "已被新版本取代";
   if (quote.validUntil && quote.validUntil < dateToday()) return "已过期";
-  if (!quote.evidenceId || quote.sourceType !== "书面证明") return "待书面";
+  if (quote.sourceType !== "书面证明") return "待书面";
   if (!quote.validUntil) return "待补有效期";
   const days = Math.floor((new Date(quote.validUntil).getTime() - Date.now()) / 86_400_000);
   return days <= 7 ? "临近到期" : "有效";
 }
 
 function resourceVerifyStatus(resource) {
-  const evidence = (id) => state.evidence.find((item) => item.id === id);
-  const written = (id) => {
-    const item = evidence(id);
-    return item && item.sourceType === "书面证明" && (!item.validUntil || item.validUntil >= dateToday());
-  };
-  const currentQuote = (resource.quotes || []).find((item) => item.status === "有效" && !item.supersededAt);
   if (resource.authValidUntil && resource.authValidUntil < dateToday()) return "过期·暂不可用";
-  if (written(resource.authEvidenceId) && written(resource.stock?.evidenceId) && currentQuote && written(currentQuote.evidenceId)) return "已书面核验";
   if (resource.stockStatus === "已过期") return "过期·暂不可用";
+  const currentQuote = (resource.quotes || []).find((item) => item.status === "有效" && !item.supersededAt);
+  if (resource.stockConfirmationStatus === "书面已确认" && currentQuote && currentQuote.sourceType === "书面证明") return "已书面核验";
   return "待书面材料";
 }
 
@@ -517,6 +520,9 @@ export function saveResource(input = {}) {
   entity.contacts = Array.isArray(input.contacts) ? clone(input.contacts) : clone(old?.contacts || []);
   entity.machineSpec = { ...(old?.machineSpec || {}), ...(input.machineSpec || {}) };
   entity.stock = { ...(old?.stock || {}), ...(input.stock || {}) };
+  entity.stock.sourceType = entity.stockConfirmMethod === "书面材料" ? "书面证明"
+    : entity.stockConfirmMethod === "口头确认" ? "人工确认"
+    : (entity.stock.sourceType || "");
   entity.stock.status = stockStatus(entity.stock);
   entity.stockStatus = entity.stock.status;
   entity.stockConfirmationStatus = stockConfirmationStatus(entity.stock);
@@ -545,10 +551,7 @@ export function saveResource(input = {}) {
     ["minRentalUnit", entity.minRentalUnit],
     ["rentTerm", entity.rentTerm],
     ["stock.qty", entity.stock.qty],
-    ["stock.confirmedAt", entity.stock.confirmedAt],
-    ["stock.evidenceId", entity.stock.evidenceId],
-    ["authEvidenceId", entity.authEvidenceId],
-    ["authValidUntil", entity.authValidUntil]
+    ["stock.confirmedAt", entity.stock.confirmedAt]
   ].forEach(([field, value]) => {
     if (value === undefined || value === null || value === "") entity.missingFields.push(field);
   });
