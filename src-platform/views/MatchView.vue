@@ -174,14 +174,14 @@ function evaluateResource(demandItem, resource) {
   const brandMatches = !demandBrandName || demandBrandName === resource.brand || demandBrandName === resource.machineBrand || norm(resource.machineBrandCustom).includes(norm(demandBrandName)) || norm(resource.brand).includes(norm(demandBrandName))
   const exactMatches = Boolean(demandItem.model) && (demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model))
   const specText = demandItem.modelText || (demandItem.model === '其他' ? demandItem.customModel : '') || ''
-  const resourceSpecText = [resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(' ')
+  const resourceSpecText = [resource.modelText, resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(' ')
   const tokens = norm(specText).match(/[a-z0-9]+/g) || []
   const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || norm(specText).includes(norm(resourceModel)) || (tokens.length > 0 && tokens.every(t => norm(resourceSpecText).includes(t))))
   const hasSpec = Boolean(demandItem.model || specText)
   const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches)
   if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? '品牌不匹配' : '型号不匹配')
   const demandLabel = [demandBrandName, specText || demandItem.model].filter(Boolean).join(' ')
-  const resourceLabel = [resourceModel || '待补', resource.machineBrand].filter(Boolean).join(' · ')
+  const resourceLabel = [resource.modelText || resourceModel || '待补', resource.machineBrand].filter(Boolean).join(' · ')
   add('型号', !hasSpec && !demandBrandName ? '待补资料' : modelMatches ? '符合' : '不符合', !hasSpec && !demandBrandName ? '需求品牌/型号待补' : modelMatches ? resourceLabel : '需求 ' + demandLabel + '，资源 ' + resourceLabel)
 
   const requiredQty = Number(demandItem.machineCount || demandItem.totalCards)

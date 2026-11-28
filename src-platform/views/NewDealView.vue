@@ -180,7 +180,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { QUOTE_UNITS, FEE_UNITS } from '../data.js'
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
-function modelText(item){const brand=item?.customerBrand==='其他'?(item?.customerBrandCustom||''):(item?.customerBrand||item?.brand||'');const spec=item?.modelText||(item?.model==='其他'?(item?.customModel||'其他型号'):item?.model);return [brand,spec].filter(Boolean).join(' ')||item?.serviceType||'规格待补'}
+function modelText(item){const brand=item?.customerBrand==='其他'?(item?.customerBrandCustom||''):(item?.customerBrand||item?.machineBrand||item?.brand||'');const spec=item?.modelText||(item?.model==='其他'?(item?.customModel||'其他型号'):item?.model);return [brand,spec].filter(Boolean).join(' ')||item?.serviceType||'规格待补'}
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])

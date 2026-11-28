@@ -21,18 +21,26 @@
           <label class="field"><span>服务类型</span><select v-model="form.serviceType" class="select"><option v-for="t in SERVICE_TYPES" :key="t">{{ t }}</option></select></label>
         </div>
         <div class="field region-field"><span>供应方所在地（省市字典 + 自定义标签，默认继承全局设置）</span><RegionPicker v-model="form.region"/></div>
-        <div class="section-title"><h2>GPU / NPU 型号</h2><span>上级切换会清空下级选择</span></div>
-        <div class="cascade">
-          <label class="field"><span>类别</span><select v-model="form.category" class="select" @change="changeCategory"><option value="GPU">GPU</option><option value="NPU">NPU</option></select></label>
-          <label class="field"><span>品牌</span><select v-model="form.brand" class="select" @change="changeBrand"><option value="">选择品牌</option><option v-for="brand in brands" :key="brand">{{ brand }}</option></select></label>
-          <label class="field"><span>系列 / 产品线</span><select v-model="form.productLine" class="select" @change="changeLine"><option value="">选择系列</option><option v-for="line in lines" :key="line">{{ line }}</option></select></label>
+        <div class="section-title"><h2>品牌与型号</h2><span>按供应方口径登记；芯片型号可选精化</span></div>
+        <div class="form-grid cols-3">
+          <label class="field"><span>品牌</span><select v-model="form.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
+          <label v-if="form.machineBrand==='其他'" class="field"><span>自定义品牌</span><input v-model="form.machineBrandCustom" class="input" placeholder="品牌 / 整机或显卡型号"></label>
+          <label class="field"><span>型号 / 规格（供应方原话）</span><input v-model="form.modelText" class="input" placeholder="如 4090 八卡整机 / H200 SXM 141G"></label>
         </div>
-        <div class="form-grid cols-3" style="margin-top:10px">
-          <label class="field"><span>具体型号</span><select v-model="form.model" class="select" @change="onModel"><option value="">选择型号</option><option v-for="model in models" :key="model">{{ model }}</option><option value="其他">其他</option></select></label>
-          <label v-if="form.model==='其他'" class="field"><span>自定义型号</span><input v-model="form.customModel" class="input" placeholder="填写型号并标注规格"></label>
-          <label class="field"><span>显存（选型号自动带出，可改）</span><input v-model="form.vram" class="input" placeholder="如 141G"></label>
-          <label class="field"><span>替代型号</span><select v-model="form.replacementModels" class="select" multiple size="3"><option v-for="model in allModels" :key="model">{{model}}</option></select></label>
-        </div>
+        <details class="spec-details">
+          <summary>精确芯片型号（可选，供精准匹配与显存自动带出；上级切换清空下级）</summary>
+          <div class="cascade">
+            <label class="field"><span>类别</span><select v-model="form.category" class="select" @change="changeCategory"><option value="GPU">GPU</option><option value="NPU">NPU</option></select></label>
+            <label class="field"><span>芯片品牌</span><select v-model="form.brand" class="select" @change="changeBrand"><option value="">选择品牌</option><option v-for="brand in brands" :key="brand">{{ brand }}</option></select></label>
+            <label class="field"><span>系列 / 产品线</span><select v-model="form.productLine" class="select" @change="changeLine"><option value="">选择系列</option><option v-for="line in lines" :key="line">{{ line }}</option></select></label>
+          </div>
+          <div class="form-grid cols-3" style="margin-top:10px">
+            <label class="field"><span>具体型号</span><select v-model="form.model" class="select" @change="onModel"><option value="">选择型号</option><option v-for="model in models" :key="model">{{ model }}</option><option value="其他">其他</option></select></label>
+            <label v-if="form.model==='其他'" class="field"><span>自定义型号</span><input v-model="form.customModel" class="input" placeholder="填写型号并标注规格"></label>
+            <label class="field"><span>显存（选型号自动带出，可改）</span><input v-model="form.vram" class="input" placeholder="如 141G"></label>
+            <label class="field"><span>替代型号</span><select v-model="form.replacementModels" class="select" multiple size="3"><option v-for="model in allModels" :key="model">{{model}}</option></select></label>
+          </div>
+        </details>
         <div class="section-title"><h2>租赁条件</h2><span>缺项可留空并标为待补</span></div>
         <div class="form-grid cols-3">
           <label class="field"><span>单机卡数</span><input v-model.number="form.cardsPerMachine" type="number" min="0" class="input"></label>
@@ -42,8 +50,6 @@
           <label class="field"><span>租期要求</span><input v-model="form.rentTerm" class="input" placeholder="如 12 个月起"></label>
           <label class="field"><span>可租起始时间</span><input v-model="form.availableFrom" type="date" class="input"></label>
           <label class="field"><span>签约主体</span><input v-model="form.contractEntity" class="input" placeholder="主体待补"></label>
-          <label class="field"><span>整机 / 板卡品牌（可选）</span><select v-model="form.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
-          <label v-if="form.machineBrand==='其他'" class="field"><span>自定义品牌</span><input v-model="form.machineBrandCustom" class="input" placeholder="品牌 / 整机或显卡型号"></label>
           <label class="field"><span>{{ state.role==='boss'?'发票类型 / 税率':'发票类型' }}</span><select v-model="form.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
           <label v-if="state.role==='boss'" class="field"><span>税率 %（待财务确认示例）</span><input v-model.number="form.taxRate" type="number" min="0" step="0.01" class="input"></label>
           <label class="checkline"><input v-model="form.trialSupported" type="checkbox">支持试机</label>
@@ -95,7 +101,7 @@
         <tbody>
           <tr v-for="resource in filtered" :key="resource.id" :class="{demo:resource.isDemo}">
             <td><span class="row-title">{{ resource.supplierName }}</span><span class="row-sub">{{ regionText(resource.region) || '地域待补' }} · {{ resource.contractEntity || '签约主体待补' }}</span></td>
-            <td><span class="row-title">{{ displayModel(resource) }}</span><span class="row-sub">{{ resource.category }} · {{ resource.brand || '品牌待补' }} · {{ resource.vram||'显存待补' }}</span></td>
+            <td><span class="row-title">{{ displayModel(resource) }}</span><span class="row-sub">{{ resource.machineBrand || resource.machineBrandCustom || resource.brand || '品牌待补' }} · {{ resource.vram||'显存待补' }}</span></td>
             <td>{{ resource.cardsPerMachine ? resource.cardsPerMachine+' 卡 / 台':'整机配置待补' }}<span class="row-sub">{{ resource.machineSpec?.cpu || 'CPU待补' }} · {{ resource.machineSpec?.memory || '内存待补' }}</span></td>
             <td>{{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount)+' '+currentQuote(resource).unit : '待报价' }}<span class="row-sub">{{ currentQuote(resource)?.status || '报价状态待补' }} · {{ currentQuote(resource)?.validUntil ? '有效至 '+currentQuote(resource).validUntil : '报价有效期待补' }}</span></td>
             <td><span :class="['tag',stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span><span class="row-sub">确认 {{ resource.stock?.confirmedAt||'待确认' }}</span></td>
@@ -125,10 +131,10 @@ const lines=computed(()=>Object.keys(catalog.value[form.category]?.[form.brand]|
 const models=computed(()=>catalog.value[form.category]?.[form.brand]?.[form.productLine]||[])
 const allModels=computed(()=>Object.values(catalog.value).flatMap(c=>Object.values(c).flatMap(x=>Object.values(x).flat())).filter(x=>x!=='其他'))
 const filtered=computed(()=>props.state.resources.filter(r=>{
- const text=[r.supplierName,r.model,r.customModel,regionText(r.region),r.brand].join(' ').toLowerCase()
+ const text=[r.supplierName,r.model,r.modelText,r.customModel,r.machineBrand,r.machineBrandCustom,regionText(r.region),r.brand].join(' ').toLowerCase()
  return (!query.value||text.includes(query.value.toLowerCase()))&&(!categoryFilter.value||r.category===categoryFilter.value)&&(!stockFilter.value||r.stockStatus===stockFilter.value)&&(!verifiedFilter.value||r.verifiedStatus===verifiedFilter.value)
 }))
-function makeEmpty(){return {supplierName:'',serviceType:'服务器租赁',category:'GPU',brand:'NVIDIA',productLine:'Hopper',model:'H200 SXM 141G',customModel:'',replacementModels:[],vram:'141G',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},machineBrand:'',machineBrandCustom:'',rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:props.state.settings?.defaultRegion||'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',note:'',status:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,verifiedStatus:'待核验',isDemo:true}}
+function makeEmpty(){return {supplierName:'',serviceType:'服务器租赁',machineBrand:'',machineBrandCustom:'',modelText:'',category:'GPU',brand:'',productLine:'',model:'',customModel:'',replacementModels:[],vram:'',cardsPerMachine:8,machineSpec:{cpu:'',memory:'',storage:'',bandwidth:'',interconnect:''},rentableMachines:0,rentableCards:0,minRentalUnit:'',rentTerm:'',availableFrom:'',region:props.state.settings?.defaultRegion||'',listingStatus:'上架',stock:{qty:0,confirmedAt:'',validUntil:'',note:'',status:''},stockConfirmMethod:'待确认',contractEntity:'',invoiceType:'待补',taxRate:13,trialSupported:false,siteVisitAllowed:false,verifiedStatus:'待核验',isDemo:true}}
 const autoCards=computed(()=>Math.max(0,(Number(form.rentableMachines)||0)*(Number(form.cardsPerMachine)||0)))
 function vramFromModel(model){const m=String(model||'').match(/(\d+(?:\.\d+)?)\s*G\b/i);return m?m[1]+'G':''}
 function changeCategory(){form.brand='';form.productLine='';form.model='';form.customModel='';form.vram=''}
@@ -147,7 +153,7 @@ async function saveResource(mode){if(!form.supplierName.trim()){emit('notify','�
  props.api.saveResource(editingId.value?{...val,id:editingId.value}:val)
  cancelForm();emit('notify',mode==='review'?'资源已保存，进入待核验':'资源草稿已保存')
  }catch(error){emit('notify',error.message||'保存失败，请重试')}}
-function displayModel(r){return r.customModel||r.model||'型号待补'}
+function displayModel(r){return r.modelText||(r.model==='其他'?(r.customModel||'其他型号'):r.model)||'型号待补'}
 function currentQuote(r){return r.quotes?.[r.quotes.length-1]}
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2})}
 function stockClass(s){return s==='可租'?'teal':s==='已过期'||s==='暂不可用'?'red':'amber'}
