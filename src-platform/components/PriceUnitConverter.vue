@@ -1,5 +1,5 @@
 <template>
-  <details class="unit-conv-box">
+  <details class="unit-conv-box" :open="openByDefault || undefined">
     <summary>单价口径快速换算（台/月 ↔ 卡/月 ↔ 卡/时，仅聊单辅助参考）</summary>
     <div class="unit-conv-grid">
       <label class="field">
@@ -33,6 +33,7 @@
 import { computed, ref } from 'vue'
 import { convertComputeUnitPrices } from '../data.js'
 
+const props = defineProps({ openByDefault: { type: Boolean, default: false } })
 const emit = defineEmits(['notify'])
 const amount = ref(null)
 const fromUnit = ref('machine_month')

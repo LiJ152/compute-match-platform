@@ -6,76 +6,105 @@
     </div>
   </div>
   <LoginView v-else-if="page === 'login'" :cloud-mode="cloudMode" @enter="go('dashboard')" @authenticated="onAuthenticated" />
-  <div v-else :class="['app-shell', { 'companion-mode': companionMode }]">
-    <header class="float-header">
-      <div class="float-header-inner">
-        <div class="brand-wrap" @click="go('dashboard')">
+  <div v-else :class="['app-layout', { 'companion-mode': companionMode }]">
+    <div v-if="mobileNavOpen" class="sidebar-backdrop" @click="mobileNavOpen = false"></div>
+
+    <aside :class="['app-sidebar', { 'mobile-open': mobileNavOpen }]" aria-label="主导航侧边栏">
+      <div class="sidebar-brand" @click="go('dashboard')">
+        <div class="sidebar-brand-left">
           <div class="brand-mark" aria-hidden="true">算</div>
           <strong>算力整合平台</strong>
         </div>
+      </div>
 
-        <nav class="nav-island" aria-label="主导航">
-          <button :class="['nav-pill', { active: page === 'dashboard' }]" @click="go('dashboard')">工作台</button>
-          <button :class="['nav-pill', { active: page === 'demands' || page === 'demand-detail' }]" @click="go('demands')">
-            需求库<i v-if="demandCount" class="nav-count-inline num">{{ demandCount }}</i>
-          </button>
-          <button :class="['nav-pill', { active: page === 'resources' }]" @click="go('resources')">
-            货源库<i v-if="reviewCount" class="nav-dot" title="有待核验货源"></i>
-          </button>
-          <button :class="['nav-pill', { active: page === 'match' }]" @click="go('match')">快速配货</button>
-          <button :class="['nav-pill', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" @click="go('deals')">
-            商机看板<i v-if="lateCount" class="nav-dot" title="有超期商机"></i>
-          </button>
-          <button :class="['nav-pill', { active: page === 'intermediaries' }]" @click="go('intermediaries')">同行渠道</button>
-        </nav>
+      <nav class="sidebar-nav" aria-label="主导航">
+        <div>
+          <div class="nav-group-label">业务撮合</div>
+          <div class="nav-group-list">
+            <button :class="['side-nav-item', { active: page === 'dashboard' }]" type="button" @click="go('dashboard')">
+              <span class="side-nav-left"><i class="dot-sm" :class="page === 'dashboard' ? 'info' : 'muted'"></i>今日工作台</span>
+            </button>
+            <button :class="['side-nav-item', { active: page === 'demands' || page === 'demand-detail' }]" type="button" @click="go('demands')">
+              <span class="side-nav-left"><i class="dot-sm" :class="page === 'demands' || page === 'demand-detail' ? 'info' : 'muted'"></i>需求池</span>
+              <span v-if="demandCount" class="side-nav-badge">{{ demandCount }}</span>
+            </button>
+            <button :class="['side-nav-item', { active: page === 'resources' }]" type="button" @click="go('resources')">
+              <span class="side-nav-left"><i class="dot-sm" :class="reviewCount ? 'warn' : (page === 'resources' ? 'info' : 'muted')"></i>资源库</span>
+              <span v-if="reviewCount" class="side-nav-badge" title="待核验">{{ reviewCount }}</span>
+            </button>
+            <button :class="['side-nav-item', { active: page === 'match' }]" type="button" @click="go('match')">
+              <span class="side-nav-left"><i class="dot-sm" :class="page === 'match' ? 'info' : 'muted'"></i>智能匹配</span>
+            </button>
+            <button :class="['side-nav-item', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" type="button" @click="go('deals')">
+              <span class="side-nav-left"><i class="dot-sm" :class="lateCount ? 'danger' : (['deals', 'deal-detail', 'new-deal'].includes(page) ? 'info' : 'muted')"></i>商机看板</span>
+              <span v-if="lateCount" class="side-nav-badge text-red" title="超期">{{ lateCount }}</span>
+            </button>
+          </div>
+        </div>
 
-        <div class="header-actions">
-          <button
-            class="companion-switch"
-            :class="{ on: companionMode }"
-            type="button"
-            role="switch"
-            :aria-checked="companionMode"
-            title="切换微信/QQ 分屏伴随窄栏"
-            @click="companionMode = !companionMode"
-          >
-            <span class="switch-label">微信伴随模式</span>
-            <span class="switch-track"><i></i></span>
+        <div>
+          <div class="nav-group-label">人脉与效率工具</div>
+          <div class="nav-group-list">
+            <button :class="['side-nav-item', { active: page === 'intermediaries' }]" type="button" @click="go('intermediaries')">
+              <span class="side-nav-left"><i class="dot-sm" :class="page === 'intermediaries' ? 'info' : 'muted'"></i>居间人与联系人</span>
+            </button>
+            <button class="side-nav-item" type="button" @click="showConverterModal = true; mobileNavOpen = false">
+              <span class="side-nav-left"><i class="dot-sm muted"></i>单价换算器</span>
+            </button>
+            <button class="side-nav-item" type="button" @click="openSettings('appearance')">
+              <span class="side-nav-left"><i class="dot-sm muted"></i>话术模板库</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="nav-group-label">系统管理</div>
+          <div class="nav-group-list">
+            <button class="side-nav-item" type="button" @click="openSettings('data')">
+              <span class="side-nav-left"><i class="dot-sm muted"></i>数据快照与设置</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button v-if="cloudMode" class="sync-inline" type="button" :title="cloudSyncLabel" @click="syncNow">
+          <i class="dot-sm" :class="cloudSyncStatus === 'error' ? 'danger' : cloudSyncStatus === 'syncing' ? 'warn' : 'ok'"></i>
+          <span>{{ cloudSyncLabel }}</span>
+        </button>
+        <span v-else class="sync-inline"><i class="dot-sm ok"></i><span>本机模式</span></span>
+
+        <button class="theme-toggle-btn" type="button" :title="theme === 'dark' ? '切换浅色模式' : '切换深色模式'" @click="toggleTheme">
+          <span>{{ theme === 'dark' ? '浅色' : '深色' }}</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" type="button" aria-label="展开导航菜单" @click="mobileNavOpen = !mobileNavOpen">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>
           </button>
+          <span class="topbar-title">{{ currentPageTitle }}</span>
+          <span class="topbar-date num">{{ todayDateLabel }}</span>
+        </div>
 
-          <button class="btn btn-sm btn-pri" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">+ 粘贴录单</button>
+        <div class="topbar-search-wrap">
+          <input
+            ref="searchInputRef"
+            v-model="search"
+            class="topbar-search-input"
+            placeholder="搜人名、公司、手机后四位、型号、城市… (↑↓选择)"
+            @focus="showSearch = true; showNotices = false"
+            @keydown.down.prevent="moveSearchSelection(1)"
+            @keydown.up.prevent="moveSearchSelection(-1)"
+            @keydown.enter.prevent="searchActive"
+          />
+          <span class="topbar-search-kbd">Ctrl+K</span>
 
-          <button class="icon-btn" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-          </button>
-
-          <button class="icon-btn" type="button" aria-label="提醒" title="待处理提醒" @click="showNotices = !showNotices; showSearch = false">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2.2a3.5 3.5 0 0 0-3.5 3.5v2.6L3 10.5h10l-1.5-2.2V5.7A3.5 3.5 0 0 0 8 2.2z"/><path d="M6.5 12.2a1.6 1.6 0 0 0 3 0"/></svg>
-            <i v-if="lateCount || reviewCount" class="bell-dot"></i>
-          </button>
-
-          <button class="icon-btn" type="button" aria-label="系统设置" title="系统设置（字号/数据/税率）" @click="openSettings('appearance')">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
-          </button>
-
-          <button v-if="cloudMode" class="cloud-pill" type="button" :title="cloudSyncLabel" @click="syncNow">
-            <i class="led-dot" :class="cloudSyncStatus === 'error' ? 'red' : cloudSyncStatus === 'syncing' ? 'amber' : 'green'"></i>
-            <span>{{ cloudSyncLabel }}</span>
-          </button>
-          <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
-
-          <!-- 弹出全局搜索 -->
-          <div v-if="showSearch" class="popover-box search-popover">
-            <input
-              ref="searchInputRef"
-              v-model="search"
-              class="input"
-              placeholder="搜人名、公司、手机后四位、型号、城市或备注（↑↓选择，Enter直达）"
-              @keydown.down.prevent="moveSearchSelection(1)"
-              @keydown.up.prevent="moveSearchSelection(-1)"
-              @keydown.enter.prevent="searchActive"
-            />
-            <div v-if="search && searchResults.length" class="search-results">
+          <div v-if="showSearch && search" class="popover-box search-popover" style="left:0;right:auto;width:100%;min-width:340px">
+            <div v-if="searchResults.length" class="search-results">
               <button
                 v-for="(result, idx) in searchResults"
                 :key="result.key || result.id"
@@ -86,10 +115,26 @@
                 <span class="search-type">{{ result.typeLabel }}</span><span>{{ result.title }}</span><small>{{ result.subtitle }}</small>
               </button>
             </div>
-            <div v-else-if="search" class="small muted" style="padding:8px 4px">没有找到匹配记录</div>
+            <div v-else class="small muted" style="padding:8px 4px">没有找到匹配记录</div>
           </div>
+        </div>
 
-          <!-- 弹出提醒 -->
+        <div class="topbar-right" style="position:relative">
+          <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
+          <button
+            class="btn btn-sm btn-ghost"
+            type="button"
+            :title="companionMode ? '退出微信伴随窄屏模式' : '切换微信/QQ 分屏伴随窄栏'"
+            @click="companionMode = !companionMode"
+          >
+            {{ companionMode ? '还原宽屏' : '伴随模式' }}
+          </button>
+          <button class="btn btn-sm btn-pri" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">+ 粘贴录单</button>
+          <button class="icon-btn" type="button" aria-label="提醒" title="待处理提醒" @click="showNotices = !showNotices; showSearch = false">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2.2a3.5 3.5 0 0 0-3.5 3.5v2.6L3 10.5h10l-1.5-2.2V5.7A3.5 3.5 0 0 0 8 2.2z"/><path d="M6.5 12.2a1.6 1.6 0 0 0 3 0"/></svg>
+            <i v-if="lateCount || reviewCount" class="bell-dot"></i>
+          </button>
+
           <div v-if="showNotices" class="popover-box notice-popover">
             <div class="notice-title">需要关注 <span>{{ lateCount + reviewCount }}</span></div>
             <button v-if="lateCount" @click="go('deals')">有 {{ lateCount }} 笔商机待办超期</button>
@@ -98,37 +143,47 @@
             <div v-if="!lateCount && !reviewCount && state.settings.hideDemo" class="muted small">当前没有待处理提醒</div>
           </div>
         </div>
+      </header>
+
+      <div v-if="companionMode" class="companion-banner">
+        <span>微信 / QQ 伴随模式已开启：左侧栏已自动收起，点击左上角菜单按钮可切换页面。</span>
+        <button class="link-button" type="button" @click="companionMode = false">还原宽屏</button>
       </div>
-    </header>
 
-    <div v-if="companionMode" class="companion-banner">
-      <span>微信 / QQ 伴随模式已开启：可将此窗口拖至屏幕右侧，与左侧微信/QQ 并排边聊边录、一键出报价图。</span>
-      <button class="link-button" type="button" @click="companionMode = false">还原宽屏</button>
+      <div v-if="cloudMode && cloudSyncStatus === 'error'" class="companion-banner" style="border-color:var(--danger);color:var(--danger)">
+        <span>云端同步失败：本机修改尚未上传，请检查网络后重试。</span>
+        <button class="btn btn-sm btn-danger" type="button" @click="syncNow">立即重试</button>
+      </div>
+
+      <div v-if="cloudMode && remoteNewRev > 0" class="companion-banner">
+        <span>检测到其他设备已更新云端数据（v{{ remoteNewRev }}），可刷新加载最新版本。</span>
+        <button class="btn btn-sm btn-pri" type="button" @click="refreshFromCloud">点击刷新加载最新</button>
+      </div>
+
+      <main class="main-shell">
+        <component
+          :is="currentView"
+          :state="state"
+          :api="api"
+          :selected-id="selectedId"
+          @navigate="navigate"
+          @notify="notify"
+          @record="openRecord"
+          @open-settings="openSettings"
+          @open-profile="openEntityProfile"
+        />
+      </main>
     </div>
 
-    <div v-if="cloudMode && cloudSyncStatus === 'error'" class="companion-banner" style="background:var(--red-soft,#fdecec);border-color:var(--red,#d93025);color:var(--red,#b3261e)">
-      <span>云端同步失败：本机修改尚未上传，请检查网络后重试。</span>
-      <button class="btn btn-sm btn-danger" type="button" @click="syncNow">立即重试</button>
+    <div v-if="showConverterModal" class="modal-backdrop" @click.self="showConverterModal = false">
+      <section class="modal-card" style="width:min(540px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="单价口径换算器">
+        <div class="card-h" style="padding:0 0 12px;border-bottom:1px solid var(--border-subtle);margin-bottom:12px">
+          <b>单价口径快速换算</b>
+          <button class="link-button" type="button" @click="showConverterModal = false">关闭</button>
+        </div>
+        <PriceUnitConverter :open-by-default="true" @notify="notify" />
+      </section>
     </div>
-
-    <div v-if="cloudMode && remoteNewRev > 0" class="companion-banner" style="background:var(--brand-soft,#e8f0fe);border-color:var(--brand,#1b4d5c);color:var(--brand-ink,#143a45)">
-      <span>检测到其他设备已更新云端数据（v{{ remoteNewRev }}），可刷新加载最新版本。</span>
-      <button class="btn btn-sm btn-pri" type="button" @click="refreshFromCloud">点击刷新加载最新</button>
-    </div>
-
-    <main class="main-shell">
-      <component
-        :is="currentView"
-        :state="state"
-        :api="api"
-        :selected-id="selectedId"
-        @navigate="navigate"
-        @notify="notify"
-        @record="openRecord"
-        @open-settings="openSettings"
-        @open-profile="openEntityProfile"
-      />
-    </main>
 
     <EntityProfileDrawer
       v-if="profileQuery"
@@ -188,6 +243,7 @@ import IntermediaryView from './views/IntermediaryView.vue'
 import RecordDrawer from './components/RecordDrawer.vue'
 import GlobalSettingsModal from './components/GlobalSettingsModal.vue'
 import EntityProfileDrawer from './components/EntityProfileDrawer.vue'
+import PriceUnitConverter from './components/PriceUnitConverter.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -201,6 +257,26 @@ const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
 const profileQuery = ref(null)
 const companionMode = ref(false)
+const mobileNavOpen = ref(false)
+const showConverterModal = ref(false)
+const theme = ref(globalThis.localStorage?.getItem('suanli-theme') === 'dark' ? 'dark' : 'light')
+watch(theme, (val) => {
+  document.documentElement.dataset.theme = val
+  try { globalThis.localStorage?.setItem('suanli-theme', val) } catch {}
+}, { immediate: true })
+function toggleTheme() { theme.value = theme.value === 'dark' ? 'light' : 'dark' }
+const todayDateLabel = formatLocalDate()
+const currentPageTitle = computed(() => ({
+  dashboard: '今日工作台',
+  demands: '需求池',
+  'demand-detail': '需求详情',
+  resources: '资源库',
+  match: '智能匹配',
+  deals: '商机看板',
+  'deal-detail': '商机详情',
+  'new-deal': '新建商机',
+  intermediaries: '居间人与联系人'
+})[page.value] || '算力整合平台')
 const showNotices = ref(false)
 const showGlobalSettings = ref(false)
 const settingsTab = ref('appearance')
@@ -316,6 +392,7 @@ function go(target) {
   search.value = ''
   showNotices.value = false
   showSearch.value = false
+  mobileNavOpen.value = false
   router.push(pageToLocation(target)).catch(() => {})
 }
 function navigate(target, id = '') {
@@ -323,21 +400,22 @@ function navigate(target, id = '') {
   selectedId.value = id
   showNotices.value = false
   showSearch.value = false
+  mobileNavOpen.value = false
   router.push(pageToLocation(target, id)).catch(() => {})
 }
 async function toggleSearch() {
-  showSearch.value = !showSearch.value
+  showSearch.value = true
   showNotices.value = false
-  if (showSearch.value) {
-    await nextTick()
-    searchInputRef.value?.focus()
-  }
+  await nextTick()
+  searchInputRef.value?.focus()
+  searchInputRef.value?.select?.()
 }
 function openSettings(tab = 'appearance') {
   settingsTab.value = tab || 'appearance'
   showGlobalSettings.value = true
   showNotices.value = false
   showSearch.value = false
+  mobileNavOpen.value = false
 }
 function notify(message) {
   toast.value = message
@@ -427,6 +505,8 @@ function keyboard(event) {
     showNotices.value = false
     showSearch.value = false
     showGlobalSettings.value = false
+    showConverterModal.value = false
+    mobileNavOpen.value = false
     profileQuery.value = null
   }
 }
@@ -585,54 +665,34 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.nav-count-inline { font-style: normal; font-size: 0.85rem; opacity: 0.85; }
-.companion-switch {
-  display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px;
-  border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 0.86rem;
-}
-.companion-switch:hover { background: rgba(255,255,255,0.65); }
-.switch-track {
-  width: 32px; height: 18px; border-radius: 999px; background: #CFD8DC; padding: 2px;
-  display: inline-flex; align-items: center; transition: background 0.16s ease;
-}
-.switch-track i { width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,0.2); transition: transform 0.16s ease; }
-.companion-switch.on .switch-track { background: var(--teal); }
-.companion-switch.on .switch-track i { transform: translateX(14px); }
-.companion-switch.on .switch-label { color: var(--teal); font-weight: 600; }
-.cloud-pill {
-  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2); font-size: 0.86rem;
-}
-.cloud-pill:hover { border-color: var(--brand); color: var(--ink); }
-
 .icon-btn {
-  position: relative; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink-2);
+  position: relative; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--ink-2);
 }
-.icon-btn:hover { border-color: var(--brand); color: var(--brand); }
-.bell-dot { position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-orange); }
+.icon-btn:hover { background: var(--surface-hover); color: var(--ink); }
+.bell-dot { position: absolute; top: 5px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--danger); }
 
 .popover-box {
-  position: absolute; z-index: 40; top: calc(100% + 10px); right: 0;
-  width: min(420px, 92vw); padding: 10px; border: 1px solid var(--line); border-radius: var(--r);
-  background: var(--card); box-shadow: var(--shadow-float);
+  position: absolute; z-index: 40; top: calc(100% + 6px); right: 0;
+  width: min(400px, 92vw); padding: 8px; border: 1px solid var(--border); border-radius: var(--r);
+  background: var(--surface); box-shadow: var(--shadow-float);
 }
-.search-results { margin-top: 8px; display: grid; gap: 3px; max-height: 380px; overflow-y: auto; }
+.search-results { display: grid; gap: 2px; max-height: 360px; overflow-y: auto; }
 .search-results button, .notice-popover button {
-  display: grid; width: 100%; grid-template-columns: 54px 1fr; gap: 2px 8px; padding: 8px;
+  display: grid; width: 100%; grid-template-columns: 52px 1fr; gap: 2px 8px; padding: 7px 8px;
   border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; color: var(--ink);
 }
 .notice-popover button { grid-template-columns: 1fr; font-size: 0.84rem; color: var(--ink-2); }
-.search-results button:hover, .search-results button.active, .notice-popover button:hover { background: var(--surface-soft); }
-.search-results button.active { outline: 1px solid var(--brand); background: var(--brand-soft); }
-.search-results small { grid-column: 2; color: var(--ink-3); font-size: 0.86rem; }
-.search-type { color: var(--brand); font-size: 0.86rem; font-weight: 600; }
-.notice-title { display: flex; justify-content: space-between; padding: 4px 8px 8px; font-size: 0.85rem; font-weight: 600; }
-.notice-title span { color: var(--red); }
+.search-results button:hover, .search-results button.active, .notice-popover button:hover { background: var(--surface-hover); }
+.search-results button.active { outline: 1px solid var(--border); }
+.search-results small { grid-column: 2; color: var(--ink-3); font-size: 0.82rem; }
+.search-type { color: var(--accent); font-size: 0.82rem; font-weight: 600; }
+.notice-title { display: flex; justify-content: space-between; padding: 4px 8px 6px; font-size: 0.84rem; font-weight: 600; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
+.notice-title span { color: var(--danger); }
 
 .companion-banner {
-  max-width: 640px; margin: 4px auto 0; padding: 7px 14px; border-radius: var(--r-sm);
+  margin: 10px 24px 0; padding: 7px 12px; border-radius: var(--r-sm);
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  background: var(--teal-soft); border: 1px solid #BFE2D4; color: var(--teal); font-size: 0.8rem;
+  background: var(--surface); border: 1px solid var(--border); color: var(--ink-2); font-size: 0.82rem;
 }
 </style>
