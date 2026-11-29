@@ -3,60 +3,117 @@
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="record-title">
       <div class="drawer-head">
         <div>
-          <h2 id="record-title">智能解析 · 参数表 / 聊天导入</h2>
-          <span class="muted small">自动识别硬件规格、商务条件、报价与地域，可新建或回填已有档案</span>
+          <h2 id="record-title">粘贴录单</h2>
+          <span class="muted small">粘贴微信聊天或机房配置表，自动拆成需求与货源草稿</span>
         </div>
-        <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
+        <div class="head-actions">
+          <button
+            class="btn btn-sm"
+            :class="{ 'btn-pri-soft': showConverter }"
+            type="button"
+            @click="showConverter = !showConverter"
+          >{{ showConverter ? '收起换算' : '单价换算' }}</button>
+          <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
+        </div>
       </div>
+
       <div class="drawer-body">
-        <div class="mode-tabs" role="tablist" aria-label="导入目标">
-          <button :class="['mode-tab', { active: targetMode === 'new' }]" type="button" @click="targetMode = 'new'">新建需求 / 资源</button>
-          <button :class="['mode-tab', { active: targetMode === 'resource' }]" type="button" @click="targetMode = 'resource'">回填已有资源</button>
-          <button :class="['mode-tab', { active: targetMode === 'demand' }]" type="button" @click="targetMode = 'demand'">回填已有需求</button>
+        <PriceUnitConverter v-if="showConverter" :open-by-default="true" @notify="$emit('notify', $event)" />
+
+        <!-- 第一步：原文输入区（解析出草稿后自动收起为单行摘要条） -->
+        <template v-if="!draft || showSourceEditor">
+          <div class="mode-tabs" role="tablist" aria-label="导入目标">
+            <button :class="['mode-tab', { active: targetMode === 'new' }]" type="button" @click="targetMode = 'new'">新建入库</button>
+            <button :class="['mode-tab', { active: targetMode === 'resource' }]" type="button" @click="targetMode = 'resource'">回填已有货源</button>
+            <button :class="['mode-tab', { active: targetMode === 'demand' }]" type="button" @click="targetMode = 'demand'">回填已有需求</button>
+          </div>
+
+          <label v-if="targetMode === 'resource'" class="field" style="margin-top:10px">
+            <span>选择要回填的已有货源</span>
+            <select v-model="targetResourceId" class="select">
+              <option value="">请选择货源</option>
+              <option v-for="r in state.resources" :key="r.id" :value="r.id">{{ r.supplierName }} · {{ r.modelText || r.model || '待补型号' }}</option>
+            </select>
+          </label>
+          <label v-else-if="targetMode === 'demand'" class="field" style="margin-top:10px">
+            <span>选择要回填的已有需求</span>
+            <select v-model="targetDemandId" class="select">
+              <option value="">请选择需求</option>
+              <option v-for="d in state.demands" :key="d.id" :value="d.id">{{ d.customerName }} · {{ d.modelText || d.model || '待补型号' }}</option>
+            </select>
+          </label>
+
+          <div class="field" style="margin-top:12px">
+            <div class="source-label-row">
+              <span>粘贴微信聊天或参数表</span>
+              <div class="source-quick-links">
+                <button class="link-button" type="button" @click="pasteAndPrepare">读剪贴板</button>
+                <span class="muted">·</span>
+                <button class="link-button" type="button" @click="sourceText = DEMO">聊天示例</button>
+                <span class="muted">·</span>
+                <button class="link-button" type="button" @click="sourceText = SPEC_DEMO">参数示例</button>
+                <template v-if="sourceText">
+                  <span class="muted">·</span>
+                  <button class="link-button" type="button" @click="sourceText = ''">清空</button>
+                </template>
+              </div>
+            </div>
+            <textarea
+              ref="textareaRef"
+              v-model="sourceText"
+              class="textarea chat-area"
+              placeholder="支持微信聊天记录或机房参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）；Ctrl+Enter 直接 AI 拆单"
+              @keydown.ctrl.enter.prevent="prepareWithAi"
+              @keydown.meta.enter.prevent="prepareWithAi"
+            ></textarea>
+          </div>
+
+          <div class="source-toolbar">
+            <div class="source-toolbar-left">
+              <button v-if="targetMode === 'new' && !showDealLink" class="link-button" type="button" @click="showDealLink = true">
+                ＋ 同步写入在谈商机
+              </button>
+              <div v-else-if="targetMode === 'new' && showDealLink" class="deal-link-inline">
+                <select v-model="dealId" class="select select-sm">
+                  <option value="">不关联在谈商机</option>
+                  <option v-for="deal in state.deals" :key="deal.id" :value="deal.id">{{ deal.title }}</option>
+                </select>
+                <button class="link-button" type="button" @click="dealId = ''; showDealLink = false">取消</button>
+              </div>
+            </div>
+            <div class="source-toolbar-right">
+              <button class="btn" type="button" @click="prepare">本地秒拆</button>
+              <button class="btn btn-pri" type="button" :disabled="aiParsing" @click="prepareWithAi">{{ aiParsing ? 'AI 拆单中…' : 'AI 智能拆单' }}</button>
+            </div>
+          </div>
+        </template>
+
+        <!-- 收起态：已解析原文摘要条 -->
+        <div v-else class="source-collapsed">
+          <span class="tag" :class="parseSource === 'ai' ? 'blue' : 'muted'">
+            {{ parseSource === 'ai' ? `DeepSeek AI · ${parseLatencyMs}ms` : '本地规则' }}
+          </span>
+          <span class="source-snippet">{{ collapsedSourceSnippet }}</span>
+          <button class="link-button" type="button" @click="showSourceEditor = true">展开原文</button>
         </div>
 
-        <PriceUnitConverter @notify="$emit('notify', $event)" />
-
-        <label v-if="targetMode === 'resource'" class="field" style="margin-top:10px">
-          <span>选择要回填的已有资源</span>
-          <select v-model="targetResourceId" class="select">
-            <option value="">请选择资源</option>
-            <option v-for="r in state.resources" :key="r.id" :value="r.id">{{ r.supplierName }} · {{ r.modelText || r.model || '待补型号' }}</option>
-          </select>
-        </label>
-        <label v-else-if="targetMode === 'demand'" class="field" style="margin-top:10px">
-          <span>选择要回填的已有需求</span>
-          <select v-model="targetDemandId" class="select">
-            <option value="">请选择需求</option>
-            <option v-for="d in state.demands" :key="d.id" :value="d.id">{{ d.customerName }} · {{ d.modelText || d.model || '待补型号' }}</option>
-          </select>
-        </label>
-        <label v-else class="field" style="margin-top:10px">
-          <span>关联撮合单（可选，用于同步记录跟进 / 库存 / 报价）</span>
-          <select v-model="dealId" class="select">
-            <option value="">不关联，仅导入需求 / 资源</option>
-            <option v-for="deal in state.deals" :key="deal.id" :value="deal.id">{{ deal.title }}</option>
-          </select>
-        </label>
-
-        <div class="field" style="margin-top:12px">
-          <span>粘贴聊天记录或详细设备参数表</span>
-          <textarea v-model="sourceText" class="textarea chat-area" placeholder="支持微信聊天记录，或上游/下游发来的服务器参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）"></textarea>
-        </div>
-        <div class="drawer-actions">
-          <button class="btn" type="button" @click="pasteAndPrepare">读取剪贴板并解析</button>
-          <button class="btn" type="button" @click="sourceText = DEMO">聊天示例</button>
-          <button class="btn" type="button" @click="sourceText = SPEC_DEMO">参数表示例</button>
-          <button class="btn" type="button" @click="prepare">本地规则解析</button>
-          <button class="btn btn-pri" type="button" :disabled="aiParsing" @click="prepareWithAi">{{ aiParsing ? 'AI 解析中…' : 'DeepSeek AI 拆单' }}</button>
-        </div>
-
+        <!-- 第二步：草稿核对与入库 -->
         <div v-if="draft" class="draft-section">
-          <div class="banner blue"><strong>草稿待人工确认</strong><span>自动解析来自本地规则；口头或文本信息按「待确认 / 待书面」入库。</span></div>
+          <div class="draft-compliance-note">
+            <span>口述与文本信息默认按「待确认 / 待书面」入库，不会标为已核验。</span>
+          </div>
 
+          <!-- 回填已有货源 -->
           <template v-if="targetMode === 'resource'">
-            <div class="section-title"><h2>将回填到已有资源的字段</h2><span class="muted small">仅非空新值会增量更新</span></div>
-            <div v-if="draft.resource" class="draft-card">
+            <label v-if="!showSourceEditor" class="field" style="margin-bottom:10px">
+              <span>回填目标货源</span>
+              <select v-model="targetResourceId" class="select">
+                <option value="">请选择货源</option>
+                <option v-for="r in state.resources" :key="r.id" :value="r.id">{{ r.supplierName }} · {{ r.modelText || r.model || '待补型号' }}</option>
+              </select>
+            </label>
+            <div class="section-title"><h2>将回填到已有货源的字段</h2><span class="muted small">仅非空新值会增量更新</span></div>
+            <div v-if="draft.resource" class="draft-card resource-card">
               <div class="form-grid">
                 <label class="field"><span>精确型号</span><input v-model="draft.resource.model" class="input" placeholder="未识别则保持原值" /></label>
                 <label class="field"><span>显存</span><input v-model="draft.resource.vram" class="input" placeholder="如 141G" /></label>
@@ -77,12 +134,20 @@
                 <label class="checkline"><input v-model="draft.resource.trialSupported" type="checkbox" />支持试机</label>
               </div>
             </div>
-            <div v-else class="empty compact-empty">未从文本中识别出资源规格，请检查文本或切换新建模式。</div>
+            <div v-else class="empty compact-empty">未从文本中识别出货源规格，可展开原文改用 AI 智能拆单或切换新建入库。</div>
           </template>
 
+          <!-- 回填已有需求 -->
           <template v-else-if="targetMode === 'demand'">
+            <label v-if="!showSourceEditor" class="field" style="margin-bottom:10px">
+              <span>回填目标需求</span>
+              <select v-model="targetDemandId" class="select">
+                <option value="">请选择需求</option>
+                <option v-for="d in state.demands" :key="d.id" :value="d.id">{{ d.customerName }} · {{ d.modelText || d.model || '待补型号' }}</option>
+              </select>
+            </label>
             <div class="section-title"><h2>将回填到已有需求的字段</h2><span class="muted small">仅非空新值会增量更新</span></div>
-            <div v-if="draft.demand" class="draft-card">
+            <div v-if="draft.demand" class="draft-card demand-card">
               <div class="form-grid">
                 <label class="field"><span>用途</span><input v-model="draft.demand.purpose" class="input" /></label>
                 <label class="field"><span>组网需求</span><select v-model="draft.demand.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
@@ -92,13 +157,25 @@
                 <label class="field"><span>预算（元 / 月）</span><input v-model.number="draft.demand.budget" type="number" min="0" class="input" /></label>
               </div>
             </div>
-            <div v-else class="empty compact-empty">未从文本中识别出需求字段，可切换其他模式或直接粘贴客户需求。</div>
+            <div v-else class="empty compact-empty">未从文本中识别出需求字段，可展开原文改用 AI 智能拆单或切换新建入库。</div>
           </template>
 
+          <!-- 新建入库 -->
           <template v-else>
-            <div class="section-title"><h2>新建登记项</h2><span class="muted small">仅勾选的项目会入库</span></div>
-            <div class="draft-card" v-if="draft.demand">
-              <label class="checkline"><input v-model="selected.demand" type="checkbox" /><strong>新建需求 · 来源聊天文本</strong></label>
+            <div v-if="!draft.demand && !draft.resource && !dealId" class="empty compact-empty">
+              未从文本中提取到明确的需求或货源参数
+              <button v-if="parseSource === 'local'" class="link-button" type="button" style="margin-left:6px" @click="prepareWithAi">改用 AI 智能拆单 →</button>
+            </div>
+
+            <!-- 客户需求草稿 -->
+            <div class="draft-card demand-card" v-if="draft.demand">
+              <div class="draft-card-head">
+                <label class="checkline">
+                  <input v-model="selected.demand" type="checkbox" />
+                  <strong>客户需求</strong>
+                </label>
+                <span class="tag blue">需求入库</span>
+              </div>
               <div v-if="duplicateDemandDrafts.length" class="banner" style="margin-top:8px">
                 <div>
                   <strong>防重提醒：库中已有相似客户需求</strong>
@@ -109,22 +186,35 @@
                   </div>
                 </div>
               </div>
-              <div class="form-grid" style="margin-top:8px">
-                <label class="field"><span>客户名称（必填）</span><input v-model="draft.demand.customerName" class="input" placeholder="聊天对应的客户" /></label>
-                <label class="field"><span>客户说的品牌</span><select v-model="draft.demand.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
-                <label class="field"><span>型号 / 规格（原话）</span><input v-model="draft.demand.modelText" class="input" /></label>
-                <label class="field"><span>用途</span><input v-model="draft.demand.purpose" class="input" placeholder="预训练/推理" /></label>
-                <label class="field"><span>组网需求</span><select v-model="draft.demand.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
-                <label class="field"><span>付款偏好</span><select v-model="draft.demand.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
+              <div class="form-grid" style="margin-top:10px">
+                <label class="field"><span>客户名称（必填）</span><input v-model="draft.demand.customerName" class="input" placeholder="如：深圳智语科技" /></label>
+                <label class="field"><span>型号 / 规格（原话）</span><input v-model="draft.demand.modelText" class="input" placeholder="如：H200 8卡整机" /></label>
                 <label class="field"><span>台数</span><input v-model.number="draft.demand.machineCount" type="number" min="0" class="input" /></label>
                 <label class="field"><span>卡数</span><input v-model.number="draft.demand.totalCards" type="number" min="0" class="input" /></label>
                 <label class="field"><span>租期（月）</span><input v-model.number="draft.demand.rentMonths" type="number" min="0" class="input" /></label>
                 <label class="field"><span>预算（元 / 月）</span><input v-model.number="draft.demand.budget" type="number" min="0" class="input" /></label>
               </div>
               <div class="field" style="margin-top:8px"><span>地域</span><RegionPicker v-model="draft.demand.region" /></div>
+              <details class="more-fields">
+                <summary>更多需求条件（品牌 / 用途 / 组网 / 付款）<span class="muted"> · 已识别 {{ demandExtraCount }} 项</span></summary>
+                <div class="form-grid" style="margin-top:8px">
+                  <label class="field"><span>客户说的品牌</span><select v-model="draft.demand.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
+                  <label class="field"><span>用途</span><input v-model="draft.demand.purpose" class="input" placeholder="预训练 / 推理" /></label>
+                  <label class="field"><span>组网需求</span><select v-model="draft.demand.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
+                  <label class="field"><span>付款偏好</span><select v-model="draft.demand.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
+                </div>
+              </details>
             </div>
-            <div class="draft-card" v-if="draft.resource">
-              <label class="checkline"><input v-model="selected.resource" type="checkbox" /><strong>新建资源 · 自动提取硬件与商务参数</strong></label>
+
+            <!-- 机房货源草稿 -->
+            <div class="draft-card resource-card" v-if="draft.resource">
+              <div class="draft-card-head">
+                <label class="checkline">
+                  <input v-model="selected.resource" type="checkbox" />
+                  <strong>机房货源</strong>
+                </label>
+                <span class="tag green">货源入库</span>
+              </div>
               <div v-if="duplicateResourceDrafts.length" class="banner" style="margin-top:8px">
                 <div>
                   <strong>防重提醒：库中已有相似供应方货源</strong>
@@ -135,27 +225,34 @@
                   </div>
                 </div>
               </div>
-              <div class="form-grid" style="margin-top:8px">
-                <label class="field"><span>供应方名称（必填）</span><input v-model="draft.resource.supplierName" class="input" placeholder="聊天对应的供应方" /></label>
-                <label class="field"><span>品牌</span><select v-model="draft.resource.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
-                <label class="field"><span>型号 / 规格（原话）</span><input v-model="draft.resource.modelText" class="input" /></label>
-                <label class="field"><span>精确型号</span><input v-model="draft.resource.model" class="input" placeholder="自动映射" /></label>
+              <div class="form-grid" style="margin-top:10px">
+                <label class="field"><span>供应方名称（必填）</span><input v-model="draft.resource.supplierName" class="input" placeholder="如：克拉玛依智算中心" /></label>
+                <label class="field"><span>型号 / 规格（原话）</span><input v-model="draft.resource.modelText" class="input" placeholder="如：H200 8卡整机" /></label>
                 <label class="field"><span>可租台数</span><input v-model.number="draft.resource.rentableMachines" type="number" min="0" class="input" /></label>
                 <label class="field"><span>报价金额（元）</span><input v-model.number="draft.resource.quoteAmount" type="number" min="0" class="input" /></label>
                 <label class="field"><span>报价单位</span><input v-model="draft.resource.quoteUnit" class="input" /></label>
-                <label class="field"><span>付款方式</span><select v-model="draft.resource.paymentMethod" class="select"><option v-for="p in PAYMENT_METHODS" :key="p">{{ p }}</option></select></label>
                 <label class="field"><span>交付状态</span><select v-model="draft.resource.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
-                <label class="field"><span>跨节点组网</span><select v-model="draft.resource.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
-                <label class="field"><span>CPU</span><input v-model="draft.resource.machineSpec.cpu" class="input" /></label>
-                <label class="field"><span>内存 / 存储</span><input :value="[draft.resource.machineSpec.memory, draft.resource.machineSpec.storage].filter(Boolean).join(' / ')" class="input" readonly /></label>
               </div>
               <div class="field" style="margin-top:8px"><span>地域</span><RegionPicker v-model="draft.resource.region" /></div>
-              <div class="muted small" style="margin-top:6px">聊天口述库存与报价按「待确认 / 待书面」入库，不会标为已核验。</div>
+              <details class="more-fields">
+                <summary>硬件配置与商务条款<span class="muted"> · 已识别 {{ resourceExtraCount }} 项</span></summary>
+                <div class="form-grid" style="margin-top:8px">
+                  <label class="field"><span>精确型号</span><input v-model="draft.resource.model" class="input" placeholder="自动映射" /></label>
+                  <label class="field"><span>品牌</span><select v-model="draft.resource.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
+                  <label class="field"><span>付款方式</span><select v-model="draft.resource.paymentMethod" class="select"><option v-for="p in PAYMENT_METHODS" :key="p">{{ p }}</option></select></label>
+                  <label class="field"><span>跨节点组网</span><select v-model="draft.resource.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
+                  <label class="field"><span>CPU</span><input v-model="draft.resource.machineSpec.cpu" class="input" /></label>
+                  <label class="field"><span>内存</span><input v-model="draft.resource.machineSpec.memory" class="input" /></label>
+                  <label class="field"><span>存储</span><input v-model="draft.resource.machineSpec.storage" class="input" /></label>
+                  <label class="field"><span>网络带宽</span><input v-model="draft.resource.machineSpec.bandwidth" class="input" /></label>
+                </div>
+              </details>
             </div>
+
+            <!-- 关联商机同步项 -->
             <template v-if="dealId">
-              <div class="section-title"><h2>跟进内容</h2><span class="tag blue">需确认</span></div>
+              <div class="section-title"><h2>同步到商机：{{ activeDeal?.title }}</h2><span class="tag blue">需确认</span></div>
               <div class="draft-card"><textarea v-model="draft.summary" class="textarea"></textarea><label class="checkline"><input v-model="selected.summary" type="checkbox" />保存为跟进记录</label></div>
-              <div class="section-title"><h2>撮合单提取项</h2><span class="muted small">仅勾选的项目会入库</span></div>
               <div class="draft-card">
                 <label class="checkline"><input v-model="selected.next" type="checkbox" /><strong>下一步</strong></label>
                 <div class="form-grid" style="margin-top:8px"><label class="field"><span>下一步内容</span><input v-model="draft.next" class="input" /></label><label class="field"><span>下次跟进日期</span><input v-model="draft.due" type="date" class="input" /></label></div>
@@ -175,16 +272,23 @@
               </div>
             </template>
           </template>
-          <div class="drawer-save"><button class="btn" @click="draft=null">重新粘贴</button><button class="btn" @click="$emit('close')">取消</button><button class="btn btn-pri" @click="save">确认并保存</button></div>
+
+          <div class="drawer-save">
+            <span class="drawer-save-meta">{{ saveSummaryText }}</span>
+            <div class="drawer-save-actions">
+              <button class="btn" type="button" @click="resetToInput">重新粘贴</button>
+              <button class="btn" type="button" @click="$emit('close')">取消</button>
+              <button class="btn btn-pri" type="button" @click="save">确认入库</button>
+            </div>
+          </div>
         </div>
-        <div v-else class="empty note-empty"><strong>等待分析</strong>粘贴聊天记录或设备参数表后生成可编辑草稿。</div>
       </div>
     </aside>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { DEMO, SPEC_DEMO, analyzeChat } from '../chatparse.js'
 import { CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS } from '../data.js'
 import RegionPicker from './RegionPicker.vue'
@@ -201,7 +305,17 @@ const emit = defineEmits(['close', 'saved', 'notify'])
 const targetMode = ref('new')
 const targetResourceId = ref('')
 const targetDemandId = ref('')
-const sourceText = ref(props.initialText || ''), dealId = ref(props.dealId), draft = ref(null), aiParsing = ref(false)
+const sourceText = ref(props.initialText || '')
+const dealId = ref(props.dealId)
+const draft = ref(null)
+const aiParsing = ref(false)
+const showSourceEditor = ref(true)
+const parseSource = ref('')
+const parseLatencyMs = ref(0)
+const showDealLink = ref(Boolean(props.dealId))
+const showConverter = ref(false)
+const textareaRef = ref(null)
+
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
 const activeDeal = computed(() => props.state.deals.find(d => d.id === dealId.value))
 const resourcesForDeal = computed(() => { const deal = activeDeal.value; const ids = new Set([deal?.primaryResourceId, ...(deal?.candidateResourceIds || [])].filter(Boolean)); return props.state.resources.filter(r => !ids.size || ids.has(r.id)) })
@@ -211,13 +325,61 @@ const duplicateDemandDrafts = computed(() => (targetMode.value === 'new' && draf
 const duplicateResourceDrafts = computed(() => (targetMode.value === 'new' && draft.value?.resource && props.api.findDuplicateRecords)
   ? props.api.findDuplicateRecords('resource', draft.value.resource, { hideDemo: Boolean(props.state.settings?.hideDemo) })
   : [])
+const collapsedSourceSnippet = computed(() => sourceText.value.replace(/\s+/g, ' ').trim())
+
+const demandExtraCount = computed(() => {
+  const d = draft.value?.demand
+  if (!d) return 0
+  return [
+    d.customerBrand,
+    d.purpose,
+    d.networkNeed && d.networkNeed !== '待确认' ? d.networkNeed : '',
+    d.paymentPreference && d.paymentPreference !== '待确认' ? d.paymentPreference : ''
+  ].filter(Boolean).length
+})
+
+const resourceExtraCount = computed(() => {
+  const r = draft.value?.resource
+  if (!r) return 0
+  return [
+    r.model,
+    r.machineBrand,
+    r.paymentMethod && r.paymentMethod !== '待确认' ? r.paymentMethod : '',
+    r.clusterNetwork && r.clusterNetwork !== '待确认' ? r.clusterNetwork : '',
+    r.machineSpec?.cpu,
+    r.machineSpec?.memory,
+    r.machineSpec?.storage,
+    r.machineSpec?.bandwidth
+  ].filter(Boolean).length
+})
+
+const saveSummaryText = computed(() => {
+  if (targetMode.value === 'resource') return '将增量回填到已有货源'
+  if (targetMode.value === 'demand') return '将增量回填到已有需求'
+  const parts = []
+  if (selected.value.demand && draft.value?.demand) parts.push('客户需求')
+  if (selected.value.resource && draft.value?.resource) parts.push('机房货源')
+  if (dealId.value) parts.push('商机同步')
+  return parts.length ? `将入库：${parts.join(' + ')}` : '未勾选入库项'
+})
+
 function switchToBackfill(mode, id) {
   targetMode.value = mode
   if (mode === 'demand') targetDemandId.value = id
   else targetResourceId.value = id
   emit('notify', '已切换为回填已有记录，可核对后直接保存')
 }
-watch(() => props.dealId, value => { dealId.value = value || '' })
+
+function resetToInput() {
+  draft.value = null
+  showSourceEditor.value = true
+  nextTick(() => textareaRef.value?.focus())
+}
+
+watch(() => props.dealId, value => {
+  dealId.value = value || ''
+  if (value) showDealLink.value = true
+})
 watch(() => props.initialText, value => {
   if (value) {
     sourceText.value = value
@@ -226,6 +388,7 @@ watch(() => props.initialText, value => {
 })
 onMounted(() => {
   if (props.initialText && props.autoParse) prepare()
+  else nextTick(() => textareaRef.value?.focus())
 })
 
 async function pasteAndPrepare() {
@@ -254,6 +417,9 @@ function prepare() {
     intentStatus: '提出'
   }
   selected.value = { summary: true, next: Boolean(parsed.next || parsed.due), stock: Boolean(parsed.stockQty), quote: Boolean(parsed.quoteAmount), intent: parsed.intent, demand: Boolean(parsed.demandDraft), resource: Boolean(parsed.resourceDraft) }
+  parseSource.value = 'local'
+  parseLatencyMs.value = 0
+  showSourceEditor.value = false
 }
 
 async function prepareWithAi() {
@@ -267,7 +433,7 @@ async function prepareWithAi() {
     })
     const payload = await res.json().catch(() => ({}))
     if (!res.ok) {
-      emit('notify', payload.error || 'AI 解析失败，已保留本地规则结果')
+      emit('notify', payload.error || 'AI 解析失败，已切换本地规则拆单')
       prepare()
       return
     }
@@ -354,9 +520,12 @@ async function prepareWithAi() {
       demand: Boolean(demandObj),
       resource: Boolean(resourceObj)
     }
+    parseSource.value = 'ai'
+    parseLatencyMs.value = Number(payload.latencyMs) || 0
+    showSourceEditor.value = false
     emit('notify', `DeepSeek AI 解析完成（${payload.latencyMs || 0}ms），请核对草稿后保存`)
   } catch {
-    emit('notify', '网络错误，已切换本地规则解析')
+    emit('notify', '网络错误，已切换本地规则拆单')
     prepare()
   } finally {
     aiParsing.value = false
@@ -364,8 +533,8 @@ async function prepareWithAi() {
 }
 
 function mergeIntoResource() {
-  if (!targetResourceId.value) { alert('请先选择要回填的已有资源'); return false }
-  if (!draft.value?.resource) { alert('没有可回填的资源字段'); return false }
+  if (!targetResourceId.value) { alert('请先选择要回填的已有货源'); return false }
+  if (!draft.value?.resource) { alert('没有可回填的货源字段'); return false }
   const old = props.state.resources.find(r => r.id === targetResourceId.value)
   if (!old) return false
   const patch = cloneJson(draft.value.resource)
@@ -434,7 +603,7 @@ function save() {
   const changes = []
   try {
     if (targetMode.value === 'resource') {
-      if (mergeIntoResource()) emit('saved', '已将解析字段回填到已有资源')
+      if (mergeIntoResource()) emit('saved', '已将解析字段回填到已有货源')
       return
     }
     if (targetMode.value === 'demand') {
@@ -484,15 +653,51 @@ function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
 </script>
 
 <style scoped>
+.head-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.btn-pri-soft { background: var(--surface-tint); color: var(--brand); border-color: #BDD7DF; }
 .mode-tabs { display: flex; gap: 4px; padding: 3px; border-radius: var(--r-sm); background: var(--surface-tint); }
 .mode-tab { flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 6px 8px; font-size: 0.85rem; color: var(--ink-2); }
 .mode-tab.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 4px rgba(20, 38, 48, 0.08); }
+.source-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.source-quick-links { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; }
 .chat-area { min-height: 150px; }
-.drawer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
-.draft-section { margin-top: 16px; }
-.draft-card { margin: 9px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
+.source-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 10px; flex-wrap: wrap;
+}
+.source-toolbar-left { flex: 1; min-width: 180px; }
+.source-toolbar-right { display: inline-flex; align-items: center; gap: 8px; }
+.deal-link-inline { display: flex; align-items: center; gap: 8px; }
+.select-sm { min-height: 30px; padding: 4px 8px; font-size: 0.82rem; max-width: 240px; }
+.source-collapsed {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; border-radius: var(--r-sm);
+  background: var(--surface-soft); border: 1px solid var(--line-soft);
+}
+.source-snippet {
+  flex: 1; min-width: 0; font-size: 0.82rem; color: var(--ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.draft-section { margin-top: 14px; }
+.draft-compliance-note {
+  font-size: 0.8rem; color: var(--ink-3); margin-bottom: 8px;
+}
+.draft-card { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
+.draft-card.demand-card { border-left: 3px solid #2563EB; }
+.draft-card.resource-card { border-left: 3px solid #059669; }
+.draft-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .draft-card > .textarea { margin: 0 0 8px; }
-.drawer-save { position: sticky; bottom: -17px; display: flex; justify-content: flex-end; gap: 7px; margin: 12px -18px -17px; padding: 11px 18px; border-top: 1px solid var(--line); background: #fff; }
-.note-empty { padding: 38px 15px; }
+.more-fields {
+  margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-soft);
+}
+.more-fields summary {
+  cursor: pointer; font-size: 0.82rem; font-weight: 500; color: var(--ink-2);
+}
+.drawer-save {
+  position: sticky; bottom: -17px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 14px -18px -17px; padding: 11px 18px; border-top: 1px solid var(--line); background: #fff;
+}
+.drawer-save-meta { font-size: 0.82rem; color: var(--ink-3); }
+.drawer-save-actions { display: inline-flex; align-items: center; gap: 7px; }
 .static-field { min-height: 32px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.85rem; }
 </style>
