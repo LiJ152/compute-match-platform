@@ -186,16 +186,19 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 
-const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
+const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 const query = ref(''), statusFilter = ref(''), invoiceFilter = ref(''), quickView = ref('all'), showForm = ref(false), contactInput = ref('')
+watch(() => props.selectedId, (id) => {
+  if (id === '__new__') showForm.value = true
+}, { immediate: true })
 const statuses = ['待核验', '需求确认中', '已转撮合单', '无效·暂停']
 
 const initial = () => ({

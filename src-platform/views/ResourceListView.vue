@@ -259,7 +259,9 @@ function locateDuplicateResource(id) {
 }
 
 watch(() => props.selectedId, (id) => {
-  if (id) {
+  if (id === '__new__') {
+    showForm.value = true
+  } else if (id) {
     const found = props.state.resources.find(r => r.id === id)
     if (found) detailResource.value = found
   }

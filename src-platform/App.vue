@@ -15,52 +15,29 @@
         </div>
 
         <nav class="nav-island" aria-label="主导航">
-          <button :class="['nav-pill', { active: page === 'dashboard' }]" @click="go('dashboard')">工作台</button>
-          <button :class="['nav-pill', { active: page === 'demands' || page === 'demand-detail' }]" @click="go('demands')">
-            需求库<i v-if="demandCount" class="nav-count-inline num">{{ demandCount }}</i>
+          <button :class="['nav-pill', { active: page === 'dashboard' }]" @click="go('dashboard')">今天</button>
+          <button :class="['nav-pill', { active: isHallPage }]" @click="go('match')">
+            撮合大厅<i v-if="reviewCount" class="nav-dot" title="有待核验货源"></i>
           </button>
-          <button :class="['nav-pill', { active: page === 'resources' }]" @click="go('resources')">
-            货源库<i v-if="reviewCount" class="nav-dot" title="有待核验货源"></i>
-          </button>
-          <button :class="['nav-pill', { active: page === 'match' }]" @click="go('match')">快速配货</button>
           <button :class="['nav-pill', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" @click="go('deals')">
-            商机看板<i v-if="lateCount" class="nav-dot" title="有超期商机"></i>
+            在谈单子<i v-if="lateCount" class="nav-dot" title="有超期商机"></i>
           </button>
-          <button :class="['nav-pill', { active: page === 'intermediaries' }]" @click="go('intermediaries')">同行渠道</button>
         </nav>
 
         <div class="header-actions">
-          <button
-            class="companion-switch"
-            :class="{ on: companionMode }"
-            type="button"
-            role="switch"
-            :aria-checked="companionMode"
-            title="切换微信/QQ 分屏伴随窄栏"
-            @click="companionMode = !companionMode"
-          >
-            <span class="switch-label">微信伴随模式</span>
-            <span class="switch-track"><i></i></span>
-          </button>
-
           <button class="btn btn-sm btn-pri" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">+ 粘贴录单</button>
 
           <button class="icon-btn" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
           </button>
 
-          <button class="icon-btn" type="button" aria-label="提醒" title="待处理提醒" @click="showNotices = !showNotices; showSearch = false">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2.2a3.5 3.5 0 0 0-3.5 3.5v2.6L3 10.5h10l-1.5-2.2V5.7A3.5 3.5 0 0 0 8 2.2z"/><path d="M6.5 12.2a1.6 1.6 0 0 0 3 0"/></svg>
-            <i v-if="lateCount || reviewCount" class="bell-dot"></i>
-          </button>
-
-          <button class="icon-btn" type="button" aria-label="系统设置" title="系统设置（字号/数据/税率）" @click="openSettings('appearance')">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.8v1.5M8 12.7v1.5M1.8 8h1.5M12.7 8h1.5M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1"/></svg>
-          </button>
-
           <button v-if="cloudMode" class="cloud-pill" type="button" :title="cloudSyncLabel" @click="syncNow">
             <i class="led-dot" :class="cloudSyncStatus === 'error' ? 'red' : cloudSyncStatus === 'syncing' ? 'amber' : 'green'"></i>
             <span>{{ cloudSyncLabel }}</span>
+          </button>
+
+          <button class="btn btn-sm" type="button" aria-label="更多工具" @click="showMoreMenu = !showMoreMenu; showSearch = false">
+            更多工具 <span v-if="lateCount || reviewCount" class="bell-dot" style="position:static;margin-left:2px"></span> ▾
           </button>
           <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
 
@@ -89,13 +66,20 @@
             <div v-else-if="search" class="small muted" style="padding:8px 4px">没有找到匹配记录</div>
           </div>
 
-          <!-- 弹出提醒 -->
-          <div v-if="showNotices" class="popover-box notice-popover">
-            <div class="notice-title">需要关注 <span>{{ lateCount + reviewCount }}</span></div>
-            <button v-if="lateCount" @click="go('deals')">有 {{ lateCount }} 笔商机待办超期</button>
-            <button v-if="reviewCount" @click="go('resources')">有 {{ reviewCount }} 批货源待核验</button>
-            <button v-if="!state.settings.hideDemo" @click="openSettings('data')">当前包含演示数据 · 点此切换仅看真实</button>
-            <div v-if="!lateCount && !reviewCount && state.settings.hideDemo" class="muted small">当前没有待处理提醒</div>
+          <!-- 弹出「更多工具」菜单 -->
+          <div v-if="showMoreMenu" class="popover-box notice-popover">
+            <div class="notice-title">效率工具与系统</div>
+            <button @click="go('intermediaries'); showMoreMenu = false">居间人与联系人（同行/通讯录）</button>
+            <button @click="showConverterModal = true; showMoreMenu = false">单价口径换算器（台/卡/时）</button>
+            <button @click="companionMode = !companionMode; showMoreMenu = false">{{ companionMode ? '退出微信伴随模式' : '开启微信伴随窄屏模式' }}</button>
+            <button @click="openSettings('appearance'); showMoreMenu = false">话术模板与字号设置</button>
+            <button @click="openSettings('data'); showMoreMenu = false">数据快照、备份与账号安全</button>
+            <template v-if="lateCount || reviewCount || !state.settings.hideDemo">
+              <div class="notice-title" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:8px">待关注提醒 <span>{{ lateCount + reviewCount }}</span></div>
+              <button v-if="lateCount" @click="go('deals'); showMoreMenu = false">有 {{ lateCount }} 笔商机待办超期 →</button>
+              <button v-if="reviewCount" @click="go('resources'); showMoreMenu = false">有 {{ reviewCount }} 批货源待核验 →</button>
+              <button v-if="!state.settings.hideDemo" @click="openSettings('data'); showMoreMenu = false">当前含演示数据 · 切换仅看真实 →</button>
+            </template>
           </div>
         </div>
       </div>
@@ -117,6 +101,15 @@
     </div>
 
     <main class="main-shell">
+      <div v-if="isHallPage" class="hall-subbar">
+        <button :class="['qv-pill', { active: page === 'match' }]" type="button" @click="go('match')">快速配货</button>
+        <button :class="['qv-pill', { active: page === 'demands' || page === 'demand-detail' }]" type="button" @click="go('demands')">
+          需求库 <span class="qv-count">{{ demandCount }}</span>
+        </button>
+        <button :class="['qv-pill', { active: page === 'resources' }]" type="button" @click="go('resources')">
+          货源库 <span class="qv-count">{{ visibleResources.length }}</span>
+        </button>
+      </div>
       <component
         :is="currentView"
         :state="state"
@@ -129,6 +122,16 @@
         @open-profile="openEntityProfile"
       />
     </main>
+
+    <div v-if="showConverterModal" class="modal-backdrop" @click.self="showConverterModal = false">
+      <section class="modal-card" style="width:min(540px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="单价口径换算器">
+        <div class="card-h" style="padding:0 0 10px;border-bottom:1px dashed var(--line);margin-bottom:10px">
+          <b>单价口径快速换算</b>
+          <button class="link-button" type="button" @click="showConverterModal = false">关闭</button>
+        </div>
+        <PriceUnitConverter :open-by-default="true" @notify="notify" />
+      </section>
+    </div>
 
     <EntityProfileDrawer
       v-if="profileQuery"
@@ -188,6 +191,7 @@ import IntermediaryView from './views/IntermediaryView.vue'
 import RecordDrawer from './components/RecordDrawer.vue'
 import GlobalSettingsModal from './components/GlobalSettingsModal.vue'
 import EntityProfileDrawer from './components/EntityProfileDrawer.vue'
+import PriceUnitConverter from './components/PriceUnitConverter.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -201,6 +205,8 @@ const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
 const profileQuery = ref(null)
 const companionMode = ref(false)
+const showMoreMenu = ref(false)
+const showConverterModal = ref(false)
 const showNotices = ref(false)
 const showGlobalSettings = ref(false)
 const settingsTab = ref('appearance')
@@ -249,6 +255,7 @@ const visibleDeals = computed(() => state.deals.filter(item => !state.settings.h
 const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 8 && item.status !== '已关闭' && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
 const demandCount = computed(() => visibleDemands.value.length)
 const reviewCount = computed(() => visibleResources.value.filter(item => !['已书面核验', '书面已确认'].includes(item.verifiedStatus)).length)
+const isHallPage = computed(() => ['demands', 'demand-detail', 'resources', 'match'].includes(page.value))
 
 const searchResults = computed(() => {
   const needle = search.value.trim().toLowerCase()
@@ -315,6 +322,7 @@ function go(target) {
   selectedId.value = ''
   search.value = ''
   showNotices.value = false
+  showMoreMenu.value = false
   showSearch.value = false
   router.push(pageToLocation(target)).catch(() => {})
 }
@@ -322,12 +330,14 @@ function navigate(target, id = '') {
   page.value = target
   selectedId.value = id
   showNotices.value = false
+  showMoreMenu.value = false
   showSearch.value = false
   router.push(pageToLocation(target, id)).catch(() => {})
 }
 async function toggleSearch() {
   showSearch.value = !showSearch.value
   showNotices.value = false
+  showMoreMenu.value = false
   if (showSearch.value) {
     await nextTick()
     searchInputRef.value?.focus()
@@ -425,6 +435,8 @@ function keyboard(event) {
   if (event.key === 'Escape') {
     recordOpen.value = false
     showNotices.value = false
+    showMoreMenu.value = false
+    showConverterModal.value = false
     showSearch.value = false
     showGlobalSettings.value = false
     profileQuery.value = null
@@ -634,5 +646,9 @@ onUnmounted(() => {
   max-width: 640px; margin: 4px auto 0; padding: 7px 14px; border-radius: var(--r-sm);
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   background: var(--teal-soft); border: 1px solid #BFE2D4; color: var(--teal); font-size: 0.8rem;
+}
+.hall-subbar {
+  max-width: 1320px; margin: 4px auto -6px; padding: 0 24px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
 </style>

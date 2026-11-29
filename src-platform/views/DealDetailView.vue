@@ -39,8 +39,55 @@
       </div>
     </div>
 
-    <div class="split-layout detail-layout">
-      <div class="stack">
+    <!-- 顶部固定精简摘要条 -->
+    <section class="card deal-summary-strip">
+      <div class="summary-cell">
+        <label>需求方</label>
+        <div class="summary-val">
+          <strong>{{ demand?.customerName || '待补' }}</strong>
+          <button v-if="demand?.customerName" class="link-button" type="button" style="font-size:12px" @click="$emit('open-profile', { company: demand.customerName })">全貌</button>
+        </div>
+      </div>
+      <div class="summary-cell">
+        <label>候选货源</label>
+        <div class="summary-val">
+          <strong>{{ resourceNames || '待补' }}</strong>
+          <button v-if="resources[0]?.supplierName" class="link-button" type="button" style="font-size:12px" @click="$emit('open-profile', { company: resources[0].supplierName })">全貌</button>
+        </div>
+      </div>
+      <div class="summary-cell">
+        <label>下一步 / 期限</label>
+        <div class="summary-val">
+          <strong>{{ deal.nextStep || '待补' }}</strong>
+          <span class="tag" :class="deal.nextStepDue ? 'blue' : 'gray'">{{ deal.nextStepDue || '无截止' }}</span>
+        </div>
+      </div>
+      <div class="summary-cell">
+        <label>预计税后净收入</label>
+        <div class="summary-val">
+          <strong class="num text-teal">{{ canSeeNet ? money(profit.netIncome) : '已隐藏' }}</strong>
+          <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ deal.fee?.protectionDays ?? '—' }}天</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 个阶段化页签 -->
+    <div class="deal-tabs-bar" role="tablist" aria-label="商机详情页签">
+      <button :class="['deal-tab-btn', { active: activeTab === 'quoting' }]" type="button" @click="activeTab = 'quoting'">① 配货报价</button>
+      <button :class="['deal-tab-btn', { active: activeTab === 'poc' }]" type="button" @click="activeTab = 'poc'">
+        ② 试机与报备
+        <span v-if="pocForm.status && pocForm.status !== '未安排'" class="tag" :class="pocTone(pocForm.status)">{{ pocForm.status }}</span>
+      </button>
+      <button :class="['deal-tab-btn', { active: activeTab === 'finance' }]" type="button" @click="activeTab = 'finance'">③ 签约算账</button>
+      <button :class="['deal-tab-btn', { active: activeTab === 'followup' }]" type="button" @click="activeTab = 'followup'">
+        ④ 跟进与证据
+        <span v-if="timeline.length" class="tag gray num">{{ timeline.length }}</span>
+      </button>
+    </div>
+
+    <div class="stack">
+      <!-- 页签 1：配货报价 -->
+      <div v-show="activeTab === 'quoting'" class="stack">
         <section class="card">
           <div class="card-h"><b>供需桥接与报价版本</b><span>上游 / 对客独立版本</span></div>
           <div class="card-body">
@@ -77,6 +124,37 @@
           </div>
         </section>
 
+        <div class="two-col">
+          <section v-if="canSeeNet" class="card">
+            <div class="card-h"><b>谈单利润反推工具</b><span>按客户还价反推底价</span></div>
+            <div class="card-body">
+              <div class="form-grid" style="gap:8px">
+                <label class="field">客户还价含税单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
+                <label class="field">最低保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
+              </div>
+              <div v-if="reverseResult" style="margin-top:8px;display:grid;gap:4px">
+                <div class="calc-row"><span>所需最低服务费</span><strong class="num">{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</strong></div>
+                <div class="calc-row"><span>上游最高可接价</span><strong class="num text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</strong></div>
+              </div>
+              <PriceUnitConverter @notify="$emit('notify', $event)" />
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-h"><b>库存 / 证据状态</b></div>
+            <div class="card-body">
+              <div v-for="resource in resources" :key="resource.id" class="evidence-row">
+                <b>{{ resource.supplierName }}</b><span class="tag amber">{{ resource.stockStatus || '待确认' }}</span>
+                <small>库存确认 {{ resource.stock?.confirmedAt || '待补' }} · 报价有效期 {{ currentResourceQuote(resource)?.validUntil || '待补' }}</small>
+              </div>
+              <div class="small muted">库存确认时间与报价有效期分别记录，未知库存不代表确定可交付。</div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 页签 2：试机与报备 -->
+      <div v-show="activeTab === 'poc'" class="stack">
         <section class="card">
           <div class="card-h">
             <b>试机 / PoC 验收小卡</b>
@@ -102,6 +180,63 @@
               <label class="checkline"><input v-model="pocForm.checklist.customerSigned" type="checkbox" :disabled="!canEdit" />客户已确认试机验收</label>
             </div>
             <button v-if="canEdit" class="btn btn-sm" style="margin-top:10px" @click="savePoc">保存试机记录</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><b>防跳单报备留痕</b><span>保护期与报备对象记录</span></div>
+          <div class="card-body">
+            <div class="form-grid cols-3">
+              <label class="field">首次推荐日期<input v-model="regForm.firstRecommendedAt" class="input" type="date" :disabled="!canEdit" /></label>
+              <label class="field">报备对象（上游对接人）<input v-model="regForm.reportedTo" class="input" :disabled="!canEdit" placeholder="如：王经理 / A智算" /></label>
+              <label class="field">保护期（天）<input v-model.number="regForm.protectionDays" class="input" type="number" min="0" :disabled="!canEdit" /></label>
+              <label class="field span-3">报备备注<input v-model="regForm.note" class="input" :disabled="!canEdit" placeholder="如：微信群已书面报备客户名称与需求" /></label>
+            </div>
+            <button v-if="canEdit" class="btn btn-sm" style="margin-top:8px" @click="saveRegistration">保存报备留痕</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-h"><b>客户意向事件</b><span>要报价 · 看机房 · 试机独立留痕</span></div>
+          <div class="card-body">
+            <div v-for="ev in allIntentEvents" :key="ev.id" class="intermediary-row">
+              <div>
+                <b>{{ ev.type }}</b>
+                <span class="tag" :class="ev.scope === 'demand' ? 'gray' : 'blue'" style="margin-left:5px">{{ ev.scope === 'demand' ? '来自需求' : '本撮合单' }}</span>
+                <small>提出 {{ ev.proposedAt || '未记' }}<template v-if="ev.scheduledAt"> · 预约 {{ ev.scheduledAt }}</template><template v-if="ev.note"> · {{ ev.note }}</template></small>
+              </div>
+              <select class="select compact-input" :value="ev.status" @change="changeIntentStatus(ev, $event.target.value)">
+                <option v-for="s in intentStatuses" :key="s">{{ s }}</option>
+              </select>
+            </div>
+            <div v-if="!allIntentEvents.length" class="empty compact-empty">暂无客户要报价、看机房或试机意向记录</div>
+            <div v-if="canEdit" class="add-intermediary form-grid cols-3">
+              <label class="field">意向事项<select v-model="intentForm.type" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select></label>
+              <label class="field">当前状态<select v-model="intentForm.status" class="select"><option v-for="s in intentStatuses" :key="s">{{ s }}</option></select></label>
+              <label class="field">预约日期<input v-model="intentForm.scheduledAt" class="input" type="date" /></label>
+              <label class="field span-2">沟通依据 / 备注<input v-model="intentForm.note" class="input" placeholder="如 客户提出需要看新疆机房/要含税报价单" /></label>
+              <div style="display:flex;align-items:flex-end"><button class="btn btn-sm" @click="addIntent">登记意向</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 页签 3：签约算账 -->
+      <div v-show="activeTab === 'finance'" class="stack">
+        <section class="card">
+          <div class="card-h"><b>收益测算明细</b><span v-if="!canSeeNet" class="tag gray">已隐藏</span></div>
+          <div class="card-body">
+            <template v-if="canSeeNet">
+              <div class="form-grid cols-3">
+                <div class="calc-row"><span>预计税后净收入</span><strong class="num text-teal">{{ money(profit.netIncome) }}</strong></div>
+                <div class="calc-row"><span>净利率</span><strong class="num">{{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}%</strong></div>
+                <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(profit.serviceFeeNetAmount) }}</strong></div>
+                <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(profit.vatPayableAmount) }}</strong></div>
+                <div class="calc-row"><span>附加税</span><strong class="num">{{ money(profit.surchargeAmount) }}</strong></div>
+                <div class="calc-row"><span>同行净成本 / 所得税</span><strong class="num">{{ money(profit.intermediaryCostsAmount) }} / {{ money(profit.incomeTaxAmount) }}</strong></div>
+              </div>
+            </template>
+            <div v-else class="callout">隐私演示模式已隐藏净收入与税率参数。</div>
           </div>
         </section>
 
@@ -182,51 +317,10 @@
             <p class="small muted">专票按不含税口径判断可抵扣；普票与无票按规则计入成本。默认税率需财务确认。</p>
           </div>
         </section>
+      </div>
 
-        <section class="card">
-          <div class="card-h"><b>客户意向事件</b><span>要报价 · 看机房 · 试机独立留痕</span></div>
-          <div class="card-body">
-            <div v-for="ev in allIntentEvents" :key="ev.id" class="intermediary-row">
-              <div>
-                <b>{{ ev.type }}</b>
-                <span class="tag" :class="ev.scope === 'demand' ? 'gray' : 'blue'" style="margin-left:5px">{{ ev.scope === 'demand' ? '来自需求' : '本撮合单' }}</span>
-                <small>提出 {{ ev.proposedAt || '未记' }}<template v-if="ev.scheduledAt"> · 预约 {{ ev.scheduledAt }}</template><template v-if="ev.note"> · {{ ev.note }}</template></small>
-              </div>
-              <select class="select compact-input" :value="ev.status" @change="changeIntentStatus(ev, $event.target.value)">
-                <option v-for="s in intentStatuses" :key="s">{{ s }}</option>
-              </select>
-            </div>
-            <div v-if="!allIntentEvents.length" class="empty compact-empty">暂无客户要报价、看机房或试机意向记录</div>
-            <div v-if="canEdit" class="add-intermediary form-grid cols-3">
-              <label class="field">意向事项<select v-model="intentForm.type" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select></label>
-              <label class="field">当前状态<select v-model="intentForm.status" class="select"><option v-for="s in intentStatuses" :key="s">{{ s }}</option></select></label>
-              <label class="field">预约日期<input v-model="intentForm.scheduledAt" class="input" type="date" /></label>
-              <label class="field span-2">沟通依据 / 备注<input v-model="intentForm.note" class="input" placeholder="如 客户提出需要看新疆机房/要含税报价单" /></label>
-              <div style="display:flex;align-items:flex-end"><button class="btn btn-sm" @click="addIntent">登记意向</button></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-h"><b>防跳单报备留痕</b><span>保护期与报备对象记录</span></div>
-          <div class="card-body">
-            <div class="form-grid cols-3">
-              <label class="field">首次推荐日期<input v-model="regForm.firstRecommendedAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field">报备对象（上游对接人）<input v-model="regForm.reportedTo" class="input" :disabled="!canEdit" placeholder="如：王经理 / A智算" /></label>
-              <label class="field">保护期（天）<input v-model.number="regForm.protectionDays" class="input" type="number" min="0" :disabled="!canEdit" /></label>
-              <label class="field span-3">报备备注<input v-model="regForm.note" class="input" :disabled="!canEdit" placeholder="如：微信群已书面报备客户名称与需求" /></label>
-            </div>
-            <button v-if="canEdit" class="btn btn-sm" style="margin-top:8px" @click="saveRegistration">保存报备留痕</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-h"><b>微信截图与书面证据留档</b><span>Ctrl+V 直接粘贴聊天截图防扯皮</span></div>
-          <div class="card-body">
-            <ScreenshotEvidencePanel entity-type="deal" :entity-id="deal.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
-          </div>
-        </section>
-
+      <!-- 页签 4：跟进与证据 -->
+      <div v-show="activeTab === 'followup'" class="stack">
         <section class="card">
           <div class="card-h"><b>跟进时间线</b><span>回车极速记一条 · 阶段推进自动留痕</span></div>
           <div class="card-body">
@@ -267,64 +361,14 @@
             </div>
           </div>
         </section>
-      </div>
 
-      <aside class="stack side-summary">
         <section class="card">
-          <div class="card-h"><b>商机摘要</b><span class="tag blue">{{ stages[deal.stage] }}</span></div>
+          <div class="card-h"><b>微信截图与书面证据留档</b><span>Ctrl+V 直接粘贴聊天截图防扯皮</span></div>
           <div class="card-body">
-            <div class="detail-item">
-              <label>需求方</label>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <strong>{{ demand?.customerName || '待补' }}</strong>
-                <button v-if="demand?.customerName" class="link-button" type="button" style="font-size:12px" @click="$emit('open-profile', { company: demand.customerName })">全貌</button>
-              </div>
-            </div>
-            <div class="detail-item">
-              <label>候选货源</label>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <strong>{{ resourceNames || '待补' }}</strong>
-                <button v-if="resources[0]?.supplierName" class="link-button" type="button" style="font-size:12px" @click="$emit('open-profile', { company: resources[0].supplierName })">全貌</button>
-              </div>
-            </div>
-            <div class="detail-item"><label>下一步</label><strong>{{ deal.nextStep || '待补' }}</strong></div>
-            <div class="detail-item"><label>期限</label><strong>{{ deal.nextStepDue || '无截止' }}</strong></div>
-            <div class="detail-item"><label>保护期</label><strong>{{ deal.fee?.protectionDays ?? '待补' }} 天</strong></div>
-            <button v-if="canEdit" class="btn btn-sm" @click="$emit('record', deal.id)">记一笔</button>
+            <ScreenshotEvidencePanel entity-type="deal" :entity-id="deal.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
           </div>
         </section>
-        <section class="card">
-          <div class="card-h"><b>收益测算</b><span v-if="!canSeeNet" class="tag gray">已隐藏</span></div>
-          <div class="card-body">
-            <template v-if="canSeeNet">
-              <div class="lcd-screen mini-lcd">
-                <div class="lcd-mini-label">预计税后净收入</div>
-                <div class="lcd-mini-val num">{{ money(profit.netIncome) }}</div>
-                <div class="lcd-mini-sub">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}%</div>
-              </div>
-              <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(profit.serviceFeeNetAmount) }}</strong></div>
-              <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(profit.vatPayableAmount) }}</strong></div>
-              <div class="calc-row"><span>附加税</span><strong class="num">{{ money(profit.surchargeAmount) }}</strong></div>
-              <div class="calc-row"><span>同行净成本</span><strong class="num">{{ money(profit.intermediaryCostsAmount) }}</strong></div>
-              <div class="calc-row"><span>预计所得税</span><strong class="num">{{ money(profit.incomeTaxAmount) }}</strong></div>
-            </template>
-            <div v-else class="callout">隐私演示模式已隐藏净收入与税率参数。</div>
-          </div>
-        </section>
-        <section v-if="canSeeNet" class="card">
-          <div class="card-h"><b>谈单利润反推工具</b><span>按客户还价反推底价</span></div>
-          <div class="card-body">
-            <div class="form-grid" style="gap:8px">
-              <label class="field">客户还价含税单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
-              <label class="field">最低保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
-            </div>
-            <div v-if="reverseResult" style="margin-top:8px;display:grid;gap:4px">
-              <div class="calc-row"><span>所需最低服务费</span><strong class="num">{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</strong></div>
-              <div class="calc-row"><span>上游最高可接价</span><strong class="num text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</strong></div>
-            </div>
-            <PriceUnitConverter @notify="$emit('notify', $event)" />
-          </div>
-        </section>
+
         <section class="card">
           <div class="card-h"><b>常用微信快捷话术</b><span class="muted small">点击一键复制</span></div>
           <div class="card-body" style="display:flex;gap:6px;flex-wrap:wrap">
@@ -333,17 +377,7 @@
             </button>
           </div>
         </section>
-        <section class="card">
-          <div class="card-h"><b>库存 / 证据状态</b></div>
-          <div class="card-body">
-            <div v-for="resource in resources" :key="resource.id" class="evidence-row">
-              <b>{{ resource.supplierName }}</b><span class="tag amber">{{ resource.stockStatus || '待确认' }}</span>
-              <small>库存确认 {{ resource.stock?.confirmedAt || '待补' }} · 报价有效期 {{ currentResourceQuote(resource)?.validUntil || '待补' }}</small>
-            </div>
-            <div class="small muted">库存确认时间与报价有效期分别记录，未知库存不代表确定可交付。</div>
-          </div>
-        </section>
-      </aside>
+      </div>
     </div>
   </section>
   <section v-else class="page">
@@ -384,6 +418,12 @@ const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
 const intentStatuses = ['提出', '预约', '已完成', '已取消', '客户取消']
 const deal = computed(() => props.state.deals.find(item => item.id === props.selectedId))
+const activeTab = ref('quoting')
+watch(() => deal.value?.id, (id) => {
+  if (!id || !deal.value) return
+  const st = Number(deal.value.stage) || 0
+  activeTab.value = st === 4 ? 'poc' : st >= 5 ? 'finance' : 'quoting'
+}, { immediate: true })
 const demand = computed(() => props.state.demands.find(item => item.id === deal.value?.demandId))
 const resources = computed(() => (deal.value?.candidateResourceIds || []).map(id => props.state.resources.find(item => item.id === id)).filter(Boolean))
 const resourceNames = computed(() => resources.value.map(item => item.supplierName).join('、'))
@@ -653,6 +693,40 @@ function advanceStage() {
 .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .detail-head h1 { margin: 4px 0; font-size: 19px; }
 .detail-head p { margin: 4px 0 8px; color: var(--ink-2); font-size:.86rem; }
+.deal-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+.summary-cell { display: grid; gap: 4px; min-width: 0; }
+.summary-cell label { font-size: 0.82rem; color: var(--ink-3); }
+.summary-val { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.summary-val strong { font-size: 0.94rem; color: var(--ink); }
+.deal-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.deal-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.deal-tab-btn:hover { border-color: var(--brand); color: var(--ink); }
+.deal-tab-btn.active { border-color: var(--brand); background: var(--brand); color: #FFFFFF; font-weight: 600; }
+.deal-tab-btn.active .tag { background: rgba(255,255,255,0.2); color: #FFFFFF; border-color: transparent; }
+@media (max-width: 900px) { .deal-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .detail-layout { margin-top: 12px; grid-template-columns: minmax(0,1fr) 310px; }
 .stage-line { grid-template-columns: repeat(9,minmax(0,1fr)); padding: 15px 12px 10px; }
 .stage-node { font-size:.86rem; }
