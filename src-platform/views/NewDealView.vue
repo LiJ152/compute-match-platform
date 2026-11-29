@@ -379,10 +379,10 @@ function save(goToDetail) {
 .wizard-main { min-width: 0; display: grid; gap: 11px; padding-bottom: 45px; }
 .steps6 { display: flex; justify-content: space-between; gap: 5px; padding: 7px; }
 .wizard-step { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size:.88rem; cursor: pointer; }
-.wizard-step b { display: grid; width: 21px; height: 21px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: #fff; }
-.wizard-step.active { color: var(--brand); font-weight: 600; }
-.wizard-step.active b { border-color: var(--brand); background: var(--brand); color: #fff; }
-.wizard-step.done b { border-color: var(--teal); background: var(--teal); color: #fff; }
+.wizard-step b { display: grid; width: 21px; height: 21px; place-items: center; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); }
+.wizard-step.active { color: var(--ink); font-weight: 600; }
+.wizard-step.active b { border-color: var(--btn-bg); background: var(--btn-bg); color: var(--btn-ink); }
+.wizard-step.done b { border-color: var(--ok); background: var(--ok); color: #FFFFFF; }
 .choice-list { display: grid; gap: 7px; margin-top: 10px; }
 .choice-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
 .choice-card.selected { border-color: var(--brand); background: var(--brand-soft); }

@@ -8,7 +8,7 @@
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
-        <button class="btn btn-orange" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
+        <button class="btn btn-pri" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
       </div>
     </div>
 
@@ -184,7 +184,7 @@
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="row-title">{{ resource.supplierName }}</span>
-                <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
+                <button v-if="resource.supplierName" class="link-button row-hover-actions" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
               </div>
               <span class="row-sub">{{ sourceTierLabel(resource) }} · {{ regionText(resource.region) || '地域待补' }}</span>
               <div v-if="creditSummary(resource)" class="small muted" style="margin-top:2px">{{ creditSummary(resource) }}</div>
@@ -205,7 +205,7 @@
             <td><span :class="['tag', stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span></td>
             <td><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
             <td @click.stop>
-              <div class="actions">
+              <div class="actions row-hover-actions">
                 <button class="link-button" type="button" @click="openQuoteFor(resource)">报价图</button>
                 <button class="link-button" type="button" @click="copyFollowUp(resource)">追问</button>
                 <button class="link-button" type="button" @click="renew7Days(resource)">续期7天</button>

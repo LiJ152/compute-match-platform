@@ -378,13 +378,13 @@ function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
 <style scoped>
 .mode-tabs { display: flex; gap: 4px; padding: 3px; border-radius: var(--r-sm); background: var(--surface-tint); }
 .mode-tab { flex: 1; border: 0; border-radius: 6px; background: transparent; padding: 6px 8px; font-size: 0.85rem; color: var(--ink-2); }
-.mode-tab.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 4px rgba(20, 38, 48, 0.08); }
+.mode-tab.active { background: var(--surface); color: var(--ink); font-weight: 600; border: 1px solid var(--border); }
 .chat-area { min-height: 150px; }
 .drawer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; flex-wrap: wrap; }
 .draft-section { margin-top: 16px; }
 .draft-card { margin: 9px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
 .draft-card > .textarea { margin: 0 0 8px; }
-.drawer-save { position: sticky; bottom: -17px; display: flex; justify-content: flex-end; gap: 7px; margin: 12px -18px -17px; padding: 11px 18px; border-top: 1px solid var(--line); background: #fff; }
+.drawer-save { position: sticky; bottom: -17px; display: flex; justify-content: flex-end; gap: 7px; margin: 12px -18px -17px; padding: 11px 18px; border-top: 1px solid var(--border); background: var(--surface); }
 .note-empty { padding: 38px 15px; }
 .static-field { min-height: 32px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.85rem; }
 </style>

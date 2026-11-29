@@ -7,7 +7,7 @@
           <span class="muted small">{{ resource.serviceType || '服务类型待补' }} · {{ resource.sourceTier || '一手直签' }}</span>
         </div>
         <div class="actions">
-          <button class="btn btn-sm btn-orange" @click="showCustomerQuote = true">生成报价图</button>
+          <button class="btn btn-sm btn-pri" @click="showCustomerQuote = true">生成报价图</button>
           <button class="btn btn-sm" @click="copyFollowUp">复制追问</button>
           <button v-if="api.renewResourceValidity" class="btn btn-sm" @click="renew7Days">续期7天</button>
           <button v-if="api.setResourceListingStatus" class="btn btn-sm" @click="toggleListing">{{ resource.listingStatus === '下架' ? '重新上架' : '下架' }}</button>

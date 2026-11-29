@@ -19,13 +19,13 @@
           <input v-model="password" class="input" type="password" autocomplete="current-password" required placeholder="请输入登录密码" />
         </label>
         <div v-if="errorMsg" class="banner red" style="padding:8px 12px;font-size:.82rem">{{ errorMsg }}</div>
-        <button class="btn btn-orange gate-submit" type="submit" :disabled="submitting">
+        <button class="btn btn-pri gate-submit" type="submit" :disabled="submitting">
           {{ submitting ? '正在验证...' : '登录工作台' }}
         </button>
       </form>
 
       <div v-else class="gate-form">
-        <button class="btn btn-orange gate-submit" type="button" @click="$emit('enter')">进入工作台</button>
+        <button class="btn btn-pri gate-submit" type="button" @click="$emit('enter')">进入工作台</button>
       </div>
 
       <div class="gate-foot">

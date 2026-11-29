@@ -8,7 +8,7 @@
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
-        <button class="btn btn-orange" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建需求' }}</button>
+        <button class="btn btn-pri" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建需求' }}</button>
       </div>
     </div>
 
@@ -157,7 +157,7 @@
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="row-title">{{ item.customerName || '客户待补' }}</span>
-                <button v-if="item.customerName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
+                <button v-if="item.customerName" class="link-button row-hover-actions" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
               </div>
               <span class="row-sub">{{ sourceLabel(item) }}</span>
             </td>
@@ -170,7 +170,7 @@
             <td>{{ item.budget ? money(item.budget) : '预算待补' }}<span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
             <td><span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span></td>
             <td @click.stop>
-              <div class="actions">
+              <div class="actions row-hover-actions">
                 <button class="link-button" type="button" @click="$emit('navigate','match',item.id)">配货</button>
                 <button class="link-button" type="button" @click="copyGroupSourcing(item)">发群寻卡</button>
                 <button class="link-button" type="button" @click="copyDemandFollowUp(item)">追问</button>

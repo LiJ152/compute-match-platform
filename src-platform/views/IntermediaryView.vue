@@ -12,8 +12,8 @@
             全渠道联系人 <span class="num">{{ allContacts.length }}</span>
           </button>
         </div>
-        <button v-if="activeView === 'partners'" class="btn btn-orange" type="button" @click="startCreate">＋ 新建同行</button>
-        <button v-else class="btn btn-orange" type="button" @click="startCreateContact()">＋ 新建联系人</button>
+        <button v-if="activeView === 'partners'" class="btn btn-pri" type="button" @click="startCreate">＋ 新建同行</button>
+        <button v-else class="btn btn-pri" type="button" @click="startCreateContact()">＋ 新建联系人</button>
       </div>
     </header>
 
@@ -115,7 +115,7 @@
                   <span class="row-sub">{{ item.invoiceCapability || '待确认' }}</span>
                 </td>
                 <td @click.stop>
-                  <div class="actions">
+                  <div class="actions row-hover-actions">
                     <button class="link-button" type="button" @click="$emit('open-profile', { intermediaryId: item.id, company: item.name })">全貌</button>
                     <button class="link-button" type="button" @click="viewDetails(item)">画像</button>
                     <button class="link-button" type="button" @click="startEdit(item)">编辑</button>
@@ -229,7 +229,7 @@
                 </td>
                 <td><span class="small">{{ c.tags || '—' }}</span></td>
                 <td>
-                  <div class="actions">
+                  <div class="actions row-hover-actions">
                     <button class="link-button" type="button" @click="$emit('open-profile', { name: c.name, company: c.company, phone: c.phone, wechat: c.wechat })">全貌</button>
                     <button v-if="c.wechat" class="link-button" type="button" @click="copyText(c.wechat, '微信号')">复制微信</button>
                     <button v-if="c.phone" class="link-button" type="button" @click="copyText(c.phone, '手机号')">复制电话</button>
@@ -397,7 +397,7 @@
           </div>
           <div class="modal-actions">
             <button class="btn" type="button" @click="contactModalOpen = false">取消</button>
-            <button class="btn btn-orange" type="submit">保存联系人</button>
+            <button class="btn btn-pri" type="submit">保存联系人</button>
           </div>
         </form>
       </section>
@@ -629,7 +629,7 @@ function money(value) {
 <style scoped>
 .view-pills { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-tint); border: 1px solid var(--line); }
 .v-pill { border: 0; border-radius: 999px; background: transparent; padding: 6px 14px; font-size: .84rem; color: var(--ink-2); font-weight: 500; }
-.v-pill.active { background: var(--brand); color: #fff; font-weight: 600; }
+.v-pill.active { background: var(--btn-bg); color: var(--btn-ink); font-weight: 600; }
 .intermediary-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
 .hint { margin-top: 6px; color: var(--ink-3); font-size: .86rem; }
 .kpi-warn { border-color: #E5C98E; background: var(--amber-soft); }
