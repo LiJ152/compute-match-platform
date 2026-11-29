@@ -1,15 +1,43 @@
 ﻿param(
-  [string]$ServerHost = "47.109.153.131",
-  [string]$User = "root",
-  [string]$RemoteDir = "/opt/suanli-platform",
+  [string]$ServerHost = "",
+  [string]$User = "",
+  [string]$RemoteDir = "",
   [string]$Domain = "",
-  [int]$Port = 3080,
-  [string]$KeyFile = "$env:USERPROFILE\.ssh\pingtai.pem"
+  [int]$Port = 0,
+  [string]$KeyFile = "",
+  [string]$AdminUser = "",
+  [string]$AdminPass = ""
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $RepoRoot
+
+# 从仓库根目录 .env.deploy 读取私有配置（已被 .gitignore 忽略）
+$EnvDeployFile = Join-Path $RepoRoot ".env.deploy"
+$Cfg = @{}
+if (Test-Path $EnvDeployFile) {
+  Get-Content $EnvDeployFile -Encoding UTF8 | ForEach-Object {
+    $line = $_.Trim()
+    if ($line -and -not $line.StartsWith("#") -and $line -match "^([^=]+)=(.*)$") {
+      $Cfg[$Matches[1].Trim()] = $Matches[2].Trim()
+    }
+  }
+}
+
+if (-not $ServerHost) { $ServerHost = $Cfg["SERVER_HOST"] }
+if (-not $User)       { $User = if ($Cfg["SERVER_USER"]) { $Cfg["SERVER_USER"] } else { "root" } }
+if (-not $RemoteDir)  { $RemoteDir = if ($Cfg["REMOTE_DIR"]) { $Cfg["REMOTE_DIR"] } else { "/opt/suanli-platform" } }
+if (-not $Domain -and $Cfg["DOMAIN"]) { $Domain = $Cfg["DOMAIN"] }
+if ($Port -le 0)      { $Port = if ($Cfg["PORT"]) { [int]$Cfg["PORT"] } else { 3080 } }
+if (-not $KeyFile -and $Cfg["SSH_KEY_FILE"]) { $KeyFile = $Cfg["SSH_KEY_FILE"] }
+if (-not $AdminUser)  { $AdminUser = if ($Cfg["ADMIN_USER"]) { $Cfg["ADMIN_USER"] } else { "admin" } }
+if (-not $AdminPass -and $Cfg["ADMIN_PASS"]) { $AdminPass = $Cfg["ADMIN_PASS"] }
+
+if (-not $ServerHost) {
+  throw "未配置 SERVER_HOST。请先复制 deploy/.env.deploy.example 为根目录 .env.deploy 并填写服务器地址，或传入 -ServerHost 参数。"
+}
+
 $SshOpts = @("-o", "StrictHostKeyChecking=accept-new")
 if ($KeyFile -and (Test-Path $KeyFile)) {
   $SshOpts += @("-i", $KeyFile)
@@ -24,8 +52,8 @@ $Bundle = Join-Path $env:TEMP "suanli-deploy.tar.gz"
 if (Test-Path $Bundle) { Remove-Item $Bundle -Force }
 tar -czf $Bundle dist-platform server deploy
 
-Write-Host "==> 3. 上传到 ${User}@${ServerHost}:${RemoteDir} (如提示输入密码请输入服务器 root 密码)..." -ForegroundColor Cyan
-ssh @SshOpts "${User}@${ServerHost}" "mkdir -p ${RemoteDir}/server-data"
+Write-Host "==> 3. 上传到 ${User}@${ServerHost}:${RemoteDir} ..." -ForegroundColor Cyan
+ssh @SshOpts "${User}@${ServerHost}" "mkdir -p ${RemoteDir}/server-data && rm -rf ${RemoteDir}/dist-platform"
 if ($LASTEXITCODE -ne 0) { throw "SSH 连接失败" }
 scp @SshOpts $Bundle "${User}@${ServerHost}:/tmp/suanli-deploy.tar.gz"
 if ($LASTEXITCODE -ne 0) { throw "SCP 上传失败" }
@@ -38,7 +66,6 @@ $remoteCmd = @"
 set -e
 export DEBIAN_FRONTEND=noninteractive
 
-# 自动安装 Node.js 20 LTS（若缺失或低于 18）
 NEED_NODE=0
 if ! command -v node >/dev/null 2>&1; then
   NEED_NODE=1
@@ -59,13 +86,17 @@ tar -xzf /tmp/suanli-deploy.tar.gz -C ${RemoteDir}
 rm -f /tmp/suanli-deploy.tar.gz
 
 if [ ! -f ${RemoteDir}/.env ]; then
+  if [ -z "${AdminPass}" ]; then
+    echo "ERROR: 首次初始化需要提供 ADMIN_PASS（请在 .env.deploy 设置 ADMIN_PASS 或传 -AdminPass）" >&2
+    exit 1
+  fi
   cat > ${RemoteDir}/.env <<EOF
 PORT=${Port}
 HOST=${ListenHost}
 DATA_DIR=${RemoteDir}/server-data
 DIST_DIR=${RemoteDir}/dist-platform
-ADMIN_USER=admin
-ADMIN_PASS=Suanli@2026
+ADMIN_USER=${AdminUser}
+ADMIN_PASS=${AdminPass}
 COOKIE_SECURE=${CookieSecure}
 EOF
 else
@@ -97,14 +128,14 @@ fi
 
 systemctl status suanli-platform --no-pager -l | head -n 12
 "@
-ssh @SshOpts "${User}@${ServerHost}" $remoteCmd
+
+# 剥离 Windows CRLF 后通过管道交由远程 bash 执行，避免 set: -\r 报错
+($remoteCmd -replace "`r`n", "`n") | ssh @SshOpts "${User}@${ServerHost}" "bash -s"
 if ($LASTEXITCODE -ne 0) { throw "远程部署命令执行失败" }
 
 Remove-Item $Bundle -Force -ErrorAction SilentlyContinue
 if ($Domain) {
   Write-Host "`n部署完成！请访问：https://${Domain}" -ForegroundColor Green
-  Write-Host "请确保阿里云轻量应用服务器防火墙已放行 80 和 443 端口，且域名 A 记录已指向 ${ServerHost}。" -ForegroundColor Yellow
 } else {
   Write-Host "`n部署完成！请访问：http://${ServerHost}:${Port}" -ForegroundColor Green
-  Write-Host "请确保阿里云轻量应用服务器防火墙已放行 ${Port} 端口（若绑定域名可加 -Domain suanli.你的域名.com 自动配免费 HTTPS）。" -ForegroundColor Yellow
 }

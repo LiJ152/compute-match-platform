@@ -4,3 +4,4 @@ dist-platform/
 .workflow/
 *.log
 server-data/
+.env.deploy
