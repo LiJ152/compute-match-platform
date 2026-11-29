@@ -38,7 +38,7 @@
         <div class="kanban-title">
           <div class="col-head-left">
             <i class="led-dot" :class="col.dot"></i>
-            <span class="num">{{ col.label }}</span>
+            <span>{{ col.label }}</span>
           </div>
           <b class="num">{{ String(dealsInColumn(col).length).padStart(2, '0') }}</b>
         </div>

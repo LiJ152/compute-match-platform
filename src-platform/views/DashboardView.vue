@@ -25,7 +25,7 @@
         <div class="pipe-grid">
           <button class="pipe-tile" type="button" @click="$emit('navigate', 'demands')">
             <div class="pipe-head">
-              <span class="num">01 客户需求</span>
+              <span class="pipe-title"><b class="num">01</b> 客户需求</span>
               <i class="led-dot green"></i>
             </div>
             <strong class="num">{{ visibleDemands.length }}</strong>
@@ -34,7 +34,7 @@
 
           <button class="pipe-tile" type="button" @click="$emit('navigate', 'deals')">
             <div class="pipe-head">
-              <span class="num">02 配货报价</span>
+              <span class="pipe-title"><b class="num">02</b> 配货报价</span>
               <i class="led-dot" :class="stageCounts.quoting ? 'blue' : 'gray'"></i>
             </div>
             <strong class="num">{{ stageCounts.quoting }}</strong>
@@ -43,7 +43,7 @@
 
           <button class="pipe-tile" type="button" @click="$emit('navigate', 'deals')">
             <div class="pipe-head">
-              <span class="num">03 试机谈判</span>
+              <span class="pipe-title"><b class="num">03</b> 试机谈判</span>
               <i class="led-dot" :class="stageCounts.testing ? 'amber' : 'gray'"></i>
             </div>
             <strong class="num">{{ stageCounts.testing }}</strong>
@@ -52,7 +52,7 @@
 
           <button class="pipe-tile" type="button" @click="$emit('navigate', 'deals')">
             <div class="pipe-head">
-              <span class="num">04 签约结佣</span>
+              <span class="pipe-title"><b class="num">04</b> 签约结佣</span>
               <i class="led-dot" :class="stageCounts.closing ? 'green' : 'gray'"></i>
             </div>
             <strong class="num">{{ stageCounts.closing }}</strong>
@@ -614,7 +614,9 @@ function regionShort(region) {
   background: var(--surface-soft); text-align: left; transition: all 0.14s ease;
 }
 .pipe-tile:hover { background: #FFFFFF; border-color: var(--brand); box-shadow: 0 4px 14px rgba(27, 77, 92, 0.08); }
-.pipe-head { display: flex; align-items: center; justify-content: space-between; font-size: .8rem; color: var(--ink-2); font-weight: 500; }
+.pipe-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.92rem; color: var(--ink); font-weight: 600; }
+.pipe-title { display: inline-flex; align-items: center; gap: 6px; letter-spacing: 0.01em; }
+.pipe-title b { font-weight: 700; color: var(--brand-ink); }
 .pipe-tile strong { font-size: 1.65rem; font-weight: 700; color: var(--ink); line-height: 1.15; }
 .pipe-tile small { font-size: .86rem; color: var(--ink-3); }
 
