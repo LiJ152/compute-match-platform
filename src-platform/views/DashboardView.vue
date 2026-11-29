@@ -1,15 +1,24 @@
 ﻿<template>
   <section class="page">
-    <!-- 1. 顶部一行轻量数字摘要 + 战报/对账快捷操作 -->
+    <!-- 1. 顶部 4 格轻量数字指标带 + 战报/对账快捷操作 -->
     <div class="today-summary-bar card">
-      <div class="today-summary-nums">
-        <span>在谈 <b class="num">{{ activeDeals.length }}</b> 单</span>
-        <span class="sep">·</span>
-        <span>待配需求 <b class="num">{{ pendingDemandCount }}</b> 条</span>
-        <span class="sep">·</span>
-        <span>上架货源 <b class="num">{{ listedResourcesCount }}</b> 批</span>
-        <span class="sep">·</span>
-        <span>预计税后净利 <b class="num text-teal">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</b></span>
+      <div class="summary-kpi-grid">
+        <div class="summary-kpi">
+          <span class="summary-label">在谈商机</span>
+          <b class="num">{{ activeDeals.length }} <small>单</small></b>
+        </div>
+        <div class="summary-kpi">
+          <span class="summary-label">待配需求</span>
+          <b class="num">{{ pendingDemandCount }} <small>条</small></b>
+        </div>
+        <div class="summary-kpi">
+          <span class="summary-label">上架货源</span>
+          <b class="num">{{ listedResourcesCount }} <small>批</small></b>
+        </div>
+        <div class="summary-kpi">
+          <span class="summary-label">预计税后净利</span>
+          <b class="num text-teal">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</b>
+        </div>
       </div>
       <div class="actions">
         <button class="link-button" type="button" @click="copyDailyBrief">复制今日战报</button>
@@ -21,7 +30,9 @@
     <!-- 2. 三个大白话主入口按钮 -->
     <div class="today-cta-grid">
       <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_demand__')">
-        <span class="cta-badge">①</span>
+        <span class="cta-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
+        </span>
         <div class="cta-copy">
           <strong>来了新客户</strong>
           <small>登记客户要什么卡、多少台、预算与地域要求</small>
@@ -30,7 +41,9 @@
       </button>
 
       <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_resource__')">
-        <span class="cta-badge">②</span>
+        <span class="cta-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+        </span>
         <div class="cta-copy">
           <strong>来了新机房</strong>
           <small>录入上游/同行新货盘，记清楚底价与现货状态</small>
@@ -39,7 +52,9 @@
       </button>
 
       <button class="card today-cta-btn primary" type="button" @click="$emit('record', '')">
-        <span class="cta-badge">③</span>
+        <span class="cta-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+        </span>
         <div class="cta-copy">
           <strong>贴一段微信自动记</strong>
           <small>粘贴微信聊天或配置表，自动拆成需求或货源草稿</small>
@@ -308,21 +323,28 @@ function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(va
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
-  padding: 11px 18px;
+  padding: 12px 20px;
   margin-bottom: 14px;
 }
-.today-summary-nums {
+.summary-kpi-grid {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 24px;
   flex-wrap: wrap;
-  font-size: 0.92rem;
-  color: var(--ink-2);
 }
-.today-summary-nums b { font-size: 1rem; color: var(--ink); }
-.today-summary-nums .sep { color: var(--line); }
+.summary-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 24px;
+  border-right: 1px solid var(--line-soft);
+}
+.summary-kpi:last-child { border-right: 0; padding-right: 0; }
+.summary-label { font-size: 0.78rem; color: var(--ink-3); font-weight: 500; }
+.summary-kpi b { font-size: 1.18rem; color: var(--ink); font-weight: 700; line-height: 1.2; }
+.summary-kpi b small { font-size: 0.78rem; font-weight: 500; color: var(--ink-3); font-family: var(--font-sans); }
 
 .today-cta-grid {
   display: grid;
@@ -333,30 +355,31 @@ function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(va
 .today-cta-btn {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 13px;
   padding: 15px 18px;
   text-align: left;
-  transition: border-color 0.14s, transform 0.14s;
+  transition: border-color 0.14s, transform 0.14s, box-shadow 0.14s;
 }
-.today-cta-btn:hover { border-color: var(--brand); transform: translateY(-1px); }
-.today-cta-btn.primary { border-color: rgba(27, 77, 92, 0.25); background: linear-gradient(135deg, #FFFFFF 0%, #F2F8F9 100%); }
-.cta-badge {
-  width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+.today-cta-btn:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(16, 38, 46, 0.07); }
+.today-cta-btn.primary { border-color: #C3D9E0; background: #F1F7F8; }
+.cta-icon {
+  width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
   display: grid; place-items: center;
-  background: var(--brand-soft); color: var(--brand-ink); font-weight: 700; font-size: 0.9rem;
+  background: var(--surface-tint); color: var(--brand);
 }
-.today-cta-btn.primary .cta-badge { background: var(--brand); color: #FFFFFF; }
+.today-cta-btn.primary .cta-icon { background: var(--brand); color: #FFFFFF; }
 .cta-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.cta-copy strong { font-size: 0.98rem; color: var(--ink); }
-.cta-copy small { font-size: 0.84rem; color: var(--ink-3); }
-.cta-arrow { color: var(--brand); font-size: 1.1rem; font-weight: 600; }
+.cta-copy strong { font-size: 0.96rem; color: var(--ink); font-weight: 600; }
+.cta-copy small { font-size: 0.82rem; color: var(--ink-3); }
+.cta-arrow { color: var(--ink-3); font-size: 1rem; font-weight: 500; }
+.today-cta-btn:hover .cta-arrow { color: var(--brand); }
 
 .action-row {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 12px 6px;
-  border-bottom: 1px dashed var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
   cursor: pointer;
 }
 .action-row:last-child { border-bottom: 0; }

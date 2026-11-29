@@ -6,51 +6,110 @@
     </div>
   </div>
   <LoginView v-else-if="page === 'login'" :cloud-mode="cloudMode" @enter="go('dashboard')" @authenticated="onAuthenticated" />
-  <div v-else :class="['app-shell', { 'companion-mode': companionMode }]">
-    <header class="float-header">
-      <div class="float-header-inner">
-        <div class="brand-wrap" @click="go('dashboard')">
-          <div class="brand-mark" aria-hidden="true">算</div>
-          <strong>算力整合平台</strong>
+  <div v-else :class="['app-shell', 'app-layout', { 'companion-mode': companionMode, 'rail-collapsed': sidebarCollapsed || companionMode }]">
+    <!-- ==================== 左侧固定深墨青导航栏 ==================== -->
+    <aside class="side-rail" aria-label="主导航">
+      <div class="rail-top">
+        <div class="rail-brand" title="回到今天" @click="go('dashboard')">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>
+              <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" stroke="#5EEAD4"/>
+              <path d="M6.75 13.5V17.25H10.5" stroke="#5EEAD4"/>
+            </svg>
+          </div>
+          <span class="rail-brand-title">算力整合平台</span>
         </div>
 
-        <nav class="nav-island" aria-label="主导航">
-          <button :class="['nav-pill', { active: page === 'dashboard' }]" @click="go('dashboard')">今天</button>
-          <button :class="['nav-pill', { active: isHallPage }]" @click="go('match')">
-            撮合大厅<i v-if="reviewCount" class="nav-dot" title="有待核验货源"></i>
+        <nav class="rail-nav">
+          <div class="rail-section-label">核心工作台</div>
+
+          <button :class="['rail-item', { active: page === 'dashboard' }]" type="button" title="今天" @click="go('dashboard')">
+            <span class="rail-item-main">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+              <span class="rail-label">今天</span>
+            </span>
           </button>
-          <button :class="['nav-pill', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" @click="go('deals')">
-            在谈单子<i v-if="lateCount" class="nav-dot" title="有超期商机"></i>
+
+          <button :class="['rail-item', { active: isHallPage }]" type="button" title="撮合大厅" @click="go('match')">
+            <span class="rail-item-main">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/></svg>
+              <span class="rail-label">撮合大厅</span>
+            </span>
+            <span v-if="reviewCount" class="rail-badge" :title="`有 ${reviewCount} 批货源待核验`">{{ reviewCount }}</span>
           </button>
-          <button :class="['nav-pill', { active: page === 'intermediaries' }]" @click="go('intermediaries')">人脉同行</button>
+
+          <button :class="['rail-item', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" type="button" title="在谈单子" @click="go('deals')">
+            <span class="rail-item-main">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+              <span class="rail-label">在谈单子</span>
+            </span>
+            <span v-if="lateCount" class="rail-badge warn" :title="`有 ${lateCount} 笔商机超期`">{{ lateCount }}</span>
+          </button>
+
+          <button :class="['rail-item', { active: page === 'intermediaries' }]" type="button" title="人脉同行" @click="go('intermediaries')">
+            <span class="rail-item-main">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
+              <span class="rail-label">人脉同行</span>
+            </span>
+          </button>
         </nav>
+      </div>
 
-        <div class="header-actions">
-          <button class="btn btn-sm btn-pri" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">+ 粘贴录单</button>
+      <div class="rail-foot">
+        <button v-if="cloudMode" class="rail-item" type="button" :title="cloudSyncLabel" @click="syncNow">
+          <span class="rail-item-main">
+            <i class="led-dot" :class="cloudSyncStatus === 'error' ? 'red' : cloudSyncStatus === 'syncing' ? 'amber' : 'green'"></i>
+            <span class="rail-label">{{ cloudSyncLabel }}</span>
+          </span>
+        </button>
 
-          <button class="icon-btn" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-          </button>
+        <button class="rail-item" type="button" title="单价口径换算器（台/卡/时）" @click="showConverterModal = true; showSearch = false">
+          <span class="rail-item-main">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h2M14 10h2M8 14h2M14 14h2M8 18h2M14 18h2"/></svg>
+            <span class="rail-label">单价换算器</span>
+          </span>
+        </button>
 
-          <button class="icon-btn" type="button" aria-label="单价口径换算器" title="单价口径换算器（台/卡/时）" @click="showConverterModal = true; showSearch = false">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
-              <rect x="2.5" y="1.5" width="11" height="13" rx="1.8"/>
-              <path d="M5 4.5h6M5 7.8h1.5M7.8 7.8h1.5M10.5 7.8h.5M5 10.3h1.5M7.8 10.3h1.5M10.5 10.3v2M5 12.3h1.5M7.8 12.3h1.5"/>
-            </svg>
-          </button>
-
-          <button class="icon-btn" type="button" aria-label="系统设置" title="系统设置（字号、话术、备份与账号）" @click="openSettings('appearance')">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <button class="rail-item" type="button" aria-label="系统设置" title="系统设置（字号、话术、备份与账号）" @click="openSettings('appearance')">
+          <span class="rail-item-main">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
+            <span class="rail-label">系统设置</span>
+          </span>
+        </button>
+
+        <button v-if="!companionMode" class="rail-item rail-collapse-btn" type="button" :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="sidebarCollapsed = !sidebarCollapsed">
+          <span class="rail-item-main">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+            <span class="rail-label">{{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}</span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== 右侧工作区 ==================== -->
+    <div class="workspace-main">
+      <header class="workspace-topbar">
+        <div class="topbar-left">
+          <div class="topbar-crumb">
+            <b>{{ pageMeta.title }}</b>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-sub">{{ pageMeta.sub }}</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button class="search-trigger" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="search-trigger-text">搜客户、机房、型号或手机后四位…</span>
+            <kbd>Ctrl K</kbd>
           </button>
 
-          <button v-if="cloudMode" class="cloud-pill" type="button" :title="cloudSyncLabel" @click="syncNow">
-            <i class="led-dot" :class="cloudSyncStatus === 'error' ? 'red' : cloudSyncStatus === 'syncing' ? 'amber' : 'green'"></i>
-            <span>{{ cloudSyncLabel }}</span>
-          </button>
-
+          <button class="btn btn-sm btn-pri" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">+ 粘贴录单</button>
           <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
 
           <!-- 弹出全局搜索 -->
@@ -78,25 +137,24 @@
             <div v-else-if="search" class="small muted" style="padding:8px 4px">没有找到匹配记录</div>
           </div>
         </div>
+      </header>
+
+      <div v-if="companionMode" class="companion-banner">
+        <span>微信 / QQ 伴随模式已开启：可将此窗口拖至屏幕右侧，与左侧微信/QQ 并排边聊边录、一键出报价图。</span>
+        <button class="link-button" type="button" @click="companionMode = false">还原宽屏</button>
       </div>
-    </header>
 
-    <div v-if="companionMode" class="companion-banner">
-      <span>微信 / QQ 伴随模式已开启：可将此窗口拖至屏幕右侧，与左侧微信/QQ 并排边聊边录、一键出报价图。</span>
-      <button class="link-button" type="button" @click="companionMode = false">还原宽屏</button>
-    </div>
+      <div v-if="cloudMode && cloudSyncStatus === 'error'" class="companion-banner" style="background:var(--red-soft,#fdecec);border-color:var(--red,#d93025);color:var(--red,#b3261e)">
+        <span>云端同步失败：本机修改尚未上传，请检查网络后重试。</span>
+        <button class="btn btn-sm btn-danger" type="button" @click="syncNow">立即重试</button>
+      </div>
 
-    <div v-if="cloudMode && cloudSyncStatus === 'error'" class="companion-banner" style="background:var(--red-soft,#fdecec);border-color:var(--red,#d93025);color:var(--red,#b3261e)">
-      <span>云端同步失败：本机修改尚未上传，请检查网络后重试。</span>
-      <button class="btn btn-sm btn-danger" type="button" @click="syncNow">立即重试</button>
-    </div>
+      <div v-if="cloudMode && remoteNewRev > 0" class="companion-banner" style="background:var(--brand-soft,#e8f0fe);border-color:var(--brand,#1b4d5c);color:var(--brand-ink,#143a45)">
+        <span>检测到其他设备已更新云端数据（v{{ remoteNewRev }}），可刷新加载最新版本。</span>
+        <button class="btn btn-sm btn-pri" type="button" @click="refreshFromCloud">点击刷新加载最新</button>
+      </div>
 
-    <div v-if="cloudMode && remoteNewRev > 0" class="companion-banner" style="background:var(--brand-soft,#e8f0fe);border-color:var(--brand,#1b4d5c);color:var(--brand-ink,#143a45)">
-      <span>检测到其他设备已更新云端数据（v{{ remoteNewRev }}），可刷新加载最新版本。</span>
-      <button class="btn btn-sm btn-pri" type="button" @click="refreshFromCloud">点击刷新加载最新</button>
-    </div>
-
-    <main class="main-shell">
+      <main class="main-shell">
       <component
         :is="currentView"
         :state="state"
@@ -108,7 +166,8 @@
         @open-settings="openSettings"
         @open-profile="openEntityProfile"
       />
-    </main>
+      </main>
+    </div>
 
     <div v-if="showConverterModal" class="modal-backdrop" @click.self="showConverterModal = false">
       <section class="modal-card" style="width:min(540px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="单价口径换算器">
@@ -194,6 +253,7 @@ const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
 const profileQuery = ref(null)
 const companionMode = ref(false)
+const sidebarCollapsed = ref(false)
 const showConverterModal = ref(false)
 const showGlobalSettings = ref(false)
 const settingsTab = ref('appearance')
@@ -243,6 +303,17 @@ const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 
 const demandCount = computed(() => visibleDemands.value.length)
 const reviewCount = computed(() => visibleResources.value.filter(item => !['已书面核验', '书面已确认'].includes(item.verifiedStatus)).length)
 const isHallPage = computed(() => ['demands', 'demand-detail', 'resources', 'match'].includes(page.value))
+const pageMeta = computed(() => ({
+  dashboard: { title: '今天', sub: '每日行动清单与快捷入口' },
+  match: { title: '撮合大厅', sub: '左需右货单屏智能配货' },
+  demands: { title: '需求全表', sub: '全部客户需求批量筛选与管理' },
+  'demand-detail': { title: '需求详情', sub: '需求核验、跟进与配货跳转' },
+  resources: { title: '货源全表', sub: '机房货盘维护与型号字典' },
+  deals: { title: '在谈单子', sub: '全流程商机看板与推进' },
+  'deal-detail': { title: '商机详情', sub: '配货报价、试机报备、签约算账' },
+  'new-deal': { title: '新建商机', sub: '从撮合结果立项建单' },
+  intermediaries: { title: '人脉同行', sub: '居间人、上下游通讯录管理' }
+})[page.value] || { title: '工作台', sub: '算力整合平台' })
 
 const searchResults = computed(() => {
   const needle = search.value.trim().toLowerCase()

@@ -105,9 +105,12 @@
                   <button v-if="r.supplierName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: r.supplierName })">全貌</button>
                   <span :class="['tag', stockClass(r.stockStatus)]">{{ r.stockStatus || '待确认' }}</span>
                 </div>
-                <strong class="num" :style="isQuoteExpired(r) ? 'opacity:0.55;text-decoration:line-through' : ''">
-                  {{ currentQuote(r)?.amount ? money(currentQuote(r).amount) + ' ' + currentQuote(r).unit : '待报价' }}
-                </strong>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <strong class="num" :style="isQuoteExpired(r) ? 'color:var(--ink-3)' : ''">
+                    {{ currentQuote(r)?.amount ? money(currentQuote(r).amount) + ' ' + currentQuote(r).unit : '待报价' }}
+                  </strong>
+                  <span v-if="isQuoteExpired(r)" class="tag red" style="min-height:20px;padding:1px 6px;font-size:11px">已过期</span>
+                </div>
               </div>
               <div class="hall-item-sub">
                 {{ displayModel(r) }} · 可租 {{ r.rentableMachines || 0 }} 台（{{ r.cardsPerMachine || 8 }}卡/台） · {{ regionText(r.region) || '地域待补' }}
@@ -591,10 +594,10 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 .hall-title { font-size: 0.96rem; color: var(--ink); }
 .hall-item-sub { margin-top: 5px; font-size: 0.88rem; color: var(--ink-2); }
 .hall-item-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 0.84rem; color: var(--ink-3); }
-.hall-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-soft); }
+.hall-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .match-bar-inline {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  padding: 10px 14px; border-bottom: 1px dashed var(--line-soft); background: var(--surface-soft);
+  padding: 10px 14px; border-bottom: 1px solid var(--line-soft); background: var(--surface-soft);
 }
 .dim-chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .dim-chip { padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; background: var(--surface-tint); color: var(--ink-2); }
