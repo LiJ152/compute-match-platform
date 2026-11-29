@@ -3,8 +3,8 @@
 > 本文件随 Git 同步，用于对齐「Gemini 出方案 + 反重力实施」双端上下文。**严禁在此文件写入任何真实公网 IP、密码、私钥路径或敏感凭据。**
 
 ## 1. 当前基线
-- **最近代码基线**：`a23fc56`（含字体渲染修复、11 项中介实战提效功能、2 个小 Bug 修复及 81 条全量单测；本批收口提交将在此基础上更新）
-- **线上同步基线**：云服务器当前已部署并运行至 `a23fc56`（前端构建产物 `dist-platform/assets/platform-DstCwCTM.js` & `platform-DTFXHpBt.css`），`suanli-platform` 服务状态 `active`
+- **最近代码基线**：已通过 `git revert`（`21e9aaf`、`76eec5d`）干净撤回两批视觉重构，UI 与业务代码完全恢复至 `ded7919` / `a23fc56` 原版状态（保留 `HANDOFF.md`、`AGENTS.md` 与 `.env.deploy` 安全配置）
+- **线上同步基线**：云服务器当前稳定运行 `a23fc56` 最新业务代码（`suanli-platform` 状态 `active`），与本地/Git 业务功能及原版 UI 完全一致
 - **自动化测试基线**：10 个测试文件（`src-platform/tests/*.test.js`），81/81 全部通过
 - **前端构建命令**：`npx vite build --config vite.platform.config.js`
 
