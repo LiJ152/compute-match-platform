@@ -1,265 +1,247 @@
 ﻿<template>
   <section class="page">
-    <!-- 1. 顶部一行平铺式指标条（1px 竖线分隔，点击直达对应列表） -->
-    <section class="metric-strip" aria-label="核心经营指标">
-      <button class="metric-cell" type="button" @click="$emit('navigate', 'deals')">
-        <div class="metric-label">预计税后净收入</div>
-        <div class="metric-val num">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</div>
-        <div class="metric-sub">目标达成 <span class="num">{{ canSeeNetIncome ? progress + '%' : '—' }}</span></div>
-      </button>
-
-      <button class="metric-cell" type="button" @click="$emit('navigate', 'deals')">
-        <div class="metric-label">待收服务费 / 待付返佣</div>
-        <div class="metric-val num">{{ canSeeMoney ? money(receivable) : '—' }}</div>
-        <div class="metric-sub">待付返佣 <span class="num">{{ canSeeMoney ? money(payable) : '—' }}</span></div>
-      </button>
-
-      <button class="metric-cell" type="button" @click="$emit('navigate', 'demands')">
-        <div class="metric-label">客户需求 / 待配货</div>
-        <div class="metric-val num">{{ visibleDemands.length }} <small>/ {{ pendingDemandCount }} 待配</small></div>
-        <div class="metric-sub">上架货源 <span class="num">{{ listedResourcesCount }}</span> 批</div>
-      </button>
-
-      <button class="metric-cell" type="button" @click="$emit('navigate', 'deals')">
-        <div class="metric-label">推进中商机</div>
-        <div class="metric-val num">{{ activeDeals.length }}</div>
-        <div class="metric-sub">试机/谈判 {{ stageCounts.testing }} · 意向 {{ intentStats.totalCustomers }} 家</div>
-      </button>
-    </section>
-
-    <!-- 2. 下方 8:4 非对称双栏 -->
-    <div class="dash-grid">
-      <!-- 左 8 栏：待处理队列 -->
-      <section class="card">
-        <div class="card-h dash-queue-head">
-          <div class="dash-tabs" role="tablist" aria-label="待办队列">
-            <button :class="['dash-tab', { active: queueTab === 'todo' }]" type="button" @click="queueTab = 'todo'">
-              今日急办
-              <span v-if="regularTasks.length" class="dash-tab-num num" :class="{ 'text-red': overdueCount }">{{ regularTasks.length }}</span>
-            </button>
-            <button :class="['dash-tab', { active: queueTab === 'expiring' }]" type="button" @click="queueTab = 'expiring'">
-              沉睡与预警
-              <span v-if="alertBadgeCount" class="dash-tab-num num text-amber">{{ alertBadgeCount }}</span>
-            </button>
-            <button :class="['dash-tab', { active: queueTab === 'deals' }]" type="button" @click="queueTab = 'deals'">
-              推进中商机
-              <span v-if="activeDeals.length" class="dash-tab-num num">{{ activeDeals.length }}</span>
-            </button>
+    <!-- 1. 首屏 Hero 浮岛大卡：左暗墨 LCD 数显窗 + 右 4 格 LED 漏斗计数 -->
+    <section class="card hero-card">
+      <div class="hero-split">
+        <div class="lcd-screen">
+          <div class="lcd-top">
+            <span class="lcd-badge">预计税后净收入</span>
+            <span class="lcd-date num">{{ todayStr }}</span>
           </div>
-          <div class="actions">
-            <button class="link-button" type="button" @click="copyDailyBrief">复制今日战报</button>
-            <span class="muted">·</span>
-            <button class="link-button" type="button" @click="exportCsv">导出对账单</button>
+          <div class="lcd-val num">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</div>
+          <div class="lcd-dot-bar" aria-hidden="true">
+            <i v-for="idx in 20" :key="idx" :class="{ on: idx <= filledDots }"></i>
+          </div>
+          <div class="lcd-foot">
+            <span>待收服务费 <b class="num">{{ canSeeMoney ? money(receivable) : '—' }}</b></span>
+            <span>待付返佣 <b class="num">{{ canSeeMoney ? money(payable) : '—' }}</b></span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="lcd-csv-btn" type="button" @click="copyDailyBrief">复制今日战报</button>
+              <button class="lcd-csv-btn" type="button" @click="exportCsv">导出对账单 (.csv)</button>
+            </div>
           </div>
         </div>
 
-        <!-- Tab 1: 今日急办 -->
-        <div v-show="queueTab === 'todo'" class="queue-body">
-          <div v-if="!todoGroups.length" class="empty"><strong>今日暂无紧急待办</strong>新增需求截止日或商机下一步后会显示在这里。</div>
-          <div v-for="group in todoGroups" :key="group.title" class="q-group">
-            <div class="q-group-head">
-              <span>{{ group.title }}</span>
-              <span class="num">{{ group.items.length }}</span>
+        <div class="pipe-grid">
+          <button class="pipe-tile" type="button" @click="$emit('navigate', 'demands')">
+            <div class="pipe-head">
+              <span class="pipe-title"><b class="num">01</b> 客户需求</span>
+              <i class="led-dot green"></i>
             </div>
-            <div
-              v-for="task in group.items"
-              :key="task.key"
-              class="q-row hover-row"
-              @click="$emit('navigate', task.route, task.id)"
-            >
-              <i class="dot-sm" :class="group.title === '超期' ? 'danger' : group.title === '今日' ? 'warn' : 'info'"></i>
-              <div class="q-row-main">
+            <strong class="num">{{ visibleDemands.length }}</strong>
+            <small>待配货 {{ pendingDemandCount }} · 上架货源 {{ listedResourcesCount }}</small>
+          </button>
+
+          <button class="pipe-tile" type="button" @click="$emit('navigate', 'deals')">
+            <div class="pipe-head">
+              <span class="pipe-title"><b class="num">02</b> 配货报价</span>
+              <i class="led-dot" :class="stageCounts.quoting ? 'blue' : 'gray'"></i>
+            </div>
+            <strong class="num">{{ stageCounts.quoting }}</strong>
+            <small>找货与报客中</small>
+          </button>
+
+          <button class="pipe-tile" type="button" @click="$emit('navigate', 'deals')">
+            <div class="pipe-head">
+              <span class="pipe-title"><b class="num">03</b> 试机谈判</span>
+              <i class="led-dot" :class="stageCounts.testing ? 'amber' : 'gray'"></i>
+            </div>
+            <strong class="num">{{ stageCounts.testing }}</strong>
+            <small>明确意向 {{ intentStats.totalCustomers }} 家</small>
+          </button>
+
+          <button class="pipe-tile" type="button" @click="$emit('navigate', 'deals')">
+            <div class="pipe-head">
+              <span class="pipe-title"><b class="num">04</b> 签约结佣</span>
+              <i class="led-dot" :class="stageCounts.closing ? 'green' : 'gray'"></i>
+            </div>
+            <strong class="num">{{ stageCounts.closing }}</strong>
+            <small>合作同行 {{ visibleIntermediaries.length }} 家</small>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 下方双栏：左「今日推进与急办」 + 右「微信 / QQ 伴随发单卡」 -->
+    <div class="two-col" style="margin-top:16px">
+      <section class="card">
+        <div class="card-h queue-header">
+          <div class="queue-tabs" role="tablist" aria-label="今日推进与急办">
+            <button :class="['q-tab', { active: queueTab === 'todo' }]" type="button" @click="queueTab = 'todo'">
+              今日推进与急办
+              <span v-if="regularTasks.length" class="q-badge" :class="{ red: overdueCount }">{{ regularTasks.length }}</span>
+            </button>
+            <button :class="['q-tab', { active: queueTab === 'deals' }]" type="button" @click="queueTab = 'deals'">
+              推进中商机
+              <span v-if="activeDeals.length" class="q-badge">{{ activeDeals.length }}</span>
+            </button>
+            <button :class="['q-tab', { active: queueTab === 'expiring' }]" type="button" @click="queueTab = 'expiring'">
+              预警、试机与续租
+              <span v-if="alertBadgeCount" class="q-badge amber">{{ alertBadgeCount }}</span>
+            </button>
+          </div>
+          <button class="link-button" type="button" @click="$emit('navigate', 'deals')">进入商机看板 →</button>
+        </div>
+
+        <!-- Tab 1: 今日急办与待办 -->
+        <div v-show="queueTab === 'todo'" class="card-body">
+          <div v-if="!todoGroups.length" class="empty"><strong>今日暂无紧急待办</strong>新增需求截止日或商机下一步后会显示在这里。</div>
+          <div v-for="group in todoGroups" :key="group.title" class="todo-group">
+            <div class="section-title" style="margin:0 0 6px"><h2>{{ group.title }}</h2><span>{{ group.items.length }} 项</span></div>
+            <button v-for="task in group.items" :key="task.key" class="todo-row" @click="$emit('navigate', task.route, task.id)">
+              <i class="led-dot" :class="group.title === '超期' ? 'red' : group.title === '今日' ? 'amber' : 'blue'"></i>
+              <span class="todo-main">
                 <strong>{{ task.title }}</strong>
                 <small>{{ task.action }}{{ task.budget ? ' · 预算 ' + money(task.budget) : '' }}</small>
-              </div>
-              <div class="q-row-right">
-                <div class="row-hover-actions actions" @click.stop>
-                  <button v-if="task.route === 'deal-detail'" class="btn btn-sm" type="button" @click="$emit('record', task.id)">记一笔</button>
-                </div>
-                <span class="q-due num" :class="group.title === '超期' ? 'text-red' : ''">{{ task.dueLabel }}</span>
-              </div>
-            </div>
+              </span>
+              <span class="actions" @click.stop>
+                <button v-if="task.route === 'deal-detail'" class="btn btn-sm" type="button" @click="$emit('record', task.id)">记一笔</button>
+                <span :class="['tag', group.tone]">{{ task.dueLabel }}</span>
+              </span>
+            </button>
           </div>
-          <button v-if="onlineQueue.length" class="q-footer-link link-button" type="button" @click="$emit('navigate', 'demands')">
-            另有 {{ onlineQueue.length }} 条低预算（&lt; {{ money(lowBudgetThreshold) }}）线索建议线上触达 →
+          <button v-if="onlineQueue.length" class="online-hint link-button" type="button" @click="$emit('navigate','demands')">
+            <span class="small muted">另有 {{ onlineQueue.length }} 条低预算（&lt; {{ money(lowBudgetThreshold) }}）线索建议仅线上触达 · 点击查看 →</span>
           </button>
         </div>
 
-        <!-- Tab 2: 沉睡与预警 -->
-        <div v-show="queueTab === 'expiring'" class="queue-body">
-          <div v-if="!alertBadgeCount" class="empty">暂无沉睡商机、试机提醒、续租机会或临期预警</div>
-          <div v-for="s in staleDealAlerts" :key="'stale-' + s.deal.id" class="q-row hover-row" @click="$emit('navigate', 'deal-detail', s.deal.id)">
-            <i class="dot-sm warn"></i>
-            <div class="q-row-main">
-              <strong>沉睡 {{ s.staleDays }} 天：{{ s.deal.title }}</strong>
-              <small>{{ stageName(s.deal.stage) }} · {{ s.deal.nextStep || '建议联系客户或上游确认进度' }}</small>
+        <!-- Tab 2: 推进中商机 -->
+        <div v-show="queueTab === 'deals'" class="card-body opp-list">
+          <div v-if="!activeDeals.length" class="empty"><strong>暂无推进中商机</strong>可从「快速配货」挑好货源后一键建单。</div>
+          <button v-for="deal in activeDeals.slice(0, 6)" :key="deal.id" class="opp-card" @click="$emit('navigate', 'deal-detail', deal.id)">
+            <div class="opp-top">
+              <strong>{{ deal.title }}</strong>
+              <span class="tag blue">{{ stageName(deal.stage) }}</span>
             </div>
-            <div class="q-row-right row-hover-actions actions" @click.stop>
+            <div class="opp-mid">
+              <span>货源：{{ resourceName(deal) }}</span>
+              <span v-if="canSeeNetIncome" class="tag teal num">净赚 {{ money(dealNetProfit(deal)) }}</span>
+            </div>
+            <div class="opp-bot">
+              <small>{{ deal.nextStep || '待补下一步行动' }}</small>
+              <span :class="['tag', isLateDeal(deal) ? 'red' : 'gray']">{{ deal.nextStepDue || '无截止' }}</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- Tab 3: 预警、试机与续租 -->
+        <div v-show="queueTab === 'expiring'" class="card-body">
+          <div v-if="!alertBadgeCount" class="empty compact-empty">暂无沉睡商机、试机提醒、续租机会或临期预警</div>
+          <div v-for="s in staleDealAlerts" :key="'stale-' + s.deal.id" class="review-row" @click="$emit('navigate', 'deal-detail', s.deal.id)">
+            <i class="led-dot amber"></i>
+            <span class="review-copy"><strong>沉睡商机（{{ s.staleDays }}天未更新）：{{ s.deal.title }}</strong><small>{{ stageName(s.deal.stage) }} · {{ s.deal.nextStep || '建议联系客户或上游确认进度' }}</small></span>
+            <div class="actions" @click.stop>
               <button class="btn btn-sm" type="button" @click="$emit('record', s.deal.id)">记一笔</button>
-              <button class="btn btn-sm" type="button" @click="$emit('navigate', 'deal-detail', s.deal.id)">跟进</button>
+              <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', 'deal-detail', s.deal.id)">去跟进</button>
             </div>
           </div>
-
-          <div v-for="p in pocAlerts" :key="'poc-' + p.id" class="q-row hover-row" @click="$emit('navigate', 'deal-detail', p.id)">
-            <i class="dot-sm" :class="p.daysLeft <= 0 ? 'danger' : 'warn'"></i>
-            <div class="q-row-main">
-              <strong>试机催结论：{{ p.title }}</strong>
-              <small>试机截止 {{ p.endAt }} · {{ p.opsContact || '点击查看试机小卡' }}</small>
-            </div>
-            <div class="q-row-right">
-              <button class="btn btn-sm row-hover-actions" type="button" @click.stop="$emit('record', p.id)">记一笔</button>
-              <span class="tag" :class="p.daysLeft <= 0 ? 'red' : 'amber'">{{ p.daysLeft <= 0 ? '今日/已到期' : p.daysLeft + '天后' }}</span>
+          <div v-for="r in expiredQuoteResources" :key="'reprice-' + r.id" class="review-row" @click="$emit('navigate', 'resources', r.id)">
+            <i class="led-dot red"></i>
+            <span class="review-copy"><strong>待重新核价：{{ r.supplierName }}</strong><small>{{ r.modelText || r.model || '算力资源' }} · 报价已过期，建议向供应商复核</small></span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="renew7Days(r.id)">续期7天</button>
+              <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', 'resources', r.id)">去核价</button>
             </div>
           </div>
-
-          <div v-for="r in renewalAlerts" :key="'ren-' + r.id" class="q-row hover-row" @click="$emit('navigate', 'deal-detail', r.id)">
-            <i class="dot-sm ok"></i>
-            <div class="q-row-main">
-              <strong>老客续租机会：{{ r.title }}</strong>
-              <small>合同到期 {{ r.endAt }} · 提前锁续约或扩卡</small>
+          <div v-for="p in pocAlerts" :key="'poc-' + p.id" class="review-row" @click="$emit('navigate', 'deal-detail', p.id)">
+            <i class="led-dot" :class="p.daysLeft <= 0 ? 'red' : 'amber'"></i>
+            <span class="review-copy"><strong>试机催结论：{{ p.title }}</strong><small>试机截止 {{ p.endAt }} · {{ p.opsContact || '点击查看试机小卡' }}</small></span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="$emit('record', p.id)">记一笔</button>
+              <span :class="['tag', p.daysLeft <= 0 ? 'red' : 'amber']">{{ p.daysLeft <= 0 ? '今日/已到期' : p.daysLeft + '天后到期' }}</span>
             </div>
-            <div class="q-row-right">
-              <button class="btn btn-sm row-hover-actions" type="button" @click.stop="$emit('record', r.id)">记一笔</button>
+          </div>
+          <div v-for="r in renewalAlerts" :key="'ren-' + r.id" class="review-row" @click="$emit('navigate', 'deal-detail', r.id)">
+            <i class="led-dot green"></i>
+            <span class="review-copy"><strong>老客续租机会：{{ r.title }}</strong><small>合同到期 {{ r.endAt }} · 提前锁续约或扩卡</small></span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="$emit('record', r.id)">记一笔</button>
               <span class="tag teal">{{ r.daysLeft }}天后到期</span>
             </div>
           </div>
-
-          <div v-for="w in expiringWarnings" :key="w.key" class="q-row hover-row" @click="$emit('navigate', w.route, w.id)">
-            <i class="dot-sm" :class="w.expired ? 'danger' : 'warn'"></i>
-            <div class="q-row-main">
-              <strong>{{ w.title }}</strong>
-              <small>{{ w.detail }}</small>
+          <div v-for="w in expiringWarnings" :key="w.key" class="review-row" @click="$emit('navigate', w.route, w.id)">
+            <i class="led-dot" :class="w.expired ? 'red' : 'amber'"></i>
+            <span class="review-copy"><strong>{{ w.title }}</strong><small>{{ w.detail }}</small></span>
+            <div v-if="w.resourceId" class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="renew7Days(w.resourceId)">续期7天</button>
+              <button class="btn btn-sm" type="button" @click="unlistResource(w.resourceId)">下架</button>
             </div>
-            <div class="q-row-right">
-              <div v-if="w.resourceId" class="row-hover-actions actions" @click.stop>
-                <button class="btn btn-sm" type="button" @click="renew7Days(w.resourceId)">续期7天</button>
-                <button class="btn btn-sm" type="button" @click="unlistResource(w.resourceId)">下架</button>
-              </div>
-              <span v-else class="tag" :class="w.expired ? 'red' : 'amber'">{{ w.expired ? '已过期' : w.daysLeft + '天后' }}</span>
-            </div>
+            <span v-else :class="['tag', w.expired ? 'red' : 'amber']">{{ w.expired ? '已过期' : w.daysLeft + '天后' }}</span>
           </div>
-        </div>
-
-        <!-- Tab 3: 推进中商机 -->
-        <div v-show="queueTab === 'deals'" class="queue-body">
-          <div v-if="!activeDeals.length" class="empty"><strong>暂无推进中商机</strong>可从「智能匹配」挑好货源后一键建单。</div>
-          <div
-            v-for="deal in activeDeals.slice(0, 8)"
-            :key="deal.id"
-            class="q-row hover-row"
-            @click="$emit('navigate', 'deal-detail', deal.id)"
-          >
-            <i class="dot-sm" :class="isLateDeal(deal) ? 'danger' : 'info'"></i>
-            <div class="q-row-main">
-              <strong>{{ deal.title }}</strong>
-              <small>{{ resourceName(deal) }} · {{ deal.nextStep || '待补下一步行动' }}</small>
-            </div>
-            <div class="q-row-right">
-              <button class="btn btn-sm row-hover-actions" type="button" @click.stop="$emit('record', deal.id)">记一笔</button>
-              <span class="tag">{{ stageName(deal.stage) }}</span>
-              <span v-if="canSeeNetIncome" class="num small text-teal">{{ money(dealNetProfit(deal)) }}</span>
-              <span class="q-due num" :class="isLateDeal(deal) ? 'text-red' : ''">{{ deal.nextStepDue || '无截止' }}</span>
+          <div v-for="resource in reviewItems.slice(0, 4)" :key="'rev-' + resource.id" class="review-row" @click="$emit('navigate', 'resources', resource.id)">
+            <i class="led-dot amber"></i>
+            <span class="review-copy">
+              <strong>{{ resource.supplierName || '待补供应方' }} · {{ resource.modelText || resource.model || '型号待补' }}</strong>
+              <small>{{ resource.verifiedStatus || '待核验' }} · {{ regionShort(resource.region) }}</small>
+            </span>
+            <div class="actions" @click.stop>
+              <button class="btn btn-sm" type="button" @click="copyResourceFollowUp(resource)">复制追问</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 右 4 栏：4px 极细商机阶段分布 + 待核价现货 + 伴随快捷发单 -->
-      <aside class="stack">
-        <section class="card">
-          <div class="card-h">
-            <b>商机阶段分布</b>
-            <button class="link-button" type="button" @click="$emit('navigate', 'deals')">看板 →</button>
-          </div>
-          <div class="card-body">
-            <div class="stage-bar-4px" aria-label="商机阶段分布条">
-              <span class="sb-quoting" :style="{ flex: stageCounts.quoting || 0.2 }"></span>
-              <span class="sb-testing" :style="{ flex: stageCounts.testing || 0.2 }"></span>
-              <span class="sb-closing" :style="{ flex: stageCounts.closing || 0.2 }"></span>
-            </div>
-            <div class="stage-legend">
-              <div><i class="dot-sm info"></i><span>配货报价</span><b class="num">{{ stageCounts.quoting }}</b></div>
-              <div><i class="dot-sm warn"></i><span>试机谈判</span><b class="num">{{ stageCounts.testing }}</b></div>
-              <div><i class="dot-sm ok"></i><span>签约结佣</span><b class="num">{{ stageCounts.closing }}</b></div>
-            </div>
-          </div>
-        </section>
+      <!-- 右栏：微信 / QQ 伴随发单卡 -->
+      <aside class="card wx-card">
+        <div class="card-h">
+          <b>微信 / QQ 伴随发单卡</b>
+          <span class="tag teal">已自动脱敏</span>
+        </div>
+        <div class="card-body wx-card-body">
+          <label class="field">
+            <span>选择要报价的货源</span>
+            <select v-model="quoteResourceId" class="select" aria-label="选择货源生成报价图">
+              <option value="">请选择货源...</option>
+              <option v-for="r in visibleResources" :key="r.id" :value="r.id">
+                {{ r.modelText || r.model || '算力机器' }} · {{ r.rentableMachines || 0 }}台（{{ regionShort(r.region) }}）
+              </option>
+            </select>
+          </label>
 
-        <section class="card">
-          <div class="card-h">
-            <b>待重新核价 / 待核验现货</b>
-            <button class="link-button" type="button" @click="$emit('navigate', 'resources')">资源库 →</button>
-          </div>
-          <div class="queue-body">
-            <div v-if="!expiredQuoteResources.length && !reviewItems.length" class="empty" style="padding:18px 12px">当前货源报价与核验均有效</div>
-            <div v-for="r in expiredQuoteResources.slice(0, 3)" :key="'exp-' + r.id" class="q-row hover-row" @click="$emit('navigate', 'resources', r.id)">
-              <i class="dot-sm danger"></i>
-              <div class="q-row-main">
-                <strong>{{ r.supplierName }}</strong>
-                <small>{{ r.modelText || r.model || '算力资源' }} · 报价已过期</small>
-              </div>
-              <div class="row-hover-actions actions" @click.stop>
-                <button class="btn btn-sm" type="button" @click="renew7Days(r.id)">续期7天</button>
-              </div>
-            </div>
-            <div v-for="r in reviewItems.slice(0, 3)" :key="'rev-' + r.id" class="q-row hover-row" @click="$emit('navigate', 'resources', r.id)">
-              <i class="dot-sm warn"></i>
-              <div class="q-row-main">
-                <strong>{{ r.supplierName || '待补供应方' }}</strong>
-                <small>{{ r.modelText || r.model || '型号待补' }} · {{ r.verifiedStatus || '待核验' }}</small>
-              </div>
-              <div class="row-hover-actions actions" @click.stop>
-                <button class="btn btn-sm" type="button" @click="copyResourceFollowUp(r)">追问</button>
-              </div>
+          <div v-if="selectedQuoteResource" class="wx-quote-preview">
+            <div class="wx-q-title">【算力方案报价单】{{ selectedQuoteResource.modelText || selectedQuoteResource.model || '算力服务器' }}</div>
+            <div class="wx-q-line">规模地域：{{ selectedQuoteResource.rentableMachines || 0 }} 台 · {{ regionShort(selectedQuoteResource.region) }}</div>
+            <div class="wx-q-line">组网交付：{{ selectedQuoteResource.clusterNetwork || '待确认' }} · {{ selectedQuoteResource.deliveryMode || '待确认' }}</div>
+            <div class="wx-q-price num">
+              参考报价：{{ latestQuoteOf(selectedQuoteResource)?.amount ? money(latestQuoteOf(selectedQuoteResource).amount) + ' ' + latestQuoteOf(selectedQuoteResource).unit : '待报价' }}
             </div>
           </div>
-        </section>
 
-        <section class="card">
-          <div class="card-h">
-            <b>微信快捷发单与话术</b>
-            <span class="tag">已脱敏</span>
+          <div class="wx-btn-pair">
+            <button class="btn btn-orange" type="button" :disabled="!selectedQuoteResource" @click="showQuoteModal = true">
+              <span class="num">F2</span> 复制高清报价图
+            </button>
+            <button class="btn" type="button" :disabled="!currentFollowUpTarget" @click="copyCurrentFollowUp">
+              <span class="num">F3</span> 复制追问话术
+            </button>
           </div>
-          <div class="card-body" style="display:grid;gap:10px">
-            <label class="field">
-              <span>选择货源出报价图</span>
-              <select v-model="quoteResourceId" class="select" aria-label="选择货源生成报价图">
-                <option value="">请选择货源...</option>
-                <option v-for="r in visibleResources" :key="r.id" :value="r.id">
-                  {{ r.modelText || r.model || '算力机器' }} · {{ r.rentableMachines || 0 }}台（{{ regionShort(r.region) }}）
-                </option>
-              </select>
-            </label>
+          <div v-if="currentFollowUpTarget" class="wx-followup-hint">
+            <small class="muted">当前追问：{{ currentFollowUpTarget.label }}</small>
+            <button v-if="followUpTargets.length > 1" class="link-button" type="button" @click="nextFollowUpTarget">换一条</button>
+          </div>
 
-            <div class="actions">
-              <button class="btn btn-pri" style="flex:1" type="button" :disabled="!selectedQuoteResource" @click="showQuoteModal = true">生成脱敏报价图</button>
-              <button class="btn" type="button" :disabled="!currentFollowUpTarget" @click="copyCurrentFollowUp">复制追问</button>
-            </div>
-            <div v-if="currentFollowUpTarget" style="display:flex;justify-content:space-between;align-items:center">
-              <small class="muted">追问对象：{{ currentFollowUpTarget.label }}</small>
-              <button v-if="followUpTargets.length > 1" class="link-button" type="button" @click="nextFollowUpTarget">换一条</button>
-            </div>
+          <div class="divider" style="margin:4px 0"></div>
 
-            <div class="divider" style="margin:2px 0"></div>
+          <div class="wx-quick-parse">
+            <input
+              v-model="quickText"
+              class="input"
+              placeholder="F1 // Ctrl+V 粘贴聊天或参数表，回车解析..."
+              @keydown.enter.prevent="parseQuickText"
+              @paste="onQuickPaste"
+            />
+            <button class="btn btn-sm" type="button" @click="readClipboardAndParse">读取剪贴板</button>
+          </div>
 
-            <div style="display:flex;gap:6px">
-              <input
-                v-model="quickText"
-                class="input"
-                placeholder="Ctrl+V 粘贴聊天或参数表回车解析..."
-                @keydown.enter.prevent="parseQuickText"
-                @paste="onQuickPaste"
-              />
-              <button class="btn btn-sm" type="button" @click="readClipboardAndParse">粘贴</button>
-            </div>
-
-            <div v-if="quickPhrases.length" style="display:flex;gap:6px;flex-wrap:wrap">
+          <div v-if="quickPhrases.length" style="margin-top:6px">
+            <div class="small muted" style="margin-bottom:4px">常用微信快捷话术（点击复制）</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
               <button v-for="qp in quickPhrases" :key="qp.id || qp.title" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="copyQuickPhrase(qp)">
                 {{ qp.title }}
               </button>
             </div>
           </div>
-        </section>
+        </div>
       </aside>
     </div>
 
@@ -303,6 +285,7 @@ const visibleDemands = computed(() => props.state.demands.filter(d => !hideDemo.
 const visibleResources = computed(() => props.state.resources.filter(r => !hideDemo.value || !r.isDemo))
 const visibleDeals = computed(() => props.state.deals.filter(d => !hideDemo.value || !d.isDemo))
 const activeDeals = computed(() => visibleDeals.value.filter(d => d.status !== '已关闭'))
+const visibleIntermediaries = computed(() => props.state.intermediaries.filter(i => !hideDemo.value || !i.isDemo))
 
 watch(visibleResources, (list) => {
   if (!quoteResourceId.value || !list.some(r => r.id === quoteResourceId.value)) {
@@ -322,10 +305,18 @@ const followUpTargets = computed(() => {
   const list = []
   visibleResources.value
     .filter(r => !['已书面核验', '书面已确认'].includes(r.verifiedStatus))
-    .forEach(r => list.push({ id: r.id, kind: 'resource', label: `问上游：${r.supplierName || '未命名机房'}`, raw: r }))
+    .forEach(r => list.push({
+      id: r.id, kind: 'resource',
+      label: `问上游：${r.supplierName || '未命名机房'}`,
+      raw: r
+    }))
   visibleDemands.value
     .filter(d => ['待核验', '需求确认中'].includes(d.status))
-    .forEach(d => list.push({ id: d.id, kind: 'demand', label: `问客户：${d.customerName || '未命名客户'}`, raw: d }))
+    .forEach(d => list.push({
+      id: d.id, kind: 'demand',
+      label: `问客户：${d.customerName || '未命名客户'}`,
+      raw: d
+    }))
   return list
 })
 const currentFollowUpTarget = computed(() => {
@@ -409,61 +400,59 @@ async function readClipboardAndParse() {
     if (!text.trim()) { emit('notify', '剪贴板里暂时没有文本，请先复制后再试'); return }
     emit('record', { text, autoParse: true })
   } catch {
-    emit('record', '')
+    emit('notify', '浏览器未允许自动读取剪贴板，请在输入框直接 Ctrl+V')
   }
 }
 async function copyResourceFollowUp(resource) {
   const text = props.api.buildResourceFollowUpText(resource)
   try {
     await navigator.clipboard?.writeText(text)
-    emit('notify', `已复制「${resource.supplierName}」微信追问话术`)
+    emit('notify', `已复制「${resource.supplierName || '该货源'}」的微信追问清单`)
   } catch {
     emit('notify', '复制失败，请点进货源详情手动复制')
   }
 }
 
-function normalizedMonthlyBudget(demand) {
-  const b = Number(demand?.budget)
-  if (!Number.isFinite(b) || b <= 0) return null
-  if (lowBudgetBasis.value === 'total') {
-    const m = Math.max(1, Number(demand?.rentMonths) || 1)
-    return demand?.budgetPeriod === '月' ? b * m : demand?.budgetPeriod === '年' ? b * Math.max(1, m / 12) : b
+function normalizedBudget(demand) {
+  if (!demand || demand.budget == null || demand.budget === '') return null
+  const amt = Number(demand.budget)
+  if (!Number.isFinite(amt) || amt <= 0) return null
+  const months = Math.max(1, Number(demand.rentMonths) || 1)
+  if (lowBudgetBasis.value === 'monthly') {
+    if (demand.budgetPeriod === '总额') return amt / months
+    if (demand.budgetPeriod === '年') return amt / 12
+    return amt
   }
-  if (demand?.budgetPeriod === '总额' && demand?.rentMonths > 0) return b / demand.rentMonths
-  if (demand?.budgetPeriod === '年') return b / 12
-  return b
+  if (demand.budgetPeriod === '月') return amt * months
+  if (demand.budgetPeriod === '年') return amt * Math.max(1, months / 12)
+  return amt
 }
 function isLowBudgetDemand(demand) {
-  const thr = lowBudgetThreshold.value
-  if (!(thr > 0)) return false
-  const nb = normalizedMonthlyBudget(demand)
-  return nb !== null && nb < thr
+  const nb = normalizedBudget(demand)
+  return nb !== null && nb < lowBudgetThreshold.value
 }
 
 const allTodoTasks = computed(() => {
   const tasks = []
   visibleDeals.value.forEach(deal => {
-    if (deal.status === '已关闭' || deal.stage >= 8) return
-    const due = deal.nextStepDue || ''
+    if (Number(deal.stage) >= 8 || deal.status === '已关闭') return
     const demand = props.state.demands.find(d => d.id === deal.demandId)
-    const nb = normalizedMonthlyBudget(demand)
+    const nb = normalizedBudget(demand)
+    const due = deal.nextStepDue || ''
     tasks.push({
-      key: 'deal-' + deal.id, route: 'deal-detail', id: deal.id,
-      title: deal.title, action: deal.nextStep || stageName(deal.stage),
+      key: 'deal-' + deal.id, route: 'deal-detail', id: deal.id, title: deal.title,
+      action: due ? (deal.nextStep || '推进商机下一步') : '先确认截止时间',
       due, dueLabel: !due ? '无截止' : due < todayStr ? '超期' : due === todayStr ? '今天' : due.slice(5).replace('-', '/'),
       budget: Number(demand?.budget) || 0, normalizedBudget: nb ?? Number(demand?.budget) ?? 0, lowBudget: isLowBudgetDemand(demand)
     })
   })
   visibleDemands.value.forEach(demand => {
-    if (['无效·暂停', '已转撮合单'].includes(demand.status)) return
-    const hasOpenDeal = visibleDeals.value.some(d => d.demandId === demand.id && d.status !== '已关闭')
-    if (hasOpenDeal) return
+    if (!['待核验', '需求确认中'].includes(demand.status)) return
     const due = demand.bidDeadline || ''
-    const nb = normalizedMonthlyBudget(demand)
+    const nb = normalizedBudget(demand)
     tasks.push({
-      key: 'dem-' + demand.id, route: 'demand-detail', id: demand.id,
-      title: demand.customerName + ' · ' + (demand.modelText || demand.model || demand.serviceType),
-      action: demand.status === '待核验' ? '待补齐需求并匹配' : '去快速配货出方案',
+      key: 'demand-' + demand.id, route: 'demand-detail', id: demand.id, title: `${demand.customerName}（线索）`,
+      action: due ? `核验需求并去配货（${demand.status}）` : '先确认截止时间',
       due, dueLabel: !due ? '无截止' : due < todayStr ? '超期' : due === todayStr ? '今天' : due.slice(5).replace('-', '/'),
       budget: Number(demand.budget) || 0, normalizedBudget: nb ?? Number(demand?.budget) ?? 0, lowBudget: isLowBudgetDemand(demand)
     })
@@ -534,7 +523,7 @@ const renewalAlerts = computed(() => {
 })
 const staleDealAlerts = computed(() => props.api.getStaleDeals ? props.api.getStaleDeals(props.state.deals, { days: 3, hideDemo: hideDemo.value, followups: props.state.followups }) : [])
 const expiredQuoteResources = computed(() => visibleResources.value.filter(r => r.listingStatus !== '下架' && latestQuoteOf(r)?.status === '已过期'))
-const alertBadgeCount = computed(() => staleDealAlerts.value.length + pocAlerts.value.length + renewalAlerts.value.length + expiringWarnings.value.length)
+const alertBadgeCount = computed(() => staleDealAlerts.value.length + pocAlerts.value.length + renewalAlerts.value.length + expiringWarnings.value.length + reviewItems.value.length + expiredQuoteResources.value.length)
 
 function exportCsv() {
   const csv = props.api.buildFinancialCsv({ includeDemo: !hideDemo.value })
@@ -588,6 +577,7 @@ function dealNetProfit(deal) {
 }
 const netIncome = computed(() => canSeeNetIncome.value ? visibleDeals.value.filter(d => d.status !== '已关闭').reduce((sum, deal) => sum + dealNetProfit(deal), 0) : 0)
 const progress = computed(() => Math.min(100, Math.round(netIncome.value / target.value * 100)))
+const filledDots = computed(() => canSeeNetIncome.value ? Math.max(netIncome.value > 0 ? 1 : 0, Math.round(progress.value / 5)) : 0)
 
 function latestQuoteOf(resource) {
   return [...(resource?.quotes || [])].reverse().find(x => !x.supersededAt && x.status !== '已被新版本取代') || resource?.quotes?.[resource.quotes.length - 1]
@@ -607,98 +597,74 @@ function regionShort(region) {
 </script>
 
 <style scoped>
-.metric-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  background: var(--surface);
-  margin-bottom: 16px;
-  overflow: hidden;
-}
-.metric-cell {
-  padding: 14px 18px;
-  border: 0;
-  border-right: 1px solid var(--border-subtle);
-  background: transparent;
-  text-align: left;
-  display: grid;
-  gap: 4px;
-  transition: background 0.12s ease;
-}
-.metric-cell:last-child { border-right: 0; }
-.metric-cell:hover { background: var(--surface-hover); }
-.metric-label { font-size: 0.84rem; color: var(--ink-3); font-weight: 500; }
-.metric-val { font-size: 1.48rem; font-weight: 600; color: var(--ink); line-height: 1.15; letter-spacing: -0.02em; }
-.metric-val small { font-size: 0.86rem; font-weight: 400; color: var(--ink-3); }
-.metric-sub { font-size: 0.82rem; color: var(--ink-3); }
+.hero-card { padding: 20px 22px; }
+.hero-split { display: grid; grid-template-columns: minmax(280px, 1.05fr) minmax(0, 1.35fr); gap: 22px; align-items: stretch; }
+.lcd-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.lcd-badge { padding: 2px 9px; border-radius: 999px; background: rgba(116, 227, 160, 0.14); color: #74E3A0; font-size: .86rem; font-weight: 600; }
+.lcd-date { font-size: .86rem; color: #9DB5A6; }
+.lcd-val { font-size: 2.15rem; font-weight: 700; color: #8EF0B5; margin: 10px 0 12px; letter-spacing: -0.02em; line-height: 1.1; }
+.lcd-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; font-size: .86rem; color: #B4C8BC; }
+.lcd-foot b { color: #E2F5E9; font-weight: 600; }
+.lcd-csv-btn { border: 1px solid #3A4D40; border-radius: 999px; background: rgba(255,255,255,0.06); color: #8EF0B5; padding: 3px 11px; font-size: .84rem; }
+.lcd-csv-btn:hover { background: rgba(142, 240, 181, 0.14); }
 
-.dash-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 8fr) minmax(280px, 4fr);
-  gap: 16px;
-  align-items: start;
+.pipe-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pipe-tile {
+  display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: 10px;
+  background: var(--surface-soft); text-align: left; transition: all 0.14s ease;
 }
+.pipe-tile:hover { background: #FFFFFF; border-color: var(--brand); box-shadow: 0 4px 14px rgba(27, 77, 92, 0.08); }
+.pipe-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.92rem; color: var(--ink); font-weight: 600; }
+.pipe-title { display: inline-flex; align-items: center; gap: 6px; letter-spacing: 0.01em; }
+.pipe-title b { font-weight: 700; color: var(--brand-ink); }
+.pipe-tile strong { font-size: 1.65rem; font-weight: 700; color: var(--ink); line-height: 1.15; }
+.pipe-tile small { font-size: .86rem; color: var(--ink-3); }
 
-.dash-queue-head { min-height: 44px; padding: 0 16px; flex-wrap: wrap; }
-.dash-tabs { display: flex; align-items: center; gap: 16px; }
-.dash-tab {
-  position: relative;
-  height: 44px;
-  padding: 0 2px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--ink-3);
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-.dash-tab:hover { color: var(--ink); }
-.dash-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
-.dash-tab-num { font-size: 0.8rem; color: var(--ink-3); }
+.queue-header { height: auto; min-height: 46px; padding: 8px 16px; flex-wrap: wrap; }
+.queue-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.q-tab { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: transparent; padding: 5px 12px; font-size: .84rem; color: var(--ink-2); font-weight: 500; }
+.q-tab:hover { background: var(--surface-soft); color: var(--ink); }
+.q-tab.active { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+.q-badge { padding: 1px 7px; border-radius: 999px; background: var(--surface-tint); color: var(--ink-2); font-size: .84rem; font-family: var(--font-mono); }
+.q-badge.red { background: var(--red-soft); color: var(--red); }
+.q-badge.amber { background: var(--amber-soft); color: var(--amber); }
 
-.queue-body { padding: 4px 16px 12px; }
-.q-group { margin-top: 8px; }
-.q-group-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 6px 0 4px; font-size: 0.8rem; font-weight: 600; color: var(--ink-3);
-}
-.q-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--border-subtle);
-  cursor: pointer;
-}
-.q-row:last-child { border-bottom: 0; }
-.q-row:hover { background: var(--surface-hover); margin: 0 -8px; padding-left: 12px; padding-right: 12px; border-radius: var(--r-sm); }
-.q-row-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.q-row-main strong { font-size: 0.9rem; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.q-row-main small { font-size: 0.82rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.q-row-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.q-due { font-size: 0.82rem; color: var(--ink-3); }
-.q-footer-link { display: block; margin-top: 10px; font-size: 0.84rem; }
+.todo-group { margin-bottom: 12px; }
+.todo-group:last-child { margin-bottom: 0; }
+.todo-row { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px 4px; border: 0; border-bottom: 1px dashed var(--line-soft); background: transparent; text-align: left; }
+.todo-row:last-child { border-bottom: 0; }
+.todo-main { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.todo-main strong { color: var(--ink); font-size: .88rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.todo-main small { color: var(--ink-3); font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.online-hint { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-soft); }
 
-.stage-bar-4px {
-  display: flex;
-  gap: 2px;
-  height: 4px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--surface-tint);
-  margin-bottom: 12px;
-}
-.sb-quoting { background: var(--accent); }
-.sb-testing { background: var(--warn); }
-.sb-closing { background: var(--ok); }
-.stage-legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.stage-legend > div { display: flex; align-items: center; gap: 6px; font-size: 0.84rem; color: var(--ink-2); }
-.stage-legend b { margin-left: auto; color: var(--ink); }
+.opp-list { display: grid; gap: 10px; }
+.opp-card { display: grid; gap: 6px; width: 100%; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); text-align: left; }
+.opp-card:hover { border-color: var(--brand); background: #FFFFFF; }
+.opp-top, .opp-mid, .opp-bot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.opp-top strong { font-size: .9rem; color: var(--ink); }
+.opp-mid { font-size: .8rem; color: var(--ink-2); }
+.opp-bot small { font-size: .86rem; color: var(--ink-3); }
 
-@media (max-width: 960px) {
-  .metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-grid { grid-template-columns: 1fr; }
+.review-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line-soft); cursor: pointer; }
+.review-row:last-of-type { border-bottom: 0; }
+.review-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.review-copy strong { font-size: .85rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-copy small { color: var(--ink-3); font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.wx-card-body { display: grid; gap: 12px; }
+.wx-quote-preview {
+  display: grid; gap: 5px; padding: 12px 14px; border-radius: var(--r-sm);
+  background: var(--brand-soft); border: 1px dashed #B7CBD6; font-size: .8rem; color: var(--ink-2);
 }
+.wx-q-title { font-weight: 600; color: var(--ink); }
+.wx-q-price { margin-top: 4px; padding-top: 6px; border-top: 1px dashed #C7D8E0; font-weight: 700; color: var(--brand-ink); font-size: .92rem; }
+.wx-btn-pair { display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; }
+.wx-followup-hint { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.wx-quick-parse { display: flex; gap: 6px; align-items: center; }
+.wx-quick-parse .input { flex: 1; min-width: 0; font-size: .82rem; }
+.compact-empty { padding: 16px; }
+
+@media (max-width: 1024px) { .hero-split { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .pipe-grid, .wx-btn-pair { grid-template-columns: 1fr; } }
 </style>
