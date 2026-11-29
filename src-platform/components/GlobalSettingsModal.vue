@@ -431,12 +431,12 @@ function saveBusiness() {
 </script>
 
 <style scoped>
-.settings-modal { width: min(880px, calc(100% - 32px)); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-.settings-modal .card-h { padding: 14px 20px; height: auto; min-height: 52px; flex-wrap: wrap; }
-.settings-shell { display: grid; grid-template-columns: 176px minmax(0, 1fr); flex: 1; min-height: 0; }
+.settings-modal { width: min(880px, calc(100% - 32px)); height: min(640px, 84vh); display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.settings-modal .card-h { padding: 14px 20px; height: auto; min-height: 52px; flex-wrap: wrap; flex-shrink: 0; }
+.settings-shell { display: grid; grid-template-columns: 176px minmax(0, 1fr); flex: 1; min-height: 0; overflow: hidden; }
 .settings-nav {
   display: flex; flex-direction: column; gap: 4px; padding: 14px 10px;
-  background: var(--surface-soft); border-right: 1px solid var(--line-soft);
+  background: var(--surface-soft); border-right: 1px solid var(--line-soft); overflow-y: auto;
 }
 .snav-item {
   width: 100%; text-align: left; padding: 9px 12px; border: 0; border-radius: var(--r-sm);
@@ -445,14 +445,15 @@ function saveBusiness() {
 }
 .snav-item:hover { background: var(--surface-tint); color: var(--ink); }
 .snav-item.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08); }
-.settings-content { padding: 18px 22px 24px; overflow-y: auto; max-height: calc(88vh - 54px); }
+.settings-content { padding: 18px 22px 24px; overflow-y: auto; height: 100%; }
 .settings-group-title {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   font-size: .82rem; font-weight: 600; color: var(--ink-3); padding-bottom: 4px; border-bottom: 1px solid var(--line-soft);
 }
-.settings-pane { display: grid; gap: 12px; }
+.settings-pane { display: grid; gap: 12px; align-content: start; }
 @media (max-width: 720px) {
-  .settings-shell { grid-template-columns: 1fr; }
+  .settings-modal { height: min(680px, 88vh); }
+  .settings-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line-soft); }
   .snav-item { width: auto; }
 }

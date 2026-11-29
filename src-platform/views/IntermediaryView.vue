@@ -2,29 +2,198 @@
   <section class="page">
     <header class="page-head">
       <div>
-        <h1>同行渠道与联系人</h1>
-        <p>管理合作同行、返佣账本，以及全渠道联系人（下游客户 / 上游机房 / 调货同行 / 运维财务）。</p>
+        <h1>人脉同行</h1>
+        <p>找调货同行、查微信电话、核对返佣与报备保护期，三件事分开看更清楚。</p>
       </div>
       <div class="page-head-actions">
         <div class="view-pills" role="tablist" aria-label="视图切换">
-          <button :class="['v-pill', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">同行与返佣</button>
+          <button :class="['v-pill', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
+            合作同行 <span class="num">{{ visibleIntermediaries.length }}</span>
+          </button>
           <button :class="['v-pill', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
-            全渠道联系人 <span class="num">{{ allContacts.length }}</span>
+            通讯录找人 <span class="num">{{ allContacts.length }}</span>
+          </button>
+          <button :class="['v-pill', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
+            返佣与撞单
+            <span v-if="conflicts.length || unsettledCount" class="num" style="margin-left:2px">({{ conflicts.length || unsettledCount }})</span>
           </button>
         </div>
-        <button v-if="activeView === 'partners'" class="btn btn-orange" type="button" @click="startCreate">＋ 新建同行</button>
-        <button v-else class="btn btn-orange" type="button" @click="startCreateContact()">＋ 新建联系人</button>
+        <button v-if="activeView === 'contacts'" class="btn btn-pri" type="button" @click="startCreateContact()">＋ 新建联系人</button>
+        <button v-else class="btn btn-pri" type="button" @click="startCreate">＋ 新建同行</button>
       </div>
     </header>
 
-    <!-- ==================== Tab 1: 同行与渠道伙伴 ==================== -->
+    <!-- ==================== Tab 1: 合作同行（名片卡片视图） ==================== -->
     <template v-if="activeView === 'partners'">
-      <div class="kpis intermediary-kpis" aria-label="同行渠道汇总">
-        <article class="card kpi">
-          <div class="l">合作同行总数</div>
-          <div class="v num">{{ visibleIntermediaries.length }}<small> 位 / 家</small></div>
-          <div class="hint">上游调货 {{ roleCounts.upstream }} · 下游带客 {{ roleCounts.downstream }} · 双向 {{ roleCounts.both }}</div>
-        </article>
+      <div class="card partner-brief-bar">
+        <div class="partner-brief-nums">
+          <span>合作同行 <b class="num">{{ visibleIntermediaries.length }}</b> 位（上游 {{ roleCounts.upstream }} · 下游 {{ roleCounts.downstream }} · 双向 {{ roleCounts.both }}）</span>
+          <span class="muted">·</span>
+          <span>在途待付返佣 <b class="num">{{ money(inTransitGross) }}</b>（{{ unsettledCount }} 笔）</span>
+        </div>
+        <button v-if="conflicts.length" class="tag red" style="cursor:pointer" type="button" @click="activeView = 'settlements'">
+          有 {{ conflicts.length }} 起报备冲突 · 点击核对 →
+        </button>
+      </div>
+
+      <section class="card">
+        <div class="toolbar">
+          <input v-model="search" class="input" style="flex:1;min-width:200px;max-width:300px" placeholder="搜同行名称、联系人或擅长型号（如 H200）" />
+          <select v-model="roleFilter" class="select">
+            <option value="">全部合作角色</option>
+            <option value="上游找货同行">上游找货同行</option>
+            <option value="下游带客同行">下游带客同行</option>
+            <option value="双向合作同行">双向合作同行</option>
+          </select>
+          <select v-model="typeFilter" class="select">
+            <option value="">全部主体</option>
+            <option value="公司">公司</option>
+            <option value="个体工商户">个体工商户</option>
+            <option value="个人">个人</option>
+          </select>
+          <span class="toolbar-spacer"></span>
+          <span class="muted small">{{ filteredIntermediaries.length }} 位伙伴</span>
+        </div>
+
+        <div class="card-body">
+          <div v-if="!filteredIntermediaries.length" class="empty">
+            <strong>{{ search || typeFilter || roleFilter ? '没有符合条件的同行' : '还没有同行/渠道记录' }}</strong>
+            <span>录入常合作的调货同行和带客渠道，急找卡时一搜直达。</span>
+          </div>
+
+          <div v-else class="partner-card-grid">
+            <article
+              v-for="item in filteredIntermediaries"
+              :key="item.id"
+              class="partner-card"
+              :class="{ demo: item.isDemo }"
+              @click="$emit('open-profile', { intermediaryId: item.id, company: item.name })"
+            >
+              <div class="partner-card-top">
+                <div style="min-width:0">
+                  <strong class="partner-name">{{ item.name }}</strong>
+                  <div class="partner-sub">{{ item.type || '公司' }} · {{ item.invoiceCapability || '票种待确认' }}</div>
+                </div>
+                <div class="actions" style="flex-shrink:0">
+                  <span :class="['tag', reliabilityTone(item.reliability)]">{{ item.reliability || '合作良好' }}</span>
+                  <span class="tag blue">{{ item.channelRole || '双向合作同行' }}</span>
+                </div>
+              </div>
+
+              <div class="partner-contact-row" @click.stop>
+                <span class="small muted">联系：</span>
+                <span class="num small" style="color:var(--ink)">{{ item.contact || '联系方式待补' }}</span>
+                <button v-if="item.contact" class="link-button" style="font-size:12px" type="button" @click="copyText(item.contact, '联系方式')">复制</button>
+              </div>
+
+              <div v-if="tagList(item.specialtyTags).length" class="tag-wrap">
+                <span v-for="t in tagList(item.specialtyTags)" :key="t" class="tag gray">{{ t }}</span>
+              </div>
+
+              <div class="partner-metrics">
+                <span>推货 <b class="num">{{ resourcesFor(item.id).length }}</b></span>
+                <span>带客 <b class="num">{{ demandsFor(item.id).length }}</b></span>
+                <span>在途返佣 <b class="num">{{ money(intermediaryInTransit(item.id)) }}</b></span>
+                <span>保护期 <b>{{ protectionSummary(item.id) }}</b></span>
+              </div>
+
+              <div v-if="dealsForIntermediary(item.id).length" class="partner-deals" @click.stop>
+                <span class="small muted">在推：</span>
+                <button
+                  v-for="deal in dealsForIntermediary(item.id).slice(0, 2)"
+                  :key="deal.id"
+                  class="inline-link deal-link"
+                  type="button"
+                  @click="openDeal(deal)"
+                >
+                  {{ deal.title }}
+                </button>
+              </div>
+
+              <div class="partner-card-foot" @click.stop>
+                <button class="link-button" type="button" @click="$emit('open-profile', { intermediaryId: item.id, company: item.name })">往来全貌</button>
+                <div class="actions">
+                  <button class="link-button" type="button" @click="startEdit(item)">编辑</button>
+                  <button class="link-button danger" type="button" @click="removePartner(item)">删除</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- ==================== Tab 2: 通讯录找人 ==================== -->
+    <template v-else-if="activeView === 'contacts'">
+      <section class="card">
+        <div class="quick-view-bar" role="tablist" aria-label="身份渠道筛选">
+          <button
+            v-for="ch in ['', '下游客户', '上游机房', '调货同行', '技术运维', '财务开票']"
+            :key="ch || 'all'"
+            :class="['qv-pill', { active: contactChannelFilter === ch }]"
+            type="button"
+            @click="contactChannelFilter = ch"
+          >{{ ch || '全部身份' }}</button>
+        </div>
+        <div class="toolbar">
+          <input v-model="contactSearch" class="input" style="flex:1;min-width:220px;max-width:340px" placeholder="搜姓名、微信、QQ、手机号、公司或标签" />
+          <span class="toolbar-spacer"></span>
+          <span class="muted small">共 {{ filteredContacts.length }} 位联系人</span>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th style="width:26%">姓名与公司</th>
+                <th style="width:16%">渠道身份</th>
+                <th style="width:34%">微信 / QQ / 电话（点击复制）</th>
+                <th style="width:24%">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in filteredContacts" :key="c.id" :class="{ demo: c.isDemo }">
+                <td>
+                  <span class="row-title">{{ c.name }} <small v-if="c.roleTitle" class="muted" style="font-weight:400">· {{ c.roleTitle }}</small></span>
+                  <span class="row-sub">{{ c.company || c.sourceLabel || '独立联系人' }}</span>
+                </td>
+                <td>
+                  <span class="tag" :class="channelTone(c.channelType)">{{ c.channelType }}</span>
+                </td>
+                <td>
+                  <div class="actions" style="gap:10px">
+                    <button v-if="c.wechat" class="link-button num" type="button" title="点击复制微信号" @click="copyText(c.wechat, '微信号')">微信 {{ c.wechat }}</button>
+                    <button v-if="c.phone" class="link-button num" type="button" title="点击复制手机号" @click="copyText(c.phone, '手机号')">手机 {{ c.phone }}</button>
+                    <button v-if="c.qq" class="link-button num" type="button" title="点击复制QQ" @click="copyText(c.qq, 'QQ号')">QQ {{ c.qq }}</button>
+                    <span v-if="!c.wechat && !c.qq && !c.phone" class="muted small">联系方式待补</span>
+                  </div>
+                </td>
+                <td>
+                  <div class="actions">
+                    <button class="link-button" type="button" @click="$emit('open-profile', { name: c.name, company: c.company, phone: c.phone, wechat: c.wechat })">全貌</button>
+                    <button v-if="c.sourceKind === 'demand'" class="link-button" type="button" @click="$emit('navigate', 'demand-detail', c.sourceId)">去需求</button>
+                    <button v-else-if="c.sourceKind === 'resource'" class="link-button" type="button" @click="$emit('navigate', 'resources', c.sourceId)">去货源</button>
+                    <template v-if="c.isStandalone">
+                      <button class="link-button" type="button" @click="startEditContact(c)">编辑</button>
+                      <button class="link-button danger" type="button" @click="removeContact(c)">删除</button>
+                    </template>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="!filteredContacts.length">
+                <td colspan="4" class="empty">
+                  <strong>没有匹配的联系人</strong>
+                  <span>可点击右上角新建独立联系人（如机房运维、财务对账），或在需求/货源中登记联系人自动汇聚。</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </template>
+
+    <!-- ==================== Tab 3: 返佣与撞单 ==================== -->
+    <template v-else>
+      <div class="kpis intermediary-kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))" aria-label="返佣与冲突汇总">
         <article class="card kpi">
           <div class="l">在途待付返佣（含税）</div>
           <div class="v num">{{ money(inTransitGross) }}</div>
@@ -43,96 +212,6 @@
           </div>
         </article>
       </div>
-
-      <section class="card intermediary-table-card" aria-label="同行渠道列表">
-        <div class="toolbar">
-          <input v-model="search" class="input" style="width:220px" placeholder="搜同行、联系人或 H200/4090" />
-          <select v-model="roleFilter" class="select">
-            <option value="">全部角色</option>
-            <option value="上游找货同行">上游找货同行</option>
-            <option value="下游带客同行">下游带客同行</option>
-            <option value="双向合作同行">双向合作同行</option>
-          </select>
-          <select v-model="typeFilter" class="select">
-            <option value="">全部主体</option>
-            <option value="公司">公司</option>
-            <option value="个体工商户">个体工商户</option>
-            <option value="个人">个人</option>
-          </select>
-          <span class="toolbar-spacer"></span>
-          <span class="muted small">{{ filteredIntermediaries.length }} 位伙伴</span>
-        </div>
-        <div class="table-wrap">
-          <table class="table intermediary-table">
-            <thead>
-              <tr>
-                <th style="width:19%">同行名称 / 靠谱度</th>
-                <th style="width:13%">渠道角色</th>
-                <th style="width:20%">擅长货盘 / 客户标签</th>
-                <th style="width:14%">推货 / 带客联动</th>
-                <th style="width:12%">在推商机</th>
-                <th style="width:12%">在途返佣 / 开票</th>
-                <th style="width:10%">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="item in filteredIntermediaries" :key="item.id" :class="{ demo: item.isDemo }" style="cursor:pointer" @click="viewDetails(item)">
-                <td>
-                  <span class="row-title">{{ item.name }}</span>
-                  <span class="row-sub">
-                    <span :class="['tag', reliabilityTone(item.reliability)]">{{ item.reliability || '合作良好' }}</span>
-                    · {{ item.contact || '联系方式待补' }}
-                  </span>
-                </td>
-                <td>
-                  <span class="tag blue">{{ item.channelRole || '双向合作同行' }}</span>
-                  <span class="row-sub">{{ item.type || '公司' }}</span>
-                </td>
-                <td>
-                  <div v-if="tagList(item.specialtyTags).length" class="tag-wrap">
-                    <span v-for="t in tagList(item.specialtyTags)" :key="t" class="tag gray">{{ t }}</span>
-                  </div>
-                  <span v-else class="muted small">暂无擅长标签</span>
-                </td>
-                <td>
-                  <span class="row-title num">推货 {{ resourcesFor(item.id).length }} · 带客 {{ demandsFor(item.id).length }}</span>
-                  <span class="row-sub">保护期 {{ protectionSummary(item.id) }}</span>
-                </td>
-                <td>
-                  <button
-                    v-for="deal in dealsForIntermediary(item.id).slice(0, 2)"
-                    :key="deal.id"
-                    class="inline-link deal-link"
-                    type="button"
-                    @click.stop="openDeal(deal)"
-                  >
-                    {{ deal.title }}
-                  </button>
-                  <span v-if="!dealsForIntermediary(item.id).length" class="muted small">暂无在推商机</span>
-                </td>
-                <td>
-                  <span class="num row-title">{{ money(intermediaryInTransit(item.id)) }}</span>
-                  <span class="row-sub">{{ item.invoiceCapability || '待确认' }}</span>
-                </td>
-                <td @click.stop>
-                  <div class="actions">
-                    <button class="link-button" type="button" @click="$emit('open-profile', { intermediaryId: item.id, company: item.name })">全貌</button>
-                    <button class="link-button" type="button" @click="viewDetails(item)">画像</button>
-                    <button class="link-button" type="button" @click="startEdit(item)">编辑</button>
-                    <button class="link-button danger" type="button" @click="removePartner(item)">删除</button>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="!filteredIntermediaries.length">
-                <td colspan="7" class="empty">
-                  <strong>{{ search || typeFilter || roleFilter ? '没有符合条件的同行' : '还没有同行/渠道记录' }}</strong>
-                  <span>录入常合作的调货同行和带客渠道，急找卡时一搜直达。</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
 
       <div class="intermediary-bottom">
         <section class="card">
@@ -173,85 +252,6 @@
           </div>
         </section>
       </div>
-    </template>
-
-    <!-- ==================== Tab 2: 全渠道联系人（人脉雷达） ==================== -->
-    <template v-else>
-      <section class="card">
-        <div class="toolbar">
-          <input v-model="contactSearch" class="input" style="width:240px" placeholder="搜姓名、微信、QQ、电话、公司或标签" />
-          <select v-model="contactChannelFilter" class="select">
-            <option value="">全部身份渠道</option>
-            <option value="下游客户">下游客户</option>
-            <option value="上游机房">上游机房</option>
-            <option value="调货同行">调货同行</option>
-            <option value="技术运维">技术运维</option>
-            <option value="财务开票">财务开票</option>
-          </select>
-          <span class="toolbar-spacer"></span>
-          <span class="muted small">共汇聚 {{ filteredContacts.length }} 位联系人</span>
-        </div>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th style="width:18%">姓名 / 职务</th>
-                <th style="width:13%">渠道身份</th>
-                <th style="width:20%">所属公司 / 机房</th>
-                <th style="width:22%">微信 / QQ / 电话</th>
-                <th style="width:14%">业务标签</th>
-                <th style="width:13%">快捷操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="c in filteredContacts" :key="c.id" :class="{ demo: c.isDemo }">
-                <td>
-                  <span class="row-title">{{ c.name }}</span>
-                  <span class="row-sub">{{ c.roleTitle || '对接人' }}</span>
-                </td>
-                <td>
-                  <span class="tag" :class="channelTone(c.channelType)">
-                    <i class="led-dot" :class="channelLed(c.channelType)"></i>
-                    {{ c.channelType }}
-                  </span>
-                </td>
-                <td>
-                  <span class="row-title">{{ c.company || c.sourceLabel || '独立联系人' }}</span>
-                  <span class="row-sub">{{ c.notes || '—' }}</span>
-                </td>
-                <td>
-                  <div class="contact-ways">
-                    <span v-if="c.wechat" class="num small">微信: {{ c.wechat }}</span>
-                    <span v-if="c.qq" class="num small">QQ: {{ c.qq }}</span>
-                    <span v-if="c.phone" class="num small">手机: {{ c.phone }}</span>
-                    <span v-if="!c.wechat && !c.qq && !c.phone" class="muted small">联系方式待补</span>
-                  </div>
-                </td>
-                <td><span class="small">{{ c.tags || '—' }}</span></td>
-                <td>
-                  <div class="actions">
-                    <button class="link-button" type="button" @click="$emit('open-profile', { name: c.name, company: c.company, phone: c.phone, wechat: c.wechat })">全貌</button>
-                    <button v-if="c.wechat" class="link-button" type="button" @click="copyText(c.wechat, '微信号')">复制微信</button>
-                    <button v-if="c.phone" class="link-button" type="button" @click="copyText(c.phone, '手机号')">复制电话</button>
-                    <button v-if="c.sourceKind === 'demand'" class="link-button" type="button" @click="$emit('navigate', 'demand-detail', c.sourceId)">去需求</button>
-                    <button v-else-if="c.sourceKind === 'resource'" class="link-button" type="button" @click="$emit('navigate', 'resources', c.sourceId)">去货源</button>
-                    <template v-if="c.isStandalone">
-                      <button class="link-button" type="button" @click="startEditContact(c)">编辑</button>
-                      <button class="link-button danger" type="button" @click="removeContact(c)">删除</button>
-                    </template>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="!filteredContacts.length">
-                <td colspan="6" class="empty">
-                  <strong>没有匹配的联系人</strong>
-                  <span>可点击右上角新建独立联系人（如机房运维、财务对账），或在需求/货源中登记联系人自动汇聚。</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
     </template>
 
     <!-- 同行画像 / 编辑弹窗 -->
@@ -627,35 +627,63 @@ function money(value) {
 </script>
 
 <style scoped>
-.view-pills { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-tint); border: 1px solid var(--line); }
-.v-pill { border: 0; border-radius: 999px; background: transparent; padding: 6px 14px; font-size: .84rem; color: var(--ink-2); font-weight: 500; }
-.v-pill.active { background: var(--brand); color: #fff; font-weight: 600; }
+.view-pills { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-tint); border: 1px solid var(--line); gap: 2px; }
+.v-pill { border: 0; border-radius: 7px; background: transparent; padding: 6px 14px; font-size: .86rem; color: var(--ink-2); font-weight: 500; transition: all 0.12s; }
+.v-pill.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08); }
+
+.partner-brief-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 11px 18px; margin-bottom: 12px;
+}
+.partner-brief-nums { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .88rem; color: var(--ink-2); }
+.partner-brief-nums b { color: var(--ink); }
+
+.partner-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.partner-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--card);
+  cursor: pointer; transition: border-color 0.14s, box-shadow 0.14s;
+}
+.partner-card:hover { border-color: var(--brand); box-shadow: 0 4px 14px rgba(16, 38, 46, 0.06); }
+.partner-card.demo { border-left: 3px solid var(--amber); }
+.partner-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.partner-name { font-size: 1rem; font-weight: 700; color: var(--ink); display: block; }
+.partner-sub { font-size: .8rem; color: var(--ink-3); margin-top: 2px; }
+.partner-contact-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.partner-metrics {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-soft);
+  font-size: .82rem; color: var(--ink-3);
+}
+.partner-metrics b { color: var(--ink); }
+.partner-deals { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.partner-card-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-top: 8px; border-top: 1px solid var(--line-soft);
+}
+
 .intermediary-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
 .hint { margin-top: 6px; color: var(--ink-3); font-size: .86rem; }
 .kpi-warn { border-color: #E5C98E; background: var(--amber-soft); }
-.intermediary-table-card { overflow: hidden; }
-.intermediary-table { min-width: 960px; }
-.intermediary-table td { height: 58px; white-space: normal; }
 .tag-wrap { display: flex; flex-wrap: wrap; gap: 4px; }
-.contact-ways { display: grid; gap: 2px; }
-.deal-link { display: block; max-width: 150px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-.inline-link { padding: 0; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer; }
+.deal-link { display: inline-block; max-width: 170px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.inline-link { padding: 0; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
 .inline-link:hover { text-decoration: underline; }
-.intermediary-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.intermediary-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .conflict-list, .settlements { display: grid; gap: 9px; }
 .conflict-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px; border: 1px solid #E5C98E; border-radius: var(--r-sm); background: var(--amber-soft); }
 .conflict-copy b { font-size: .86rem; }
 .conflict-copy p { margin: 4px 0 0; color: var(--ink-2); font-size: .88rem; }
 .compact-empty { padding: 17px; }
-.settlement-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); }
+.settlement-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
 .settlement-row:last-of-type { border-bottom: 0; }
 .settlement-main b { display: block; overflow: hidden; color: var(--ink); font-size: .88rem; text-overflow: ellipsis; white-space: nowrap; }
 .settlement-amount { text-align: right; }
 .intermediary-modal { width: min(640px, calc(100% - 32px)); max-height: min(88vh, 820px); overflow: auto; padding: 0; }
-.modal-heading { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px dashed var(--line); background: var(--card); }
+.modal-heading { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); background: var(--card); }
 .modal-heading h2 { margin: 0; color: var(--ink); font-size: 1.08rem; }
 .modal-heading p { margin: 4px 0 0; color: var(--ink-2); font-size: .88rem; }
 .intermediary-form, .intermediary-detail { padding: 16px 20px; }
-.detail-deal-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); font-size: .82rem; }
-@media (max-width: 1100px) { .intermediary-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .intermediary-bottom { grid-template-columns: 1fr; } }
+.detail-deal-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: .82rem; }
+@media (max-width: 1100px) { .partner-card-grid { grid-template-columns: 1fr; } .intermediary-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .intermediary-bottom { grid-template-columns: 1fr; } }
 </style>
