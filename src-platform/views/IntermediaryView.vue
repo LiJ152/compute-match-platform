@@ -37,14 +37,22 @@
       </div>
 
       <section class="card">
+        <div class="quick-view-bar" role="tablist" aria-label="上下游角色快速筛选">
+          <button :class="['qv-pill', { active: roleFilter === '' }]" type="button" @click="roleFilter = ''">
+            全部 <span class="qv-count">{{ visibleIntermediaries.length }}</span>
+          </button>
+          <button :class="['qv-pill role-qv-up', { active: roleFilter === '上游找货同行' }]" type="button" @click="roleFilter = '上游找货同行'">
+            <i class="role-dot up"></i>上游找货 · 卖方 <span class="qv-count">{{ roleCounts.upstream }}</span>
+          </button>
+          <button :class="['qv-pill role-qv-down', { active: roleFilter === '下游带客同行' }]" type="button" @click="roleFilter = '下游带客同行'">
+            <i class="role-dot down"></i>下游带客 · 买方 <span class="qv-count">{{ roleCounts.downstream }}</span>
+          </button>
+          <button :class="['qv-pill role-qv-both', { active: roleFilter === '双向合作同行' }]" type="button" @click="roleFilter = '双向合作同行'">
+            <i class="role-dot both"></i>双向合作 <span class="qv-count">{{ roleCounts.both }}</span>
+          </button>
+        </div>
         <div class="toolbar">
           <input v-model="search" class="input" style="flex:1;min-width:200px;max-width:300px" placeholder="搜同行名称、联系人或擅长型号（如 H200）" />
-          <select v-model="roleFilter" class="select">
-            <option value="">全部合作角色</option>
-            <option value="上游找货同行">上游找货同行</option>
-            <option value="下游带客同行">下游带客同行</option>
-            <option value="双向合作同行">双向合作同行</option>
-          </select>
           <select v-model="typeFilter" class="select">
             <option value="">全部主体</option>
             <option value="公司">公司</option>
@@ -66,17 +74,20 @@
               v-for="item in filteredIntermediaries"
               :key="item.id"
               class="partner-card"
-              :class="{ demo: item.isDemo }"
+              :class="[roleCardClass(item.channelRole)]"
               @click="$emit('open-profile', { intermediaryId: item.id, company: item.name })"
             >
               <div class="partner-card-top">
                 <div style="min-width:0">
-                  <strong class="partner-name">{{ item.name }}</strong>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <strong class="partner-name">{{ item.name }}</strong>
+                    <span v-if="item.isDemo" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">演示</span>
+                  </div>
                   <div class="partner-sub">{{ item.type || '公司' }} · {{ item.invoiceCapability || '票种待确认' }}</div>
                 </div>
                 <div class="actions" style="flex-shrink:0">
+                  <span :class="['role-solid-badge', roleCardClass(item.channelRole)]">{{ roleShortLabel(item.channelRole) }}</span>
                   <span :class="['tag', reliabilityTone(item.reliability)]">{{ item.reliability || '合作良好' }}</span>
-                  <span class="tag blue">{{ item.channelRole || '双向合作同行' }}</span>
                 </div>
               </div>
 
@@ -157,7 +168,7 @@
                   <span class="row-sub">{{ c.company || c.sourceLabel || '独立联系人' }}</span>
                 </td>
                 <td>
-                  <span class="tag" :class="channelTone(c.channelType)">{{ c.channelType }}</span>
+                  <span :class="['role-solid-badge', channelRoleClass(c.channelType)]">{{ c.channelType }}</span>
                 </td>
                 <td>
                   <div class="actions" style="gap:10px">
@@ -599,6 +610,22 @@ function protectionSummary(id) {
 }
 function tagList(raw) { return String(raw || '').split(/[,，、]/).map(s => s.trim()).filter(Boolean) }
 function reliabilityTone(rel) { return rel === '核心铁杆' ? 'teal' : rel === '一般观察' ? 'amber' : 'gray' }
+function roleCardClass(role) {
+  if (role === '上游找货同行') return 'role-upstream'
+  if (role === '下游带客同行') return 'role-downstream'
+  return 'role-both'
+}
+function roleShortLabel(role) {
+  if (role === '上游找货同行') return '上游找货'
+  if (role === '下游带客同行') return '下游带客'
+  return '双向同行'
+}
+function channelRoleClass(ch) {
+  if (ch === '下游客户') return 'role-downstream'
+  if (ch === '上游机房') return 'role-upstream'
+  if (ch === '调货同行') return 'role-both'
+  return 'role-neutral'
+}
 function channelTone(ch) { return ch === '下游客户' ? 'blue' : ch === '上游机房' ? 'teal' : ch === '调货同行' ? 'purple' : 'amber' }
 function channelLed(ch) { return ch === '下游客户' ? 'blue' : ch === '上游机房' ? 'green' : ch === '调货同行' ? 'amber' : 'gray' }
 function settlementTone(status) {
@@ -641,11 +668,31 @@ function money(value) {
 .partner-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .partner-card {
   display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
-  border: 1px solid var(--line); border-radius: var(--r); background: var(--card);
+  border: 1px solid var(--line); border-left: 4px solid #6D42B5; border-radius: var(--r); background: var(--card);
   cursor: pointer; transition: border-color 0.14s, box-shadow 0.14s;
 }
+.partner-card.role-upstream { border-left-color: #15805B; }
+.partner-card.role-downstream { border-left-color: #1D6FD6; }
+.partner-card.role-both { border-left-color: #6D42B5; }
 .partner-card:hover { border-color: var(--brand); box-shadow: 0 4px 14px rgba(16, 38, 46, 0.06); }
-.partner-card.demo { border-left: 3px solid var(--amber); }
+.partner-card.role-upstream:hover { border-left-color: #15805B; }
+.partner-card.role-downstream:hover { border-left-color: #1D6FD6; }
+.partner-card.role-both:hover { border-left-color: #6D42B5; }
+
+.role-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.role-dot.up { background: #15805B; }
+.role-dot.down { background: #1D6FD6; }
+.role-dot.both { background: #6D42B5; }
+.qv-pill.active .role-dot { background: #FFFFFF; }
+
+.role-solid-badge {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 2px 9px;
+  border-radius: 6px; font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+}
+.role-solid-badge.role-upstream { background: #15805B; color: #FFFFFF; }
+.role-solid-badge.role-downstream { background: #1D6FD6; color: #FFFFFF; }
+.role-solid-badge.role-both { background: #6D42B5; color: #FFFFFF; }
+.role-solid-badge.role-neutral { background: var(--surface-tint); color: var(--ink-2); }
 .partner-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .partner-name { font-size: 1rem; font-weight: 700; color: var(--ink); display: block; }
 .partner-sub { font-size: .8rem; color: var(--ink-3); margin-top: 2px; }

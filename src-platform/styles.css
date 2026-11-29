@@ -69,23 +69,15 @@ button { cursor: pointer; }
   transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), flex-basis 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   overflow-x: hidden;
 }
-.rail-top { display: flex; flex-direction: column; gap: 22px; }
+.rail-top { display: flex; flex-direction: column; gap: 20px; }
 .rail-brand {
-  display: flex; align-items: center; gap: 10px; padding: 4px 8px;
+  display: flex; align-items: center; gap: 9px; padding: 6px 10px;
   cursor: pointer; border-radius: 8px; transition: background 0.14s ease;
 }
 .rail-brand:hover { background: rgba(255, 255, 255, 0.06); }
-.brand-logo {
-  width: 30px; height: 30px; flex-shrink: 0; display: grid; place-items: center;
-  border-radius: 8px; background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12); color: #FFFFFF;
-}
+.brand-glyph { flex-shrink: 0; }
 .rail-brand-title {
-  font-size: 0.98rem; font-weight: 600; color: #FFFFFF; letter-spacing: -0.01em; white-space: nowrap;
-}
-.rail-section-label {
-  padding: 0 10px 6px; font-size: 0.72rem; font-weight: 500;
-  color: rgba(210, 226, 230, 0.45); letter-spacing: 0.06em; white-space: nowrap;
+  font-size: 0.98rem; font-weight: 600; color: #FFFFFF; letter-spacing: 0.04em; white-space: nowrap;
 }
 .rail-nav { display: flex; flex-direction: column; gap: 3px; }
 .rail-foot {
@@ -118,7 +110,6 @@ button { cursor: pointer; }
 
 .app-layout.rail-collapsed .side-rail { width: 64px; flex-basis: 64px; padding: 16px 8px 14px; }
 .app-layout.rail-collapsed .rail-brand-title,
-.app-layout.rail-collapsed .rail-section-label,
 .app-layout.rail-collapsed .rail-label,
 .app-layout.rail-collapsed .rail-badge { display: none; }
 .app-layout.rail-collapsed .rail-brand { justify-content: center; padding: 4px; }
@@ -445,7 +436,7 @@ button { cursor: pointer; }
 }
 @media (max-width: 960px) {
   .side-rail { width: 64px; flex-basis: 64px; padding: 16px 8px 14px; }
-  .rail-brand-title, .rail-section-label, .rail-label, .rail-badge { display: none; }
+  .rail-brand-title, .rail-label, .rail-badge { display: none; }
   .rail-brand { justify-content: center; padding: 4px; }
   .rail-item { justify-content: center; padding: 10px 0; }
   .crumb-sub { display: none; }

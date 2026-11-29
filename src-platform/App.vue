@@ -11,19 +11,14 @@
     <aside class="side-rail" aria-label="主导航">
       <div class="rail-top">
         <div class="rail-brand" title="回到今天" @click="go('dashboard')">
-          <div class="brand-logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>
-              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>
-              <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" stroke="#5EEAD4"/>
-              <path d="M6.75 13.5V17.25H10.5" stroke="#5EEAD4"/>
-            </svg>
-          </div>
+          <svg class="brand-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+            <path d="M5 18L11.5 6H14.5L8 18H5Z" fill="#FFFFFF"/>
+            <path d="M11 18L17.5 6H20L13.5 18H11Z" fill="#5EEAD4"/>
+          </svg>
           <span class="rail-brand-title">算力整合平台</span>
         </div>
 
         <nav class="rail-nav">
-          <div class="rail-section-label">核心工作台</div>
 
           <button :class="['rail-item', { active: page === 'dashboard' }]" type="button" title="今天" @click="go('dashboard')">
             <span class="rail-item-main">
