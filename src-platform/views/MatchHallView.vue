@@ -2,26 +2,28 @@
   <section class="page hall-page">
     <div class="page-head" style="margin-bottom:12px">
       <div>
-        <h1>撮合大厅（左需右货）</h1>
-        <p>左侧选一条客户需求，右侧自动按匹配度与毛利重排机房货源；未选中需求时两边可各自独立浏览与录入。</p>
+        <h1>撮合大厅</h1>
+        <p>左蓝买方找卡，右绿卖方出货；点中左侧任意客户需求，右侧自动按匹配度与毛利重排。</p>
       </div>
       <div class="page-head-actions">
-        <div class="actions" style="margin-right:4px;gap:10px">
+        <div class="actions" style="margin-right:6px;gap:10px">
           <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
           <span class="muted" aria-hidden="true">·</span>
           <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
         </div>
-        <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
-        <button class="btn" type="button" @click="openNewDemand">+ 新客户需求</button>
-        <button class="btn btn-pri" type="button" @click="openNewResource">+ 新机房货源</button>
+        <button class="btn" type="button" @click="openNewDemand">+ 新客户</button>
+        <button class="btn btn-pri" type="button" @click="openNewResource">+ 新机房</button>
       </div>
     </div>
 
     <div class="hall-split">
-      <!-- ==================== 左半屏：客户需求池 ==================== -->
-      <section class="card hall-pane">
+      <!-- ==================== 左半屏：买方 · 客户找卡 ==================== -->
+      <section class="card hall-pane buyer-pane">
         <div class="card-h">
-          <b>客户需求池 <span class="num">({{ filteredDemands.length }})</span></b>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="role-solid-badge role-downstream">买方</span>
+            <b>客户找卡 <span class="num">({{ filteredDemands.length }})</span></b>
+          </div>
           <button v-if="selectedDemandId" class="link-button" type="button" @click="selectedDemandId = ''">取消选中</button>
         </div>
         <div class="quick-view-bar" role="tablist" aria-label="需求快捷视图">
@@ -38,31 +40,36 @@
         </div>
 
         <div class="hall-list">
-          <div v-if="!filteredDemands.length" class="empty"><strong>暂无匹配的需求</strong>点右上角「+ 新客户需求」快速登记。</div>
+          <div v-if="!filteredDemands.length" class="empty"><strong>暂无匹配的需求</strong>点右上角「+ 新客户」快速登记。</div>
           <article
             v-for="item in filteredDemands"
             :key="item.id"
-            class="hall-item"
-            :class="{ selected: selectedDemandId === item.id, demo: item.isDemo }"
+            class="hall-item buyer-item"
+            :class="{ selected: selectedDemandId === item.id }"
             @click="toggleSelectDemand(item.id)"
           >
             <div class="hall-item-top">
-              <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap">
-                <strong class="hall-title">{{ item.customerName || '客户待补' }}</strong>
-                <button v-if="item.customerName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
+              <div style="min-width:0">
+                <strong class="hall-primary-spec">{{ demandSpec(item) }} · {{ quantity(item) }}</strong>
               </div>
-              <span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span>
+              <strong class="hall-primary-price num">{{ item.budget ? money(item.budget) + '/' + (item.budgetPeriod || '月') : '预算待补' }}</strong>
             </div>
-            <div class="hall-item-sub">
-              <b>{{ demandSpec(item) }}</b> · {{ quantity(item) }} · {{ item.rentMonths ? item.rentMonths + '个月' : '租期待补' }}
-            </div>
-            <div class="hall-item-meta">
-              <span>{{ regionLabel(item.region) || '不限地域' }} · {{ item.invoiceRequirement || '不限' }}</span>
-              <span class="num">{{ item.budget ? money(item.budget) + '/' + (item.budgetPeriod || '月') : '预算待补' }}</span>
+            <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span>{{ item.customerName || '客户待补' }}</span>
+              <span class="muted">·</span>
+              <span>{{ item.rentMonths ? item.rentMonths + '个月' : '租期待补' }}</span>
+              <span class="muted">·</span>
+              <span>{{ regionLabel(item.region) || '不限地域' }}</span>
             </div>
             <div class="hall-item-foot" @click.stop>
-              <span class="small muted">{{ selectedDemandId === item.id ? '✓ 已选中配货' : '点击卡片右侧配货' }}</span>
+              <div style="display:flex;align-items:center;gap:6px">
+                <span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span>
+                <span class="small" :style="selectedDemandId === item.id ? 'color:#1D6FD6;font-weight:600' : 'color:var(--ink-3)'">
+                  {{ selectedDemandId === item.id ? '正在右侧配货 →' : '点击配货' }}
+                </span>
+              </div>
               <div class="actions">
+                <button v-if="item.customerName" class="link-button" type="button" @click="$emit('open-profile', { company: item.customerName })">全貌</button>
                 <button class="link-button" type="button" @click="drawerDemand = item">详情</button>
               </div>
             </div>
@@ -70,17 +77,23 @@
         </div>
       </section>
 
-      <!-- ==================== 右半屏：机房货源与智能匹配 ==================== -->
-      <section class="card hall-pane">
+      <!-- ==================== 右半屏：卖方 · 机房出货 ==================== -->
+      <section class="card hall-pane seller-pane">
         <div class="card-h">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <b>{{ selectedDemand ? `匹配货源 · ${selectedDemand.customerName}` : `机房货源池 (${filteredResourcesOnly.length})` }}</b>
+            <span class="role-solid-badge role-upstream">卖方</span>
+            <b>{{ selectedDemand ? `为「${selectedDemand.customerName}」配货` : `机房出货 (${filteredResourcesOnly.length})` }}</b>
             <span v-if="selectedDemand" class="tag blue">{{ eligibleResources.length }} 批可配</span>
           </div>
           <div class="actions">
             <button v-if="selectedCompareIds.length >= 2" class="btn btn-sm btn-pri" type="button" @click="openCompareModal">生成 {{ selectedCompareIds.length }} 节点对比文案</button>
             <button v-if="selectedCompareIds.length" class="btn btn-sm" type="button" @click="selectedCompareIds = []">清空勾选</button>
           </div>
+        </div>
+
+        <div v-if="selectedDemand" class="hall-context-bar">
+          <span>正在匹配：<b>{{ selectedDemand.customerName }}</b> · {{ demandSpec(selectedDemand) }}（{{ quantity(selectedDemand) }}）</span>
+          <button class="link-button" type="button" @click="selectedDemandId = ''">返回看全部货源</button>
         </div>
 
         <!-- 模式 A：未选中左侧需求，独立浏览全部货源 -->
@@ -97,27 +110,33 @@
           </div>
 
           <div class="hall-list">
-            <div v-if="!filteredResourcesOnly.length" class="empty"><strong>暂无匹配的机房货源</strong>点右上角「+ 新机房货源」补充货盘。</div>
-            <article v-for="r in filteredResourcesOnly" :key="r.id" class="hall-item" :class="{ demo: r.isDemo }" @click="drawerResource = r">
+            <div v-if="!filteredResourcesOnly.length" class="empty"><strong>暂无匹配的机房货源</strong>点右上角「+ 新机房」补充货盘。</div>
+            <article v-for="r in filteredResourcesOnly" :key="r.id" class="hall-item seller-item" @click="drawerResource = r">
               <div class="hall-item-top">
-                <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap">
-                  <strong class="hall-title">{{ r.supplierName || '未命名机房' }}</strong>
-                  <button v-if="r.supplierName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: r.supplierName })">全貌</button>
-                  <span :class="['tag', stockClass(r.stockStatus)]">{{ r.stockStatus || '待确认' }}</span>
+                <div style="min-width:0">
+                  <strong class="hall-primary-spec">{{ displayModel(r) }} · 可租 {{ r.rentableMachines || 0 }} 台</strong>
                 </div>
-                <div style="display:flex;align-items:center;gap:6px">
-                  <strong class="num" :style="isQuoteExpired(r) ? 'color:var(--ink-3)' : ''">
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                  <strong class="hall-primary-price num" :style="isQuoteExpired(r) ? 'color:var(--ink-3)' : 'color:#15805B'">
                     {{ currentQuote(r)?.amount ? money(currentQuote(r).amount) + ' ' + currentQuote(r).unit : '待报价' }}
                   </strong>
                   <span v-if="isQuoteExpired(r)" class="tag red" style="min-height:20px;padding:1px 6px;font-size:11px">已过期</span>
                 </div>
               </div>
-              <div class="hall-item-sub">
-                {{ displayModel(r) }} · 可租 {{ r.rentableMachines || 0 }} 台（{{ r.cardsPerMachine || 8 }}卡/台） · {{ regionText(r.region) || '地域待补' }}
+              <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>{{ r.supplierName || '未命名机房' }}</span>
+                <span class="muted">·</span>
+                <span>{{ regionText(r.region) || '地域待补' }}</span>
+                <span class="muted">·</span>
+                <span>{{ r.cardsPerMachine || 8 }}卡/台</span>
               </div>
               <div class="hall-item-foot" @click.stop>
-                <span class="small muted">{{ r.deliveryMode || '交付待补' }} · {{ r.verifiedStatus || '待核验' }}</span>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <span :class="['tag', stockClass(r.stockStatus)]">{{ r.stockStatus || '待确认' }}</span>
+                  <span class="small muted">{{ r.deliveryMode || '交付待补' }}</span>
+                </div>
                 <div class="actions">
+                  <button v-if="r.supplierName" class="link-button" type="button" @click="$emit('open-profile', { company: r.supplierName })">全貌</button>
                   <button class="link-button" type="button" @click="openQuoteModal(r)">报价图</button>
                   <button class="link-button" type="button" @click="renew7Days(r)">续期7天</button>
                   <button class="link-button" type="button" @click="drawerResource = r">详情</button>
@@ -572,6 +591,19 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   align-items: start;
 }
 .hall-pane { overflow: hidden; }
+.buyer-pane { border-top: 3px solid #1D6FD6; }
+.seller-pane { border-top: 3px solid #15805B; }
+.role-solid-badge {
+  display: inline-flex; align-items: center; min-height: 22px; padding: 1px 8px;
+  border-radius: 6px; font-size: 0.76rem; font-weight: 600; white-space: nowrap;
+}
+.role-solid-badge.role-downstream { background: #1D6FD6; color: #FFFFFF; }
+.role-solid-badge.role-upstream { background: #15805B; color: #FFFFFF; }
+.hall-context-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 16px; background: #EBF3FE; border-bottom: 1px solid #C8DDFB;
+  font-size: 0.86rem; color: #16488D;
+}
 .hall-list {
   display: grid;
   gap: 8px;
@@ -587,12 +619,16 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }
+.buyer-item { border-left: 3px solid #1D6FD6; }
+.seller-item { border-left: 3px solid #15805B; }
 .hall-item:hover { border-color: var(--brand); background: var(--surface-soft); }
-.hall-item.selected { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 3px 0 var(--brand); }
+.hall-item.selected { border-color: #1D6FD6; background: #F0F6FE; box-shadow: 0 2px 10px rgba(29, 111, 214, 0.1); }
 .hall-item.excluded { opacity: 0.72; }
 .hall-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.hall-primary-spec { font-size: 0.98rem; font-weight: 700; color: var(--ink); }
+.hall-primary-price { font-size: 0.96rem; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .hall-title { font-size: 0.96rem; color: var(--ink); }
-.hall-item-sub { margin-top: 5px; font-size: 0.88rem; color: var(--ink-2); }
+.hall-item-sub { margin-top: 5px; font-size: 0.85rem; color: var(--ink-2); }
 .hall-item-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 0.84rem; color: var(--ink-3); }
 .hall-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .match-bar-inline {
