@@ -1,8 +1,8 @@
 import { reactive, ref, watch } from "vue";
 import { DEFAULT_TAX_CONFIG, calculateProfit, calculateQuoteGross, calculateQuoteNetAndTax, reverseCalculateDeal } from "./calculations.js";
-import { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions } from "./regions.js";
+import { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, formatRegionDisplay, searchRegions } from "./regions.js";
 
-export { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, searchRegions, reverseCalculateDeal };
+export { REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES, normalizeRegionName, normalizeRegionRecord, formatRegionDisplay, searchRegions, reverseCalculateDeal };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
 const LEGACY_KEY = "cuohe-test-v1";
@@ -1326,7 +1326,7 @@ export function formatFieldValue(value) {
   }
   if (typeof value === "object") {
     if ("province" in value || "city" in value || "customTag" in value || "label" in value) {
-      return [value.province, value.city, value.customTag, value.label].filter(Boolean).join(" / ") || "未填写";
+      return formatRegionDisplay(value, " / ") || "未填写";
     }
     if ("mode" in value && "rules" in value) {
       const modeText = value.mode === "nationwide" || value.mode === "接受全国" ? "接受全国" : value.mode === "未询问" ? "未询问" : "按规则";
@@ -2109,9 +2109,7 @@ export function buildCustomerQuoteText({
 }
 
 function formatRegionBrief(region) {
-  if (!region) return "不限区域";
-  if (typeof region === "string") return region.trim() || "不限区域";
-  return [region.province, region.city, region.customTag].filter(Boolean).join(" ") || "不限区域";
+  return formatRegionDisplay(region, " ") || "不限区域";
 }
 
 export function buildGroupSourcingText(demand = {}, options = {}) {

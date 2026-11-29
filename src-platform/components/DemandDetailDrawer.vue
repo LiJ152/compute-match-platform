@@ -117,7 +117,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { STAGES } from '../data.js'
+import { STAGES, formatRegionDisplay } from '../data.js'
 
 const props = defineProps({
   demand: { type: Object, required: true },
@@ -187,7 +187,7 @@ function removeDemand() {
 function demandSpec(d) { return d?.modelText || (d?.model === '其他' ? (d?.customModel || '其他型号') : d?.model) || '规格待补' }
 function demandBrand(d) { const b = d?.customerBrand === '其他' ? (d?.customerBrandCustom || '其他品牌') : d?.customerBrand; return b || d?.brand || '' }
 function quantity(d) { return d?.totalCards ? d.totalCards + ' 卡' : d?.machineCount ? d.machineCount + ' 台' : '数量待补' }
-function regionLabel(v) { if (typeof v === 'string') return v; if (!v || typeof v !== 'object') return ''; return [v.province, v.city, v.customTag, v.label].filter(Boolean).join(' · ') }
+function regionLabel(v) { return formatRegionDisplay(v, ' · ') }
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
 function stageName(s) { return STAGES[s] || '推进中' }
 function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无效·暂停' ? 'gray' : s === '需求确认中' ? 'blue' : 'amber' }

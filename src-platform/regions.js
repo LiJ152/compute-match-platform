@@ -69,6 +69,9 @@ export function normalizeRegionRecord(input) {
     const cNorm = normalizeRegionName(origCity);
     const cityMap = REGION_TREE[matchedProv] || {};
     matchedCity = Object.keys(cityMap).find((c) => c === origCity || normalizeRegionName(c) === cNorm) || "";
+    if (!matchedCity && cityMap["市辖区"] && (origCity === matchedProv || cNorm === normalizeRegionName(matchedProv))) {
+      matchedCity = matchedProv;
+    }
     if (!matchedCity && cityMap["新疆兵团"]?.some((c) => c === origCity || normalizeRegionName(c) === cNorm)) {
       matchedCity = "新疆兵团";
     }
@@ -76,15 +79,25 @@ export function normalizeRegionRecord(input) {
   let matchedCounty = "";
   if (origCounty && matchedProv && matchedCity) {
     const coNorm = normalizeRegionName(origCounty);
-    const counties = REGION_TREE[matchedProv]?.[matchedCity] || [];
+    const counties = REGION_TREE[matchedProv]?.[matchedCity] || (matchedCity === matchedProv ? REGION_TREE[matchedProv]?.["市辖区"] : []) || [];
     matchedCounty = counties.find((co) => co === origCounty || normalizeRegionName(co) === coNorm) || "";
   }
+
+  const matchedNames = new Set(
+    [matchedProv, matchedCity, matchedCounty, "市辖区"]
+      .filter(Boolean)
+      .flatMap((v) => [v, normalizeRegionName(v)])
+  );
+  const tagParts = origTag
+    .split(/\s*\/\s*/)
+    .map((s) => s.trim())
+    .filter((s) => s && !matchedNames.has(s) && !matchedNames.has(normalizeRegionName(s)));
 
   const unmatchedParts = [];
   if (origProv && !matchedProv) unmatchedParts.push(origProv);
   if (origCity && !matchedCity) unmatchedParts.push(origCity);
   if (origCounty && !matchedCounty) unmatchedParts.push(origCounty);
-  const customTag = [origTag, ...unmatchedParts].filter(Boolean).join(" / ");
+  const customTag = [...new Set([...tagParts, ...unmatchedParts])].join(" / ");
 
   return {
     ...input,
@@ -93,6 +106,26 @@ export function normalizeRegionRecord(input) {
     county: matchedCounty || origCounty,
     customTag
   };
+}
+
+export function formatRegionDisplay(region, sep = " · ") {
+  if (!region) return "";
+  if (typeof region === "string") return region.trim();
+  if (typeof region !== "object") return "";
+  const norm = normalizeRegionRecord(region);
+  const tagParts = String(norm.customTag || "").split(/\s*\/\s*/).map((s) => s.trim()).filter(Boolean);
+  const rawParts = [norm.province, norm.city, norm.county, ...tagParts, norm.label]
+    .map((s) => String(s || "").trim())
+    .filter((s) => s && s !== "市辖区");
+  const deduped = [];
+  const seen = new Set();
+  for (const part of rawParts) {
+    if (!seen.has(part)) {
+      seen.add(part);
+      deduped.push(part);
+    }
+  }
+  return deduped.join(sep);
 }
 
 export function searchRegions(query, limit = 12) {

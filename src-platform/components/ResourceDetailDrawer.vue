@@ -99,7 +99,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { formatFieldLabel, formatFieldValue, getResourceMissingFields } from '../data.js'
+import { formatFieldLabel, formatFieldValue, getResourceMissingFields, formatRegionDisplay } from '../data.js'
 import CustomerQuoteModal from './CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from './ScreenshotEvidencePanel.vue'
 
@@ -139,9 +139,7 @@ const contactSummary = computed(() => {
   return list.map(c => [c.name, c.phone, c.wechat ? '微信 ' + c.wechat : ''].filter(Boolean).join(' · ')).join('；')
 })
 function regionText(region) {
-  if (!region) return ''
-  if (typeof region === 'string') return region
-  return [region.province, region.city, region.customTag].filter(Boolean).join(' / ')
+  return formatRegionDisplay(region, ' / ')
 }
 function formatTime(at) {
   return at ? String(at).replace('T', ' ').slice(0, 16) : ''

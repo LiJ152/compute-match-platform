@@ -185,7 +185,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES } from '../data.js'
+import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES, formatRegionDisplay } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 
@@ -281,7 +281,7 @@ function sourceLabel(item) {
 function quantity(d) { return d.totalCards ? d.totalCards + ' 卡' : d.machineCount ? d.machineCount + ' 台' : '数量待补' }
 function demandSpec(d) { return d.modelText || (d.model === '其他' ? (d.customModel || '其他型号') : d.model) || '规格待补' }
 function demandBrand(d) { const b = d.customerBrand === '其他' ? (d.customerBrandCustom || '其他品牌') : d.customerBrand; return b || d.brand || '' }
-function regionLabel(value) { if (typeof value === 'string') return value; if (!value || typeof value !== 'object') return ''; return [value.province, value.city, value.customTag, value.label].filter(Boolean).join(' · ') }
+function regionLabel(value) { return formatRegionDisplay(value, ' · ') }
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
 function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无效·暂停' ? 'gray' : s === '需求确认中' ? 'blue' : 'amber' }
 </script>

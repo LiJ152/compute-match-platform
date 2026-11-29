@@ -235,7 +235,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES } from '../data.js'
+import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
@@ -316,7 +316,7 @@ function changeCategory() { form.brand = ''; form.productLine = ''; form.model =
 function changeBrand() { form.productLine = ''; form.model = ''; form.customModel = ''; form.vram = '' }
 function changeLine() { form.model = ''; form.customModel = ''; form.vram = '' }
 function onModel() { if (form.model === '其他') { form.customModel = ''; form.vram = '' } else { const v = vramFromModel(form.model); if (v) form.vram = v } }
-function regionText(region) { if (!region) return ''; if (typeof region === 'string') return region; return [region.province, region.city, region.customTag].filter(Boolean).join(' / ') }
+function regionText(region) { return formatRegionDisplay(region, ' / ') }
 
 function editResource(resource) {
   Object.assign(form, cloneJson({ ...makeEmpty(), ...resource, region: resource.region || '', machineSpec: { ...makeEmpty().machineSpec, ...resource.machineSpec }, stock: { ...makeEmpty().stock, ...resource.stock }, feeInclusions: { ...makeEmpty().feeInclusions, ...resource.feeInclusions }, supplierCredit: { ...makeEmpty().supplierCredit, ...resource.supplierCredit } }))

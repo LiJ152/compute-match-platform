@@ -182,7 +182,7 @@
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue } from '../data.js'
+import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue, formatRegionDisplay } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
@@ -232,7 +232,7 @@ function removeDemand(){
   catch(e){emit('notify',e.message||'删除失败')}
 }
 function money(n){return'¥'+Number(n).toLocaleString('zh-CN',{maximumFractionDigits:0})}
-function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' · ')}
+function regionLabel(value){return formatRegionDisplay(value,' · ')}
 function statusClass(s){return s==='已转撮合单'?'teal':s==='无效·暂停'?'gray':s==='需求确认中'?'blue':'amber'}
 function attitudeClass(a){return a==='拒绝'?'red':a==='有条件'?'amber':a==='接受'?'teal':'gray'}
 function stageName(s){return STAGES?.[s]||'阶段 '+(Number(s)+1)}

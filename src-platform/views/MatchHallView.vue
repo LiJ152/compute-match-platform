@@ -354,7 +354,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { DEMAND_NETWORK_NEEDS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, computeSpreadHint } from '../data.js'
+import { DEMAND_NETWORK_NEEDS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, computeSpreadHint, formatRegionDisplay } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import DemandDetailDrawer from '../components/DemandDetailDrawer.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
@@ -553,8 +553,8 @@ function isQuoteExpired(r) { return currentQuote(r)?.status === '已过期' }
 function demandSpec(d) { return d?.modelText || (d?.model === '其他' ? (d?.customModel || '其他型号') : d?.model) || '规格待补' }
 function displayModel(r) { return r?.modelText || (r?.model === '其他' ? (r?.customModel || '其他型号') : r?.model) || '型号待补' }
 function quantity(d) { return d?.totalCards ? d.totalCards + ' 卡' : d?.machineCount ? d.machineCount + ' 台' : '数量待补' }
-function regionLabel(v) { if (typeof v === 'string') return v; if (!v || typeof v !== 'object') return ''; return [v.province, v.city, v.customTag, v.label].filter(Boolean).join(' · ') }
-function regionText(r) { if (!r) return ''; if (typeof r === 'string') return r; return [r.province, r.city].filter(Boolean).join(' ') }
+function regionLabel(v) { return formatRegionDisplay(v, ' · ') }
+function regionText(r) { return formatRegionDisplay(r, ' ') }
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
 function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无效·暂停' ? 'gray' : s === '需求确认中' ? 'blue' : 'amber' }
 function stockClass(s) { return s === '可租' ? 'teal' : s === '已过期' || s === '暂不可用' ? 'red' : 'amber' }

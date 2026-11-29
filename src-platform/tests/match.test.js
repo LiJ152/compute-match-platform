@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeSpreadHint, evaluateMatch, normalizeRegionRecord, REGION_STATS, REGION_TREE, searchRegions } from "../data.js";
+import { computeSpreadHint, evaluateMatch, formatRegionDisplay, normalizeRegionRecord, REGION_STATS, REGION_TREE, searchRegions } from "../data.js";
 
 const demand = { customerName: "测试客户", customerBrand: "技嘉", modelText: "4090 八卡整机", serviceType: "服务器租赁" };
 
@@ -124,4 +124,28 @@ test("P4: 全国三级地区字典完整覆盖、新疆兵团、港澳台海外�
 
   const btHits = searchRegions("阿拉尔");
   assert.ok(btHits.some((h) => h.county === "阿拉尔市" && h.isBingtuan === true));
+});
+
+test("回归：normalizeRegionRecord 对直辖市与未知地域严格幂等，自动清洗历史重复customTag并去重显示", () => {
+  let bj = { province: "北京市", city: "北京市", customTag: "" };
+  for (let i = 0; i < 5; i += 1) {
+    bj = normalizeRegionRecord(bj);
+  }
+  assert.equal(bj.province, "北京市");
+  assert.equal(bj.city, "北京市");
+  assert.equal(bj.customTag, "");
+  assert.equal(formatRegionDisplay(bj), "北京市");
+
+  const polluted = normalizeRegionRecord({
+    province: "北京市",
+    city: "北京市",
+    customTag: "北京市 / 北京市 / 北京市 / 亦庄机房"
+  });
+  assert.equal(polluted.customTag, "亦庄机房");
+  assert.equal(formatRegionDisplay(polluted), "北京市 · 亦庄机房");
+
+  let unknown = { province: "未知省", city: "未知市", customTag: "自建机房" };
+  const first = normalizeRegionRecord(unknown);
+  const second = normalizeRegionRecord(first);
+  assert.equal(second.customTag, first.customTag);
 });
