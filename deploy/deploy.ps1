@@ -130,7 +130,7 @@ systemctl status suanli-platform --no-pager -l | head -n 12
 "@
 
 # 剥离 Windows CRLF 后通过管道交由远程 bash 执行，避免 set: -\r 报错
-($remoteCmd -replace "`r`n", "`n") | ssh @SshOpts "${User}@${ServerHost}" "bash -s"
+($remoteCmd -replace "`r`n", "`n") | ssh @SshOpts "${User}@${ServerHost}" "tr -d '\r' | bash -s"
 if ($LASTEXITCODE -ne 0) { throw "远程部署命令执行失败" }
 
 Remove-Item $Bundle -Force -ErrorAction SilentlyContinue
