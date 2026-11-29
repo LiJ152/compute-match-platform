@@ -63,8 +63,6 @@
             <div class="hall-item-foot" @click.stop>
               <span class="small muted">{{ selectedDemandId === item.id ? '✓ 已选中配货' : '点击卡片右侧配货' }}</span>
               <div class="actions">
-                <button class="link-button" type="button" @click="copyGroupSourcing(item)">发群寻卡</button>
-                <button class="link-button" type="button" @click="copyDemandFollowUp(item)">追问</button>
                 <button class="link-button" type="button" @click="drawerDemand = item">详情</button>
               </div>
             </div>
@@ -118,7 +116,6 @@
                 <span class="small muted">{{ r.deliveryMode || '交付待补' }} · {{ r.verifiedStatus || '待核验' }}</span>
                 <div class="actions">
                   <button class="link-button" type="button" @click="openQuoteModal(r)">报价图</button>
-                  <button class="link-button" type="button" @click="copyResFollowUp(r)">追问</button>
                   <button class="link-button" type="button" @click="renew7Days(r)">续期7天</button>
                   <button class="link-button" type="button" @click="drawerResource = r">详情</button>
                 </div>
@@ -540,9 +537,6 @@ function saveNewResource() {
 }
 
 // 快捷操作与工具函数
-async function copyGroupSourcing(item) { try { await navigator.clipboard?.writeText(props.api.buildGroupSourcingText(item)); emit('notify', '已复制脱敏「发群寻卡文案」') } catch { emit('notify', '复制失败') } }
-async function copyDemandFollowUp(item) { try { await navigator.clipboard?.writeText(props.api.buildDemandFollowUpText(item)); emit('notify', '已复制客户追问话术') } catch { emit('notify', '复制失败') } }
-async function copyResFollowUp(r) { try { await navigator.clipboard?.writeText(props.api.buildResourceFollowUpText(r)); emit('notify', '已复制上游追问话术') } catch { emit('notify', '复制失败') } }
 function renew7Days(r) { try { props.api.renewResourceValidity(r.id, 7); emit('notify', `已顺延「${r.supplierName}」有效期 7 天`) } catch (e) { emit('notify', e.message) } }
 function openQuoteModal(r) { quoteTarget.value = r }
 function suggestedCustomerPrice(r) {

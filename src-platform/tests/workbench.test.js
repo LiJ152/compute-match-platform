@@ -12,7 +12,9 @@ import {
   findDuplicateRecords,
   getEntityProfile,
   buildDailyBriefText,
-  convertComputeUnitPrices
+  convertComputeUnitPrices,
+  getDemandMissingFields,
+  getResourceMissingFields
 } from "../data.js";
 
 test("DEFAULT_QUICK_PHRASES 含 4 条默认话术且不含违禁词", () => {
@@ -180,4 +182,24 @@ test("buildDailyBriefText 与 convertComputeUnitPrices 计算准确", () => {
   assert.equal(conv.cardMonth, 18000);
   assert.equal(conv.cardHour, 25);
   assert.equal(conv.machineYear, 1728000);
+});
+
+test("buildGroupSourcingText 支持 hideBudget 隐藏预算，且 getDemandMissingFields / getResourceMissingFields 返回待补项", () => {
+  const masked = buildGroupSourcingText({
+    customerName: "秘密客户",
+    modelText: "H200 8卡",
+    budget: 500000,
+    budgetPeriod: "月"
+  }, { hideBudget: true });
+  assert.ok(!masked.includes("500,000"));
+  assert.ok(masked.includes("预算一单一议"));
+
+  const dMissing = getDemandMissingFields({ customerName: "测试客户", modelText: "4090" });
+  assert.ok(dMissing.includes("用途"));
+  assert.ok(dMissing.includes("预算"));
+  assert.ok(dMissing.includes("数量规模"));
+
+  const rMissing = getResourceMissingFields({ supplierName: "华东算力", modelText: "H100" });
+  assert.ok(rMissing.includes("付款方式"));
+  assert.ok(rMissing.includes("书面报价单"));
 });

@@ -1952,6 +1952,37 @@ export function attachResourceToDeal(dealId, resourceId, matchId = "") {
   return deal;
 }
 
+export function getResourceMissingFields(resource = {}) {
+  const missing = [];
+  if (!resource.paymentMethod || resource.paymentMethod === "待确认") missing.push("付款方式");
+  if (!resource.deliveryMode || resource.deliveryMode === "待确认") missing.push("现货/排期");
+  if (!resource.clusterNetwork || resource.clusterNetwork === "待确认") missing.push("IB/RoCE组网");
+  const inc = resource.feeInclusions || {};
+  if (!inc.electricityIncluded && !inc.bandwidthIncluded && !inc.idleNoCharge && !String(inc.note || "").trim()) {
+    missing.push("费用包含项");
+  }
+  if (!resource.minRentalUnit || !resource.rentTerm) missing.push("起租/租期");
+  if (!resource.trialSupported && !resource.siteVisitAllowed) missing.push("试机/看机房");
+  if (!resource.contractEntity || !resource.invoiceType || resource.invoiceType === "待补") missing.push("签约主体/票种");
+  const latestQuote = [...(resource.quotes || [])].reverse().find((q) => !q.supersededAt && q.status !== "已被新版本取代");
+  if (!latestQuote || latestQuote.sourceType !== "书面证明" || !latestQuote.validUntil) missing.push("书面报价单");
+  return missing;
+}
+
+export function getDemandMissingFields(demand = {}) {
+  const missing = [];
+  if (!String(demand.purpose || "").trim()) missing.push("用途");
+  if (!demand.networkNeed || demand.networkNeed === "待确认") missing.push("IB/RoCE组网");
+  if (!demand.totalCards && !demand.machineCount) missing.push("数量规模");
+  if (!demand.rentMonths || !demand.startDate) missing.push("租期/起租日");
+  if (!demand.budget) missing.push("预算");
+  if (!demand.bidDeadline) missing.push("截止时间");
+  if (!demand.regionAcceptance || demand.regionAcceptance.mode === "未询问") missing.push("可接受地域");
+  if (!demand.paymentPreference || demand.paymentPreference === "待确认") missing.push("付款偏好");
+  if (!demand.invoiceRequirement || demand.invoiceRequirement === "不限") missing.push("票种");
+  return missing;
+}
+
 export function buildResourceFollowUpText(resource = {}) {
   const contactName = resource.contacts?.[0]?.name || resource.supplierName || "老板";
   const modelName = resource.modelText || (resource.model === "其他" ? resource.customModel : resource.model) || "算力资源";
@@ -2083,7 +2114,7 @@ function formatRegionBrief(region) {
   return [region.province, region.city, region.customTag].filter(Boolean).join(" ") || "不限区域";
 }
 
-export function buildGroupSourcingText(demand = {}) {
+export function buildGroupSourcingText(demand = {}, options = {}) {
   const brandPart = demand.customerBrand === "其他"
     ? (demand.customerBrandCustom || "")
     : (demand.customerBrand || demand.brand || "");
@@ -2101,7 +2132,7 @@ export function buildGroupSourcingText(demand = {}) {
   const regionBase = demand.regionAcceptance?.mode === "接受全国" ? "接受全国机房" : formatRegionBrief(demand.region);
   const regionLine = regionRules.length ? `${regionBase}；备注：${regionRules.join("；")}` : regionBase;
 
-  const budgetLine = demand.budget
+  const budgetLine = !options.hideBudget && demand.budget
     ? `约 ¥${Number(demand.budget).toLocaleString("zh-CN")} / ${demand.budgetPeriod || "月"}（${demand.budgetTaxIncluded === false ? "未税" : "含税"}）`
     : "预算一单一议";
 
@@ -3172,6 +3203,8 @@ export const platformData = {
   computeSpreadHint,
   attachResourceToDeal,
   saveIntentEvent,
+  getResourceMissingFields,
+  getDemandMissingFields,
   buildResourceFollowUpText,
   buildDemandFollowUpText,
   buildGroupSourcingText,

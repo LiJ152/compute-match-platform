@@ -8,14 +8,28 @@
         </div>
         <div class="actions">
           <button v-if="demand.customerName" class="btn btn-sm" type="button" @click="$emit('open-profile', { company: demand.customerName })">全貌</button>
-          <button class="btn btn-sm" type="button" @click="copyGroupSourcing">发群寻卡</button>
-          <button class="btn btn-sm" type="button" @click="copyFollowUp">追问</button>
+          <button class="btn btn-sm" type="button" @click="openSourcingPreview">发群寻卡</button>
           <button class="btn btn-sm" type="button" @click="openFullDetail">深度编辑</button>
           <button class="drawer-close" type="button" aria-label="关闭" @click="$emit('close')">×</button>
         </div>
       </div>
 
       <div class="drawer-body" style="display:grid;gap:14px">
+        <section v-if="showSourcingPreview" class="callout" style="display:grid;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <b>发群寻卡文案（已脱敏，可直接发上游/同行群）</b>
+            <div class="actions">
+              <button class="btn btn-sm btn-pri" type="button" @click="copySourcingText">复制文案</button>
+              <button class="link-button" type="button" @click="showSourcingPreview = false">收起</button>
+            </div>
+          </div>
+          <label class="checkline" style="margin:0">
+            <input v-model="hideBudget" type="checkbox" @change="refreshSourcingText" />
+            <span>隐藏客户预算（发群写“预算一单一议”，防上游顶格报价）</span>
+          </label>
+          <textarea v-model="sourcingText" class="textarea" style="min-height:140px"></textarea>
+        </section>
+
         <section class="card">
           <div class="card-h">
             <b>核心需求与约束</b>
@@ -32,6 +46,10 @@
             </div>
             <div v-if="demand.contacts?.length" class="small muted" style="margin-top:8px">
               联系人：{{ demand.contacts.map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat ? '微信 ' + c.wechat : ''].filter(Boolean).join(' ')).join('；') }}
+            </div>
+            <div v-if="missingFields.length" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line-soft)">
+              <span class="small muted">待补项提醒：</span>
+              <span v-for="f in missingFields" :key="f" class="tag amber">{{ f }}</span>
             </div>
           </div>
         </section>
@@ -111,7 +129,11 @@ const emit = defineEmits(['close', 'navigate', 'notify', 'open-profile', 'delete
 const followupText = ref('')
 const followupChannel = ref('微信')
 const nextFollowup = ref('')
+const showSourcingPreview = ref(false)
+const hideBudget = ref(true)
+const sourcingText = ref('')
 const checklistLabels = ['型号', '数量', '租期', '预算', '地域', '截止日', '发票']
+const missingFields = computed(() => props.api.getDemandMissingFields ? props.api.getDemandMissingFields(props.demand) : [])
 
 const followups = computed(() => {
   const combined = [...(props.demand.logs || []), ...props.state.followups.filter(x => x.entityType === 'demand' && x.entityId === props.demand.id)]
@@ -137,17 +159,18 @@ function toggleChecklist(idx) {
   const next = { ...(props.demand.checklist || {}), [idx]: !props.demand.checklist?.[idx] }
   props.api.saveDemand({ ...JSON.parse(JSON.stringify(props.demand)), checklist: next })
 }
-async function copyGroupSourcing() {
-  try {
-    await navigator.clipboard?.writeText(props.api.buildGroupSourcingText(props.demand))
-    emit('notify', '已复制脱敏「发群寻卡文案」')
-  } catch { emit('notify', '复制失败') }
+function refreshSourcingText() {
+  sourcingText.value = props.api.buildGroupSourcingText(props.demand, { hideBudget: hideBudget.value })
 }
-async function copyFollowUp() {
+function openSourcingPreview() {
+  refreshSourcingText()
+  showSourcingPreview.value = true
+}
+async function copySourcingText() {
   try {
-    await navigator.clipboard?.writeText(props.api.buildDemandFollowUpText(props.demand))
-    emit('notify', '已复制客户微信追问话术')
-  } catch { emit('notify', '复制失败') }
+    await navigator.clipboard?.writeText(sourcingText.value)
+    emit('notify', '已复制脱敏「发群寻卡文案」')
+  } catch { emit('notify', '复制失败，请手动全选文本框复制') }
 }
 function openFullDetail() { emit('navigate', 'demand-detail', props.demand.id); emit('close') }
 function openDeal(id) { emit('navigate', 'deal-detail', id); emit('close') }

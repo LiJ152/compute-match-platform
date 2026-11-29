@@ -8,7 +8,6 @@
         </div>
         <div class="actions">
           <button class="btn btn-sm btn-orange" @click="showCustomerQuote = true">生成报价图</button>
-          <button class="btn btn-sm" @click="copyFollowUp">复制追问</button>
           <button v-if="api.renewResourceValidity" class="btn btn-sm" @click="renew7Days">续期7天</button>
           <button v-if="api.setResourceListingStatus" class="btn btn-sm" @click="toggleListing">{{ resource.listingStatus === '下架' ? '重新上架' : '下架' }}</button>
           <button class="btn btn-sm btn-pri" @click="$emit('edit', resource)">编辑</button>
@@ -17,18 +16,15 @@
         </div>
       </div>
       <div class="drawer-body">
-        <div v-if="followUpPreview" class="callout" style="margin-bottom:10px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-            <b>微信追问话术（可直接发给供应方）</b>
-            <button class="link-button" @click="followUpPreview = ''">收起</button>
-          </div>
-          <textarea v-model="followUpPreview" class="textarea" style="min-height:92px"></textarea>
-        </div>
         <div class="detail-badges">
           <span class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</span>
           <span class="tag" :class="resource.stockStatus === '可租' ? 'teal' : resource.stockStatus === '已过期' ? 'red' : 'amber'">库存：{{ resource.stockStatus || '待确认' }}</span>
           <span class="tag gray">{{ resource.listingStatus || '上架' }}</span>
           <span v-if="resource.isDemo" class="demo-pill">演示数据</span>
+        </div>
+        <div v-if="missingFields.length" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px dashed var(--line)">
+          <span class="small muted">待补项提醒：</span>
+          <span v-for="f in missingFields" :key="f" class="tag amber">{{ f }}</span>
         </div>
 
         <div class="section-title"><h2>供应方与商务条件</h2></div>
@@ -103,7 +99,7 @@
 
 <script setup>
 import { computed, ref } from 'vue'
-import { formatFieldLabel, formatFieldValue, buildResourceFollowUpText } from '../data.js'
+import { formatFieldLabel, formatFieldValue, getResourceMissingFields } from '../data.js'
 import CustomerQuoteModal from './CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from './ScreenshotEvidencePanel.vue'
 
@@ -114,20 +110,10 @@ const props = defineProps({
   isBoss: { type: Boolean, default: false }
 })
 const emit = defineEmits(['close', 'edit', 'deleted', 'notify'])
-const followUpPreview = ref('')
 const showCustomerQuote = ref(false)
 const latestQuote = computed(() => [...(props.resource.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代'))
+const missingFields = computed(() => getResourceMissingFields(props.resource))
 
-async function copyFollowUp() {
-  const text = buildResourceFollowUpText(props.resource)
-  followUpPreview.value = text
-  try {
-    await navigator.clipboard?.writeText(text)
-    emit('notify', '已复制上游微信追问清单到剪贴板')
-  } catch {
-    emit('notify', '已生成追问清单，请在下方文本框复制')
-  }
-}
 function renew7Days() {
   try {
     props.api.renewResourceValidity(props.resource.id, 7)

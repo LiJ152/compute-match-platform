@@ -2,14 +2,21 @@
   <section class="page" v-if="demand">
     <div class="detail-head">
       <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p></div>
-      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button v-if="demand.customerName" class="btn" type="button" @click="$emit('open-profile',{company:demand.customerName})">客户全貌</button><button class="btn" type="button" @click="copyGroupSourcing">复制发群寻卡</button><button class="btn" @click="copyFollowUp">复制微信追问清单</button><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">快速配货</button><button class="btn btn-danger" @click="removeDemand">删除需求</button><button class="btn btn-orange" @click="createDeal">新建商机</button></div>
+      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button v-if="demand.customerName" class="btn" type="button" @click="$emit('open-profile',{company:demand.customerName})">客户全貌</button><button class="btn" type="button" @click="openSourcingPreview">发群寻卡</button><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">快速配货</button><button class="btn btn-danger" @click="removeDemand">删除需求</button><button class="btn btn-orange" @click="createDeal">新建商机</button></div>
     </div>
-    <div v-if="followUpPreview" class="callout" style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <b>{{ followUpPreviewTitle }}</b>
-        <button class="link-button" @click="followUpPreview=''">收起</button>
+    <div v-if="showSourcingPreview" class="callout" style="margin-bottom:12px;display:grid;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <b>发群寻卡文案（已脱敏，可直接发上游/同行群）</b>
+        <div class="actions">
+          <button class="btn btn-sm btn-pri" type="button" @click="copySourcingText">复制文案</button>
+          <button class="link-button" type="button" @click="showSourcingPreview=false">收起</button>
+        </div>
       </div>
-      <textarea v-model="followUpPreview" class="textarea" style="min-height:92px"></textarea>
+      <label class="checkline" style="margin:0">
+        <input v-model="hideBudget" type="checkbox" @change="refreshSourcingText" />
+        <span>隐藏客户预算（发群写“预算一单一议”，防上游顶格报价）</span>
+      </label>
+      <textarea v-model="sourcingText" class="textarea" style="min-height:130px"></textarea>
     </div>
     <div v-if="demand.status==='无效·暂停'" class="banner red" style="margin-bottom:12px"><strong>无效 / 暂停</strong><span>原因：{{ demand.invalidReason || '未记录原因' }}</span></div>
     <div v-else-if="missing.length" class="banner" style="margin-bottom:12px"><strong>资料待补</strong><span>以下字段尚未完善：{{ missing.join('、') }}。可以继续跟进或匹配，缺项会保留标记。</span></div>
@@ -175,7 +182,7 @@
 </template>
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue, buildDemandFollowUpText } from '../data.js'
+import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
@@ -183,18 +190,16 @@ const emit=defineEmits(['navigate','notify','open-profile'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
 const editing=ref(false),showFollowup=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
-const intentType=ref('要报价'),intentNote=ref(''),followUpPreview=ref(''),followUpPreviewTitle=ref('微信追问话术（可直接发给客户）')
-async function copyFollowUp(){
-  const text=buildDemandFollowUpText(demand.value)
-  followUpPreviewTitle.value='微信追问话术（可直接发给客户）'
-  followUpPreview.value=text
-  try{await navigator.clipboard?.writeText(text);emit('notify','已复制客户微信追问清单到剪贴板')}catch{emit('notify','已生成追问清单，请在上方文本框复制')}
+const intentType=ref('要报价'),intentNote=ref(''),showSourcingPreview=ref(false),hideBudget=ref(true),sourcingText=ref('')
+function refreshSourcingText(){
+  sourcingText.value=props.api.buildGroupSourcingText(demand.value,{hideBudget:hideBudget.value})
 }
-async function copyGroupSourcing(){
-  const text=props.api.buildGroupSourcingText(demand.value)
-  followUpPreviewTitle.value='发群寻卡文案（已脱敏，可直接发上游/同行群）'
-  followUpPreview.value=text
-  try{await navigator.clipboard?.writeText(text);emit('notify','已复制脱敏「发群寻卡文案」到剪贴板')}catch{emit('notify','已生成寻卡文案，请在上方文本框复制')}
+function openSourcingPreview(){
+  refreshSourcingText()
+  showSourcingPreview.value=true
+}
+async function copySourcingText(){
+  try{await navigator.clipboard?.writeText(sourcingText.value);emit('notify','已复制脱敏「发群寻卡文案」到剪贴板')}catch{emit('notify','复制失败，请在上方文本框手动复制')}
 }
 const regionRule=reactive({name:'',attitude:'未询问',reason:''})
 const draft=reactive({regionAcceptance:{mode:'未询问',rules:[]}})

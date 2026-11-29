@@ -207,7 +207,6 @@
             <td @click.stop>
               <div class="actions">
                 <button class="link-button" type="button" @click="openQuoteFor(resource)">报价图</button>
-                <button class="link-button" type="button" @click="copyFollowUp(resource)">追问</button>
                 <button class="link-button" type="button" @click="renew7Days(resource)">续期7天</button>
                 <button class="link-button" type="button" @click="editResource(resource)">编辑</button>
                 <button class="link-button danger" type="button" @click="removeResource(resource)">删除</button>
@@ -370,15 +369,6 @@ async function saveResource() {
   }
 }
 function openQuoteFor(resource) { quoteTarget.value = resource }
-async function copyFollowUp(resource) {
-  const text = props.api.buildResourceFollowUpText(resource)
-  try {
-    await navigator.clipboard?.writeText(text)
-    emit('notify', `已复制「${resource.supplierName}」的微信追问话术`)
-  } catch {
-    emit('notify', '复制失败，请点进详情手动复制')
-  }
-}
 function renew7Days(resource) {
   try {
     props.api.renewResourceValidity(resource.id, 7)

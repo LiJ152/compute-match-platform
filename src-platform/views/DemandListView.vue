@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h1>需求库</h1>
-        <p>15 秒登记客户要租什么，支持一键去配货或复制微信追问话术。</p>
+        <p>15 秒登记客户要租什么，支持一键去配货或打开详情抽屉发群寻卡。</p>
       </div>
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
@@ -172,8 +172,6 @@
             <td @click.stop>
               <div class="actions">
                 <button class="link-button" type="button" @click="$emit('navigate','match',item.id)">配货</button>
-                <button class="link-button" type="button" @click="copyGroupSourcing(item)">发群寻卡</button>
-                <button class="link-button" type="button" @click="copyDemandFollowUp(item)">追问</button>
                 <button class="link-button danger" type="button" @click="removeDemand(item)">删除</button>
               </div>
             </td>
@@ -262,24 +260,6 @@ function createDemand() {
     emit('notify', '需求已保存：' + saved.customerName)
   } catch (error) {
     emit('notify', error.message || '保存失败，请重试')
-  }
-}
-async function copyDemandFollowUp(item) {
-  const text = props.api.buildDemandFollowUpText(item)
-  try {
-    await navigator.clipboard?.writeText(text)
-    emit('notify', `已复制「${item.customerName}」的微信追问话术`)
-  } catch {
-    emit('notify', '复制失败，请点进详情手动复制')
-  }
-}
-async function copyGroupSourcing(item) {
-  const text = props.api.buildGroupSourcingText(item)
-  try {
-    await navigator.clipboard?.writeText(text)
-    emit('notify', '已复制脱敏「发群寻卡文案」（已隐藏客户名与联系方式）')
-  } catch {
-    emit('notify', '复制失败，请点进详情复制')
   }
 }
 function removeDemand(item) {
