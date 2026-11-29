@@ -1,128 +1,181 @@
 ﻿<template>
   <section class="page">
-    <!-- 1. 顶部 4 格轻量数字指标带 + 战报/对账快捷操作 -->
-    <div class="today-summary-bar card">
-      <div class="summary-kpi-grid">
-        <div class="summary-kpi">
-          <span class="summary-label">在谈商机</span>
-          <b class="num">{{ activeDeals.length }} <small>单</small></b>
-        </div>
-        <div class="summary-kpi">
-          <span class="summary-label">待配需求</span>
-          <b class="num">{{ pendingDemandCount }} <small>条</small></b>
-        </div>
-        <div class="summary-kpi">
-          <span class="summary-label">上架货源</span>
-          <b class="num">{{ listedResourcesCount }} <small>批</small></b>
-        </div>
-        <div class="summary-kpi">
-          <span class="summary-label">预计税后净利</span>
-          <b class="num text-teal">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</b>
-        </div>
-      </div>
+    <!-- 1. 顶部业务概览微条 -->
+    <div class="dash-head-bar">
+      <span class="small muted">实时业务盘面概览</span>
       <div class="actions">
-        <button class="link-button" type="button" @click="copyDailyBrief">复制今日战报</button>
-        <span class="muted">·</span>
-        <button class="link-button" type="button" @click="exportCsv">导出对账单 (.csv)</button>
+        <button class="btn btn-sm" type="button" @click="copyDailyBrief">复制今日战报</button>
+        <button class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
       </div>
     </div>
 
-    <!-- 2. 三个大白话主入口按钮 -->
-    <div class="today-cta-grid">
-      <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_demand__')">
-        <span class="cta-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
-        </span>
-        <div class="cta-copy">
-          <strong>来了新客户</strong>
-          <small>登记客户要什么卡、多少台、预算与地域要求</small>
+    <!-- 2. 4 张等宽 KPI 数据卡 -->
+    <div class="dash-kpi-grid">
+      <button class="card dash-kpi-card" type="button" @click="$emit('navigate', 'deals')">
+        <div class="dash-kpi-top">
+          <span>在谈商机</span>
+          <span class="tag" :class="lateDealCount ? 'red' : 'blue'">{{ lateDealCount ? `${lateDealCount} 笔超期` : '推进中' }}</span>
         </div>
-        <span class="cta-arrow">→</span>
+        <div class="dash-kpi-val num">{{ activeDeals.length }} <small>单</small></div>
+        <div class="dash-kpi-sub">点击进入商机看板与 4 页签详情</div>
       </button>
 
-      <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_resource__')">
-        <span class="cta-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
-        </span>
-        <div class="cta-copy">
-          <strong>来了新机房</strong>
-          <small>录入上游/同行新货盘，记清楚底价与现货状态</small>
+      <button class="card dash-kpi-card" type="button" @click="$emit('navigate', 'match')">
+        <div class="dash-kpi-top">
+          <span>待配需求</span>
+          <span class="tag amber">待撮合</span>
         </div>
-        <span class="cta-arrow">→</span>
+        <div class="dash-kpi-val num">{{ pendingDemandCount }} <small>条</small></div>
+        <div class="dash-kpi-sub">待核验与需求确认中客户线索</div>
       </button>
 
-      <button class="card today-cta-btn primary" type="button" @click="$emit('record', '')">
-        <span class="cta-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
-        </span>
-        <div class="cta-copy">
-          <strong>贴一段微信自动记</strong>
-          <small>粘贴微信聊天或配置表，自动拆成需求或货源草稿</small>
+      <button class="card dash-kpi-card" type="button" @click="$emit('navigate', 'resources')">
+        <div class="dash-kpi-top">
+          <span>上架货源</span>
+          <span class="tag" :class="pendingVerifyCount ? 'amber' : 'teal'">{{ pendingVerifyCount ? `${pendingVerifyCount} 批待核验` : '全部已核验' }}</span>
         </div>
-        <span class="cta-arrow">→</span>
+        <div class="dash-kpi-val num">{{ listedResourcesCount }} <small>批</small></div>
+        <div class="dash-kpi-sub">当前上架可用的机房算力货盘</div>
       </button>
+
+      <div class="card dash-kpi-card profit-card">
+        <div class="dash-kpi-top">
+          <span>预计税后净利</span>
+          <span class="tag teal">{{ canSeeNetIncome ? `目标 ${targetPercent}%` : '隐私隐藏' }}</span>
+        </div>
+        <div class="dash-kpi-val num text-teal">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</div>
+        <div class="progress" style="margin-top:8px"><span :style="{ width: Math.min(100, targetPercent) + '%' }"></span></div>
+        <div class="dash-kpi-sub">月度净利目标 {{ canSeeNetIncome ? money(netIncomeTarget) : '—' }}</div>
+      </div>
     </div>
 
-    <!-- 3. 唯一行动清单：「今天要干的事」 -->
-    <section class="card">
-      <div class="card-h">
-        <div style="display:flex;align-items:center;gap:8px">
-          <b>今天要干的事</b>
-          <span class="tag" :class="urgentCount ? 'amber' : 'teal'">{{ actionList.length }} 项</span>
-        </div>
-        <div class="actions">
-          <button class="link-button" type="button" @click="$emit('navigate', 'match')">去快速配货 →</button>
-          <button class="link-button" type="button" @click="$emit('navigate', 'deals')">看全部商机 →</button>
-        </div>
-      </div>
-
-      <div class="card-body" style="padding:6px 18px 14px">
-        <div v-if="!actionList.length" class="empty">
-          <strong>今天暂无待办事项</strong>
-          点击上方「来了新客户」或「贴一段微信自动记」即可开始跑单。
-        </div>
-
-        <div
-          v-for="item in actionList"
-          :key="item.key"
-          class="action-row"
-          @click="$emit('navigate', item.route, item.id)"
-        >
-          <i class="led-dot" :class="item.dot"></i>
-          <div class="action-main">
-            <div class="action-title-line">
-              <span class="tag" :class="item.tagTone">{{ item.kindLabel }}</span>
-              <strong>{{ item.title }}</strong>
+    <!-- 3. 双栏工作台：左侧主行动区 + 右侧盘面与高频话术 -->
+    <div class="dash-two-col">
+      <div class="dash-col-main">
+        <!-- 三个大白话主入口 -->
+        <div class="today-cta-grid">
+          <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_demand__')">
+            <span class="cta-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
+            </span>
+            <div class="cta-copy">
+              <strong>来了新客户</strong>
+              <small>记型号、数量与预算</small>
             </div>
-            <small>{{ item.sub }}</small>
-          </div>
-          <div class="actions" @click.stop>
-            <button
-              v-if="item.quickType === 'record'"
-              class="btn btn-sm"
-              type="button"
-              @click="$emit('record', item.id)"
-            >记一笔</button>
-            <button
-              v-else-if="item.quickType === 'renew'"
-              class="btn btn-sm"
-              type="button"
-              @click="renew7Days(item.id)"
-            >有效 +7天</button>
-            <button
-              v-else-if="item.quickType === 'match'"
-              class="btn btn-sm"
-              type="button"
-              @click="$emit('navigate', 'match', item.id)"
-            >去配货</button>
-          </div>
+            <span class="cta-arrow">→</span>
+          </button>
+
+          <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_resource__')">
+            <span class="cta-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+            </span>
+            <div class="cta-copy">
+              <strong>来了新机房</strong>
+              <small>录底价与现货状态</small>
+            </div>
+            <span class="cta-arrow">→</span>
+          </button>
+
+          <button class="card today-cta-btn primary" type="button" @click="$emit('record', '')">
+            <span class="cta-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
+            </span>
+            <div class="cta-copy">
+              <strong>贴一段微信自动记</strong>
+              <small>自动拆需求或货源</small>
+            </div>
+            <span class="cta-arrow">→</span>
+          </button>
         </div>
 
-        <button v-if="onlineQueueCount" class="online-hint link-button" type="button" @click="$emit('navigate', 'demands')">
-          <span class="small muted">另有 {{ onlineQueueCount }} 条低预算（&lt; {{ money(lowBudgetThreshold) }}）线索建议线上触达 · 点击查看 →</span>
-        </button>
+        <!-- 唯一行动清单：「今天要干的事」 -->
+        <section class="card">
+          <div class="card-h">
+            <div style="display:flex;align-items:center;gap:8px">
+              <b>今天要干的事</b>
+              <span class="tag" :class="urgentCount ? 'amber' : 'teal'">{{ actionList.length }} 项</span>
+            </div>
+            <div class="actions">
+              <button class="link-button" type="button" @click="$emit('navigate', 'match')">去快速配货 →</button>
+              <button class="link-button" type="button" @click="$emit('navigate', 'deals')">看全部商机 →</button>
+            </div>
+          </div>
+
+          <div class="card-body" style="padding:6px 18px 14px">
+            <div v-if="!actionList.length" class="empty">
+              <strong>今天暂无待办事项</strong>
+              点击上方「来了新客户」或「贴一段微信自动记」即可开始跑单。
+            </div>
+
+            <div
+              v-for="item in actionList"
+              :key="item.key"
+              class="action-row"
+              @click="$emit('navigate', item.route, item.id)"
+            >
+              <i class="led-dot" :class="item.dot"></i>
+              <div class="action-main">
+                <div class="action-title-line">
+                  <span class="tag" :class="item.tagTone">{{ item.kindLabel }}</span>
+                  <strong>{{ item.title }}</strong>
+                </div>
+                <small>{{ item.sub }}</small>
+              </div>
+              <div class="actions" @click.stop>
+                <button v-if="item.quickType === 'record'" class="btn btn-sm" type="button" @click="$emit('record', item.id)">记一笔</button>
+                <button v-else-if="item.quickType === 'renew'" class="btn btn-sm" type="button" @click="renew7Days(item.id)">有效 +7天</button>
+                <button v-else-if="item.quickType === 'match'" class="btn btn-sm" type="button" @click="$emit('navigate', 'match', item.id)">去配货</button>
+              </div>
+            </div>
+
+            <button v-if="onlineQueueCount" class="online-hint link-button" type="button" @click="$emit('navigate', 'demands')">
+              <span class="small muted">另有 {{ onlineQueueCount }} 条低预算（&lt; {{ money(lowBudgetThreshold) }}）线索建议线上触达 · 点击查看 →</span>
+            </button>
+          </div>
+        </section>
       </div>
-    </section>
+
+      <!-- 右栏：阶段分布 + 微信快捷话术 -->
+      <aside class="dash-col-side">
+        <section class="card">
+          <div class="card-h">
+            <b>在谈商机阶段分布</b>
+            <button class="link-button" type="button" @click="$emit('navigate', 'deals')">看板 →</button>
+          </div>
+          <div class="card-body" style="display:grid;gap:12px">
+            <div v-for="bucket in stageBuckets" :key="bucket.label" class="stage-bucket-row" @click="$emit('navigate', 'deals')">
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.86rem">
+                <span style="color:var(--ink-2);font-weight:500">{{ bucket.label }}</span>
+                <b class="num" style="color:var(--ink)">{{ bucket.count }} 单</b>
+              </div>
+              <div class="progress"><span :style="{ width: bucket.percent + '%', background: bucket.color }"></span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-h">
+            <b>常用微信快捷话术</b>
+            <button class="link-button" type="button" @click="$emit('open-settings', 'phrases')">管理话术</button>
+          </div>
+          <div class="card-body" style="display:grid;gap:8px">
+            <button
+              v-for="(qp, idx) in quickPhrases"
+              :key="qp.id || idx"
+              type="button"
+              class="phrase-quick-item"
+              @click="copyPhrase(qp)"
+            >
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <strong>{{ qp.title }}</strong>
+                <span class="small text-brand">点击复制</span>
+              </div>
+              <small>{{ qp.content }}</small>
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
   </section>
 </template>
 
@@ -131,7 +184,7 @@ import { computed } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
-const emit = defineEmits(['navigate', 'record', 'notify'])
+const emit = defineEmits(['navigate', 'record', 'notify', 'open-settings'])
 
 const todayStr = formatLocalDate()
 const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
@@ -144,6 +197,34 @@ const pendingDemandCount = computed(() => visibleDemands.value.filter(d => ['待
 const listedResourcesCount = computed(() => visibleResources.value.filter(r => (r.listingStatus || '上架') === '上架').length)
 
 const canSeeNetIncome = computed(() => props.state.role === 'boss')
+const netIncomeTarget = computed(() => Math.max(1, Number(props.state.settings?.netIncomeTarget) || 50000))
+const lateDealCount = computed(() => activeDeals.value.filter(d => d.nextStepDue && d.nextStepDue < todayStr).length)
+const pendingVerifyCount = computed(() => visibleResources.value.filter(r => !['已书面核验', '书面已确认'].includes(r.verifiedStatus)).length)
+const stageBuckets = computed(() => {
+  const total = Math.max(1, activeDeals.value.length)
+  const specs = [
+    { label: '寻源配货（阶段 0-2）', min: 0, max: 2, color: '#38BDF8' },
+    { label: '报价试机（阶段 3-4）', min: 3, max: 4, color: '#1B4D5C' },
+    { label: '谈判签约（阶段 5-6）', min: 5, max: 6, color: '#C47F17' },
+    { label: '交付结算（阶段 7-8）', min: 7, max: 8, color: '#1F7A61' }
+  ]
+  return specs.map(s => {
+    const count = activeDeals.value.filter(d => Number(d.stage) >= s.min && Number(d.stage) <= s.max).length
+    return { ...s, count, percent: activeDeals.value.length ? Math.round((count / total) * 100) : 0 }
+  })
+})
+const quickPhrases = computed(() => {
+  const list = props.state.settings?.quickPhrases
+  return Array.isArray(list) && list.length ? list.slice(0, 4) : (props.api.DEFAULT_QUICK_PHRASES || []).slice(0, 4)
+})
+async function copyPhrase(qp) {
+  try {
+    await navigator.clipboard?.writeText(qp.content)
+    emit('notify', `已复制话术「${qp.title}」`)
+  } catch {
+    emit('notify', '复制失败，请检查剪贴板权限')
+  }
+}
 function dealNetProfit(deal) {
   try {
     return Number(props.api.calculateProfit({ fee: deal.fee, intermediaryFees: deal.intermediaryFees, taxConfig: deal.taxConfigSnapshot || props.state.taxConfig, role: props.state.role }).netIncome || 0)
@@ -152,6 +233,7 @@ function dealNetProfit(deal) {
   }
 }
 const netIncome = computed(() => canSeeNetIncome.value ? activeDeals.value.reduce((sum, deal) => sum + dealNetProfit(deal), 0) : 0)
+const targetPercent = computed(() => canSeeNetIncome.value ? Math.round((netIncome.value / netIncomeTarget.value) * 100) : 0)
 
 const lowBudgetThreshold = computed(() => Number(props.state.settings?.lowBudgetThreshold ?? 100000))
 const lowBudgetBasis = computed(() => props.state.settings?.lowBudgetBasis || 'monthly')
@@ -319,38 +401,53 @@ function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(va
 </script>
 
 <style scoped>
-.today-summary-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 12px 20px;
-  margin-bottom: 14px;
+.dash-head-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-bottom: 12px; flex-wrap: wrap;
 }
-.summary-kpi-grid {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  flex-wrap: wrap;
+.dash-kpi-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px; margin-bottom: 16px;
 }
-.summary-kpi {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-right: 24px;
-  border-right: 1px solid var(--line-soft);
+.dash-kpi-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 16px 18px;
+  text-align: left; transition: border-color 0.14s, transform 0.14s, box-shadow 0.14s;
 }
-.summary-kpi:last-child { border-right: 0; padding-right: 0; }
-.summary-label { font-size: 0.78rem; color: var(--ink-3); font-weight: 500; }
-.summary-kpi b { font-size: 1.18rem; color: var(--ink); font-weight: 700; line-height: 1.2; }
-.summary-kpi b small { font-size: 0.78rem; font-weight: 500; color: var(--ink-3); font-family: var(--font-sans); }
+button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(16, 38, 46, 0.06); }
+.dash-kpi-card.profit-card {
+  border-top: 3px solid var(--brand);
+  background: linear-gradient(180deg, #F5FAFB 0%, #FFFFFF 48%);
+}
+.dash-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.84rem; color: var(--ink-3); font-weight: 500; }
+.dash-kpi-val { font-size: 1.65rem; font-weight: 700; color: var(--ink); line-height: 1.15; letter-spacing: -0.02em; }
+.dash-kpi-val small { font-size: 0.85rem; font-weight: 500; color: var(--ink-3); font-family: var(--font-sans); }
+.dash-kpi-sub { font-size: 0.8rem; color: var(--ink-3); margin-top: 2px; }
+
+.dash-two-col {
+  display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr);
+  gap: 16px; align-items: start;
+}
+.dash-col-main, .dash-col-side { display: grid; gap: 16px; align-content: start; }
+
+.stage-bucket-row { display: grid; gap: 6px; cursor: pointer; padding: 2px 0; }
+.stage-bucket-row:hover span:first-child { color: var(--brand) !important; }
+
+.phrase-quick-item {
+  display: grid; gap: 4px; padding: 10px 12px; width: 100%; text-align: left;
+  border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft);
+  transition: border-color 0.12s, background 0.12s;
+}
+.phrase-quick-item:hover { border-color: var(--brand); background: var(--card); }
+.phrase-quick-item strong { font-size: 0.88rem; color: var(--ink); }
+.phrase-quick-item small {
+  font-size: 0.8rem; color: var(--ink-3); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 
 .today-cta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  margin-bottom: 16px;
 }
 .today-cta-btn {
   display: flex;
@@ -391,6 +488,10 @@ function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(va
 
 .online-hint { display: block; width: 100%; padding: 10px 4px 2px; text-align: left; }
 
+@media (max-width: 1120px) {
+  .dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-two-col { grid-template-columns: 1fr; }
+}
 @media (max-width: 960px) {
   .today-cta-grid { grid-template-columns: 1fr; }
 }

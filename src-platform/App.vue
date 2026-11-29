@@ -95,21 +95,23 @@
     <div class="workspace-main">
       <header class="workspace-topbar">
         <div class="topbar-left">
-          <div class="topbar-crumb">
-            <b>{{ pageMeta.title }}</b>
-            <span class="crumb-sep">/</span>
-            <span class="crumb-sub">{{ pageMeta.sub }}</span>
+          <div class="topbar-title-group">
+            <h1>{{ pageMeta.title }}</h1>
+            <span class="topbar-date-pill">{{ todayHeaderLabel }}</span>
           </div>
         </div>
 
         <div class="header-actions">
           <button class="search-trigger" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <span class="search-trigger-text">搜客户、机房、型号或手机后四位…</span>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span class="search-trigger-text">搜索客户、机房、型号或手机后四位…</span>
             <kbd>Ctrl K</kbd>
           </button>
 
-          <button class="btn btn-sm btn-pri" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">+ 粘贴录单</button>
+          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            粘贴录单
+          </button>
           <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
 
           <!-- 弹出全局搜索 -->
@@ -303,6 +305,11 @@ const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 
 const demandCount = computed(() => visibleDemands.value.length)
 const reviewCount = computed(() => visibleResources.value.filter(item => !['已书面核验', '书面已确认'].includes(item.verifiedStatus)).length)
 const isHallPage = computed(() => ['demands', 'demand-detail', 'resources', 'match'].includes(page.value))
+const todayHeaderLabel = computed(() => {
+  const now = new Date()
+  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`
+})
 const pageMeta = computed(() => ({
   dashboard: { title: '今天', sub: '每日行动清单与快捷入口' },
   match: { title: '撮合大厅', sub: '左需右货单屏智能配货' },

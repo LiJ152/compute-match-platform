@@ -2,158 +2,210 @@
   <div class="modal-backdrop" @click.self="$emit('close')">
     <section class="modal-card settings-modal" role="dialog" aria-modal="true" aria-label="系统设置">
       <div class="card-h">
-        <div class="settings-title-wrap">
+        <div>
           <b>系统设置</b>
-          <div class="settings-tabs" role="tablist" aria-label="设置分类">
-            <button :class="['tab-pill', { active: activeTab === 'appearance' }]" type="button" @click="activeTab = 'appearance'">外观与习惯</button>
-            <button :class="['tab-pill', { active: activeTab === 'data' }]" type="button" @click="activeTab = 'data'">数据与备份</button>
-            <button :class="['tab-pill', { active: activeTab === 'business' }]" type="button" @click="activeTab = 'business'">业务与税率</button>
-          </div>
+          <span class="small muted" style="margin-left:10px">按大类归口管理界面习惯、微信话术、业务税率与备份安全</span>
         </div>
         <button class="link-button" type="button" @click="$emit('close')">关闭</button>
       </div>
 
-      <div class="card-body">
-        <!-- Tab 1: 外观与习惯 -->
-        <div v-show="activeTab === 'appearance'" class="settings-pane">
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>界面基准字号</strong>
-              <small>实时缩放全平台文字与控件尺寸（12px ~ 18px）</small>
-            </div>
-            <div class="setting-ctrl">
-              <div class="font-control" role="group" aria-label="字体大小调节">
-                <button type="button" title="缩小字号" @click="stepFont(-1)">A-</button>
-                <span class="num">{{ fontSize }}px</span>
-                <button type="button" title="放大字号" @click="stepFont(1)">A+</button>
+      <div class="settings-shell">
+        <!-- 左侧 5 大类导航 -->
+        <nav class="settings-nav" role="tablist" aria-label="设置分类">
+          <button :class="['snav-item', { active: activeTab === 'appearance' }]" type="button" @click="activeTab = 'appearance'">外观与习惯</button>
+          <button :class="['snav-item', { active: activeTab === 'phrases' }]" type="button" @click="activeTab = 'phrases'">微信话术库</button>
+          <button :class="['snav-item', { active: activeTab === 'business' }]" type="button" @click="activeTab = 'business'">业务与税率</button>
+          <button :class="['snav-item', { active: activeTab === 'data' }]" type="button" @click="activeTab = 'data'">数据与备份</button>
+          <button v-if="cloudMode" :class="['snav-item', { active: activeTab === 'security' }]" type="button" @click="activeTab = 'security'">账号与安全</button>
+        </nav>
+
+        <!-- 右侧内容区 -->
+        <div class="settings-content">
+          <!-- 1. 外观与习惯 -->
+          <div v-show="activeTab === 'appearance'" class="settings-pane">
+            <div class="settings-group-title">界面与分屏</div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <strong>界面基准字号</strong>
+                <small>实时缩放全平台文字与控件尺寸（12px ~ 18px）</small>
               </div>
-              <select v-model.number="fontSize" class="select select-compact" @change="applyFontSize(fontSize)">
-                <option :value="12">12px（紧凑）</option>
-                <option :value="13">13px（偏小）</option>
-                <option :value="14">14px（默认）</option>
-                <option :value="15">15px（舒适）</option>
-                <option :value="16">16px（大号）</option>
-                <option :value="18">18px（超大）</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="setting-row" style="flex-wrap:wrap">
-            <div class="setting-copy">
-              <strong>默认供应方所在地</strong>
-              <small>新建资源自动继承该地区，可逐条覆盖</small>
-            </div>
-            <div class="setting-ctrl" style="flex:1;min-width:320px;max-width:560px">
-              <RegionPicker v-model="defaultRegion" @update:modelValue="saveRegion" />
-            </div>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>对外演示隐私模式</strong>
-              <small>默认「全权限」展示预计税后净收入；投屏给客户/外人时可切为「隐藏净收入」</small>
-            </div>
-            <div class="setting-ctrl">
-              <div class="role-pills">
-                <button type="button" :class="{ selected: state.role === 'boss' }" @click="setRole('boss')">全权限（默认）</button>
-                <button type="button" :class="{ selected: state.role !== 'boss' }" @click="setRole('me')">隐藏净收入</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>微信 / QQ 伴随窄屏模式</strong>
-              <small>开启后页面收窄，便于将窗口拖至屏幕右侧与微信/QQ并排边聊边录</small>
-            </div>
-            <div class="setting-ctrl">
-              <div class="role-pills">
-                <button type="button" :class="{ selected: !companionMode }" @click="companionMode && $emit('toggle-companion')">正常宽屏</button>
-                <button type="button" :class="{ selected: companionMode }" @click="!companionMode && $emit('toggle-companion')">伴随窄屏</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="section-title" style="margin-top:14px">
-            <h2>常用微信快捷话术（最多 8 条）</h2>
-            <div class="actions">
-              <button class="btn btn-sm" type="button" @click="resetQuickPhrases">恢复默认</button>
-              <button class="btn btn-sm btn-pri" type="button" :disabled="quickPhrasesForm.length >= 8" @click="addQuickPhrase">＋ 新增话术</button>
-            </div>
-          </div>
-          <div style="display:grid;gap:8px;max-height:220px;overflow-y:auto">
-            <div v-for="(qp, idx) in quickPhrasesForm" :key="qp.id || idx" style="padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft);display:grid;gap:6px">
-              <div style="display:flex;gap:8px;align-items:center">
-                <input v-model="qp.title" class="input" style="max-width:180px;min-height:30px;padding:4px 8px" placeholder="话术标题" @change="saveQuickPhrases" />
-                <span class="toolbar-spacer"></span>
-                <button class="link-button danger" type="button" @click="removeQuickPhrase(idx)">删除</button>
-              </div>
-              <textarea v-model="qp.content" class="textarea" style="min-height:54px" placeholder="话术正文内容" @change="saveQuickPhrases"></textarea>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tab 2: 数据与备份 -->
-        <div v-show="activeTab === 'data'" class="settings-pane">
-          <div class="setting-row">
-            <div class="setting-copy">
-              <strong>仅看真实业务数据（隐藏演示种子）</strong>
-              <small>开启后工作台、需求库、资源库、撮合单仅展示你录入的真实数据</small>
-            </div>
-            <div class="setting-ctrl">
-              <button
-                type="button"
-                class="demo-pill"
-                :class="{ 'real-only': state.settings.hideDemo }"
-                @click="toggleHideDemo"
-              >
-                <span></span>{{ state.settings.hideDemo ? '已隐藏演示数据' : '当前含演示数据' }}
-              </button>
-            </div>
-          </div>
-
-          <div class="callout" style="margin:12px 0">
-            当前业务数据保存在浏览器本机存储中。建议定期导出 JSON 备份文件，防止清缓存或换电脑时丢失真单。
-          </div>
-
-          <div class="backup-grid">
-            <button class="btn btn-pri" type="button" @click="downloadBackup(false)">导出真实业务备份 (.json)</button>
-            <button class="btn" type="button" @click="downloadBackup(true)">导出全量备份（含演示）(.json)</button>
-            <button class="btn" type="button" @click="downloadCsv">导出财务对账单 (.csv)</button>
-            <label class="btn backup-upload">
-              从 JSON 备份文件恢复
-              <input type="file" accept=".json,application/json" hidden @change="onImportBackup" />
-            </label>
-            <button v-if="!confirmReset" class="btn btn-danger" type="button" @click="confirmReset = true">清除演示记录</button>
-            <div v-else class="confirm-inline">
-              <span class="small text-red">确认清除全部演示记录？真实数据不受影响。</span>
-              <button class="btn btn-sm" type="button" @click="confirmReset = false">取消</button>
-              <button class="btn btn-sm btn-danger" type="button" @click="confirmResetDemo">确认清除</button>
-            </div>
-          </div>
-
-          <template v-if="cloudMode">
-            <div class="section-title">
-              <h2>服务器历史快照恢复</h2>
-              <button class="btn btn-sm" type="button" @click="loadBackups">刷新快照列表</button>
-            </div>
-            <div v-if="backupsLoading" class="small muted">正在读取服务器快照…</div>
-            <div v-else-if="serverBackups.length" class="backup-list" style="display:grid;gap:6px;margin-bottom:14px;max-height:180px;overflow-y:auto">
-              <div v-for="b in serverBackups" :key="b.name" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft)">
-                <div style="min-width:0">
-                  <b style="font-size:.82rem">{{ b.name }}</b>
-                  <span class="tag" :class="b.type === 'daily' ? 'teal' : 'gray'" style="margin-left:6px">{{ b.type === 'daily' ? '每日快照' : '滚动快照' }}</span>
-                  <div class="small muted">{{ formatBackupTime(b.mtime) }} · {{ Math.max(1, Math.round(b.size / 1024)) }} KB</div>
+              <div class="setting-ctrl">
+                <div class="font-control" role="group" aria-label="字体大小调节">
+                  <button type="button" title="缩小字号" @click="stepFont(-1)">A-</button>
+                  <span class="num">{{ fontSize }}px</span>
+                  <button type="button" title="放大字号" @click="stepFont(1)">A+</button>
                 </div>
-                <button class="btn btn-sm btn-danger" type="button" @click="restoreBackup(b.name)">恢复</button>
+                <select v-model.number="fontSize" class="select select-compact" @change="applyFontSize(fontSize)">
+                  <option :value="12">12px（紧凑）</option>
+                  <option :value="13">13px（偏小）</option>
+                  <option :value="14">14px（默认）</option>
+                  <option :value="15">15px（舒适）</option>
+                  <option :value="16">16px（大号）</option>
+                  <option :value="18">18px（超大）</option>
+                </select>
               </div>
             </div>
-            <div v-else class="small muted" style="margin-bottom:12px">暂无服务器快照（每次云端保存会自动生成）。</div>
 
-            <div class="section-title">
-              <h2>账号安全（云端门禁）</h2>
-              <span>修改私有工作台登录密码或安全退出</span>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <strong>对外演示隐私模式</strong>
+                <small>投屏给客户或外人看时，可切为「隐藏净收入」保护底价利润</small>
+              </div>
+              <div class="setting-ctrl">
+                <div class="role-pills">
+                  <button type="button" :class="{ selected: state.role === 'boss' }" @click="setRole('boss')">全权限（默认）</button>
+                  <button type="button" :class="{ selected: state.role !== 'boss' }" @click="setRole('me')">隐藏净收入</button>
+                </div>
+              </div>
             </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <strong>微信 / QQ 伴随窄屏模式</strong>
+                <small>开启后页面收窄并自动收起侧栏，便于右侧并排边聊边录</small>
+              </div>
+              <div class="setting-ctrl">
+                <div class="role-pills">
+                  <button type="button" :class="{ selected: !companionMode }" @click="companionMode && $emit('toggle-companion')">正常宽屏</button>
+                  <button type="button" :class="{ selected: companionMode }" @click="!companionMode && $emit('toggle-companion')">伴随窄屏</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-group-title" style="margin-top:8px">录单默认值</div>
+            <div class="setting-row" style="flex-wrap:wrap">
+              <div class="setting-copy">
+                <strong>默认供应方所在地</strong>
+                <small>新建货源时自动继承该地区，可逐条覆盖</small>
+              </div>
+              <div class="setting-ctrl" style="flex:1;min-width:280px;max-width:460px">
+                <RegionPicker v-model="defaultRegion" @update:modelValue="saveRegion" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 微信话术库 -->
+          <div v-show="activeTab === 'phrases'" class="settings-pane">
+            <div class="section-title" style="margin-top:0">
+              <h2>常用微信快捷话术（最多 8 条）</h2>
+              <div class="actions">
+                <button class="btn btn-sm" type="button" @click="resetQuickPhrases">恢复默认</button>
+                <button class="btn btn-sm btn-pri" type="button" :disabled="quickPhrasesForm.length >= 8" @click="addQuickPhrase">＋ 新增话术</button>
+              </div>
+            </div>
+            <p class="small muted" style="margin:0">这些话术会直接显示在「今天」首页右侧卡片里，点一下就能复制发给微信客户或机房。</p>
+            <div style="display:grid;gap:10px">
+              <div v-for="(qp, idx) in quickPhrasesForm" :key="qp.id || idx" style="padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft);display:grid;gap:8px">
+                <div style="display:flex;gap:8px;align-items:center">
+                  <input v-model="qp.title" class="input" style="max-width:220px;min-height:32px;padding:4px 10px" placeholder="话术标题" @change="saveQuickPhrases" />
+                  <span class="toolbar-spacer"></span>
+                  <button class="link-button danger" type="button" @click="removeQuickPhrase(idx)">删除</button>
+                </div>
+                <textarea v-model="qp.content" class="textarea" style="min-height:64px" placeholder="话术正文内容" @change="saveQuickPhrases"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 业务与税率 -->
+          <div v-show="activeTab === 'business'" class="settings-pane">
+            <div class="settings-group-title">工作台督办规则</div>
+            <div class="tax-config-grid">
+              <label class="field">月度税后净收入目标 <span class="input-suffix"><input v-model.number="netIncomeTarget" class="input" type="number" min="1" step="1000"><i>元</i></span></label>
+              <label class="field">低预算线上触达阈值 <span class="input-suffix"><input v-model.number="lowBudgetThreshold" class="input" type="number" min="0" step="1000"><i>元</i></span></label>
+              <label class="field">低预算判定口径
+                <select v-model="lowBudgetBasis" class="select">
+                  <option value="monthly">按月折算预算</option>
+                  <option value="total">按合同总预算</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="settings-group-title" style="margin-top:8px">
+              <span>业务线默认税率（仅作用于新商机）</span>
+              <span class="tag amber">示例值 · 待财务确认</span>
+            </div>
+            <div class="tax-config-grid">
+              <label class="field">服务器租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.serverRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">卡时 / 卡月服务 <span class="input-suffix"><input v-model.number="taxForm.defaults.computeService" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">算力机柜租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.cabinetRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">居间服务费 <span class="input-suffix"><input v-model.number="taxForm.defaults.brokerage" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">公司中介 <span class="input-suffix"><input v-model.number="taxForm.defaults.companyIntermediary" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">个人代开下限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMin" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">个人代开上限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMax" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            </div>
+
+            <div class="settings-group-title" style="margin-top:8px">企业税负与费用预警</div>
+            <div class="tax-config-grid">
+              <label class="field">附加税率 <span class="input-suffix"><input v-model.number="taxForm.additionalRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">所得税率 <span class="input-suffix"><input v-model.number="taxForm.incomeTaxRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">印花税率 <span class="input-suffix"><input v-model.number="taxForm.stampRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+              <label class="field">纳税人身份
+                <select v-model="taxForm.taxpayerType" class="select"><option>一般纳税人</option><option>小规模纳税人</option></select>
+              </label>
+              <label class="field">中介费用预警阈值 <span class="input-suffix"><input v-model.number="taxForm.intermediaryLimitRatio" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
+            </div>
+
+            <div class="tax-config-actions">
+              <span class="small muted">低预算阈值以下线索仅进线上触达队列，不生成电话任务。</span>
+              <button class="btn btn-pri" type="button" @click="saveBusiness">保存业务与税率设置</button>
+            </div>
+          </div>
+
+          <!-- 4. 数据与备份 -->
+          <div v-show="activeTab === 'data'" class="settings-pane">
+            <div class="settings-group-title">演示数据过滤</div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <strong>仅看真实业务数据（隐藏演示种子）</strong>
+                <small>开启后工作台、需求库、资源库、撮合单仅展示你录入的真实数据</small>
+              </div>
+              <div class="setting-ctrl">
+                <button type="button" class="demo-pill" :class="{ 'real-only': state.settings.hideDemo }" @click="toggleHideDemo">
+                  <span></span>{{ state.settings.hideDemo ? '已隐藏演示数据' : '当前含演示数据' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-group-title" style="margin-top:8px">本地导出与恢复</div>
+            <div class="backup-grid">
+              <button class="btn btn-pri" type="button" @click="downloadBackup(false)">导出真实业务备份 (.json)</button>
+              <button class="btn" type="button" @click="downloadBackup(true)">导出全量备份（含演示）(.json)</button>
+              <button class="btn" type="button" @click="downloadCsv">导出财务对账单 (.csv)</button>
+              <label class="btn backup-upload">
+                从 JSON 备份文件恢复
+                <input type="file" accept=".json,application/json" hidden @change="onImportBackup" />
+              </label>
+              <button v-if="!confirmReset" class="btn btn-danger" type="button" @click="confirmReset = true">清除演示记录</button>
+              <div v-else class="confirm-inline">
+                <span class="small text-red">确认清除全部演示记录？真实数据不受影响。</span>
+                <button class="btn btn-sm" type="button" @click="confirmReset = false">取消</button>
+                <button class="btn btn-sm btn-danger" type="button" @click="confirmResetDemo">确认清除</button>
+              </div>
+            </div>
+
+            <template v-if="cloudMode">
+              <div class="settings-group-title" style="margin-top:8px">
+                <span>服务器历史快照恢复</span>
+                <button class="btn btn-sm" type="button" @click="loadBackups">刷新快照列表</button>
+              </div>
+              <div v-if="backupsLoading" class="small muted">正在读取服务器快照…</div>
+              <div v-else-if="serverBackups.length" class="backup-list" style="display:grid;gap:6px;max-height:190px;overflow-y:auto">
+                <div v-for="b in serverBackups" :key="b.name" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft)">
+                  <div style="min-width:0">
+                    <b style="font-size:.82rem">{{ b.name }}</b>
+                    <span class="tag" :class="b.type === 'daily' ? 'teal' : 'gray'" style="margin-left:6px">{{ b.type === 'daily' ? '每日快照' : '滚动快照' }}</span>
+                    <div class="small muted">{{ formatBackupTime(b.mtime) }} · {{ Math.max(1, Math.round(b.size / 1024)) }} KB</div>
+                  </div>
+                  <button class="btn btn-sm btn-danger" type="button" @click="restoreBackup(b.name)">恢复</button>
+                </div>
+              </div>
+              <div v-else class="small muted">暂无服务器快照（每次云端保存会自动生成）。</div>
+            </template>
+          </div>
+
+          <!-- 5. 账号与安全（云端模式） -->
+          <div v-if="cloudMode" v-show="activeTab === 'security'" class="settings-pane">
+            <div class="settings-group-title">修改私有工作台登录密码</div>
             <div class="form-grid cols-3">
               <label class="field">原密码<input v-model="pwForm.oldPassword" class="input" type="password" placeholder="当前密码" /></label>
               <label class="field">新密码<input v-model="pwForm.newPassword" class="input" type="password" placeholder="至少 6 位" /></label>
@@ -163,50 +215,6 @@
               <button class="btn btn-danger" type="button" @click="$emit('logout')">退出登录</button>
               <button class="btn btn-pri" type="button" @click="changePassword">更新登录密码</button>
             </div>
-          </template>
-        </div>
-
-        <!-- Tab 3: 业务与税率 -->
-        <div v-show="activeTab === 'business'" class="settings-pane">
-          <div class="section-title" style="margin-top:0">
-            <h2>工作台督办规则</h2>
-            <span>影响低预算线上触达队列与目标进度</span>
-          </div>
-          <div class="tax-config-grid">
-            <label class="field">税后净收入目标 <span class="input-suffix"><input v-model.number="netIncomeTarget" class="input" type="number" min="1" step="1000"><i>元</i></span></label>
-            <label class="field">低预算线上触达阈值 <span class="input-suffix"><input v-model.number="lowBudgetThreshold" class="input" type="number" min="0" step="1000"><i>元</i></span></label>
-            <label class="field">低预算判定口径
-              <select v-model="lowBudgetBasis" class="select">
-                <option value="monthly">按月折算预算</option>
-                <option value="total">按合同总预算</option>
-              </select>
-            </label>
-          </div>
-
-          <div class="section-title">
-            <h2>税率参数</h2>
-            <span class="tag amber">示例值 · 待财务确认（仅作用于新撮合单）</span>
-          </div>
-          <div class="tax-config-grid">
-            <label class="field">服务器租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.serverRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">卡时 / 卡月服务 <span class="input-suffix"><input v-model.number="taxForm.defaults.computeService" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">算力机柜租赁 <span class="input-suffix"><input v-model.number="taxForm.defaults.cabinetRental" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">居间服务费 <span class="input-suffix"><input v-model.number="taxForm.defaults.brokerage" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">公司中介 <span class="input-suffix"><input v-model.number="taxForm.defaults.companyIntermediary" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">个人代开参考下限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMin" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">个人代开参考上限 <span class="input-suffix"><input v-model.number="taxForm.defaults.individualWithInvoiceMax" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">附加率 <span class="input-suffix"><input v-model.number="taxForm.additionalRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">所得税率 <span class="input-suffix"><input v-model.number="taxForm.incomeTaxRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">印花税率 <span class="input-suffix"><input v-model.number="taxForm.stampRate" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-            <label class="field">纳税人身份
-              <select v-model="taxForm.taxpayerType" class="select"><option>一般纳税人</option><option>小规模纳税人</option></select>
-            </label>
-            <label class="field">中介费用预警阈值 <span class="input-suffix"><input v-model.number="taxForm.intermediaryLimitRatio" class="input" type="number" min="0" step="0.01"><i>%</i></span></label>
-          </div>
-
-          <div class="tax-config-actions">
-            <span class="small muted">低预算阈值以下线索仅进线上触达队列，不生成电话任务。</span>
-            <button class="btn btn-pri" type="button" @click="saveBusiness">保存业务与税率设置</button>
           </div>
         </div>
       </div>
@@ -423,14 +431,31 @@ function saveBusiness() {
 </script>
 
 <style scoped>
-.settings-modal { width: min(860px, calc(100% - 32px)); max-height: 88vh; overflow: auto; padding: 0; }
-.settings-modal .card-h { padding: 12px 18px; height: auto; min-height: 50px; flex-wrap: wrap; }
-.settings-modal .card-body { padding: 16px 18px 20px; }
-.settings-title-wrap { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.settings-tabs { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-tint); gap: 2px; }
-.tab-pill { border: 0; border-radius: 999px; background: transparent; padding: 5px 12px; font-size: .82rem; color: var(--ink-2); }
-.tab-pill.active { background: var(--brand); color: #fff; font-weight: 600; }
+.settings-modal { width: min(880px, calc(100% - 32px)); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.settings-modal .card-h { padding: 14px 20px; height: auto; min-height: 52px; flex-wrap: wrap; }
+.settings-shell { display: grid; grid-template-columns: 176px minmax(0, 1fr); flex: 1; min-height: 0; }
+.settings-nav {
+  display: flex; flex-direction: column; gap: 4px; padding: 14px 10px;
+  background: var(--surface-soft); border-right: 1px solid var(--line-soft);
+}
+.snav-item {
+  width: 100%; text-align: left; padding: 9px 12px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--ink-2); font-size: .88rem; font-weight: 500;
+  transition: background 0.12s, color 0.12s;
+}
+.snav-item:hover { background: var(--surface-tint); color: var(--ink); }
+.snav-item.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08); }
+.settings-content { padding: 18px 22px 24px; overflow-y: auto; max-height: calc(88vh - 54px); }
+.settings-group-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: .82rem; font-weight: 600; color: var(--ink-3); padding-bottom: 4px; border-bottom: 1px solid var(--line-soft);
+}
 .settings-pane { display: grid; gap: 12px; }
+@media (max-width: 720px) {
+  .settings-shell { grid-template-columns: 1fr; }
+  .settings-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line-soft); }
+  .snav-item { width: auto; }
+}
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); flex-wrap: wrap; }
 .setting-copy { display: grid; gap: 3px; }
 .setting-copy strong { font-size: .9rem; font-weight: 600; color: var(--ink); }
