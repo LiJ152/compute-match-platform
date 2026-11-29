@@ -415,7 +415,7 @@ function saveBusiness() {
 .settings-title-wrap { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .settings-tabs { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--surface-tint); gap: 2px; }
 .tab-pill { border: 0; border-radius: 999px; background: transparent; padding: 5px 12px; font-size: .82rem; color: var(--ink-2); }
-.tab-pill.active { background: var(--btn-bg); color: var(--btn-ink); font-weight: 600; }
+.tab-pill.active { background: var(--brand); color: #fff; font-weight: 600; }
 .settings-pane { display: grid; gap: 12px; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); flex-wrap: wrap; }
 .setting-copy { display: grid; gap: 3px; }
@@ -429,7 +429,7 @@ function saveBusiness() {
 .select-compact { width: auto; min-width: 132px; }
 .role-pills { display: inline-flex; padding: 2px; border-radius: var(--r-sm); background: var(--surface-tint); }
 .role-pills button { border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); padding: 5px 10px; font-size: .8rem; }
-.role-pills button.selected { background: var(--surface); color: var(--ink); font-weight: 600; border: 1px solid var(--border); }
+.role-pills button.selected { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 38, 48, .08); }
 .demo-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid #FDE68A; border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-size: .82rem; font-weight: 500; }
 .demo-pill span { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
 .demo-pill.real-only { border-color: #CCFBF1; background: var(--teal-soft); color: var(--teal); }

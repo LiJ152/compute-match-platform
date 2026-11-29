@@ -149,10 +149,10 @@ function formatTime(at) {
 .shot-panel { display: grid; gap: 10px; }
 .paste-zone {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 11px 13px; border: 1px dashed var(--border); border-radius: var(--r-sm);
-  background: var(--surface-soft); outline: none; transition: border-color 0.15s;
+  padding: 11px 13px; border: 1.5px dashed var(--brand); border-radius: var(--r-sm);
+  background: var(--brand-soft); outline: none; transition: box-shadow 0.15s;
 }
-.paste-zone:focus { border-color: var(--accent); background: var(--surface); }
+.paste-zone:focus { box-shadow: 0 0 0 3px rgba(27, 77, 92, 0.16); background: #FFFFFF; }
 .paste-copy { display: grid; gap: 2px; }
 .paste-copy b { font-size: 0.84rem; color: var(--brand-ink); }
 .paste-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

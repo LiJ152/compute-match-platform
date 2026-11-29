@@ -54,7 +54,7 @@
             <span>共找到 <b class="num text-teal">{{ eligibleResources.length }}</b> 批可配货源<template v-if="excludedResources.length">（已自动过滤 {{ excludedResources.length }} 批不符货源）</template></span>
             <div class="actions">
               <button v-if="excludedResources.length && !widened" class="link-button" type="button" @click="widened = true">查看被过滤的货源</button>
-              <button v-if="selectedCompareIds.length >= 2" class="btn btn-sm btn-pri" type="button" @click="openCompareModal">生成 {{ selectedCompareIds.length }} 节点对比文案</button>
+              <button v-if="selectedCompareIds.length >= 2" class="btn btn-sm btn-orange" type="button" @click="openCompareModal">生成 {{ selectedCompareIds.length }} 节点对比文案</button>
               <button v-if="selectedCompareIds.length" class="btn btn-sm" type="button" @click="selectedCompareIds = []">清空勾选</button>
             </div>
           </div>
@@ -122,7 +122,7 @@
               <div class="actions">
                 <button class="btn btn-sm" type="button" @click="openQuoteModal(item.resource)">先发报价图</button>
                 <button v-if="existingDealsForDemand.length" class="btn btn-sm" type="button" @click="attachToExistingDeal(item)">并入已有商机</button>
-                <button class="btn btn-sm btn-pri" type="button" @click="createDeal(item)">锁定推进 → 建商机单</button>
+                <button class="btn btn-sm btn-orange" type="button" @click="createDeal(item)">锁定推进 → 建商机单</button>
               </div>
             </div>
           </article>

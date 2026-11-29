@@ -15,7 +15,7 @@
         </select>
         <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" type="button" @click="view = 'kanban'">4 列看板</button>
         <button class="btn" :class="{ 'btn-pri': view === 'list' }" type="button" @click="view = 'list'">列表</button>
-        <button class="btn btn-pri" type="button" @click="$emit('navigate', 'new-deal')">＋ 新建商机</button>
+        <button class="btn btn-orange" type="button" @click="$emit('navigate', 'new-deal')">＋ 新建商机</button>
       </div>
     </div>
 
@@ -227,26 +227,26 @@ function dropOnColumn(col) {
 <style scoped>
 .kanban-4col { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 10px; }
 .kanban-col {
-  min-height: 430px; padding: 12px; border: 1px solid var(--border);
-  border-radius: var(--r); background: var(--surface-soft);
+  min-height: 430px; padding: 12px; border: 1px solid rgba(20, 38, 48, 0.06);
+  border-radius: var(--r); background: rgba(255, 255, 255, 0.55);
 }
 .kanban-title { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 12px; }
-.col-head-left { display: flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 600; color: var(--ink); }
+.col-head-left { display: flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 700; color: var(--ink); }
 .kanban-title b {
-  min-width: 24px; padding: 2px 7px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border);
-  color: var(--ink-2); font-size: .82rem; text-align: center;
+  min-width: 24px; padding: 2px 7px; border-radius: 6px; background: var(--surface-tint);
+  color: var(--ink-2); font-size: .86rem; text-align: center;
 }
 .deal-card {
-  width: 100%; display: grid; gap: 7px; margin: 0 0 10px; padding: 12px 14px;
-  border: 1px solid var(--border); border-radius: var(--r); background: var(--surface);
-  box-shadow: none; color: var(--ink); text-align: left; cursor: grab;
-  transition: border-color 0.12s, background 0.12s;
+  width: 100%; display: grid; gap: 7px; margin: 0 0 10px; padding: 13px 14px;
+  border: 1px solid rgba(20, 38, 48, 0.06); border-radius: var(--r); background: var(--card);
+  box-shadow: var(--shadow-card); color: var(--ink); text-align: left; cursor: grab;
+  transition: transform 0.12s, border-color 0.12s;
 }
-.deal-card:hover { border-color: var(--ink-3); background: var(--surface-hover); }
-.deal-card.overdue { border-left: 3px solid var(--danger); }
+.deal-card:hover { border-color: var(--brand); transform: translateY(-1px); }
+.deal-card.overdue { border-left: 3px solid var(--red); }
 .deal-title { font-size: .92rem; font-weight: 600; color: var(--ink); line-height: 1.35; }
-.deal-sub { font-size: .84rem; color: var(--ink-2); }
-.deal-dashed { height: 1px; border-top: 1px solid var(--border-subtle); margin: 2px 0; }
+.deal-sub { font-size: .86rem; color: var(--ink-2); }
+.deal-dashed { height: 1px; border-top: 1px dashed var(--line-soft); margin: 2px 0; }
 .deal-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
 .deal-due { display: grid; text-align: right; gap: 1px; }
 .deal-due strong { font-size: .86rem; font-family: var(--font-mono); color: var(--ink-2); }

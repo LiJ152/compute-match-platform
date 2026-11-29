@@ -47,7 +47,7 @@
         <button class="btn" type="button" @click="printPdf">打印 / 另存 PDF</button>
         <button class="btn" type="button" @click="downloadQuoteImage">下载报价图</button>
         <button class="btn" type="button" @click="copyQuote">复制微信文字版</button>
-        <button class="btn btn-pri" type="button" @click="copyQuoteImage">复制高清报价图（发微信）</button>
+        <button class="btn btn-orange" type="button" @click="copyQuoteImage">复制高清报价图（发微信）</button>
       </div>
     </section>
   </div>
