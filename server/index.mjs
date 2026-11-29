@@ -522,6 +522,7 @@ export function createPlatformServer(options = {}) {
           if (task === "brief") {
             const sys = [
               "你是算力居间交易台的分析助手。请根据当前盘面摘要，给出 3 条今天最值得优先推进的具体动作建议，每条不超过 45 字。",
+              "严禁出现“锁货、锁库存、锁量、锁定、保证现货”等表述。",
               '严格返回 JSON：{ "points": ["...", "...", "..."] }'
             ].join("\n");
             const rawText = await callDeepSeek({

@@ -2,7 +2,7 @@
   <section class="page">
     <!-- 1. 顶部业务概览微条 -->
     <div class="dash-head-bar">
-      <span class="small muted">实时业务盘面概览</span>
+      <strong class="dash-greeting">{{ greetingSummary }}</strong>
       <div class="actions">
         <button class="btn btn-sm" type="button" @click="copyDailyBrief">复制今日战报</button>
         <button class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
@@ -155,33 +155,37 @@
 
         <section class="card">
           <div class="card-h">
-            <div style="display:flex;align-items:center;gap:6px">
-              <b>AI 经纪副驾驶</b>
-              <span class="tag blue" style="min-height:20px;padding:1px 7px;font-size:11px">DeepSeek</span>
-            </div>
-            <div class="actions">
-              <button class="link-button" type="button" :disabled="aiBriefLoading" @click="runAiBrief">{{ aiBriefLoading ? '分析中…' : '分析今日盘面' }}</button>
-              <span class="muted">·</span>
-              <button class="link-button" type="button" @click="$emit('open-settings', 'ai')">配置 API</button>
-            </div>
+            <b>AI 副驾驶</b>
+            <button class="link-button" type="button" @click="$emit('open-settings', 'ai')">API 设置</button>
           </div>
-          <div class="card-body" style="display:grid;gap:10px">
-            <div v-if="aiBriefPoints.length" class="callout" style="display:grid;gap:5px;padding:10px 12px">
-              <div style="display:flex;justify-content:space-between;align-items:center">
-                <b style="font-size:0.84rem">今日推进建议</b>
-                <button class="link-button" style="font-size:12px" type="button" @click="aiBriefPoints = []">收起</button>
-              </div>
-              <div v-for="(pt, i) in aiBriefPoints" :key="i" class="small" style="color:var(--ink-2)">• {{ pt }}</div>
+          <div class="card-body" style="display:grid;gap:12px">
+            <div class="ai-seg" role="tablist" aria-label="AI 副驾驶模式">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="aiTab === 'reply'"
+                class="ai-seg-btn"
+                :class="{ active: aiTab === 'reply' }"
+                @click="switchAiTab('reply')"
+              >微信回话</button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="aiTab === 'brief'"
+                class="ai-seg-btn"
+                :class="{ active: aiTab === 'brief' }"
+                @click="switchAiTab('brief')"
+              >今日策略</button>
             </div>
 
-            <div style="display:grid;gap:6px">
+            <template v-if="aiTab === 'reply'">
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <button
                   v-for="preset in aiReplyPresets"
                   :key="preset.label"
                   type="button"
                   class="qv-pill"
-                  style="padding:3px 9px;font-size:12px"
+                  style="padding:3px 10px;font-size:12px"
                   @click="aiPrompt = preset.prompt"
                 >{{ preset.label }}</button>
               </div>
@@ -190,31 +194,44 @@
                   v-model="aiPrompt"
                   class="input"
                   style="flex:1;min-height:34px"
-                  placeholder="说一句场景，如：客户嫌H200贵，怎么引导看新疆节点"
+                  placeholder="输入客户或机房场景，回车生成微信回复"
                   @keydown.enter.prevent="runAiReply"
                 />
-                <button class="btn btn-sm btn-pri" type="button" :disabled="aiReplyLoading" @click="runAiReply">{{ aiReplyLoading ? '生成中…' : '生成回复' }}</button>
+                <button class="btn btn-sm btn-pri" type="button" :disabled="aiReplyLoading" @click="runAiReply">{{ aiReplyLoading ? '生成中…' : '生成' }}</button>
               </div>
-            </div>
+              <div v-if="aiReplies.length" style="display:grid;gap:8px">
+                <button
+                  v-for="(rep, idx) in aiReplies"
+                  :key="idx"
+                  type="button"
+                  class="phrase-quick-item"
+                  @click="copyAiReply(rep)"
+                >
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                    <strong>{{ rep.style || `建议 ${idx + 1}` }}</strong>
+                    <span class="small text-brand">点击复制</span>
+                  </div>
+                  <small style="-webkit-line-clamp:4">{{ rep.text }}</small>
+                </button>
+              </div>
+            </template>
 
-            <div v-if="aiReplies.length" style="display:grid;gap:8px">
-              <button
-                v-for="(rep, idx) in aiReplies"
-                :key="idx"
-                type="button"
-                class="phrase-quick-item"
-                @click="copyAiReply(rep)"
-              >
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                  <strong>{{ rep.style || `建议 ${idx + 1}` }}</strong>
-                  <span class="small text-brand">点击复制</span>
+            <template v-else>
+              <div v-if="aiBriefLoading" class="small muted" style="padding:14px 4px">正在结合当前商机与待办生成今日策略…</div>
+              <div v-else-if="aiBriefPoints.length" class="ai-brief-list">
+                <div v-for="(pt, i) in aiBriefPoints" :key="i" class="ai-brief-item">
+                  <span class="ai-brief-idx">{{ String(i + 1).padStart(2, '0') }}</span>
+                  <span class="ai-brief-text">{{ pt }}</span>
                 </div>
-                <small style="-webkit-line-clamp:4">{{ rep.text }}</small>
-              </button>
-            </div>
-            <div v-else class="small muted">
-              输入客户或机房沟通场景，AI 结合当前在谈单子生成口语化微信回复，告别生硬模板。
-            </div>
+                <div style="display:flex;justify-content:flex-end;margin-top:2px">
+                  <button class="link-button" style="font-size:12px" type="button" @click="runAiBrief">重新分析</button>
+                </div>
+              </div>
+              <div v-else style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 2px">
+                <span class="small muted">基于在谈商机与待办提炼今日 3 条推进重点</span>
+                <button class="btn btn-sm" type="button" @click="runAiBrief">开始分析</button>
+              </div>
+            </template>
           </div>
         </section>
       </aside>
@@ -256,16 +273,26 @@ const stageBuckets = computed(() => {
     return { ...s, count, percent: activeDeals.value.length ? Math.round((count / total) * 100) : 0 }
   })
 })
+const aiTab = ref('reply')
 const aiPrompt = ref('')
 const aiReplyLoading = ref(false)
 const aiReplies = ref([])
 const aiBriefLoading = ref(false)
 const aiBriefPoints = ref([])
 const aiReplyPresets = [
-  { label: '催机房回底价', prompt: '下游客户已经在比价了，帮我用自然口语催一下机房老板今天给带有效期的含税书面底价' },
-  { label: '客户嫌贵引导替代', prompt: '客户嫌上海/北京 H200 预算太高，帮我高情商引导他考虑新疆/内蒙高性价比节点或 4090/910B 替代方案' },
-  { label: '温和防跳单报备', prompt: '要给机房发一条客源报备确认，语气自然客气但把 90 天保护期和客户特征立住' }
+  { label: '催底价', prompt: '下游客户已经在比价了，帮我用自然口语催一下机房老板今天给带有效期的含税书面底价' },
+  { label: '嫌贵引导', prompt: '客户嫌上海/北京 H200 预算太高，帮我高情商引导他考虑新疆/内蒙高性价比节点或 4090/910B 替代方案' },
+  { label: '温和报备', prompt: '要给机房发一条客源报备确认，语气自然客气但把 90 天保护期和客户特征立住' }
 ]
+const greetingSummary = computed(() => {
+  const hr = new Date().getHours()
+  const greet = hr < 12 ? '早上好' : hr < 18 ? '下午好' : '晚上好'
+  return `${greet}，当前 ${activeDeals.value.length} 笔在谈商机 · ${actionList.value.length} 项今日待办`
+})
+function switchAiTab(tab) {
+  aiTab.value = tab
+  if (tab === 'brief' && !aiBriefPoints.value.length && !aiBriefLoading.value) runAiBrief()
+}
 function buildAiContext() {
   return {
     activeDeals: activeDeals.value.slice(0, 6).map(d => ({ title: d.title, stage: STAGES[d.stage] || '推进中', nextStep: d.nextStep || '', nextStepDue: d.nextStepDue || '' })),
@@ -506,6 +533,35 @@ function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(va
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin-bottom: 12px; flex-wrap: wrap;
 }
+.dash-greeting {
+  font-size: 0.98rem; font-weight: 600; color: var(--ink); letter-spacing: -0.01em;
+}
+.ai-seg {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  padding: 3px; border-radius: var(--r-sm);
+  background: var(--surface-soft); border: 1px solid var(--line-soft);
+}
+.ai-seg-btn {
+  padding: 6px 10px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--ink-3); font-size: 0.84rem; font-weight: 500;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+.ai-seg-btn.active {
+  background: #FFFFFF; color: var(--ink); font-weight: 600;
+  box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08);
+}
+.ai-brief-list { display: grid; gap: 8px; }
+.ai-brief-item {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 9px 11px; border-radius: var(--r-sm);
+  background: var(--surface-soft); border: 1px solid var(--line-soft);
+}
+.ai-brief-idx {
+  font-family: var(--font-mono); font-size: 0.76rem; font-weight: 700;
+  color: var(--brand); background: var(--surface-tint);
+  padding: 2px 6px; border-radius: 5px; line-height: 1.3; flex-shrink: 0;
+}
+.ai-brief-text { font-size: 0.84rem; color: var(--ink-2); line-height: 1.5; }
 .dash-kpi-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px; margin-bottom: 16px;

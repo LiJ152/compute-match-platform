@@ -79,33 +79,32 @@ button { cursor: pointer; }
 .rail-brand-title {
   font-size: 0.98rem; font-weight: 600; color: #FFFFFF; letter-spacing: 0.04em; white-space: nowrap;
 }
-.rail-nav { display: flex; flex-direction: column; gap: 3px; }
+.rail-nav { display: flex; flex-direction: column; gap: 6px; }
 .rail-foot {
-  display: flex; flex-direction: column; gap: 3px;
+  display: flex; flex-direction: column; gap: 4px;
   padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 .rail-item {
   position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 9px 11px; border: 0; border-radius: 8px; background: transparent;
-  color: rgba(226, 238, 241, 0.74); font-size: 0.9rem; font-weight: 500; text-align: left;
-  white-space: nowrap; transition: background 0.14s ease, color 0.14s ease;
+  padding: 10px 13px; border: 0; border-radius: 10px; background: transparent;
+  color: rgba(226, 238, 241, 0.76); font-size: 0.92rem; font-weight: 500; text-align: left;
+  white-space: nowrap; transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
-.rail-item:hover { background: rgba(255, 255, 255, 0.07); color: #FFFFFF; }
+.rail-item:hover { background: rgba(255, 255, 255, 0.08); color: #FFFFFF; }
 .rail-item.active {
-  background: rgba(255, 255, 255, 0.12); color: #FFFFFF; font-weight: 600;
-}
-.rail-item.active::before {
-  content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px;
-  border-radius: 0 3px 3px 0; background: #5EEAD4;
+  background: #FFFFFF; color: #0E252D; font-weight: 600;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
 }
 .rail-item-main { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .rail-item-main svg { flex-shrink: 0; opacity: 0.88; }
-.rail-item.active .rail-item-main svg { opacity: 1; color: #5EEAD4; }
+.rail-item.active .rail-item-main svg { opacity: 1; color: #154250; }
 .rail-badge {
-  padding: 1px 6px; border-radius: 999px; font-family: var(--font-mono);
-  font-size: 0.72rem; font-weight: 600; background: rgba(255, 255, 255, 0.15); color: #F8FAFC;
+  padding: 2px 7px; border-radius: 6px; font-family: var(--font-mono);
+  font-size: 0.72rem; font-weight: 600; background: rgba(255, 255, 255, 0.14); color: #F8FAFC;
 }
-.rail-badge.warn { background: rgba(224, 79, 38, 0.85); color: #FFFFFF; }
+.rail-item.active .rail-badge { background: #E5EFF2; color: #133945; }
+.rail-badge.warn { background: rgba(224, 79, 38, 0.9); color: #FFFFFF; }
+.rail-item.active .rail-badge.warn { background: #FDECE9; color: #C43427; }
 .rail-collapse-btn { color: rgba(210, 226, 230, 0.56); font-size: 0.84rem; }
 
 .app-layout.rail-collapsed .side-rail { width: 64px; flex-basis: 64px; padding: 16px 8px 14px; }
