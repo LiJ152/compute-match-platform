@@ -20,7 +20,7 @@
 
     <!-- 2. 三个大白话主入口按钮 -->
     <div class="today-cta-grid">
-      <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'demands', '__new__')">
+      <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_demand__')">
         <span class="cta-badge">①</span>
         <div class="cta-copy">
           <strong>来了新客户</strong>
@@ -29,7 +29,7 @@
         <span class="cta-arrow">→</span>
       </button>
 
-      <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'resources', '__new__')">
+      <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_resource__')">
         <span class="cta-badge">②</span>
         <div class="cta-copy">
           <strong>来了新机房</strong>

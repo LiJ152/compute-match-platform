@@ -70,6 +70,8 @@
           <div v-if="showMoreMenu" class="popover-box notice-popover">
             <div class="notice-title">效率工具与系统</div>
             <button @click="go('intermediaries'); showMoreMenu = false">居间人与联系人（同行/通讯录）</button>
+            <button @click="go('demands'); showMoreMenu = false">独立需求全表（批量筛选）</button>
+            <button @click="go('resources'); showMoreMenu = false">独立货源全表（维护型号字典）</button>
             <button @click="showConverterModal = true; showMoreMenu = false">单价口径换算器（台/卡/时）</button>
             <button @click="companionMode = !companionMode; showMoreMenu = false">{{ companionMode ? '退出微信伴随模式' : '开启微信伴随窄屏模式' }}</button>
             <button @click="openSettings('appearance'); showMoreMenu = false">话术模板与字号设置</button>
@@ -101,15 +103,6 @@
     </div>
 
     <main class="main-shell">
-      <div v-if="isHallPage" class="hall-subbar">
-        <button :class="['qv-pill', { active: page === 'match' }]" type="button" @click="go('match')">快速配货</button>
-        <button :class="['qv-pill', { active: page === 'demands' || page === 'demand-detail' }]" type="button" @click="go('demands')">
-          需求库 <span class="qv-count">{{ demandCount }}</span>
-        </button>
-        <button :class="['qv-pill', { active: page === 'resources' }]" type="button" @click="go('resources')">
-          货源库 <span class="qv-count">{{ visibleResources.length }}</span>
-        </button>
-      </div>
       <component
         :is="currentView"
         :state="state"
@@ -185,7 +178,7 @@ import DemandDetailView from './views/DemandDetailView.vue'
 import ResourceListView from './views/ResourceListView.vue'
 import DealBoardView from './views/DealBoardView.vue'
 import DealDetailView from './views/DealDetailView.vue'
-import MatchView from './views/MatchView.vue'
+import MatchHallView from './views/MatchHallView.vue'
 import NewDealView from './views/NewDealView.vue'
 import IntermediaryView from './views/IntermediaryView.vue'
 import RecordDrawer from './components/RecordDrawer.vue'
@@ -244,7 +237,7 @@ const currentView = computed(() => ({
   resources: ResourceListView,
   deals: DealBoardView,
   'deal-detail': DealDetailView,
-  match: MatchView,
+  match: MatchHallView,
   'new-deal': NewDealView,
   intermediaries: IntermediaryView,
 })[page.value] || DashboardView)
@@ -626,7 +619,7 @@ onUnmounted(() => {
 
 .popover-box {
   position: absolute; z-index: 40; top: calc(100% + 10px); right: 0;
-  width: min(420px, 92vw); padding: 10px; border: 1px solid var(--line); border-radius: var(--r);
+  width: min(360px, calc(100vw - 24px)); padding: 10px; border: 1px solid var(--line); border-radius: var(--r);
   background: var(--card); box-shadow: var(--shadow-float);
 }
 .search-results { margin-top: 8px; display: grid; gap: 3px; max-height: 380px; overflow-y: auto; }
