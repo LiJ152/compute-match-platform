@@ -451,13 +451,44 @@ const filteredResourcesOnly = computed(() => baseResources.value.filter(r => {
   return [r.supplierName, r.model, r.modelText, regionText(r.region)].join(' ').toLowerCase().includes(q)
 }))
 
-// 右半屏（匹配模式）：自动按匹配度重排
+function resourceSpreadRank(demandItem, resource) {
+  const quotes = [...(resource?.quotes || [])].reverse()
+  const q = quotes.find(item => !item.supersededAt && item.status !== '已被新版本取代' && Number(item.amount) > 0)
+  if (!q) return { hasQuote: 0, hasSpread: 0, spread: -Infinity, amount: Infinity }
+  const amount = Number(q.amount)
+  if (!demandItem?.budget) return { hasQuote: 1, hasSpread: 0, spread: -Infinity, amount }
+  const unitNorm = String(q.unit || '').replace(/\s+/g, '')
+  const isMachineMonth = unitNorm.includes('台/月')
+  const isCardMonth = unitNorm.includes('卡/月')
+  if (!isMachineMonth && !isCardMonth) return { hasQuote: 1, hasSpread: 0, spread: -Infinity, amount }
+  const machines = Number(demandItem.machineCount) || (Number(demandItem.totalCards) && resource.cardsPerMachine ? Math.ceil(Number(demandItem.totalCards) / Number(resource.cardsPerMachine)) : 1)
+  const cards = Number(demandItem.totalCards) || (Number(demandItem.machineCount) && resource.cardsPerMachine ? Number(demandItem.machineCount) * Number(resource.cardsPerMachine) : 1)
+  const scale = isMachineMonth ? Math.max(1, machines) : Math.max(1, cards)
+  const period = demandItem.budgetPeriod || '月'
+  const diff = period === '总额'
+    ? Number(demandItem.budget) - amount * scale * Math.max(1, Number(demandItem.rentMonths) || 1)
+    : Number(demandItem.budget) - (period.startsWith('单') ? amount : amount * scale)
+  return { hasQuote: 1, hasSpread: 1, spread: diff, amount }
+}
+
+// 右半屏（匹配模式）：自动按匹配度重排，同档内按预估毛利/价差降序（无报价排最后）
 const evaluatedResources = computed(() => {
   if (!selectedDemand.value) return []
   const rank = { '符合': 0, '部分符合': 1, '待补资料': 2, '不符合': 3 }
   return baseResources.value
     .map(resource => props.api.evaluateMatch(selectedDemand.value, resource, hard, props.state.role))
-    .sort((a, b) => (a.hardReasons.length - b.hardReasons.length) || ((rank[a.conclusion] ?? 9) - (rank[b.conclusion] ?? 9)))
+    .sort((a, b) => {
+      const hardDiff = a.hardReasons.length - b.hardReasons.length
+      if (hardDiff) return hardDiff
+      const tierDiff = (rank[a.conclusion] ?? 9) - (rank[b.conclusion] ?? 9)
+      if (tierDiff) return tierDiff
+      const sa = resourceSpreadRank(selectedDemand.value, a.resource)
+      const sb = resourceSpreadRank(selectedDemand.value, b.resource)
+      return (sb.hasQuote - sa.hasQuote)
+        || (sb.hasSpread - sa.hasSpread)
+        || (sb.hasSpread && sa.hasSpread ? sb.spread - sa.spread : 0)
+        || (sa.amount - sb.amount)
+    })
 })
 const eligibleResources = computed(() => evaluatedResources.value.filter(i => !i.hardReasons.length))
 const excludedResources = computed(() => evaluatedResources.value.filter(i => i.hardReasons.length))
