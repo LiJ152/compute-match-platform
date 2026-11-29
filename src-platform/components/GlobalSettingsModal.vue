@@ -13,7 +13,7 @@
         <!-- 左侧 5 大类导航 -->
         <nav class="settings-nav" role="tablist" aria-label="设置分类">
           <button :class="['snav-item', { active: activeTab === 'appearance' }]" type="button" @click="activeTab = 'appearance'">外观与习惯</button>
-          <button :class="['snav-item', { active: activeTab === 'phrases' }]" type="button" @click="activeTab = 'phrases'">微信话术库</button>
+          <button :class="['snav-item', { active: activeTab === 'ai' }]" type="button" @click="activeTab = 'ai'">AI 助手 (DeepSeek)</button>
           <button :class="['snav-item', { active: activeTab === 'business' }]" type="button" @click="activeTab = 'business'">业务与税率</button>
           <button :class="['snav-item', { active: activeTab === 'data' }]" type="button" @click="activeTab = 'data'">数据与备份</button>
           <button v-if="cloudMode" :class="['snav-item', { active: activeTab === 'security' }]" type="button" @click="activeTab = 'security'">账号与安全</button>
@@ -84,26 +84,43 @@
             </div>
           </div>
 
-          <!-- 2. 微信话术库 -->
-          <div v-show="activeTab === 'phrases'" class="settings-pane">
-            <div class="section-title" style="margin-top:0">
-              <h2>常用微信快捷话术（最多 8 条）</h2>
+          <!-- 2. AI 助手 (DeepSeek) -->
+          <div v-show="activeTab === 'ai'" class="settings-pane">
+            <div class="settings-group-title">
+              <span>DeepSeek 接口配置</span>
+              <span class="tag" :class="aiState.configured ? 'teal' : 'amber'">{{ aiState.configured ? `已配置 (${aiState.maskedKey})` : '未配置 Key' }}</span>
+            </div>
+            <p class="small muted" style="margin:0">
+              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「今天」首页用 AI 副驾驶生成微信回复与盘面建议。
+            </p>
+            <div v-if="!cloudMode" class="banner amber" style="margin:4px 0">
+              <span>当前处于纯浏览器离线模式，需通过平台服务端（如 `http://127.0.0.1:3080`）登录运行才可调用 AI 代理接口。</span>
+            </div>
+            <div class="form-grid">
+              <label class="field span-2">
+                <span>DeepSeek API Key</span>
+                <input v-model="aiForm.apiKey" class="input" type="password" :placeholder="aiState.configured ? `已保存（${aiState.maskedKey}），留空表示不修改` : 'sk-...'" />
+              </label>
+              <label class="field">
+                <span>模型选择</span>
+                <select v-model="aiForm.model" class="select">
+                  <option value="deepseek-chat">deepseek-chat（日常快速 · 推荐）</option>
+                  <option value="deepseek-reasoner">deepseek-reasoner（深度推理）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>API 地址</span>
+                <input v-model="aiForm.baseUrl" class="input" placeholder="https://api.deepseek.com" />
+              </label>
+            </div>
+            <div class="tax-config-actions">
               <div class="actions">
-                <button class="btn btn-sm" type="button" @click="resetQuickPhrases">恢复默认</button>
-                <button class="btn btn-sm btn-pri" type="button" :disabled="quickPhrasesForm.length >= 8" @click="addQuickPhrase">＋ 新增话术</button>
+                <button class="btn btn-sm" type="button" :disabled="aiTesting || !cloudMode" @click="testAiConnection">{{ aiTesting ? '测试中…' : '测试连通性' }}</button>
+                <button v-if="aiState.configured" class="btn btn-sm btn-danger" type="button" :disabled="aiSaving" @click="clearAiKey">清除 Key</button>
               </div>
+              <button class="btn btn-pri" type="button" :disabled="aiSaving || !cloudMode" @click="saveAiConfig">{{ aiSaving ? '保存中…' : '保存 AI 配置' }}</button>
             </div>
-            <p class="small muted" style="margin:0">这些话术会直接显示在「今天」首页右侧卡片里，点一下就能复制发给微信客户或机房。</p>
-            <div style="display:grid;gap:10px">
-              <div v-for="(qp, idx) in quickPhrasesForm" :key="qp.id || idx" style="padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-soft);display:grid;gap:8px">
-                <div style="display:flex;gap:8px;align-items:center">
-                  <input v-model="qp.title" class="input" style="max-width:220px;min-height:32px;padding:4px 10px" placeholder="话术标题" @change="saveQuickPhrases" />
-                  <span class="toolbar-spacer"></span>
-                  <button class="link-button danger" type="button" @click="removeQuickPhrase(idx)">删除</button>
-                </div>
-                <textarea v-model="qp.content" class="textarea" style="min-height:64px" placeholder="话术正文内容" @change="saveQuickPhrases"></textarea>
-              </div>
-            </div>
+            <div v-if="aiTestResult" class="callout" style="margin-top:4px">{{ aiTestResult }}</div>
           </div>
 
           <!-- 3. 业务与税率 -->
@@ -296,14 +313,99 @@ async function changePassword() {
   }
 }
 
-const activeTab = ref(props.initialTab || 'appearance')
+const normalizeTab = (t) => (t === 'phrases' ? 'ai' : (t || 'appearance'))
+const activeTab = ref(normalizeTab(props.initialTab))
 const confirmReset = ref(false)
 watch(() => props.initialTab, (val) => {
-  if (val) activeTab.value = val
+  if (val) activeTab.value = normalizeTab(val)
 })
 watch(() => [activeTab.value, props.cloudMode], ([tab, cloud]) => {
   if (tab === 'data' && cloud) loadBackups()
+  if (tab === 'ai' && cloud) loadAiConfig()
 }, { immediate: true })
+
+const aiState = reactive({ configured: false, maskedKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' })
+const aiForm = reactive({ apiKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' })
+const aiSaving = ref(false)
+const aiTesting = ref(false)
+const aiTestResult = ref('')
+
+async function loadAiConfig() {
+  if (!props.cloudMode) return
+  try {
+    const res = await fetch('/api/ai/config')
+    if (!res.ok) return
+    const data = await res.json()
+    aiState.configured = Boolean(data.configured)
+    aiState.maskedKey = data.maskedKey || ''
+    aiState.baseUrl = data.baseUrl || 'https://api.deepseek.com'
+    aiState.model = data.model || 'deepseek-chat'
+    aiForm.baseUrl = aiState.baseUrl
+    aiForm.model = aiState.model
+  } catch {}
+}
+async function saveAiConfig() {
+  aiSaving.value = true
+  aiTestResult.value = ''
+  try {
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey: aiForm.apiKey, baseUrl: aiForm.baseUrl, model: aiForm.model })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { emit('notify', data.error || 'AI 配置保存失败'); return }
+    aiState.configured = Boolean(data.configured)
+    aiState.maskedKey = data.maskedKey || ''
+    aiForm.apiKey = ''
+    emit('notify', data.configured ? 'DeepSeek AI 配置已保存' : '配置已保存（尚未填写 Key）')
+  } catch {
+    emit('notify', '网络错误，保存失败')
+  } finally {
+    aiSaving.value = false
+  }
+}
+async function clearAiKey() {
+  aiSaving.value = true
+  aiTestResult.value = ''
+  try {
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clearKey: true })
+    })
+    if (res.ok) {
+      aiState.configured = false
+      aiState.maskedKey = ''
+      aiForm.apiKey = ''
+      emit('notify', '已清除 DeepSeek API Key')
+    }
+  } finally {
+    aiSaving.value = false
+  }
+}
+async function testAiConnection() {
+  if (aiForm.apiKey.trim()) await saveAiConfig()
+  aiTesting.value = true
+  aiTestResult.value = ''
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: 'ping' })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      aiTestResult.value = '测试失败：' + (data.error || '未知错误')
+      return
+    }
+    aiTestResult.value = `连接成功！模型 ${data.model} · 耗时 ${data.latencyMs}ms · 返回：${data.reply}`
+  } catch {
+    aiTestResult.value = '网络错误，无法连接服务端'
+  } finally {
+    aiTesting.value = false
+  }
+}
 
 const taxForm = reactive({ ...props.state.taxConfig, defaults: { ...props.state.taxConfig.defaults } })
 const defaultRegion = ref(props.state.settings?.defaultRegion || '')

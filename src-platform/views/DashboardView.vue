@@ -155,23 +155,66 @@
 
         <section class="card">
           <div class="card-h">
-            <b>常用微信快捷话术</b>
-            <button class="link-button" type="button" @click="$emit('open-settings', 'phrases')">管理话术</button>
+            <div style="display:flex;align-items:center;gap:6px">
+              <b>AI 经纪副驾驶</b>
+              <span class="tag blue" style="min-height:20px;padding:1px 7px;font-size:11px">DeepSeek</span>
+            </div>
+            <div class="actions">
+              <button class="link-button" type="button" :disabled="aiBriefLoading" @click="runAiBrief">{{ aiBriefLoading ? '分析中…' : '分析今日盘面' }}</button>
+              <span class="muted">·</span>
+              <button class="link-button" type="button" @click="$emit('open-settings', 'ai')">配置 API</button>
+            </div>
           </div>
-          <div class="card-body" style="display:grid;gap:8px">
-            <button
-              v-for="(qp, idx) in quickPhrases"
-              :key="qp.id || idx"
-              type="button"
-              class="phrase-quick-item"
-              @click="copyPhrase(qp)"
-            >
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <strong>{{ qp.title }}</strong>
-                <span class="small text-brand">点击复制</span>
+          <div class="card-body" style="display:grid;gap:10px">
+            <div v-if="aiBriefPoints.length" class="callout" style="display:grid;gap:5px;padding:10px 12px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <b style="font-size:0.84rem">今日推进建议</b>
+                <button class="link-button" style="font-size:12px" type="button" @click="aiBriefPoints = []">收起</button>
               </div>
-              <small>{{ qp.content }}</small>
-            </button>
+              <div v-for="(pt, i) in aiBriefPoints" :key="i" class="small" style="color:var(--ink-2)">• {{ pt }}</div>
+            </div>
+
+            <div style="display:grid;gap:6px">
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button
+                  v-for="preset in aiReplyPresets"
+                  :key="preset.label"
+                  type="button"
+                  class="qv-pill"
+                  style="padding:3px 9px;font-size:12px"
+                  @click="aiPrompt = preset.prompt"
+                >{{ preset.label }}</button>
+              </div>
+              <div style="display:flex;gap:6px">
+                <input
+                  v-model="aiPrompt"
+                  class="input"
+                  style="flex:1;min-height:34px"
+                  placeholder="说一句场景，如：客户嫌H200贵，怎么引导看新疆节点"
+                  @keydown.enter.prevent="runAiReply"
+                />
+                <button class="btn btn-sm btn-pri" type="button" :disabled="aiReplyLoading" @click="runAiReply">{{ aiReplyLoading ? '生成中…' : '生成回复' }}</button>
+              </div>
+            </div>
+
+            <div v-if="aiReplies.length" style="display:grid;gap:8px">
+              <button
+                v-for="(rep, idx) in aiReplies"
+                :key="idx"
+                type="button"
+                class="phrase-quick-item"
+                @click="copyAiReply(rep)"
+              >
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <strong>{{ rep.style || `建议 ${idx + 1}` }}</strong>
+                  <span class="small text-brand">点击复制</span>
+                </div>
+                <small style="-webkit-line-clamp:4">{{ rep.text }}</small>
+              </button>
+            </div>
+            <div v-else class="small muted">
+              输入客户或机房沟通场景，AI 结合当前在谈单子生成口语化微信回复，告别生硬模板。
+            </div>
           </div>
         </section>
       </aside>
@@ -180,7 +223,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
@@ -213,16 +256,74 @@ const stageBuckets = computed(() => {
     return { ...s, count, percent: activeDeals.value.length ? Math.round((count / total) * 100) : 0 }
   })
 })
-const quickPhrases = computed(() => {
-  const list = props.state.settings?.quickPhrases
-  return Array.isArray(list) && list.length ? list.slice(0, 4) : (props.api.DEFAULT_QUICK_PHRASES || []).slice(0, 4)
-})
-async function copyPhrase(qp) {
+const aiPrompt = ref('')
+const aiReplyLoading = ref(false)
+const aiReplies = ref([])
+const aiBriefLoading = ref(false)
+const aiBriefPoints = ref([])
+const aiReplyPresets = [
+  { label: '催机房回底价', prompt: '下游客户已经在比价了，帮我用自然口语催一下机房老板今天给带有效期的含税书面底价' },
+  { label: '客户嫌贵引导替代', prompt: '客户嫌上海/北京 H200 预算太高，帮我高情商引导他考虑新疆/内蒙高性价比节点或 4090/910B 替代方案' },
+  { label: '温和防跳单报备', prompt: '要给机房发一条客源报备确认，语气自然客气但把 90 天保护期和客户特征立住' }
+]
+function buildAiContext() {
+  return {
+    activeDeals: activeDeals.value.slice(0, 6).map(d => ({ title: d.title, stage: STAGES[d.stage] || '推进中', nextStep: d.nextStep || '', nextStepDue: d.nextStepDue || '' })),
+    pendingDemands: pendingDemandCount.value,
+    listedResources: listedResourcesCount.value,
+    urgentCount: urgentCount.value
+  }
+}
+async function runAiReply() {
+  if (!aiPrompt.value.trim()) return emit('notify', '请先输入或点选一个沟通场景')
+  aiReplyLoading.value = true
   try {
-    await navigator.clipboard?.writeText(qp.content)
-    emit('notify', `已复制话术「${qp.title}」`)
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: 'reply', input: aiPrompt.value.trim(), context: buildAiContext() })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      emit('notify', data.error || 'AI 生成失败')
+      if (res.status === 400 && String(data.error || '').includes('API Key')) emit('open-settings', 'ai')
+      return
+    }
+    aiReplies.value = Array.isArray(data.replies) ? data.replies : []
+    if (!aiReplies.value.length) emit('notify', 'AI 未返回可用回复，请重试')
   } catch {
-    emit('notify', '复制失败，请检查剪贴板权限')
+    emit('notify', '网络错误，无法调用 AI 服务')
+  } finally {
+    aiReplyLoading.value = false
+  }
+}
+async function runAiBrief() {
+  aiBriefLoading.value = true
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: 'brief', context: buildAiContext() })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      emit('notify', data.error || 'AI 分析失败')
+      if (res.status === 400 && String(data.error || '').includes('API Key')) emit('open-settings', 'ai')
+      return
+    }
+    aiBriefPoints.value = Array.isArray(data.points) ? data.points : []
+  } catch {
+    emit('notify', '网络错误，无法调用 AI 服务')
+  } finally {
+    aiBriefLoading.value = false
+  }
+}
+async function copyAiReply(rep) {
+  try {
+    await navigator.clipboard?.writeText(rep.text)
+    emit('notify', `已复制「${rep.style || 'AI 回复'}」到剪贴板`)
+  } catch {
+    emit('notify', '复制失败，请手动复制')
   }
 }
 function dealNetProfit(deal) {

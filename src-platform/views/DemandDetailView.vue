@@ -1,8 +1,20 @@
 ﻿<template>
   <section class="page" v-if="demand">
     <div class="detail-head">
-      <div><button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button><h1>{{ demand.customerName }}</h1><p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p></div>
-      <div class="page-head-actions"><span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span><button v-if="demand.customerName" class="btn" type="button" @click="$emit('open-profile',{company:demand.customerName})">客户全貌</button><button class="btn" type="button" @click="openSourcingPreview">发群寻卡</button><button class="btn" @click="showFollowup=true">记跟进</button><button class="btn" @click="$emit('navigate','match',demand.id)">快速配货</button><button class="btn btn-danger" @click="removeDemand">删除需求</button><button class="btn btn-orange" @click="createDeal">新建商机</button></div>
+      <div>
+        <button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <h1>{{ demand.customerName }}</h1>
+          <span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span>
+        </div>
+        <p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p>
+      </div>
+      <div class="page-head-actions">
+        <button v-if="demand.customerName" class="btn" type="button" @click="$emit('open-profile',{company:demand.customerName})">客户全貌</button>
+        <button class="btn" type="button" @click="openSourcingPreview">发群寻卡</button>
+        <button class="btn btn-pri" type="button" @click="$emit('navigate','match',demand.id)">快速配货</button>
+        <button class="btn btn-orange" type="button" @click="createDeal">新建商机</button>
+      </div>
     </div>
     <div v-if="showSourcingPreview" class="callout" style="margin-bottom:12px;display:grid;gap:8px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -174,6 +186,9 @@
           <div class="card-body"><div v-for="item in history.slice(0,8)" :key="item.id||item.at+item.field" class="history-row"><strong>{{ formatFieldLabel(item.field) }}</strong><small>{{ formatFieldValue(item.oldValue) }} → {{ formatFieldValue(item.newValue) }}</small><small class="muted">{{ item.by||'当前用户' }} · {{ formatTime(item.at) }}</small></div><div v-if="!history.length" class="muted small">暂无字段修改记录</div></div>
         </section>
       </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid var(--line-soft)">
+      <button class="btn btn-sm btn-danger" type="button" @click="removeDemand">删除需求</button>
     </div>
     <div v-if="showFollowup" class="modal-backdrop" @click.self="showFollowup=false"><section class="modal-card"><h2>添加跟进</h2><label class="field"><span>跟进内容</span><textarea v-model="followupText" class="textarea" placeholder="记录沟通内容和客户反馈"></textarea></label><div class="form-grid" style="margin-top:10px"><label class="field"><span>渠道</span><select v-model="followupChannel" class="select"><option>电话</option><option>微信</option><option>会议</option><option>邮件</option><option>其他</option></select></label><label class="field"><span>下次跟进日期</span><input v-model="nextFollowup" class="input" type="date"></label></div><div class="modal-actions"><button class="btn" @click="showFollowup=false">取消</button><button class="btn btn-pri" @click="saveFollowup">保存跟进</button></div></section></div>
     <div v-if="showContact" class="modal-backdrop" @click.self="showContact=false"><section class="modal-card"><h2>添加联系人</h2><div class="form-grid"><label class="field"><span>姓名</span><input v-model="contactForm.name" class="input"></label><label class="field"><span>职务</span><input v-model="contactForm.title" class="input"></label><label class="field"><span>电话</span><input v-model="contactForm.phone" class="input"></label><label class="field"><span>微信 / QQ</span><input v-model="contactForm.wechat" class="input"></label><label class="field span-2"><span>首选联系渠道</span><select v-model="contactForm.preferredChannel" class="select"><option>微信</option><option>电话</option><option>邮件</option><option>其他</option></select></label></div><div class="modal-actions"><button class="btn" @click="showContact=false">取消</button><button class="btn btn-pri" @click="addContact">保存联系人</button></div></section></div>

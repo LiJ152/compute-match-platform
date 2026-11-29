@@ -132,9 +132,77 @@ export function createPlatformServer(options = {}) {
   const cookieSecure = options.cookieSecure ?? process.env.COOKIE_SECURE === "true";
   const authFile = path.join(dataDir, "auth.json");
   const stateFile = path.join(dataDir, "state.json");
+  const aiConfigFile = path.join(dataDir, "ai-config.json");
   const backupDir = path.join(dataDir, "backups");
   const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
+
+  function readAiConfig() {
+    const fallback = {
+      baseUrl: String(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").trim(),
+      model: String(process.env.DEEPSEEK_MODEL || "deepseek-chat").trim(),
+      apiKey: String(process.env.DEEPSEEK_API_KEY || "").trim()
+    };
+    if (!fs.existsSync(aiConfigFile)) return fallback;
+    try {
+      const saved = JSON.parse(fs.readFileSync(aiConfigFile, "utf8"));
+      return {
+        baseUrl: String(saved.baseUrl || fallback.baseUrl).trim() || "https://api.deepseek.com",
+        model: String(saved.model || fallback.model).trim() || "deepseek-chat",
+        apiKey: saved.apiKey !== undefined ? String(saved.apiKey || "").trim() : fallback.apiKey
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  function maskApiKey(key) {
+    const k = String(key || "").trim();
+    if (!k) return "";
+    if (k.length <= 8) return "*".repeat(k.length);
+    return `${k.slice(0, 5)}***${k.slice(-4)}`;
+  }
+
+  function validateAiBaseUrl(rawUrl) {
+    const u = new URL(String(rawUrl || "").trim());
+    if (u.protocol === "https:") return u.toString().replace(/\/+$/, "");
+    if (u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost")) {
+      return u.toString().replace(/\/+$/, "");
+    }
+    throw new Error("API 地址仅支持 https://（或本机 http://127.0.0.1）");
+  }
+
+  async function callDeepSeek({ baseUrl, apiKey, model, messages, temperature = 0.2, jsonMode = false }) {
+    const cleanBase = validateAiBaseUrl(baseUrl || "https://api.deepseek.com");
+    const endpoint = cleanBase.endsWith("/v1") ? `${cleanBase}/chat/completions` : `${cleanBase}/chat/completions`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const payload = {
+        model: model || "deepseek-chat",
+        messages,
+        temperature
+      };
+      if (jsonMode) payload.response_format = { type: "json_object" };
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const errMsg = data?.error?.message || data?.message || `DeepSeek 接口返回 HTTP ${resp.status}`;
+        throw new Error(errMsg);
+      }
+      return String(data?.choices?.[0]?.message?.content || "").trim();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(backupDir, { recursive: true });
@@ -347,6 +415,128 @@ export function createPlatformServer(options = {}) {
         if (prev) writeBackups(prev, record);
         atomicWriteJson(stateFile, record);
         return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt, state: payload });
+      }
+
+      if (pathname === "/api/ai/config" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const cfg = readAiConfig();
+        return sendJson(res, 200, {
+          configured: Boolean(cfg.apiKey),
+          maskedKey: maskApiKey(cfg.apiKey),
+          baseUrl: cfg.baseUrl,
+          model: cfg.model
+        });
+      }
+
+      if (pathname === "/api/ai/config" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = JSON.parse((await readBody(req)) || "{}");
+        const prev = readAiConfig();
+        let nextBaseUrl = prev.baseUrl;
+        if (body.baseUrl !== undefined && String(body.baseUrl).trim()) {
+          try {
+            nextBaseUrl = validateAiBaseUrl(body.baseUrl);
+          } catch (e) {
+            return sendJson(res, 400, { error: e.message || "API 地址无效" });
+          }
+        }
+        const nextModel = String(body.model || prev.model || "deepseek-chat").trim();
+        let nextKey = prev.apiKey;
+        if (body.clearKey) {
+          nextKey = "";
+        } else if (typeof body.apiKey === "string" && body.apiKey.trim()) {
+          nextKey = body.apiKey.trim();
+        }
+        const saved = { baseUrl: nextBaseUrl, model: nextModel, apiKey: nextKey, updatedAt: new Date().toISOString() };
+        atomicWriteJson(aiConfigFile, saved);
+        return sendJson(res, 200, {
+          ok: true,
+          configured: Boolean(saved.apiKey),
+          maskedKey: maskApiKey(saved.apiKey),
+          baseUrl: saved.baseUrl,
+          model: saved.model
+        });
+      }
+
+      if (pathname === "/api/ai/chat" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const cfg = readAiConfig();
+        if (!cfg.apiKey) {
+          return sendJson(res, 400, { error: "尚未配置 DeepSeek API Key，请先到「系统设置 → AI 助手」填写并保存" });
+        }
+        const body = JSON.parse((await readBody(req)) || "{}");
+        const task = String(body.task || "").trim();
+        const input = String(body.input || "").trim();
+        const context = body.context && typeof body.context === "object" ? body.context : {};
+        const started = Date.now();
+        try {
+          if (task === "ping") {
+            const reply = await callDeepSeek({
+              ...cfg,
+              temperature: 0,
+              messages: [{ role: "user", content: "请仅回复：连接成功" }]
+            });
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, reply });
+          }
+          if (task === "parse") {
+            if (!input) return sendJson(res, 400, { error: "请先粘贴要解析的聊天记录或配置表" });
+            const sys = [
+              "你是中国 GPU/NPU 算力租赁纯居间撮合平台的智能结构化助手。",
+              "请从用户粘贴的微信聊天或设备配置表中，提取客户需求（demand）或机房货源（resource），严格返回合法 JSON 对象，格式：",
+              "{",
+              '  "demand": null 或 { "customerName": "", "customerBrand": "NVIDIA|华为昇腾|AMD|其他|", "modelText": "", "model": "", "machineCount": 数字或null, "totalCards": 数字或null, "rentMonths": 数字或null, "budget": 数字或null, "budgetPeriod": "月|年|总额", "budgetTaxIncluded": true/false, "region": "", "networkNeed": "需多机高速互联（IB / RoCE）|单机即可|待确认", "invoiceRequirement": "专票|普票|不限", "paymentPreference": "押一付三|月结|预付|待确认", "purpose": "", "contactName": "", "contactPhone": "", "contactWechat": "" },',
+              '  "resource": null 或 { "supplierName": "", "machineBrand": "", "modelText": "", "model": "", "vram": "", "cardsPerMachine": 数字或null, "rentableMachines": 数字或null, "region": "", "quoteAmount": 数字或null, "quoteUnit": "元 / 台 / 月|元 / 卡 / 月|元 / 卡 / 小时|元 / 柜 / 月", "priceMode": "含税|未税", "invoiceType": "专票|普票|无票|待补", "deliveryMode": "现货即时开机|需排期交付|待确认", "clusterNetwork": "IB 组网（多机互联）|RoCE 组网|普通以太网|待确认", "paymentMethod": "", "rentTerm": "", "trialSupported": true/false, "electricityIncluded": true/false, "bandwidthIncluded": true/false, "cpu": "", "memory": "", "storage": "", "bandwidth": "", "contactName": "", "contactPhone": "", "contactWechat": "" }',
+              "}",
+              "只提取文本中明确出现的信息，没有的字段留空字符串或 null，绝不编造。"
+            ].join("\n");
+            const rawText = await callDeepSeek({
+              ...cfg,
+              temperature: 0.1,
+              jsonMode: true,
+              messages: [{ role: "system", content: sys }, { role: "user", content: input }]
+            });
+            const data = JSON.parse(rawText);
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, data });
+          }
+          if (task === "reply") {
+            if (!input) return sendJson(res, 400, { error: "请先输入一句话沟通场景" });
+            const sys = [
+              "你是资深算力租赁居间经纪人的微信沟通副驾驶（供需直签、单列居间费、不垫资）。",
+              "严禁出现“锁货、锁库存、锁量、保证现货”等违禁承诺词。",
+              "请针对用户输入的场景，生成 2 条不同风格的自然口语微信回复（不要像客服机器人，像真人老板发微信），严格返回 JSON：",
+              '{ "replies": [ { "style": "简短口语版", "text": "..." }, { "style": "专业稳重版", "text": "..." } ] }'
+            ].join("\n");
+            const userMsg = `当前工作台背景：${JSON.stringify(context)}\n本次沟通场景：${input}`;
+            const rawText = await callDeepSeek({
+              ...cfg,
+              temperature: 0.6,
+              jsonMode: true,
+              messages: [{ role: "system", content: sys }, { role: "user", content: userMsg }]
+            });
+            const data = JSON.parse(rawText);
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, replies: Array.isArray(data.replies) ? data.replies : [] });
+          }
+          if (task === "brief") {
+            const sys = [
+              "你是算力居间交易台的分析助手。请根据当前盘面摘要，给出 3 条今天最值得优先推进的具体动作建议，每条不超过 45 字。",
+              '严格返回 JSON：{ "points": ["...", "...", "..."] }'
+            ].join("\n");
+            const rawText = await callDeepSeek({
+              ...cfg,
+              temperature: 0.3,
+              jsonMode: true,
+              messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify(context) }]
+            });
+            const data = JSON.parse(rawText);
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, points: Array.isArray(data.points) ? data.points : [] });
+          }
+          return sendJson(res, 400, { error: "不支持的 AI 任务类型" });
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.name === "AbortError" ? "DeepSeek 请求超时，请稍后重试" : (err?.message || "DeepSeek 调用失败") });
+        }
       }
 
       if (pathname === "/api/state" && req.method === "GET") {

@@ -47,7 +47,8 @@
           <button class="btn" type="button" @click="pasteAndPrepare">读取剪贴板并解析</button>
           <button class="btn" type="button" @click="sourceText = DEMO">聊天示例</button>
           <button class="btn" type="button" @click="sourceText = SPEC_DEMO">参数表示例</button>
-          <button class="btn btn-pri" type="button" @click="prepare">一键解析为草稿</button>
+          <button class="btn" type="button" @click="prepare">本地规则解析</button>
+          <button class="btn btn-pri" type="button" :disabled="aiParsing" @click="prepareWithAi">{{ aiParsing ? 'AI 解析中…' : 'DeepSeek AI 拆单' }}</button>
         </div>
 
         <div v-if="draft" class="draft-section">
@@ -200,7 +201,7 @@ const emit = defineEmits(['close', 'saved', 'notify'])
 const targetMode = ref('new')
 const targetResourceId = ref('')
 const targetDemandId = ref('')
-const sourceText = ref(props.initialText || ''), dealId = ref(props.dealId), draft = ref(null)
+const sourceText = ref(props.initialText || ''), dealId = ref(props.dealId), draft = ref(null), aiParsing = ref(false)
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
 const activeDeal = computed(() => props.state.deals.find(d => d.id === dealId.value))
 const resourcesForDeal = computed(() => { const deal = activeDeal.value; const ids = new Set([deal?.primaryResourceId, ...(deal?.candidateResourceIds || [])].filter(Boolean)); return props.state.resources.filter(r => !ids.size || ids.has(r.id)) })
@@ -253,6 +254,113 @@ function prepare() {
     intentStatus: '提出'
   }
   selected.value = { summary: true, next: Boolean(parsed.next || parsed.due), stock: Boolean(parsed.stockQty), quote: Boolean(parsed.quoteAmount), intent: parsed.intent, demand: Boolean(parsed.demandDraft), resource: Boolean(parsed.resourceDraft) }
+}
+
+async function prepareWithAi() {
+  if (!sourceText.value.trim()) { emit('notify', '请先粘贴沟通内容或参数表'); return }
+  aiParsing.value = true
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: 'parse', input: sourceText.value.trim() })
+    })
+    const payload = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      emit('notify', payload.error || 'AI 解析失败，已保留本地规则结果')
+      prepare()
+      return
+    }
+    const base = analyzeChat(sourceText.value)
+    const aiData = payload.data || {}
+    let demandObj = base.demandDraft ? cloneJson(base.demandDraft) : null
+    if (aiData.demand && typeof aiData.demand === 'object') {
+      const d = aiData.demand
+      const contacts = (d.contactName || d.contactPhone || d.contactWechat)
+        ? [{ name: d.contactName || '客户联系人', phone: d.contactPhone || '', wechat: d.contactWechat || '', preferredChannel: '微信' }]
+        : (demandObj?.contacts || [])
+      demandObj = {
+        customerName: d.customerName || demandObj?.customerName || '',
+        source: 'AI解析',
+        customerBrand: d.customerBrand || demandObj?.customerBrand || '',
+        modelText: d.modelText || d.model || demandObj?.modelText || '',
+        model: d.model || demandObj?.model || '',
+        machineCount: d.machineCount ?? demandObj?.machineCount ?? null,
+        totalCards: d.totalCards ?? demandObj?.totalCards ?? null,
+        rentMonths: d.rentMonths ?? demandObj?.rentMonths ?? null,
+        budget: d.budget ?? demandObj?.budget ?? null,
+        budgetPeriod: d.budgetPeriod || demandObj?.budgetPeriod || '月',
+        budgetTaxIncluded: d.budgetTaxIncluded ?? demandObj?.budgetTaxIncluded ?? true,
+        region: d.region || demandObj?.region || '',
+        networkNeed: d.networkNeed || demandObj?.networkNeed || '待确认',
+        invoiceRequirement: d.invoiceRequirement || demandObj?.invoiceRequirement || '不限',
+        paymentPreference: d.paymentPreference || demandObj?.paymentPreference || '待确认',
+        purpose: d.purpose || demandObj?.purpose || '',
+        contacts,
+        status: '待核验'
+      }
+    }
+    let resourceObj = base.resourceDraft ? cloneJson(base.resourceDraft) : null
+    if (aiData.resource && typeof aiData.resource === 'object') {
+      const r = aiData.resource
+      const contacts = (r.contactName || r.contactPhone || r.contactWechat)
+        ? [{ name: r.contactName || '供应方联系人', phone: r.contactPhone || '', wechat: r.contactWechat || '' }]
+        : (resourceObj?.contacts || [])
+      resourceObj = {
+        supplierName: r.supplierName || resourceObj?.supplierName || '',
+        machineBrand: r.machineBrand || resourceObj?.machineBrand || '',
+        modelText: r.modelText || r.model || resourceObj?.modelText || '',
+        model: r.model || resourceObj?.model || '',
+        vram: r.vram || resourceObj?.vram || '',
+        cardsPerMachine: r.cardsPerMachine ?? resourceObj?.cardsPerMachine ?? 8,
+        rentableMachines: r.rentableMachines ?? resourceObj?.rentableMachines ?? null,
+        region: r.region || resourceObj?.region || '',
+        quoteAmount: r.quoteAmount ?? resourceObj?.quoteAmount ?? null,
+        quoteUnit: r.quoteUnit || resourceObj?.quoteUnit || '元 / 台 / 月',
+        priceMode: r.priceMode || resourceObj?.priceMode || '含税',
+        invoiceType: r.invoiceType || resourceObj?.invoiceType || '专票',
+        deliveryMode: r.deliveryMode || resourceObj?.deliveryMode || '待确认',
+        clusterNetwork: r.clusterNetwork || resourceObj?.clusterNetwork || '待确认',
+        paymentMethod: r.paymentMethod || resourceObj?.paymentMethod || '待确认',
+        rentTerm: r.rentTerm || resourceObj?.rentTerm || '',
+        trialSupported: Boolean(r.trialSupported ?? resourceObj?.trialSupported),
+        feeInclusions: {
+          electricityIncluded: Boolean(r.electricityIncluded ?? resourceObj?.feeInclusions?.electricityIncluded),
+          bandwidthIncluded: Boolean(r.bandwidthIncluded ?? resourceObj?.feeInclusions?.bandwidthIncluded)
+        },
+        machineSpec: {
+          cpu: r.cpu || resourceObj?.machineSpec?.cpu || '',
+          memory: r.memory || resourceObj?.machineSpec?.memory || '',
+          storage: r.storage || resourceObj?.machineSpec?.storage || '',
+          bandwidth: r.bandwidth || resourceObj?.machineSpec?.bandwidth || ''
+        },
+        contacts
+      }
+    }
+    draft.value = {
+      ...base,
+      demand: demandObj,
+      resource: resourceObj,
+      resourceId: resourcesForDeal.value[0]?.id || '',
+      quoteSide: 'upstream',
+      intentStatus: '提出'
+    }
+    selected.value = {
+      summary: true,
+      next: Boolean(base.next || base.due),
+      stock: Boolean(base.stockQty),
+      quote: Boolean(base.quoteAmount || resourceObj?.quoteAmount),
+      intent: base.intent,
+      demand: Boolean(demandObj),
+      resource: Boolean(resourceObj)
+    }
+    emit('notify', `DeepSeek AI 解析完成（${payload.latencyMs || 0}ms），请核对草稿后保存`)
+  } catch {
+    emit('notify', '网络错误，已切换本地规则解析')
+    prepare()
+  } finally {
+    aiParsing.value = false
+  }
 }
 
 function mergeIntoResource() {
