@@ -22,6 +22,7 @@
           <button :class="['nav-pill', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" @click="go('deals')">
             在谈单子<i v-if="lateCount" class="nav-dot" title="有超期商机"></i>
           </button>
+          <button :class="['nav-pill', { active: page === 'intermediaries' }]" @click="go('intermediaries')">人脉同行</button>
         </nav>
 
         <div class="header-actions">
@@ -31,14 +32,25 @@
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
           </button>
 
+          <button class="icon-btn" type="button" aria-label="单价口径换算器" title="单价口径换算器（台/卡/时）" @click="showConverterModal = true; showSearch = false">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+              <rect x="2.5" y="1.5" width="11" height="13" rx="1.8"/>
+              <path d="M5 4.5h6M5 7.8h1.5M7.8 7.8h1.5M10.5 7.8h.5M5 10.3h1.5M7.8 10.3h1.5M10.5 10.3v2M5 12.3h1.5M7.8 12.3h1.5"/>
+            </svg>
+          </button>
+
+          <button class="icon-btn" type="button" aria-label="系统设置" title="系统设置（字号、话术、备份与账号）" @click="openSettings('appearance')">
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="2.2"/>
+              <path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"/>
+            </svg>
+          </button>
+
           <button v-if="cloudMode" class="cloud-pill" type="button" :title="cloudSyncLabel" @click="syncNow">
             <i class="led-dot" :class="cloudSyncStatus === 'error' ? 'red' : cloudSyncStatus === 'syncing' ? 'amber' : 'green'"></i>
             <span>{{ cloudSyncLabel }}</span>
           </button>
 
-          <button class="btn btn-sm" type="button" aria-label="更多工具" @click="showMoreMenu = !showMoreMenu; showSearch = false">
-            更多工具 <span v-if="lateCount || reviewCount" class="bell-dot" style="position:static;margin-left:2px"></span> ▾
-          </button>
           <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
 
           <!-- 弹出全局搜索 -->
@@ -64,24 +76,6 @@
               </button>
             </div>
             <div v-else-if="search" class="small muted" style="padding:8px 4px">没有找到匹配记录</div>
-          </div>
-
-          <!-- 弹出「更多工具」菜单 -->
-          <div v-if="showMoreMenu" class="popover-box notice-popover">
-            <div class="notice-title">效率工具与系统</div>
-            <button @click="go('intermediaries'); showMoreMenu = false">居间人与联系人（同行/通讯录）</button>
-            <button @click="go('demands'); showMoreMenu = false">独立需求全表（批量筛选）</button>
-            <button @click="go('resources'); showMoreMenu = false">独立货源全表（维护型号字典）</button>
-            <button @click="showConverterModal = true; showMoreMenu = false">单价口径换算器（台/卡/时）</button>
-            <button @click="companionMode = !companionMode; showMoreMenu = false">{{ companionMode ? '退出微信伴随模式' : '开启微信伴随窄屏模式' }}</button>
-            <button @click="openSettings('appearance'); showMoreMenu = false">话术模板与字号设置</button>
-            <button @click="openSettings('data'); showMoreMenu = false">数据快照、备份与账号安全</button>
-            <template v-if="lateCount || reviewCount || !state.settings.hideDemo">
-              <div class="notice-title" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:8px">待关注提醒 <span>{{ lateCount + reviewCount }}</span></div>
-              <button v-if="lateCount" @click="go('deals'); showMoreMenu = false">有 {{ lateCount }} 笔商机待办超期 →</button>
-              <button v-if="reviewCount" @click="go('resources'); showMoreMenu = false">有 {{ reviewCount }} 批货源待核验 →</button>
-              <button v-if="!state.settings.hideDemo" @click="openSettings('data'); showMoreMenu = false">当前含演示数据 · 切换仅看真实 →</button>
-            </template>
           </div>
         </div>
       </div>
@@ -154,12 +148,14 @@
       :api="api"
       :initial-tab="settingsTab"
       :cloud-mode="cloudMode"
+      :companion-mode="companionMode"
       @close="showGlobalSettings = false"
       @saved="notify"
       @notify="notify"
       @reset-demo="resetDemo"
       @backup-restored="onBackupRestored"
       @logout="onLogout"
+      @toggle-companion="companionMode = !companionMode"
     />
 
     <div v-if="toast" class="toast" role="status">{{ toast }}</div>
@@ -198,9 +194,7 @@ const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
 const profileQuery = ref(null)
 const companionMode = ref(false)
-const showMoreMenu = ref(false)
 const showConverterModal = ref(false)
-const showNotices = ref(false)
 const showGlobalSettings = ref(false)
 const settingsTab = ref('appearance')
 const recordOpen = ref(false)
@@ -314,23 +308,17 @@ function go(target) {
   page.value = target
   selectedId.value = ''
   search.value = ''
-  showNotices.value = false
-  showMoreMenu.value = false
   showSearch.value = false
   router.push(pageToLocation(target)).catch(() => {})
 }
 function navigate(target, id = '') {
   page.value = target
   selectedId.value = id
-  showNotices.value = false
-  showMoreMenu.value = false
   showSearch.value = false
   router.push(pageToLocation(target, id)).catch(() => {})
 }
 async function toggleSearch() {
   showSearch.value = !showSearch.value
-  showNotices.value = false
-  showMoreMenu.value = false
   if (showSearch.value) {
     await nextTick()
     searchInputRef.value?.focus()
@@ -339,7 +327,6 @@ async function toggleSearch() {
 function openSettings(tab = 'appearance') {
   settingsTab.value = tab || 'appearance'
   showGlobalSettings.value = true
-  showNotices.value = false
   showSearch.value = false
 }
 function notify(message) {
@@ -376,7 +363,6 @@ function onRecordSaved(message) {
 function openEntityProfile(query) {
   profileQuery.value = query
   showSearch.value = false
-  showNotices.value = false
 }
 function openSearchResult(result) {
   if (result.type === 'contact' || result.type === 'intermediary') {
@@ -427,8 +413,6 @@ function keyboard(event) {
   }
   if (event.key === 'Escape') {
     recordOpen.value = false
-    showNotices.value = false
-    showMoreMenu.value = false
     showConverterModal.value = false
     showSearch.value = false
     showGlobalSettings.value = false

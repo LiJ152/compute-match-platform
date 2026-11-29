@@ -61,6 +61,19 @@
             </div>
           </div>
 
+          <div class="setting-row">
+            <div class="setting-copy">
+              <strong>微信 / QQ 伴随窄屏模式</strong>
+              <small>开启后页面收窄，便于将窗口拖至屏幕右侧与微信/QQ并排边聊边录</small>
+            </div>
+            <div class="setting-ctrl">
+              <div class="role-pills">
+                <button type="button" :class="{ selected: !companionMode }" @click="companionMode && $emit('toggle-companion')">正常宽屏</button>
+                <button type="button" :class="{ selected: companionMode }" @click="!companionMode && $emit('toggle-companion')">伴随窄屏</button>
+              </div>
+            </div>
+          </div>
+
           <div class="section-title" style="margin-top:14px">
             <h2>常用微信快捷话术（最多 8 条）</h2>
             <div class="actions">
@@ -209,9 +222,10 @@ const props = defineProps({
   state: { type: Object, required: true },
   api: { type: Object, required: true },
   initialTab: { type: String, default: 'appearance' },
-  cloudMode: { type: Boolean, default: false }
+  cloudMode: { type: Boolean, default: false },
+  companionMode: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-restored', 'logout'])
+const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-restored', 'logout', 'toggle-companion'])
 
 const pwForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 const serverBackups = ref([])

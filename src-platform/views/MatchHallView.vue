@@ -6,6 +6,11 @@
         <p>左侧选一条客户需求，右侧自动按匹配度与毛利重排机房货源；未选中需求时两边可各自独立浏览与录入。</p>
       </div>
       <div class="page-head-actions">
+        <div class="actions" style="margin-right:4px;gap:10px">
+          <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
+          <span class="muted" aria-hidden="true">·</span>
+          <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
+        </div>
         <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
         <button class="btn" type="button" @click="openNewDemand">+ 新客户需求</button>
         <button class="btn btn-pri" type="button" @click="openNewResource">+ 新机房货源</button>
