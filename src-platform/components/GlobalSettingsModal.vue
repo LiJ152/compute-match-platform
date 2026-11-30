@@ -201,8 +201,11 @@
 
             <template v-if="cloudMode">
               <div class="settings-group-title" style="margin-top:8px">
-                <span>服务器历史快照恢复</span>
-                <button class="btn btn-sm" type="button" @click="loadBackups">刷新快照列表</button>
+                <span>服务器历史快照与空间维护</span>
+                <div class="actions">
+                  <button class="btn btn-sm" type="button" :disabled="cleaningUploads" @click="cleanupOrphanUploads">{{ cleaningUploads ? '清理中…' : '清理无用旧图' }}</button>
+                  <button class="btn btn-sm" type="button" @click="loadBackups">刷新快照列表</button>
+                </div>
               </div>
               <div v-if="backupsLoading" class="small muted">正在读取服务器快照…</div>
               <div v-else-if="serverBackups.length" class="backup-list" style="display:grid;gap:6px;max-height:190px;overflow-y:auto">
@@ -254,6 +257,21 @@ const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-rest
 const pwForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 const serverBackups = ref([])
 const backupsLoading = ref(false)
+const cleaningUploads = ref(false)
+async function cleanupOrphanUploads() {
+  cleaningUploads.value = true
+  try {
+    const res = await fetch('/api/uploads/cleanup', { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { emit('notify', data.error || '清理失败'); return }
+    const kb = Math.max(0, Math.round(Number(data.freedBytes || 0) / 1024))
+    emit('notify', data.removed ? `已清理 ${data.removed} 个无用旧图，释放 ${kb} KB` : '暂无可清理的无用旧图（24 小时内新传图片自动保留）')
+  } catch {
+    emit('notify', '网络错误，清理失败')
+  } finally {
+    cleaningUploads.value = false
+  }
+}
 async function loadBackups() {
   if (!props.cloudMode) return
   backupsLoading.value = true

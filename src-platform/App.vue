@@ -253,29 +253,45 @@
       @toggle-companion="companionMode = !companionMode"
     />
 
+    <!-- 409 多设备冲突三选一弹窗 -->
+    <div v-if="showConflictModal" class="modal-backdrop" @click.self="showConflictModal = false">
+      <section class="modal-card" style="width:min(520px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="云端数据版本冲突">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>检测到云端数据版本冲突</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="showConflictModal = false">×</button>
+        </div>
+        <p style="margin:0 0 14px">其他设备刚刚更新了云端数据。为避免覆盖掉重要单据，请选择处理方式：</p>
+        <div style="display:grid;gap:8px">
+          <button class="btn btn-pri" type="button" @click="resolveConflictPull">1. 拉取云端最新版本（推荐，直接同步最新）</button>
+          <button class="btn" type="button" @click="resolveConflictBackupAndPull">2. 先导出本机备份 (.json)，再拉取云端最新</button>
+          <button class="btn btn-danger" type="button" @click="resolveConflictForcePush">3. 以当前本机版本为准，覆盖云端</button>
+        </div>
+      </section>
+    </div>
+
     <div v-if="toast" class="toast" role="status">{{ toast }}</div>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
-import DemandListView from './views/DemandListView.vue'
-import DemandDetailView from './views/DemandDetailView.vue'
-import ResourceListView from './views/ResourceListView.vue'
 import DealBoardView from './views/DealBoardView.vue'
-import DealDetailView from './views/DealDetailView.vue'
 import MatchHallView from './views/MatchHallView.vue'
-import NewDealView from './views/NewDealView.vue'
-import IntermediaryView from './views/IntermediaryView.vue'
-import RecordDrawer from './components/RecordDrawer.vue'
-import GlobalSettingsModal from './components/GlobalSettingsModal.vue'
-import EntityProfileDrawer from './components/EntityProfileDrawer.vue'
-import PriceUnitConverter from './components/PriceUnitConverter.vue'
+const DemandListView = defineAsyncComponent(() => import('./views/DemandListView.vue'))
+const DemandDetailView = defineAsyncComponent(() => import('./views/DemandDetailView.vue'))
+const ResourceListView = defineAsyncComponent(() => import('./views/ResourceListView.vue'))
+const DealDetailView = defineAsyncComponent(() => import('./views/DealDetailView.vue'))
+const NewDealView = defineAsyncComponent(() => import('./views/NewDealView.vue'))
+const IntermediaryView = defineAsyncComponent(() => import('./views/IntermediaryView.vue'))
+const RecordDrawer = defineAsyncComponent(() => import('./components/RecordDrawer.vue'))
+const GlobalSettingsModal = defineAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
+const EntityProfileDrawer = defineAsyncComponent(() => import('./components/EntityProfileDrawer.vue'))
+const PriceUnitConverter = defineAsyncComponent(() => import('./components/PriceUnitConverter.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -292,6 +308,7 @@ const companionMode = ref(false)
 const sidebarCollapsed = ref(false)
 const showConverterModal = ref(false)
 const showGlobalSettings = ref(false)
+const showConflictModal = ref(false)
 const settingsTab = ref('appearance')
 const recordOpen = ref(false)
 const recordDealId = ref('')
@@ -538,6 +555,7 @@ function keyboard(event) {
     return
   }
   if (event.key === 'Escape') {
+    if (showConflictModal.value) { showConflictModal.value = false; return }
     if (showSearch.value) { showSearch.value = false; return }
     if (showConverterModal.value) { showConverterModal.value = false; return }
     if (showGlobalSettings.value) { showGlobalSettings.value = false; return }
@@ -597,12 +615,36 @@ async function loadCloudState(defaultPassword = false) {
 }
 async function syncNow() {
   if (cloudSyncStatus.value === 'conflict') {
-    const ok = await forceCloudPush()
-    notify(ok ? '已以本机版本强制覆盖云端' : '强制同步失败，请检查网络')
+    showConflictModal.value = true
     return
   }
   const ok = await flushCloudSync()
   notify(ok ? '已手动同步到云端服务器' : '云端同步失败，请检查网络连接')
+}
+async function resolveConflictPull() {
+  showConflictModal.value = false
+  const ok = await loadCloudLatest()
+  notify(ok ? '已拉取云端最新版本' : '加载云端失败，请稍后重试')
+}
+async function resolveConflictBackupAndPull() {
+  try {
+    const json = JSON.stringify(exportBackupData({ includeDemo: true }), null, 2)
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `算力整合平台-冲突前本机备份-${formatLocalDate()}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch {}
+  showConflictModal.value = false
+  const ok = await loadCloudLatest()
+  notify(ok ? '已导出本机备份并拉取云端最新版本' : '已导出本机备份，但拉取云端失败，请重试')
+}
+async function resolveConflictForcePush() {
+  showConflictModal.value = false
+  const ok = await forceCloudPush()
+  notify(ok ? '已以本机版本覆盖云端' : '覆盖云端失败，请检查网络')
 }
 watch(cloudSyncStatus, (status) => {
   if (status === 'authExpired') {
@@ -611,12 +653,7 @@ watch(cloudSyncStatus, (status) => {
     notify('登录已过期，请重新登录；本机修改已保留，登录后会自动同步')
   }
   if (status === 'conflict') {
-    const loadCloud = window.confirm('云端数据已被其他设备更新。\n点「确定」加载云端最新版本（本机未同步的修改会被替换）；\n点「取消」保留本机版本，之后点顶部同步按钮可强制上传本机版本。')
-    if (loadCloud) {
-      loadCloudLatest().then((ok) => notify(ok ? '已加载云端最新版本' : '加载云端失败，请重试'))
-    } else {
-      notify('已保留本机版本；点顶部「云端同步」可强制上传')
-    }
+    showConflictModal.value = true
   }
 })
 async function onAuthenticated(info) {

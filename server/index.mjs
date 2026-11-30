@@ -662,6 +662,42 @@ export function createPlatformServer(options = {}) {
         return sendJson(res, 200, { ok: true, rev: result.record.rev, updatedAt: result.record.updatedAt });
       }
 
+      if (pathname === "/api/uploads/cleanup" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const minAgeMs = Number(options.uploadCleanupMinAgeMs ?? 24 * 3600 * 1000);
+        const stateRaw = fs.existsSync(stateFile) ? fs.readFileSync(stateFile, "utf8") : "";
+        const files = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
+        let scanned = 0;
+        let removed = 0;
+        let freedBytes = 0;
+        let keptRecent = 0;
+        const nowMs = Date.now();
+        for (const name of files) {
+          if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.endsWith(".tmp")) continue;
+          const full = path.join(uploadsDir, name);
+          let st;
+          try {
+            st = fs.statSync(full);
+          } catch {
+            continue;
+          }
+          if (!st.isFile()) continue;
+          scanned += 1;
+          if (stateRaw.includes(`/api/uploads/${name}`)) continue;
+          if (minAgeMs > 0 && nowMs - st.mtimeMs < minAgeMs) {
+            keptRecent += 1;
+            continue;
+          }
+          try {
+            fs.unlinkSync(full);
+            removed += 1;
+            freedBytes += st.size;
+          } catch {}
+        }
+        return sendJson(res, 200, { ok: true, scanned, removed, freedBytes, keptRecent });
+      }
+
       if (pathname === "/api/uploads" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });

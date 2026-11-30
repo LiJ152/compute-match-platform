@@ -929,10 +929,43 @@ export const cloudSyncStatus = ref("idle");
 let cloudSyncEnabled = false;
 let skipNextCloudPush = false;
 let cloudSyncTimer = null;
+let localPersistTimer = null;
 let cloudRev = null;
+let lastSavedFingerprint = "";
+let lastSyncedFingerprint = "";
+
+function businessFingerprint() {
+  const prevStatus = state.settings?.saveStatus;
+  if (state.settings) state.settings.saveStatus = "saved";
+  let snap = "";
+  try {
+    snap = JSON.stringify(state);
+  } finally {
+    if (state.settings && prevStatus !== undefined) state.settings.saveStatus = prevStatus;
+  }
+  return snap;
+}
+
+function writeLocalStorageNow(serialized = null) {
+  clearTimeout(localPersistTimer);
+  try {
+    const raw = serialized ?? JSON.stringify(state);
+    globalThis.localStorage?.setItem(STORAGE_KEY, raw);
+    if (state.settings.saveStatus === "failed") state.settings.saveStatus = "saved";
+    return true;
+  } catch {
+    state.settings.saveStatus = "failed";
+    return false;
+  }
+}
 
 export async function flushCloudSync() {
   if (!cloudSyncEnabled || typeof fetch !== "function") return false;
+  const fp = businessFingerprint();
+  if (lastSyncedFingerprint && fp === lastSyncedFingerprint && cloudSyncStatus.value !== "error" && cloudSyncStatus.value !== "conflict") {
+    cloudSyncStatus.value = "synced";
+    return true;
+  }
   cloudSyncStatus.value = "syncing";
   try {
     const res = await fetch("/api/state", {
@@ -952,6 +985,7 @@ export async function flushCloudSync() {
     if (!res.ok) throw new Error("云端同步失败");
     const data = await res.json().catch(() => null);
     if (data && data.rev != null) cloudRev = data.rev;
+    lastSyncedFingerprint = fp;
     cloudSyncStatus.value = "synced";
     return true;
   } catch {
@@ -1016,8 +1050,11 @@ export function getCloudRev() {
 }
 
 export function flushCloudSyncKeepalive() {
+  writeLocalStorageNow();
   if (!cloudSyncEnabled) return false;
   clearTimeout(cloudSyncTimer);
+  const fp = businessFingerprint();
+  if (lastSyncedFingerprint && fp === lastSyncedFingerprint) return true;
   const payload = JSON.stringify({ state, baseRev: cloudRev });
   try {
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
@@ -1064,9 +1101,10 @@ export function hydrateFromCloud(remoteState, rev = null) {
     if (!Object.prototype.hasOwnProperty.call(normalized, key)) delete state[key];
   });
   Object.assign(state, normalized);
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {}
+  const fp = businessFingerprint();
+  lastSavedFingerprint = fp;
+  lastSyncedFingerprint = fp;
+  writeLocalStorageNow();
   cloudSyncStatus.value = "synced";
   return true;
 }
@@ -1074,21 +1112,34 @@ export function hydrateFromCloud(remoteState, rev = null) {
 function persist() {
   const shouldSkipPush = skipNextCloudPush;
   skipNextCloudPush = false;
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
-    if (state.settings.saveStatus === "failed") state.settings.saveStatus = "saved";
-  } catch {
-    state.settings.saveStatus = "failed";
+  const fp = businessFingerprint();
+  if (lastSavedFingerprint && fp === lastSavedFingerprint) {
+    return;
   }
-  if (cloudSyncEnabled && !shouldSkipPush) {
+  lastSavedFingerprint = fp;
+  if (typeof window !== "undefined") {
+    clearTimeout(localPersistTimer);
+    localPersistTimer = setTimeout(() => {
+      writeLocalStorageNow();
+    }, 250);
+  } else {
+    writeLocalStorageNow();
+  }
+  if (cloudSyncEnabled && !shouldSkipPush && fp !== lastSyncedFingerprint) {
     cloudSyncStatus.value = "syncing";
     clearTimeout(cloudSyncTimer);
-    cloudSyncTimer = setTimeout(() => { flushCloudSync(); }, 600);
+    cloudSyncTimer = setTimeout(() => { flushCloudSync(); }, 800);
   }
 }
 
 export function retryPersist() {
-  persist();
+  lastSavedFingerprint = "";
+  writeLocalStorageNow();
+  if (cloudSyncEnabled) {
+    cloudSyncStatus.value = "syncing";
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => { flushCloudSync(); }, 200);
+  }
   return state.settings.saveStatus !== "failed";
 }
 

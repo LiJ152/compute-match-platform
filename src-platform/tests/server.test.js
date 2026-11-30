@@ -245,3 +245,49 @@ test("P0安全加固：反代IP隔离限流、防匿名踢出、SSRF拦截、AI�
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("清理无用旧图：保留已引用与新上传图片，安全删除超龄孤儿文件", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-cleanup-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  const server = createPlatformServer({ dataDir: tmpDir, distDir, uploadCleanupMinAgeMs: 5000 });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+    const png1px = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const upUsed = await (await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ dataUrl: png1px, fileName: "used.png" }) })).json();
+    const upRecent = await (await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ dataUrl: png1px, fileName: "recent.png" }) })).json();
+    const upOld = await (await fetch(`${base}/api/uploads`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ dataUrl: png1px, fileName: "old.png" }) })).json();
+
+    // 把 upOld 修改时间调回 1 小时前，模拟超龄孤儿文件
+    const oldTime = new Date(Date.now() - 3600 * 1000);
+    fs.utimesSync(path.join(tmpDir, "uploads", upOld.id), oldTime, oldTime);
+
+    await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ state: { demands: [], resources: [], deals: [], evidence: [{ id: "ev_1", url: upUsed.url }] } })
+    });
+
+    const cleanRes = await fetch(`${base}/api/uploads/cleanup`, { method: "POST", headers: { Cookie: cookie } });
+    assert.equal(cleanRes.status, 200);
+    const cleanData = await cleanRes.json();
+    assert.equal(cleanData.removed, 1);
+    assert.equal(cleanData.keptRecent, 1);
+    assert.ok(fs.existsSync(path.join(tmpDir, "uploads", upUsed.id)));
+    assert.ok(fs.existsSync(path.join(tmpDir, "uploads", upRecent.id)));
+    assert.ok(!fs.existsSync(path.join(tmpDir, "uploads", upOld.id)));
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
