@@ -9,22 +9,214 @@
       </div>
     </div>
 
-    <!-- 1. 顶部「谈单场景一键配单」预设条 -->
+    <!-- 1. 顶部「谈单场景一键配单」预设条 + 行情更新中心入口 -->
     <div class="preset-strip card">
-      <div class="preset-strip-label">谈单场景一键配单</div>
-      <div class="preset-pills">
-        <button
-          v-for="preset in RIG_SCENARIO_PRESETS"
-          :key="preset.id"
-          :class="['qv-pill', { active: activePresetId === preset.id }]"
-          type="button"
-          :title="preset.description"
-          @click="applyPreset(preset)"
-        >
-          <span>{{ preset.label }}</span>
-        </button>
+      <div class="preset-strip-main">
+        <div class="preset-strip-label">谈单场景一键配单</div>
+        <div class="preset-pills">
+          <button
+            v-for="preset in RIG_SCENARIO_PRESETS"
+            :key="preset.id"
+            :class="['qv-pill', { active: activePresetId === preset.id }]"
+            type="button"
+            :title="preset.description"
+            @click="applyPreset(preset)"
+          >
+            <span>{{ preset.label }}</span>
+          </button>
+        </div>
       </div>
+      <button
+        type="button"
+        :class="['btn', 'btn-sm', marketCenterOpen ? 'btn-pri' : '']"
+        @click="marketCenterOpen = !marketCenterOpen"
+      >
+        <span>全网行情更新 / 自家货源校准</span>
+        <span v-if="marketPending.length" class="tag amber market-badge num">{{ marketPending.length }}</span>
+        <span class="market-chevron">{{ marketCenterOpen ? '▲' : '▼' }}</span>
+      </button>
     </div>
+
+    <!-- 1.5 折叠式「行情更新中心」面板（默认收起，不占首屏） -->
+    <section v-if="marketCenterOpen" class="card market-center-panel">
+      <div class="card-h">
+        <div class="head-inline">
+          <b>行情更新中心</b>
+          <div class="pill-row">
+            <button
+              :class="['qv-pill', { active: marketTab === 'web' }]"
+              type="button"
+              @click="marketTab = 'web'"
+            >
+              全网 AI 每日行情
+            </button>
+            <button
+              :class="['qv-pill', { active: marketTab === 'inventory' }]"
+              type="button"
+              @click="marketTab = 'inventory'"
+            >
+              自家货源库底价一键校准
+              <span v-if="internalBenchmarks.length" class="tag teal num" style="margin-left:4px">{{ internalBenchmarks.length }}</span>
+            </button>
+          </div>
+        </div>
+        <button class="link-button" type="button" @click="marketCenterOpen = false">收起 ▲</button>
+      </div>
+
+      <!-- 标签一：全网 AI 每日行情 -->
+      <div v-if="marketTab === 'web'" class="card-body stack-sm">
+        <div class="market-status-bar">
+          <div class="market-status-info">
+            <span class="small">
+              上次同步：<b>{{ marketSyncMeta.lastSyncAt || '暂未同步' }}</b>
+              <span v-if="marketSyncMeta.status" class="tag gray" style="margin-left:6px">{{ marketSyncMeta.status }}</span>
+            </span>
+            <span v-if="marketSyncMeta.message" class="small muted">{{ marketSyncMeta.message }}</span>
+          </div>
+          <div class="actions">
+            <button
+              class="btn btn-pri btn-sm"
+              type="button"
+              :disabled="marketSyncLoading"
+              @click="runMarketSync"
+            >
+              {{ marketSyncLoading ? '联网检索中...' : '立即联网查今日全网行情' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="market-config-grid">
+          <div class="field">
+            <span>每日自动更新</span>
+            <div class="pill-row">
+              <label class="checkline">
+                <input v-model="marketConfig.autoEnabled" type="checkbox" @change="saveMarketConfig" />
+                <span>开启每日定时检索</span>
+              </label>
+              <input
+                v-model="marketConfig.autoTime"
+                class="input num"
+                type="time"
+                style="width:112px"
+                @change="saveMarketConfig"
+              />
+            </div>
+          </div>
+
+          <div class="field">
+            <span>高级搜索源</span>
+            <div class="pill-row">
+              <button
+                v-for="src in MARKET_SEARCH_PROVIDERS"
+                :key="src.value"
+                type="button"
+                :class="['qv-pill', { active: marketConfig.provider === src.value }]"
+                @click="selectMarketProvider(src.value)"
+              >
+                {{ src.label }}
+              </button>
+            </div>
+          </div>
+
+          <label v-if="marketConfig.provider !== 'builtin'" class="field">
+            <span>{{ marketConfig.provider === 'tavily' ? 'Tavily API Key（可选）' : '博查 Bocha API Key（可选）' }}</span>
+            <input
+              v-model="marketConfig.apiKey"
+              class="input"
+              type="password"
+              autocomplete="off"
+              placeholder="填入对应服务商 Key，留空则回退内置检索"
+            />
+          </label>
+        </div>
+
+        <div v-if="marketPending.length" class="stack-sm">
+          <div class="market-pending-head">
+            <span class="small"><b>待审核行情建议（{{ marketPending.length }} 条）</b> · 采纳后将实时更新装机库基准价</span>
+            <div class="actions">
+              <button class="btn btn-sm" type="button" @click="clearMarketSuggestions">清空待审核</button>
+              <button class="btn btn-pri btn-sm" type="button" @click="adoptAllMarketSuggestions">一键采纳全部</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table market-table">
+              <thead>
+                <tr>
+                  <th>机型</th>
+                  <th>当前基准</th>
+                  <th>全网今日建议</th>
+                  <th>涨跌</th>
+                  <th>来源依据</th>
+                  <th style="width:92px">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in marketPending" :key="item.modelKey">
+                  <td><strong>{{ item.model }}</strong></td>
+                  <td class="num">{{ money(item.currentPrice) }}</td>
+                  <td class="num"><b>{{ money(item.suggestedPrice) }}</b></td>
+                  <td class="num">
+                    <span :class="['tag', item.delta > 0 ? 'amber' : item.delta < 0 ? 'teal' : 'gray']">
+                      {{ item.delta > 0 ? '+' : '' }}{{ money(item.delta) }}
+                      <template v-if="item.deltaPct !== null">（{{ item.delta > 0 ? '+' : '' }}{{ item.deltaPct }}%）</template>
+                    </span>
+                  </td>
+                  <td class="small">{{ item.source }}</td>
+                  <td>
+                    <button class="btn btn-sm btn-pri" type="button" @click="adoptMarketSuggestion(item)">采纳</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div v-else class="small muted">
+          当前暂无待审核的全网行情建议，点击右上角「立即联网查今日全网行情」即可获取最新市场参考报价。
+        </div>
+      </div>
+
+      <!-- 标签二：自家货源库底价一键校准 -->
+      <div v-else class="card-body stack-sm">
+        <div class="small muted">
+          自动汇总当前货源库内有效上架机房报价，按真实底价或均价一键校准装机库参考基准（演示数据受全局隐藏开关控制）。
+        </div>
+        <div v-if="internalBenchmarks.length" class="table-wrap">
+          <table class="table market-table">
+            <thead>
+              <tr>
+                <th>机型</th>
+                <th>有效报价批数</th>
+                <th>库内最低价</th>
+                <th>库内均价</th>
+                <th>当前装机基准</th>
+                <th style="width:160px">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in internalBenchmarks" :key="row.modelKey">
+                <td><strong>{{ row.model }}</strong></td>
+                <td class="num">{{ row.sampleCount }} 批</td>
+                <td class="num text-teal"><b>{{ money(row.minPrice) }}</b></td>
+                <td class="num">{{ money(row.avgPrice) }}</td>
+                <td class="num">{{ money(row.currentBasePrice) }}</td>
+                <td>
+                  <button
+                    class="btn btn-sm btn-pri"
+                    type="button"
+                    @click="syncInventoryBenchmark(row)"
+                  >
+                    同步为装机库基准
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else class="small muted">
+          货源库暂无可匹配装机库机型的有效机房月租报价，录入带报价的整机货源后即可在此一键校准。
+        </div>
+      </div>
+    </section>
 
     <!-- 主体双栏：左选配台 + 右粘性结算卡 -->
     <div class="builder-grid">
@@ -32,25 +224,42 @@
       <div class="builder-left stack">
         <!-- 卡片一：算力卡型选择 -->
         <section class="card">
-          <div class="card-h">
+          <div class="card-h card-h-wrap">
             <div class="head-inline">
               <b>1. 选择主卡型号</b>
               <span class="muted">共 {{ filteredModels.length }} 款标准基准机型</span>
             </div>
-            <div class="category-tabs" role="tablist" aria-label="算力卡分类">
+            <div class="model-search-wrap">
+              <input
+                v-model.trim="modelSearchQuery"
+                class="input model-search-input"
+                type="search"
+                placeholder="搜型号 / 整机代号 / 场景（如 H200、DGX、910B）"
+              />
               <button
-                v-for="cat in ['全部', 'GPU', 'NPU']"
-                :key="cat"
-                :class="['qv-pill', { active: categoryFilter === cat }]"
+                v-if="modelSearchQuery"
+                class="btn btn-sm"
                 type="button"
-                @click="categoryFilter = cat"
+                @click="modelSearchQuery = ''"
               >
-                {{ cat }}
+                清空
               </button>
             </div>
           </div>
-          <div class="card-body">
-            <div class="model-grid">
+          <div class="card-body stack-sm">
+            <div class="brand-filter-tabs" role="tablist" aria-label="芯片品牌筛选">
+              <button
+                v-for="brandTab in BRAND_FILTER_TABS"
+                :key="brandTab"
+                :class="['qv-pill', { active: brandFilter === brandTab }]"
+                type="button"
+                @click="brandFilter = brandTab"
+              >
+                {{ brandTab }}
+              </button>
+            </div>
+
+            <div v-if="filteredModels.length" class="model-grid">
               <button
                 v-for="m in filteredModels"
                 :key="m.key"
@@ -59,17 +268,31 @@
                 @click="selectModel(m.key)"
               >
                 <div class="model-card-top">
-                  <strong class="model-name">{{ m.model }}</strong>
-                  <span v-if="m.isCustomBenchmark" class="tag amber custom-badge">自定义行情</span>
-                  <span v-else class="tag gray">{{ m.category || 'GPU' }}</span>
+                  <strong class="model-name">{{ m.brand || m.category || 'GPU' }} · {{ m.model }}</strong>
+                  <div class="model-card-badges">
+                    <span v-if="m.isCustomBenchmark" class="tag amber custom-badge">自定义行情</span>
+                    <span
+                      v-if="m.coolingType"
+                      :class="['tag', String(m.coolingType).includes('液') ? 'blue' : 'gray', 'custom-badge']"
+                    >
+                      {{ m.coolingType }}
+                    </span>
+                    <span v-else-if="!m.isCustomBenchmark" class="tag gray custom-badge">{{ m.category || 'GPU' }}</span>
+                  </div>
                 </div>
                 <div class="model-specs num">
-                  <span>{{ m.vramGb }}GB 显存/卡</span>
+                  <span>{{ m.vramGb }}GB {{ m.vramType || '显存' }}/卡</span>
                   <span class="muted">·</span>
                   <span>{{ m.interconnect || 'PCIe' }}</span>
                 </div>
+                <div v-if="formatOemModels(m.oemModels)" class="model-oem">
+                  常见整机：{{ formatOemModels(m.oemModels) }}
+                </div>
                 <div class="model-scene">{{ m.sceneHint || '通用 AI 训练与推理' }}</div>
               </button>
+            </div>
+            <div v-else class="banner">
+              <span>未找到匹配的基准机型，请切换芯片品牌或清空搜索关键词。</span>
             </div>
           </div>
         </section>
@@ -85,8 +308,9 @@
               <label class="field">
                 <span>整机品牌</span>
                 <select v-model="form.serverBrand" class="select">
+                  <option value="NVIDIA 原厂 (DGX / HGX)">NVIDIA 原厂 (DGX / HGX)</option>
                   <option value="">不限 / 主流一线整机</option>
-                  <option v-for="b in SERVER_BRANDS" :key="b" :value="b">{{ b }}</option>
+                  <option v-for="b in serverBrandOptions" :key="b" :value="b">{{ b }}</option>
                 </select>
               </label>
 
@@ -381,6 +605,32 @@
               <span>{{ notice }}</span>
             </div>
 
+            <!-- 行家级硬核参数与同档竞品平替 -->
+            <div v-if="expertSpecRows.length || alternativeItems.length" class="expert-spec-box">
+              <div class="sub-label">行家硬核参数</div>
+              <div v-if="expertSpecRows.length" class="expert-grid">
+                <div v-for="row in expertSpecRows" :key="row.label" class="expert-cell">
+                  <span class="expert-k">{{ row.label }}</span>
+                  <strong class="expert-v">{{ row.value }}</strong>
+                </div>
+              </div>
+              <div v-if="alternativeItems.length" class="alt-block">
+                <span class="expert-k">同档竞品 / 缺货平替</span>
+                <div class="pill-row">
+                  <button
+                    v-for="alt in alternativeItems"
+                    :key="alt.key"
+                    type="button"
+                    class="qv-pill alt-pill"
+                    :title="alt.reason || `点击切换对比 ${alt.label}`"
+                    @click="switchToAlternative(alt)"
+                  >
+                    平替 → {{ alt.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <!-- 整机硬件配置清单 -->
             <div class="spec-box">
               <div class="sub-label">整机硬件配置清单</div>
@@ -414,6 +664,20 @@
                 <div>
                   <span>{{ form.rentMonths }} 个月合同预算</span>
                   <b>{{ money(result.contractTotal) }}</b>
+                </div>
+              </div>
+            </div>
+
+            <!-- 透明租金核算明细 -->
+            <div v-if="priceBreakdownRows.length" class="breakdown-box">
+              <div class="sub-label">租金核算明细（每一块钱怎么来的）</div>
+              <div class="breakdown-list">
+                <div v-for="(row, idx) in priceBreakdownRows" :key="idx" class="breakdown-row">
+                  <div class="breakdown-main">
+                    <span class="breakdown-name">{{ row.label }}</span>
+                    <span v-if="row.note" class="breakdown-note">{{ row.note }}</span>
+                  </div>
+                  <strong :class="['breakdown-amt', 'num', row.toneClass]">{{ row.amountText }}</strong>
                 </div>
               </div>
             </div>
@@ -547,6 +811,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import * as specKb from '../store/spec-kb.js'
 import {
   RIG_SCENARIO_PRESETS,
   getMergedBenchmarks,
@@ -563,6 +828,25 @@ const props = defineProps({
   selectedId: { type: String, default: '' }
 })
 const emit = defineEmits(['navigate', 'notify'])
+
+const BRAND_FILTER_TABS = [
+  '全部',
+  '英伟达 NVIDIA',
+  '华为昇腾',
+  'AMD / Intel',
+  '寒武纪',
+  '海光',
+  '沐曦',
+  '昆仑芯',
+  '摩尔线程',
+  '其他国产'
+]
+
+const MARKET_SEARCH_PROVIDERS = [
+  { value: 'builtin', label: '免 Key 内置全网搜索' },
+  { value: 'tavily', label: 'Tavily' },
+  { value: 'bocha', label: '博查 Bocha' }
+]
 
 const NETWORK_OPTIONS = [
   { value: 'ib', label: 'IB 高速组网（多机互联）' },
@@ -590,7 +874,10 @@ const TAX_OPTIONS = [
   { value: 'untaxed', label: '未税口径' }
 ]
 
-const categoryFilter = ref('全部')
+const serverBrandOptions = computed(() => SERVER_BRANDS.filter(b => b !== 'NVIDIA 原厂 (DGX / HGX)'))
+
+const brandFilter = ref('全部')
+const modelSearchQuery = ref('')
 const activePresetId = ref('')
 const showQuoteModal = ref(false)
 const compareBasket = ref([])
@@ -599,9 +886,44 @@ const compareBasket = ref([])
 const customBenchmarksMap = computed(() => props.state?.settings?.specBenchmarks || props.state?.specBenchmarks || {})
 const benchmarkList = computed(() => getMergedBenchmarks(customBenchmarksMap.value))
 
+function formatOemModels(oem) {
+  if (Array.isArray(oem)) return oem.filter(Boolean).join(' / ')
+  return String(oem || '').trim()
+}
+
+function matchBrandTab(item, tab) {
+  if (tab === '全部') return true
+  const b = String(item?.brand || '').trim()
+  if (tab === '英伟达 NVIDIA') return /nvidia|英伟达/i.test(b)
+  if (tab === '华为昇腾') return /昇腾|华为|ascend/i.test(b)
+  if (tab === 'AMD / Intel') return /amd|intel/i.test(b)
+  if (tab === '寒武纪') return /寒武纪|cambricon/i.test(b)
+  if (tab === '海光') return /海光|hygon/i.test(b)
+  if (tab === '沐曦') return /沐曦|metax/i.test(b)
+  if (tab === '昆仑芯') return /昆仑/i.test(b)
+  if (tab === '摩尔线程') return /摩尔/i.test(b)
+  // 其他国产：排除上述明确品牌，保留其余国产 NPU/GPU
+  return !/nvidia|英伟达|昇腾|华为|ascend|amd|intel|寒武纪|cambricon|海光|hygon|沐曦|metax|昆仑|摩尔/i.test(b)
+}
+
 const filteredModels = computed(() => {
-  if (categoryFilter.value === '全部') return benchmarkList.value
-  return benchmarkList.value.filter(m => (m.category || 'GPU') === categoryFilter.value)
+  const kw = modelSearchQuery.value.toLowerCase()
+  return benchmarkList.value.filter((m) => {
+    if (!matchBrandTab(m, brandFilter.value)) return false
+    if (!kw) return true
+    const haystack = [
+      m.model,
+      m.brand,
+      m.productLine,
+      formatOemModels(m.oemModels),
+      m.sceneHint,
+      m.vramType,
+      m.coolingType,
+      m.softwareStack,
+      m.key
+    ].filter(Boolean).join(' ').toLowerCase()
+    return haystack.includes(kw)
+  })
 })
 
 const firstModelKey = computed(() => benchmarkList.value[0]?.key || 'h200_sxm_141g')
@@ -673,6 +995,250 @@ function clampMonths() {
 
 // 调用 spec-kb 核心估算引擎
 const result = computed(() => estimateRigPrice({ ...form }, customBenchmarksMap.value))
+
+// 行家硬核参数与同档竞品平替
+const expertSpecRows = computed(() => {
+  const b = selectedBenchmark.value
+  if (!b) return []
+  const rows = [
+    { label: '常见整机代号', value: formatOemModels(b.oemModels) },
+    { label: '峰值算力', value: b.peakCompute },
+    { label: '显存带宽', value: b.memBandwidth },
+    { label: '互联带宽', value: b.interconnectBw },
+    { label: '散热与机柜门槛', value: [b.coolingType, b.rackDensity].filter(Boolean).join(' · ') },
+    { label: '软件栈生态', value: b.softwareStack }
+  ]
+  return rows.filter(r => String(r.value || '').trim().length > 0)
+})
+
+const alternativeItems = computed(() => {
+  const list = selectedBenchmark.value?.alternatives
+  if (!Array.isArray(list) || !list.length) return []
+  return list.map((entry) => {
+    const rawKey = typeof entry === 'string' ? entry : (entry?.key || entry?.model || '')
+    const matched = benchmarkList.value.find(b => b.key === rawKey || b.model === rawKey)
+    if (!matched) return null
+    return {
+      key: matched.key,
+      label: matched.model,
+      reason: typeof entry === 'object' ? (entry?.reason || '') : ''
+    }
+  }).filter(Boolean)
+})
+
+function switchToAlternative(alt) {
+  if (!alt?.key) return
+  selectModel(alt.key)
+  emit('notify', `已切换至同档平替机型「${alt.label}」`)
+}
+
+// 透明租金核算明细
+const priceBreakdownRows = computed(() => {
+  const raw = result.value?.priceBreakdown
+  if (!Array.isArray(raw) || !raw.length) return []
+  return raw.map((row, idx) => {
+    const label = row.label || row.name || row.title || `核算项 ${idx + 1}`
+    const note = row.note || row.description || row.desc || ''
+    const val = row.amount ?? row.delta ?? row.value
+    if (typeof val === 'string') {
+      return { label, note, amountText: val, toneClass: '' }
+    }
+    const num = Number(val)
+    if (!Number.isFinite(num)) {
+      return { label, note, amountText: '—', toneClass: '' }
+    }
+    const isBase = Boolean(row.isBase) || (idx === 0 && num > 0 && !row.signed)
+    const sign = !isBase && num > 0 ? '+' : !isBase && num < 0 ? '-' : ''
+    const amountText = `${sign}${money(Math.abs(num))}`
+    const toneClass = !isBase && num > 0 ? 'is-plus' : !isBase && num < 0 ? 'is-minus' : ''
+    return { label, note, amountText, toneClass }
+  })
+})
+
+// 行情更新中心（全网 AI 每日行情 + 自家货源库底价校准）
+const marketCenterOpen = ref(false)
+const marketTab = ref('web')
+const marketSyncLoading = ref(false)
+const marketPending = ref([])
+const marketSyncMeta = reactive({
+  lastSyncAt: '',
+  status: '',
+  message: ''
+})
+const marketConfig = reactive({
+  autoEnabled: false,
+  autoTime: '09:00',
+  provider: 'builtin',
+  apiKey: ''
+})
+
+watch(() => props.state?.settings?.marketSync, (saved) => {
+  if (!saved || typeof saved !== 'object') return
+  if (saved.lastSyncAt) marketSyncMeta.lastSyncAt = saved.lastSyncAt
+  if (saved.status) marketSyncMeta.status = saved.status
+  if (saved.message) marketSyncMeta.message = saved.message
+  if (saved.autoEnabled !== undefined) marketConfig.autoEnabled = Boolean(saved.autoEnabled)
+  if (saved.autoTime) marketConfig.autoTime = saved.autoTime
+  if (saved.provider) marketConfig.provider = saved.provider
+  if (Array.isArray(saved.pending)) marketPending.value = normalizeSuggestions(saved.pending)
+}, { immediate: true })
+
+function normalizeSuggestions(items = []) {
+  if (!Array.isArray(items)) return []
+  return items.map((item) => {
+    const matched = benchmarkList.value.find(b => b.key === item.modelKey || b.model === item.model)
+    const modelKey = item.modelKey || matched?.key || item.model
+    const model = item.model || matched?.model || modelKey
+    const currentPrice = Number(item.currentPrice ?? matched?.baseMonthly8Card ?? 0)
+    const suggestedPrice = Math.round(Number(item.suggestedPrice ?? item.price ?? 0))
+    const delta = suggestedPrice - currentPrice
+    const deltaPct = currentPrice > 0 ? Math.round((delta / currentPrice) * 1000) / 10 : null
+    return {
+      modelKey,
+      model,
+      currentPrice,
+      suggestedPrice,
+      delta,
+      deltaPct,
+      source: item.source || item.basis || item.note || '全网公开报价综合'
+    }
+  }).filter(item => item.modelKey && item.suggestedPrice > 0)
+}
+
+function saveMarketConfig() {
+  if (typeof props.api?.updateSettings === 'function') {
+    try {
+      props.api.updateSettings({
+        marketSync: {
+          ...(props.state?.settings?.marketSync || {}),
+          autoEnabled: marketConfig.autoEnabled,
+          autoTime: marketConfig.autoTime || '09:00',
+          provider: marketConfig.provider
+        }
+      })
+    } catch {
+      // 忽略不支持的设置字段
+    }
+  }
+}
+
+function selectMarketProvider(provider) {
+  marketConfig.provider = provider
+  saveMarketConfig()
+}
+
+async function runMarketSync() {
+  if (marketSyncLoading.value) return
+  marketSyncLoading.value = true
+  try {
+    const res = await fetch('/api/market/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: marketConfig.provider,
+        apiKey: marketConfig.apiKey ? marketConfig.apiKey.trim() : undefined,
+        autoEnabled: marketConfig.autoEnabled,
+        autoTime: marketConfig.autoTime || '09:00'
+      })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(data?.error || data?.message || `行情同步请求失败（${res.status}）`)
+    }
+    marketSyncMeta.lastSyncAt = data.syncedAt || data.lastSyncAt || new Date().toLocaleString('zh-CN')
+    marketSyncMeta.status = data.status || '同步成功'
+    marketSyncMeta.message = data.message || ''
+    marketPending.value = normalizeSuggestions(data.suggestions || data.items || [])
+    emit('notify', marketPending.value.length
+      ? `已获取 ${marketPending.value.length} 条全网行情建议，请核对后采纳`
+      : '全网行情已检查，当前装机库基准均处于合理区间')
+  } catch (e) {
+    marketSyncMeta.status = '同步异常'
+    marketSyncMeta.message = e?.message || '请稍后重试'
+    emit('notify', e?.message || '全网行情检索失败')
+  } finally {
+    marketSyncLoading.value = false
+  }
+}
+
+function applyBenchmarkPrice(modelKey, price, label) {
+  if (!props.api?.saveSpecBenchmark) {
+    emit('notify', '当前版本暂不支持在线保存行情')
+    return false
+  }
+  props.api.saveSpecBenchmark(modelKey, { baseMonthly8Card: Math.round(Number(price)) })
+  return true
+}
+
+function adoptMarketSuggestion(item) {
+  try {
+    if (!applyBenchmarkPrice(item.modelKey, item.suggestedPrice, item.model)) return
+    marketPending.value = marketPending.value.filter(entry => entry.modelKey !== item.modelKey)
+    emit('notify', `已采纳「${item.model}」新基准 ${money(item.suggestedPrice)}`)
+  } catch (e) {
+    emit('notify', e?.message || '采纳行情失败')
+  }
+}
+
+async function adoptAllMarketSuggestions() {
+  if (!marketPending.value.length) return
+  try {
+    let count = 0
+    for (const item of marketPending.value) {
+      if (applyBenchmarkPrice(item.modelKey, item.suggestedPrice, item.model)) count += 1
+    }
+    await fetch('/api/market/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys: marketPending.value.map(i => i.modelKey) })
+    }).catch(() => {})
+    marketPending.value = []
+    emit('notify', `已一键采纳全部 ${count} 条全网行情基准`)
+  } catch (e) {
+    emit('notify', e?.message || '批量采纳失败')
+  }
+}
+
+async function clearMarketSuggestions() {
+  try {
+    await fetch('/api/market/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    }).catch(() => {})
+    marketPending.value = []
+    emit('notify', '已清空待审核行情建议')
+  } catch (e) {
+    emit('notify', e?.message || '清空失败')
+  }
+}
+
+const internalBenchmarks = computed(() => {
+  if (typeof specKb.computeInternalInventoryBenchmarks !== 'function') return []
+  const hideDemo = Boolean(props.state?.settings?.hideDemo)
+  const resources = (props.state?.resources || []).filter(r => !(hideDemo && r.isDemo))
+  const raw = specKb.computeInternalInventoryBenchmarks(resources, benchmarkList.value) || {}
+  const list = Array.isArray(raw) ? raw : Object.values(raw)
+  return list.map(item => ({
+    modelKey: item.modelKey,
+    model: item.model,
+    sampleCount: item.sampleCount ?? item.count ?? 0,
+    minPrice: item.minPrice ?? item.minMonthly8Card ?? 0,
+    avgPrice: item.avgPrice ?? item.avgMonthly8Card ?? 0,
+    currentBasePrice: item.currentBasePrice ?? (benchmarkList.value.find(b => b.key === item.modelKey)?.baseMonthly8Card || 0)
+  }))
+})
+
+function syncInventoryBenchmark(row) {
+  const targetPrice = Math.round(Number(row.minPrice || row.avgPrice || 0))
+  if (!(targetPrice > 0)) return emit('notify', '该机型暂无有效的库内参考价格')
+  try {
+    if (!applyBenchmarkPrice(row.modelKey, targetPrice, row.model)) return
+    emit('notify', `已用自家货源底价（${money(targetPrice)}）校准「${row.model}」基准`)
+  } catch (e) {
+    emit('notify', e?.message || '校准基准失败')
+  }
+}
 
 // 内部对客报价微调
 const customerUnitPrice = ref(Math.round(result.value.unitMonthly || 0))
@@ -992,10 +1558,17 @@ function money(n) {
 .preset-strip {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
   padding: 12px 16px;
   margin-bottom: 16px;
+}
+.preset-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .preset-strip-label {
   font-size: 0.86rem;
@@ -1008,6 +1581,55 @@ function money(n) {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.market-badge {
+  margin-left: 4px;
+  min-height: 18px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+}
+.market-chevron {
+  margin-left: 4px;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
+.market-center-panel {
+  margin-bottom: 16px;
+  border-top: 3px solid var(--brand);
+}
+.market-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+}
+.market-status-info {
+  display: grid;
+  gap: 3px;
+}
+.market-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.market-pending-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.market-table th,
+.market-table td {
+  white-space: normal;
+  font-size: 0.84rem;
 }
 
 .builder-grid {
@@ -1030,14 +1652,30 @@ function money(n) {
   gap: 8px;
   flex-wrap: wrap;
 }
-.category-tabs {
+.card-h-wrap {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.model-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 240px;
+  max-width: 340px;
+}
+.model-search-input {
+  height: 32px;
+  font-size: 0.84rem;
+}
+.brand-filter-tabs {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .model-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
 }
 .model-card {
@@ -1048,6 +1686,7 @@ function money(n) {
   border-radius: var(--r-sm);
   background: var(--card);
   text-align: left;
+  align-content: start;
   transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 .model-card:hover {
@@ -1061,19 +1700,27 @@ function money(n) {
 }
 .model-card-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 6px;
 }
+.model-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 .model-name {
-  font-size: 0.94rem;
+  font-size: 0.92rem;
   font-weight: 700;
   color: var(--ink);
+  line-height: 1.3;
 }
 .custom-badge {
   font-size: 0.72rem;
   min-height: 20px;
   padding: 1px 7px;
+  white-space: nowrap;
 }
 .model-specs {
   display: flex;
@@ -1082,6 +1729,14 @@ function money(n) {
   font-size: 0.82rem;
   color: var(--brand-ink);
   font-weight: 500;
+}
+.model-oem {
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  background: var(--surface-soft);
+  border-radius: 4px;
+  padding: 2px 6px;
+  line-height: 1.35;
 }
 .model-scene {
   font-size: 0.8rem;
@@ -1151,6 +1806,92 @@ function money(n) {
   color: var(--ink);
   font-weight: 500;
   text-align: right;
+}
+
+.expert-spec-box {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  display: grid;
+  gap: 8px;
+}
+.expert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.expert-cell {
+  display: grid;
+  gap: 2px;
+}
+.expert-k {
+  font-size: 0.76rem;
+  color: var(--ink-3);
+}
+.expert-v {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.alt-block {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.alt-pill {
+  font-size: 0.8rem;
+  min-height: 28px;
+}
+
+.breakdown-box {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  display: grid;
+  gap: 6px;
+}
+.breakdown-list {
+  display: grid;
+  gap: 6px;
+}
+.breakdown-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed var(--line);
+}
+.breakdown-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.breakdown-main {
+  display: grid;
+  gap: 2px;
+}
+.breakdown-name {
+  color: var(--ink);
+  font-weight: 500;
+}
+.breakdown-note {
+  font-size: 0.76rem;
+  color: var(--ink-3);
+}
+.breakdown-amt {
+  white-space: nowrap;
+  color: var(--ink);
+}
+.breakdown-amt.is-plus {
+  color: var(--amber);
+}
+.breakdown-amt.is-minus {
+  color: var(--teal);
 }
 
 .price-lcd {

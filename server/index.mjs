@@ -117,6 +117,136 @@ export function normalizeAiParseResult(data) {
   }
   return out;
 }
+const MARKET_MODEL_CATALOG = [
+  { key: "h200_sxm_141g", model: "H200 SXM 141G" },
+  { key: "b200_180g", model: "B200 180G" },
+  { key: "h800_sxm_80g", model: "H800 SXM 80G" },
+  { key: "h100_sxm_80g", model: "H100 SXM 80G" },
+  { key: "h100_pcie_80g", model: "H100 PCIe 80G" },
+  { key: "a800_80g", model: "A800 80G" },
+  { key: "a100_80g_sxm", model: "A100 80G SXM" },
+  { key: "h20_141g", model: "H20 141G" },
+  { key: "h20_96g", model: "H20 96G" },
+  { key: "rtx_5090", model: "RTX 5090" },
+  { key: "l40s", model: "L40S" },
+  { key: "l20_48g", model: "L20 48G" },
+  { key: "rtx_4090_24g", model: "RTX 4090 24G" },
+  { key: "atlas_800t_a2", model: "Atlas 800T A2 / 910B 64G" },
+  { key: "cambricon_mlu590", model: "寒武纪思元 590" },
+  { key: "metax_c500", model: "沐曦 C500" },
+  { key: "kunlunxin_p800_96g", model: "昆仑芯 P800 96G" }
+];
+const MARKET_MODEL_KEY_SET = new Set(MARKET_MODEL_CATALOG.map((m) => m.key));
+const MARKET_QUERIES = [
+  "H200 H800 H100 A800 8卡 算力租赁 月租 价格",
+  "4090 5090 H20 算力租赁 月租 元/月 报价",
+  "华为 昇腾 Atlas 800T A2 910B 算力租赁 月租 价格"
+];
+
+function decodeHtmlEntities(str) {
+  return String(str || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function stripHtmlAndCompact(str, maxLen = 220) {
+  const clean = decodeHtmlEntities(str).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return clean.length > maxLen ? `${clean.slice(0, maxLen)}…` : clean;
+}
+
+function parseBingRssItems(xml) {
+  const items = [];
+  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRe.exec(String(xml || ""))) !== null && items.length < 8) {
+    const block = match[1];
+    const title = stripHtmlAndCompact((block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i) || [])[1], 100);
+    const desc = stripHtmlAndCompact((block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i) || [])[1], 220);
+    const link = decodeHtmlEntities((block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || "").trim();
+    const pubDate = stripHtmlAndCompact((block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i) || [])[1], 40);
+    if (title || desc) {
+      items.push({
+        text: [title, desc, pubDate ? `(${pubDate})` : ""].filter(Boolean).join(" | "),
+        link
+      });
+    }
+  }
+  return items;
+}
+
+async function fetchPagePriceExcerpt(url) {
+  if (!url || !/^https?:\/\//i.test(url)) return "";
+  try {
+    const parsed = new URL(url);
+    if (isPrivateOrMetadataHost(parsed.hostname)) return "";
+    const resp = await fetchWithTimeout(url, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" }
+    }, 6000);
+    if (!resp.ok) return "";
+    const html = await resp.text();
+    const body = html
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+    const clean = decodeHtmlEntities(body);
+    const hitIdx = clean.search(/(?:月租|元\/月|元\/台|元\/卡|万\/月|H200|H800|A800|910B)/i);
+    if (hitIdx < 0) return "";
+    const start = Math.max(0, hitIdx - 120);
+    return clean.slice(start, start + 1400).trim();
+  } catch {
+    return "";
+  }
+}
+
+async function fetchWithTimeout(url, init = {}, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sanitizeMarketSuggestions(list) {
+  if (!Array.isArray(list)) return [];
+  const forbiddenRe = /(锁货|锁库存|锁量|锁定|保证现货)/g;
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const key = String(item.key || "").trim();
+    if (!MARKET_MODEL_KEY_SET.has(key) || seen.has(key)) continue;
+    const monthlyRef = Number(item.monthlyRef);
+    if (!Number.isFinite(monthlyRef) || monthlyRef <= 0) continue;
+    const rawLow = Number(item.low);
+    const rawHigh = Number(item.high);
+    const low = Number.isFinite(rawLow) && rawLow > 0 ? Math.round(rawLow) : Math.round(monthlyRef * 0.92);
+    const high = Number.isFinite(rawHigh) && rawHigh >= low ? Math.round(rawHigh) : Math.round(Math.max(monthlyRef * 1.08, low));
+    const rawTrend = String(item.trend || "").trim();
+    const trend = ["微涨", "持平", "微跌"].includes(rawTrend) ? rawTrend : "持平";
+    const modelMeta = MARKET_MODEL_CATALOG.find((m) => m.key === key);
+    const sourceNote = String(item.sourceNote || "").replace(forbiddenRe, "").replace(/\s+/g, " ").trim().slice(0, 30);
+    seen.add(key);
+    out.push({
+      key,
+      model: String(item.model || modelMeta?.model || key).trim().slice(0, 40),
+      monthlyRef: Math.round(monthlyRef),
+      low,
+      high,
+      trend,
+      sourceNote
+    });
+  }
+  return out;
+}
+
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 function hashPassword(password, salt) {
@@ -261,6 +391,7 @@ export function createPlatformServer(options = {}) {
   const authFile = path.join(dataDir, "auth.json");
   const stateFile = path.join(dataDir, "state.json");
   const aiConfigFile = path.join(dataDir, "ai-config.json");
+  const marketFile = path.join(dataDir, "market-prices.json");
   const backupDir = path.join(dataDir, "backups");
   const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
@@ -334,6 +465,223 @@ export function createPlatformServer(options = {}) {
       return String(data?.choices?.[0]?.message?.content || "").trim();
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  function defaultMarketState() {
+    return {
+      autoSyncEnabled: true,
+      syncHour: 9,
+      searchProvider: "builtin",
+      searchApiKey: "",
+      lastRunAt: null,
+      lastRunDate: "",
+      lastStatus: "idle",
+      lastError: "",
+      lastSnippetsCount: 0,
+      pendingSuggestions: []
+    };
+  }
+
+  function readMarketState() {
+    const base = defaultMarketState();
+    if (!fs.existsSync(marketFile)) return base;
+    try {
+      const saved = JSON.parse(fs.readFileSync(marketFile, "utf8"));
+      const hourNum = Number(saved.syncHour);
+      const provider = ["builtin", "tavily", "bocha"].includes(saved.searchProvider) ? saved.searchProvider : "builtin";
+      return {
+        autoSyncEnabled: saved.autoSyncEnabled !== undefined ? Boolean(saved.autoSyncEnabled) : base.autoSyncEnabled,
+        syncHour: Number.isInteger(hourNum) && hourNum >= 0 && hourNum <= 23 ? hourNum : base.syncHour,
+        searchProvider: provider,
+        searchApiKey: String(saved.searchApiKey || "").trim(),
+        lastRunAt: saved.lastRunAt ? String(saved.lastRunAt) : null,
+        lastRunDate: String(saved.lastRunDate || ""),
+        lastStatus: ["idle", "ok", "error"].includes(saved.lastStatus) ? saved.lastStatus : "idle",
+        lastError: String(saved.lastError || ""),
+        lastSnippetsCount: Number.isFinite(Number(saved.lastSnippetsCount)) ? Number(saved.lastSnippetsCount) : 0,
+        pendingSuggestions: Array.isArray(saved.pendingSuggestions) ? saved.pendingSuggestions : []
+      };
+    } catch {
+      return base;
+    }
+  }
+
+  function saveMarketState(next) {
+    const merged = { ...defaultMarketState(), ...next };
+    atomicWriteJson(marketFile, merged, 0o600);
+    return merged;
+  }
+
+  function sanitizeMarketState(st) {
+    const { searchApiKey, ...rest } = st;
+    return {
+      ...rest,
+      searchConfigured: Boolean(searchApiKey),
+      maskedSearchKey: maskApiKey(searchApiKey)
+    };
+  }
+
+  async function fetchMarketSnippets(cfg) {
+    const provider = cfg?.searchProvider || "builtin";
+    const apiKey = String(cfg?.searchApiKey || "").trim();
+    const allSnippets = [];
+    const candidateLinks = [];
+
+    for (const query of MARKET_QUERIES) {
+      try {
+        if (provider === "tavily" && apiKey) {
+          const resp = await fetchWithTimeout("https://api.tavily.com/search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ api_key: apiKey, query, search_depth: "basic", max_results: 6 })
+          });
+          if (!resp.ok) continue;
+          const data = await resp.json().catch(() => ({}));
+          const rows = Array.isArray(data?.results) ? data.results : [];
+          for (const r of rows) {
+            const line = [stripHtmlAndCompact(r.title, 100), stripHtmlAndCompact(r.content || r.snippet, 220)].filter(Boolean).join(" | ");
+            if (line) allSnippets.push(line);
+          }
+          continue;
+        }
+        if (provider === "bocha" && apiKey) {
+          const resp = await fetchWithTimeout("https://api.bochaai.com/v1/web-search", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({ query, freshness: "oneMonth", summary: true, count: 6 })
+          });
+          if (!resp.ok) continue;
+          const data = await resp.json().catch(() => ({}));
+          const rows = Array.isArray(data?.data?.webPages?.value)
+            ? data.data.webPages.value
+            : (Array.isArray(data?.results) ? data.results : []);
+          for (const r of rows) {
+            const line = [
+              stripHtmlAndCompact(r.name || r.title, 100),
+              stripHtmlAndCompact(r.summary || r.snippet, 220),
+              r.dateLastCrawled ? `(${String(r.dateLastCrawled).slice(0, 10)})` : ""
+            ].filter(Boolean).join(" | ");
+            if (line) allSnippets.push(line);
+          }
+          continue;
+        }
+        // builtin: Bing CN 公开 RSS 搜索（免 Key 开箱即用）
+        const rssUrl = `https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
+        const resp = await fetchWithTimeout(rssUrl, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+          }
+        });
+        if (!resp.ok) continue;
+        const xml = await resp.text();
+        for (const item of parseBingRssItems(xml)) {
+          allSnippets.push(item.text);
+          if (item.link) candidateLinks.push(item.link);
+        }
+      } catch {
+        // 单条查询失败不影响其他查询
+      }
+    }
+
+    const deduped = Array.from(new Set(allSnippets)).slice(0, 18);
+    if (provider === "builtin" && candidateLinks.length) {
+      const uniqueLinks = Array.from(new Set(candidateLinks)).slice(0, 4);
+      const excerpts = await Promise.all(uniqueLinks.map((u) => fetchPagePriceExcerpt(u)));
+      excerpts.forEach((ex) => {
+        if (ex) deduped.push(`网页正文摘录：${ex}`);
+      });
+    }
+    return {
+      snippets: deduped,
+      text: deduped.map((line, i) => `${i + 1}. ${line}`).join("\n")
+    };
+  }
+
+  let marketSyncPromise = null;
+  async function runMarketPriceSync() {
+    if (marketSyncPromise) return marketSyncPromise;
+    marketSyncPromise = (async () => {
+      const prev = readMarketState();
+      const nowIso = new Date().toISOString();
+      const aiCfg = readAiConfig();
+      if (!aiCfg.apiKey) {
+        const msg = "请先在「系统设置 → AI 助手设置」配置 DeepSeek API Key";
+        saveMarketState({ ...prev, lastRunAt: nowIso, lastStatus: "error", lastError: msg });
+        throw new Error(msg);
+      }
+
+      const { snippets, text } = await fetchMarketSnippets(prev);
+      if (snippets.length === 0) {
+        const msg = "未获取到有效全网行情素材，请检查网络连通性或配置搜索 API Key";
+        saveMarketState({ ...prev, lastRunAt: nowIso, lastStatus: "error", lastError: msg, lastSnippetsCount: 0 });
+        throw new Error(msg);
+      }
+
+      const sysPrompt = [
+        "你是算力居间交易台的行情整理助手。请严格仅根据提供的最新公开联网搜索素材，提取主流 GPU / 国产算力服务器的 8 卡整机市场参考月租（元/台/月，纯数字）。",
+        "规则要求：",
+        "1. 每条建议包含字段：key（必须严格从标准机型列表选取）、model（机型名称）、monthlyRef（8卡整机参考月租纯数字）、low（区间下限纯数字）、high（区间上限纯数字）、trend（仅限：微涨、持平、微跌）、sourceNote（简短来源依据，不超过30字）。",
+        "2. 素材中没有明确价格依据的机型不要编造，直接省略。",
+        "3. 严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁表述。",
+        '4. 严格返回 JSON：{ "suggestions": [ ... ] }'
+      ].join("\n");
+
+      const userPrompt = [
+        "标准机型 key 映射列表：",
+        MARKET_MODEL_CATALOG.map((m) => `- ${m.key}: ${m.model}`).join("\n"),
+        "",
+        "最新联网搜索素材：",
+        text
+      ].join("\n");
+
+      let rawText = "";
+      try {
+        rawText = await callDeepSeek({
+          ...aiCfg,
+          temperature: 0.1,
+          jsonMode: true,
+          messages: [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: userPrompt }
+          ]
+        });
+      } catch (err) {
+        const msg = err?.name === "AbortError" ? "DeepSeek 汇总行情超时，请稍后重试" : (err?.message || "DeepSeek 汇总行情失败");
+        saveMarketState({ ...prev, lastRunAt: nowIso, lastStatus: "error", lastError: msg, lastSnippetsCount: snippets.length });
+        throw new Error(msg);
+      }
+
+      let parsed = {};
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const msg = "AI 返回行情 JSON 格式异常，请重试";
+        saveMarketState({ ...prev, lastRunAt: nowIso, lastStatus: "error", lastError: msg, lastSnippetsCount: snippets.length });
+        throw new Error(msg);
+      }
+
+      const suggestions = sanitizeMarketSuggestions(parsed?.suggestions);
+      const next = saveMarketState({
+        ...prev,
+        lastRunAt: nowIso,
+        lastRunDate: beijingDate(),
+        lastStatus: "ok",
+        lastError: "",
+        lastSnippetsCount: snippets.length,
+        pendingSuggestions: suggestions
+      });
+      return sanitizeMarketState(next);
+    })();
+
+    try {
+      return await marketSyncPromise;
+    } finally {
+      marketSyncPromise = null;
     }
   }
 
@@ -711,6 +1059,78 @@ export function createPlatformServer(options = {}) {
         }
       }
 
+      if (pathname === "/api/market/prices" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        return sendJson(res, 200, { ok: true, ...sanitizeMarketState(readMarketState()) });
+      }
+
+      if (pathname === "/api/market/config" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req);
+        const prev = readMarketState();
+        let nextSyncHour = prev.syncHour;
+        if (body.syncHour !== undefined) {
+          const h = Number(body.syncHour);
+          if (!Number.isInteger(h) || h < 0 || h > 23) {
+            return sendJson(res, 400, { error: "syncHour 必须为 0~23 的整数" });
+          }
+          nextSyncHour = h;
+        }
+        let nextProvider = prev.searchProvider;
+        if (body.searchProvider !== undefined) {
+          const p = String(body.searchProvider).trim();
+          if (!["builtin", "tavily", "bocha"].includes(p)) {
+            return sendJson(res, 400, { error: "不支持的搜索源类型" });
+          }
+          nextProvider = p;
+        }
+        let nextKey = prev.searchApiKey;
+        if (body.clearSearchKey) {
+          nextKey = "";
+        } else if (typeof body.searchApiKey === "string" && body.searchApiKey.trim()) {
+          nextKey = body.searchApiKey.trim();
+        }
+        const saved = saveMarketState({
+          ...prev,
+          autoSyncEnabled: body.autoSyncEnabled !== undefined ? Boolean(body.autoSyncEnabled) : prev.autoSyncEnabled,
+          syncHour: nextSyncHour,
+          searchProvider: nextProvider,
+          searchApiKey: nextKey
+        });
+        return sendJson(res, 200, { ok: true, ...sanitizeMarketState(saved) });
+      }
+
+      if (pathname === "/api/market/sync" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        try {
+          const result = await runMarketPriceSync();
+          return sendJson(res, 200, { ok: true, ...result });
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.message || "行情抓取同步失败" });
+        }
+      }
+
+      if (pathname === "/api/market/clear" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const prev = readMarketState();
+        const removeKeys = Array.isArray(body?.keys) && body.keys.length > 0
+          ? new Set(body.keys.map((k) => String(k || "").trim()))
+          : null;
+        const nextSuggestions = removeKeys
+          ? prev.pendingSuggestions.filter((item) => !removeKeys.has(item.key))
+          : [];
+        const saved = saveMarketState({
+          ...prev,
+          pendingSuggestions: nextSuggestions
+        });
+        return sendJson(res, 200, { ok: true, ...sanitizeMarketState(saved) });
+      }
+
       if (pathname === "/api/state" && req.method === "GET") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
@@ -891,6 +1311,24 @@ export function createPlatformServer(options = {}) {
       sendJson(res, code, { error: err?.message || "服务器内部错误" });
     }
   });
+
+  let lastAutoAttemptDate = "";
+  const marketTimer = setInterval(() => {
+    const st = readMarketState();
+    if (!st.autoSyncEnabled) return;
+    const nowBj = new Date(Date.now() + 8 * 3600 * 1000);
+    const today = nowBj.toISOString().slice(0, 10);
+    const hour = nowBj.getUTCHours();
+    if (hour < st.syncHour || st.lastRunDate === today || lastAutoAttemptDate === today) return;
+    const aiCfg = readAiConfig();
+    if (!aiCfg.apiKey) return;
+    lastAutoAttemptDate = today;
+    runMarketPriceSync().catch((err) => {
+      console.error("[suanli-platform] auto market sync failed:", err?.message || err);
+    });
+  }, 30 * 60 * 1000);
+  marketTimer.unref?.();
+  server.on("close", () => clearInterval(marketTimer));
 
   return server;
 }

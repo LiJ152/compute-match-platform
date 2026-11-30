@@ -7,37 +7,64 @@ import {
   getMergedBenchmarks,
   evaluateLlmCapability,
   estimateRigPrice,
+  computeInternalInventoryBenchmarks,
   buildRigShareText,
   buildRigCompareText
 } from "../store/spec-kb.js";
+import { SERVER_BRANDS } from "../store/catalog.js";
 import { convertComputeUnitPrices } from "../store/templates.js";
 
 const FORBIDDEN_WORDS = ["锁货", "锁库存", "锁量", "锁定", "保证现货"];
 
-test("1. 默认知识库应覆盖 17 款主力机型且字段完整", () => {
-  assert.equal(DEFAULT_SPEC_BENCHMARKS.length, 17);
+test("1. 默认知识库应覆盖 38 款全品牌主力机型且保留原 17 个 key 及行家级字段", () => {
+  assert.ok(DEFAULT_SPEC_BENCHMARKS.length >= 36, `机型数量不足: ${DEFAULT_SPEC_BENCHMARKS.length}`);
+  assert.equal(DEFAULT_SPEC_BENCHMARKS.length, 38);
+  assert.equal(SERVER_BRANDS[0], "NVIDIA 原厂 (DGX / HGX)");
 
-  const expectedModels = [
-    "H200 SXM 141G",
-    "B200 180G",
-    "H800 SXM 80G",
-    "H100 SXM 80G",
-    "H100 PCIe 80G",
-    "A800 80G",
-    "A100 80G SXM",
-    "H20 141G",
-    "H20 96G",
-    "RTX 5090",
-    "L40S",
-    "L20 48G",
-    "RTX 4090 24G",
-    "Atlas 800T A2 / 910B 64G",
-    "寒武纪思元 590",
-    "沐曦 C500",
-    "昆仑芯 P800 96G"
+  const original17Keys = [
+    "h200_sxm_141g",
+    "b200_180g",
+    "h800_sxm_80g",
+    "h100_sxm_80g",
+    "h100_pcie_80g",
+    "a800_80g",
+    "a100_80g_sxm",
+    "h20_141g",
+    "h20_96g",
+    "rtx_5090",
+    "l40s",
+    "l20_48g",
+    "rtx_4090_24g",
+    "atlas_800t_a2",
+    "cambricon_mlu590",
+    "metax_c500",
+    "kunlunxin_p800_96g"
   ];
-  const models = DEFAULT_SPEC_BENCHMARKS.map((item) => item.model);
-  assert.deepEqual(models, expectedModels);
+  const keySet = new Set(DEFAULT_SPEC_BENCHMARKS.map((item) => item.key));
+  for (const k of original17Keys) {
+    assert.ok(keySet.has(k), `缺失原有机型 key: ${k}`);
+  }
+
+  // 覆盖关键新品牌与机型
+  for (const requiredKey of [
+    "gb200_nvl72",
+    "h200_nvl_141g",
+    "h100_nvl_94g",
+    "rtx_pro_6000_96g",
+    "rtx_4090_48g",
+    "atlas_800t_a2_910b3",
+    "atlas_800t_a3",
+    "atlas_800i_a2_64g",
+    "atlas_800i_a2_32g",
+    "atlas_800_9000",
+    "amd_mi325x_256g",
+    "amd_mi300x_192g",
+    "intel_gaudi3_128g",
+    "hygon_bw1000_64g",
+    "hygon_k100_ai"
+  ]) {
+    assert.ok(keySet.has(requiredKey), `缺失新增机型 key: ${requiredKey}`);
+  }
 
   const keys = new Set();
   for (const item of DEFAULT_SPEC_BENCHMARKS) {
@@ -47,13 +74,25 @@ test("1. 默认知识库应覆盖 17 款主力机型且字段完整", () => {
     assert.ok(["SXM", "PCIe", "HCCS"].includes(item.interconnect));
     assert.equal(typeof item.strictEightCard, "boolean");
     assert.ok(item.vramGb > 0);
-    assert.equal(item.defaultCards, 8);
+    assert.ok(item.defaultCards === 8 || item.key === "gb200_nvl72");
     assert.ok(item.cpuSpec && item.ramGb > 0 && item.sysDisk && item.dataNvmeTb > 0);
     assert.ok(item.nicSpec && item.chassisSpec && item.powerKw > 0 && item.sceneHint);
     assert.ok(item.baseMonthly8Card > 0);
     assert.ok(item.networkDelta && typeof item.networkDelta.ib === "number");
+    // 行家级硬核字段校验
+    assert.ok(item.oemModels && item.vramType && item.memBandwidth && item.peakCompute);
+    assert.ok(item.interconnectBw && item.coolingType && item.rackDensity && item.softwareStack);
+    assert.ok(Array.isArray(item.alternatives) && item.alternatives.length >= 2);
+    for (const altKey of item.alternatives) {
+      assert.ok(keySet.has(altKey), `${item.key} 的平替机型 ${altKey} 不存在`);
+    }
+    assert.equal(item.priceSourceLabel, "内置 2026 行情参考");
     if (item.interconnect === "SXM" || item.model.includes("Atlas 800T A2")) {
       assert.equal(item.strictEightCard, true);
+    }
+    const serialized = JSON.stringify(item);
+    for (const word of FORBIDDEN_WORDS) {
+      assert.equal(serialized.includes(word), false, `${item.key} 出现违禁词: ${word}`);
     }
   }
 });
@@ -69,10 +108,11 @@ test("2. 4 个一键谈单场景预设应能直接测算", () => {
     assert.ok(res.unitMonthly > 0);
     assert.ok(res.totalVramGb > 0);
     assert.ok(res.llmCapabilities.length > 0);
+    assert.ok(Array.isArray(res.priceBreakdown) && res.priceBreakdown.length >= 8);
   }
 });
 
-test("3. 各档选配与长租折扣测算正确", () => {
+test("3. 各档选配、原厂/一线/准系统品牌差价与长租折扣测算正确", () => {
   const base = estimateRigPrice({
     modelKey: "rtx_4090_24g",
     machineCount: 2,
@@ -83,6 +123,16 @@ test("3. 各档选配与长租折扣测算正确", () => {
   });
   assert.equal(base.termDiscountRate, 1);
 
+  // NVIDIA 原厂 (DGX / HGX) 溢价 +12%
+  const oemH200 = estimateRigPrice({
+    modelKey: "h200_sxm_141g",
+    serverBrand: "NVIDIA 原厂 (DGX / HGX)",
+    machineCount: 1,
+    cardsPerMachine: 8
+  });
+  assert.equal(oemH200.unitMonthly, Math.round(72000 * 1.12 * 100) / 100);
+
+  // 一线整机（浪潮）为基准 0%，加 IB +1400, RAM +800, NVMe +600
   const firstTier = estimateRigPrice({
     modelKey: "rtx_4090_24g",
     serverBrand: "浪潮",
@@ -94,16 +144,16 @@ test("3. 各档选配与长租折扣测算正确", () => {
     rentMonths: 1,
     enableTermDiscount: false
   });
-  // 浪潮 +2% (280), IB +2000, RAM +800, NVMe +600
-  assert.equal(firstTier.unitMonthly, base.unitMonthly + 280 + 2000 + 800 + 600);
+  assert.equal(firstTier.unitMonthly, base.unitMonthly + 0 + 1400 + 800 + 600);
 
+  // 准系统（超微）-4%
   const barebone = estimateRigPrice({
     modelKey: "rtx_4090_24g",
     serverBrand: "超微",
     machineCount: 1,
     cardsPerMachine: 8
   });
-  assert.equal(barebone.unitMonthly, base.unitMonthly - 280);
+  assert.equal(barebone.unitMonthly, Math.round(base.unitMonthly * 0.96 * 100) / 100);
 
   const d3 = estimateRigPrice({ modelKey: "rtx_4090_24g", rentMonths: 3, enableTermDiscount: true });
   const d6 = estimateRigPrice({ modelKey: "rtx_4090_24g", rentMonths: 6, enableTermDiscount: true });
@@ -196,9 +246,9 @@ test("6. 6% / 13% / 未税 整数分四舍五入精确折算", () => {
   const untaxed = estimateRigPrice({ modelKey: "h800_sxm_80g", taxMode: "untaxed" });
   const vat13 = estimateRigPrice({ modelKey: "h800_sxm_80g", taxMode: "vat13" });
 
-  assert.equal(vat6.unitMonthly, 74000);
-  assert.equal(untaxed.unitMonthly, Math.round((74000 / 1.06) * 100) / 100);
-  assert.equal(vat13.unitMonthly, Math.round(((74000 / 1.06) * 1.13) * 100) / 100);
+  assert.equal(vat6.unitMonthly, 76000);
+  assert.equal(untaxed.unitMonthly, Math.round((76000 / 1.06) * 100) / 100);
+  assert.equal(vat13.unitMonthly, Math.round(((76000 / 1.06) * 1.13) * 100) / 100);
 });
 
 test("7. 裸机托管剥离西部基准电费与东西部电费测算", () => {
@@ -291,7 +341,7 @@ test("10. getMergedBenchmarks 应正确合并自定义覆盖与新增机型", ()
       baseMonthly8Card: 220000
     }
   });
-  assert.equal(merged.length, 18);
+  assert.equal(merged.length, DEFAULT_SPEC_BENCHMARKS.length + 1);
   const h200 = merged.find((item) => item.key === "h200_sxm_141g");
   assert.equal(h200.baseMonthly8Card, 98000);
   assert.equal(h200.isCustomBenchmark, true);
@@ -326,4 +376,97 @@ test("11. data.js 老板改基准价/恢复默认与非 boss 拦截", async () =
     state.role = prevRole;
     if (state.settings) state.settings.specBenchmarks = prevBenchmarks;
   }
+});
+
+test("12. priceBreakdown 明细完整且各账目合计等于单台月租", () => {
+  const res = estimateRigPrice({
+    modelKey: "h200_sxm_141g",
+    serverBrand: "NVIDIA 原厂 (DGX / HGX)",
+    machineCount: 2,
+    cardsPerMachine: 8,
+    networkMode: "ib",
+    ramDeltaGb: 512,
+    extraNvmeTb: 15.36,
+    rentMonths: 6,
+    enableTermDiscount: true,
+    taxMode: "vat13",
+    hostingMode: "bare_metal",
+    powerRegion: "east"
+  });
+
+  const expectedLabels = ["基准月租", "卡数折算", "品牌差价", "跨机网络", "扩容", "长租折扣", "税票折算", "裸机电费剥离"];
+  assert.deepEqual(
+    res.priceBreakdown.map((item) => item.label),
+    expectedLabels
+  );
+  for (const item of res.priceBreakdown) {
+    assert.equal(typeof item.amount, "number");
+    assert.ok(Number.isFinite(item.amount));
+    assert.ok(typeof item.note === "string" && item.note.length > 0);
+  }
+  const sum = res.priceBreakdown.reduce((acc, item) => acc + item.amount, 0);
+  assert.ok(Math.abs(sum - res.unitMonthly) < 0.05, `明细合计 ${sum} 与单台月租 ${res.unitMonthly} 偏差过大`);
+});
+
+test("13. computeInternalInventoryBenchmarks 正确扫描并折算自有货源为 8 卡台/月", () => {
+  const resources = [
+    {
+      id: "r1",
+      model: "H200 SXM 141G",
+      cardsPerMachine: 8,
+      listingStatus: "上架",
+      quotes: [
+        { amount: 90000, unit: "元 / 台 / 月", status: "已被新版本取代", supersededAt: "2026-01-01" },
+        { amount: 70000, unit: "元 / 台 / 月", status: "有效" }
+      ]
+    },
+    {
+      id: "r2",
+      model: "H200 SXM 141G",
+      cardsPerMachine: 8,
+      listingStatus: "上架",
+      quotes: [{ amount: 9500, unit: "元 / 卡 / 月", status: "有效" }] // 9500 * 8 = 76000
+    },
+    {
+      id: "r3",
+      model: "RTX 4090 24G",
+      cardsPerMachine: 4,
+      listingStatus: "上架",
+      quotes: [{ amount: 1.25, unit: "元 / 卡 / 小时", status: "有效" }] // 1.25 * 720 * 8 = 7200
+    },
+    {
+      id: "r4",
+      model: "Atlas 800T A2 训练服务器",
+      cardsPerMachine: 8,
+      listingStatus: "上架",
+      quotes: [{ amount: 74000, unit: "元 / 台 / 月", status: "有效" }]
+    },
+    {
+      id: "r5_delisted",
+      model: "H200 SXM 141G",
+      cardsPerMachine: 8,
+      listingStatus: "下架",
+      quotes: [{ amount: 50000, unit: "元 / 台 / 月", status: "有效" }]
+    },
+    {
+      id: "r6_expired",
+      model: "H200 SXM 141G",
+      cardsPerMachine: 8,
+      listingStatus: "上架",
+      quotes: [{ amount: 51000, unit: "元 / 台 / 月", status: "已过期" }]
+    }
+  ];
+
+  const stats = computeInternalInventoryBenchmarks(resources);
+  assert.equal(stats.h200_sxm_141g.modelKey, "h200_sxm_141g");
+  assert.equal(stats.h200_sxm_141g.count, 2);
+  assert.equal(stats.h200_sxm_141g.minMonthly8Card, 70000);
+  assert.equal(stats.h200_sxm_141g.avgMonthly8Card, 73000);
+
+  assert.equal(stats.rtx_4090_24g.count, 1);
+  assert.equal(stats.rtx_4090_24g.minMonthly8Card, 7200);
+  assert.equal(stats.rtx_4090_24g.avgMonthly8Card, 7200);
+
+  assert.equal(stats.atlas_800t_a2.count, 1);
+  assert.equal(stats.atlas_800t_a2.minMonthly8Card, 74000);
 });

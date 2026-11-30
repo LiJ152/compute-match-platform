@@ -355,3 +355,116 @@ test("AI 拆单结果归一化：含税/未税、万转元、单位、票种与�
   assert.equal(normalized.resource.contactPhone, "13912345678");
   assert.equal(normalized.resource.contactWechat, "xibu_ops");
 });
+
+test("每日全网算力行情引擎：鉴权拦截、配置保存与Key脱敏、未配AI拦截及清空待审核建议", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-market-test-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  const server = createPlatformServer({ dataDir: tmpDir, distDir });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    // 1. 未登录拦截 401
+    for (const [ep, method] of [
+      ["/api/market/prices", "GET"],
+      ["/api/market/config", "POST"],
+      ["/api/market/sync", "POST"],
+      ["/api/market/clear", "POST"]
+    ]) {
+      const r = await fetch(`${base}${ep}`, { method });
+      assert.equal(r.status, 401);
+    }
+
+    // 2. 登录
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    assert.equal(loginRes.status, 200);
+    const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+    // 3. 初始读取
+    const initRes = await fetch(`${base}/api/market/prices`, { headers: { Cookie: cookie } });
+    assert.equal(initRes.status, 200);
+    const initData = await initRes.json();
+    assert.equal(initData.autoSyncEnabled, true);
+    assert.equal(initData.syncHour, 9);
+    assert.equal(initData.searchProvider, "builtin");
+    assert.equal(initData.searchConfigured, false);
+    assert.equal(initData.searchApiKey, undefined);
+
+    // 4. 保存配置并校验 Key 脱敏
+    const cfgRes = await fetch(`${base}/api/market/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        autoSyncEnabled: false,
+        syncHour: 10,
+        searchProvider: "tavily",
+        searchApiKey: "tvly-secret-1234567890"
+      })
+    });
+    assert.equal(cfgRes.status, 200);
+    const cfgData = await cfgRes.json();
+    assert.equal(cfgData.autoSyncEnabled, false);
+    assert.equal(cfgData.syncHour, 10);
+    assert.equal(cfgData.searchProvider, "tavily");
+    assert.equal(cfgData.searchConfigured, true);
+    assert.equal(cfgData.maskedSearchKey, "tvly-***7890");
+    assert.equal(cfgData.searchApiKey, undefined);
+
+    // 5. 清除 Search Key
+    const clrKeyRes = await fetch(`${base}/api/market/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ clearSearchKey: true })
+    });
+    assert.equal(clrKeyRes.status, 200);
+    const clrKeyData = await clrKeyRes.json();
+    assert.equal(clrKeyData.searchConfigured, false);
+    assert.equal(clrKeyData.maskedSearchKey, "");
+
+    // 6. 未配置 DeepSeek Key 时触发 sync 返回 502 及友好提示
+    const syncRes = await fetch(`${base}/api/market/sync`, {
+      method: "POST",
+      headers: { Cookie: cookie }
+    });
+    assert.equal(syncRes.status, 502);
+    const syncErr = await syncRes.json();
+    assert.match(syncErr.error, /DeepSeek API Key/);
+
+    // 7. 模拟写入 pendingSuggestions，测试按 keys 移除与全量清空
+    const marketFile = path.join(tmpDir, "market-prices.json");
+    const currentFile = JSON.parse(fs.readFileSync(marketFile, "utf8"));
+    currentFile.pendingSuggestions = [
+      { key: "h200_sxm_141g", model: "H200 SXM 141G", monthlyRef: 68000, low: 64000, high: 72000, trend: "持平", sourceNote: "公开报价参考" },
+      { key: "atlas_800t_a2", model: "Atlas 800T A2 / 910B 64G", monthlyRef: 42000, low: 39000, high: 45000, trend: "微跌", sourceNote: "近期算力集群报价" }
+    ];
+    fs.writeFileSync(marketFile, JSON.stringify(currentFile), "utf8");
+
+    const partClearRes = await fetch(`${base}/api/market/clear`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ keys: ["h200_sxm_141g"] })
+    });
+    assert.equal(partClearRes.status, 200);
+    const partClearData = await partClearRes.json();
+    assert.equal(partClearData.pendingSuggestions.length, 1);
+    assert.equal(partClearData.pendingSuggestions[0].key, "atlas_800t_a2");
+
+    const fullClearRes = await fetch(`${base}/api/market/clear`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({})
+    });
+    assert.equal(fullClearRes.status, 200);
+    const fullClearData = await fullClearRes.json();
+    assert.deepEqual(fullClearData.pendingSuggestions, []);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
