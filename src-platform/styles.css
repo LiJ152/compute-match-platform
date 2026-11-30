@@ -574,19 +574,6 @@ button { cursor: pointer; }
 .empty button { margin-top: 9px; }
 .contact-avatar { flex: 0 0 24px; }
 
-/* 显式微信 / QQ 伴随分屏模式 */
-.app-shell.companion-mode .workspace-topbar { padding: 0 12px; }
-.app-shell.companion-mode .crumb-sub { display: none; }
-.app-shell.companion-mode .search-trigger { width: 150px; }
-.app-shell.companion-mode .search-trigger kbd { display: none; }
-.app-shell.companion-mode .page { max-width: 640px; padding: 12px 12px 28px; }
-.app-shell.companion-mode .two-col,
-.app-shell.companion-mode .split-layout,
-.app-shell.companion-mode .three-col,
-.app-shell.companion-mode .hero-split,
-.app-shell.companion-mode .kanban-4col { grid-template-columns: 1fr !important; }
-.app-shell.companion-mode .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
 @media (max-width: 1120px) {
   .two-col, .split-layout, .three-col { grid-template-columns: 1fr; }
   .side-summary { position: static; }
@@ -599,7 +586,8 @@ button { cursor: pointer; }
   .rail-brand { justify-content: center; padding: 4px; }
   .rail-item { justify-content: center; padding: 10px 0; }
   .crumb-sub, .topbar-sub { display: none; }
-  .search-trigger { width: 230px; }
+  .search-trigger { width: 220px; }
+  .kanban-4col, .hall-split, .hero-split { grid-template-columns: 1fr !important; }
 }
 @media (max-width: 760px) {
   .login-page { grid-template-columns: 1fr; }

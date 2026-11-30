@@ -61,14 +61,13 @@
 
             <div class="setting-row">
               <div class="setting-copy">
-                <strong>微信 / QQ 伴随窄屏模式</strong>
-                <small>开启后页面收窄并自动收起侧栏，便于右侧并排边聊边录</small>
+                <strong>微信 / QQ 分屏与快捷协作</strong>
+                <small>把窗口拖窄放在微信/QQ 旁即可自动切换分屏排版，无需手动开关</small>
               </div>
-              <div class="setting-ctrl">
-                <div class="role-pills">
-                  <button type="button" :class="{ selected: !companionMode }" @click="companionMode && $emit('toggle-companion')">正常宽屏</button>
-                  <button type="button" :class="{ selected: companionMode }" @click="!companionMode && $emit('toggle-companion')">伴随窄屏</button>
-                </div>
+              <div class="setting-ctrl" style="gap:6px;flex-wrap:wrap">
+                <span class="tag gray num">Ctrl+Shift+V 剪贴板秒录</span>
+                <span class="tag gray num">Ctrl+K 全局快搜</span>
+                <span class="tag gray num">Esc 关弹层</span>
               </div>
             </div>
 
@@ -249,10 +248,9 @@ const props = defineProps({
   state: { type: Object, required: true },
   api: { type: Object, required: true },
   initialTab: { type: String, default: 'appearance' },
-  cloudMode: { type: Boolean, default: false },
-  companionMode: { type: Boolean, default: false }
+  cloudMode: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-restored', 'logout', 'toggle-companion'])
+const emit = defineEmits(['close', 'saved', 'notify', 'reset-demo', 'backup-restored', 'logout'])
 
 const pwForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 const serverBackups = ref([])

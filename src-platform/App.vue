@@ -6,7 +6,7 @@
     </div>
   </div>
   <LoginView v-else-if="page === 'login'" :cloud-mode="cloudMode" @enter="go('dashboard')" @authenticated="onAuthenticated" />
-  <div v-else :class="['app-shell', 'app-layout', { 'companion-mode': companionMode, 'rail-collapsed': sidebarCollapsed || companionMode }]">
+  <div v-else :class="['app-shell', 'app-layout', { 'rail-collapsed': sidebarCollapsed }]">
     <!-- ==================== 左侧固定深墨青导航栏 ==================== -->
     <aside class="side-rail" aria-label="主导航">
       <div class="rail-top">
@@ -115,7 +115,7 @@
           </span>
         </button>
 
-        <button v-if="!companionMode" class="rail-item rail-collapse-btn" type="button" :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="sidebarCollapsed = !sidebarCollapsed">
+        <button class="rail-item rail-collapse-btn" type="button" :title="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="sidebarCollapsed = !sidebarCollapsed">
           <span class="rail-item-main">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
             <span class="rail-label">{{ sidebarCollapsed ? '展开侧栏' : '收起侧栏' }}</span>
@@ -174,11 +174,6 @@
           </div>
         </div>
       </header>
-
-      <div v-if="companionMode" class="companion-banner">
-        <span>微信 / QQ 伴随模式已开启：可将此窗口拖至屏幕右侧，与左侧微信/QQ 并排边聊边录、一键出报价图。</span>
-        <button class="link-button" type="button" @click="companionMode = false">还原宽屏</button>
-      </div>
 
       <div v-if="cloudMode && cloudSyncStatus === 'error'" class="companion-banner" style="background:var(--red-soft,#fdecec);border-color:var(--red,#d93025);color:var(--red,#b3261e)">
         <span>云端同步失败：本机修改尚未上传，请检查网络后重试。</span>
@@ -243,14 +238,12 @@
       :api="api"
       :initial-tab="settingsTab"
       :cloud-mode="cloudMode"
-      :companion-mode="companionMode"
       @close="showGlobalSettings = false"
       @saved="notify"
       @notify="notify"
       @reset-demo="resetDemo"
       @backup-restored="onBackupRestored"
       @logout="onLogout"
-      @toggle-companion="companionMode = !companionMode"
     />
 
     <!-- 409 多设备冲突三选一弹窗 -->
@@ -304,7 +297,6 @@ const showSearch = ref(false)
 const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
 const profileQuery = ref(null)
-const companionMode = ref(false)
 const sidebarCollapsed = ref(false)
 const showConverterModal = ref(false)
 const showGlobalSettings = ref(false)
