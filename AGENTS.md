@@ -26,3 +26,4 @@
 - PowerShell 5.1 不支持 `&&`，串联命令统一使用 `; if ($LASTEXITCODE -eq 0) { ... }`。
 - `node --test` 在 Windows PowerShell 下不展开通配符，须显式列出 `src-platform/tests/*.test.js` 的具体文件名。
 - 通过 SSH 向 Linux 传入多行 bash 脚本时，先经 `tr -d '\r' | bash -s` 剥离 CRLF。
+- 本机 Git 凭据管理器存在多个 GitHub 账号，非交互推送本仓库时须显式指定账号与防卡死超时：`$env:GIT_TERMINAL_PROMPT="0"; $env:GCM_INTERACTIVE="never"; git -c credential.https://github.com.username=LiJ152 -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 push origin master`。
