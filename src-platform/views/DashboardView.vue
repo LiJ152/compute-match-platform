@@ -256,7 +256,6 @@ const pendingDemandCount = computed(() => visibleDemands.value.filter(d => ['待
 const listedResourcesCount = computed(() => visibleResources.value.filter(r => (r.listingStatus || '上架') === '上架').length)
 
 const canSeeNetIncome = computed(() => props.state.role === 'boss')
-const netIncomeTarget = computed(() => Math.max(1, Number(props.state.settings?.netIncomeTarget) || 50000))
 const lateDealCount = computed(() => activeDeals.value.filter(d => d.nextStepDue && d.nextStepDue < todayStr).length)
 const pendingVerifyCount = computed(() => visibleResources.value.filter(r => !['已书面核验', '书面已确认'].includes(r.verifiedStatus)).length)
 const stageBuckets = computed(() => {
@@ -360,22 +359,6 @@ function dealNetProfit(deal) {
   }
 }
 const netIncome = computed(() => canSeeNetIncome.value ? activeDeals.value.reduce((sum, deal) => sum + dealNetProfit(deal), 0) : 0)
-const targetRawPercent = computed(() => canSeeNetIncome.value ? (netIncome.value / netIncomeTarget.value) * 100 : 0)
-const targetPercent = computed(() => Math.round(targetRawPercent.value))
-const targetPercentLabel = computed(() => {
-  if (!canSeeNetIncome.value) return '0%'
-  const raw = targetRawPercent.value
-  if (raw <= 0) return '0%'
-  if (raw < 1) {
-    const oneDec = raw.toFixed(1)
-    return oneDec === '0.0' ? '<0.1%' : `${oneDec}%`
-  }
-  return `${Math.round(raw)}%`
-})
-const targetProgressWidth = computed(() => {
-  if (!canSeeNetIncome.value || netIncome.value <= 0) return 0
-  return Math.min(100, Math.max(3, targetRawPercent.value))
-})
 
 const lowBudgetThreshold = computed(() => Number(props.state.settings?.lowBudgetThreshold ?? 100000))
 const lowBudgetBasis = computed(() => props.state.settings?.lowBudgetBasis || 'monthly')

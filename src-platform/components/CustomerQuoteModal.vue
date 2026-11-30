@@ -300,10 +300,13 @@ function printPdf() {
   win.document.close()
 }
 function onModalEsc(e) {
-  if (e.key === 'Escape') emit('close')
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  emit('close')
 }
-onMounted(() => window.addEventListener('keydown', onModalEsc))
-onUnmounted(() => window.removeEventListener('keydown', onModalEsc))
+onMounted(() => window.addEventListener('keydown', onModalEsc, true))
+onUnmounted(() => window.removeEventListener('keydown', onModalEsc, true))
 </script>
 
 <style scoped>

@@ -611,13 +611,13 @@ function regionLabel(v) { return formatRegionDisplay(v, ' · ') }
 function regionText(r) { return formatRegionDisplay(r, ' ') }
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
 function onHallKeydown(e) {
-  if (e.key !== 'Escape') return
-  if (quoteTarget.value) { quoteTarget.value = null; return }
-  if (showCompareModal.value) { showCompareModal.value = false; return }
-  if (showNewDemandDrawer.value) { showNewDemandDrawer.value = false; return }
-  if (showNewResourceDrawer.value) { showNewResourceDrawer.value = false; return }
-  if (drawerDemand.value) { drawerDemand.value = null; return }
-  if (drawerResource.value) { drawerResource.value = null }
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (quoteTarget.value) { e.preventDefault(); e.stopImmediatePropagation(); quoteTarget.value = null; return }
+  if (showCompareModal.value) { e.preventDefault(); e.stopImmediatePropagation(); showCompareModal.value = false; return }
+  if (showNewDemandDrawer.value) { e.preventDefault(); e.stopImmediatePropagation(); showNewDemandDrawer.value = false; return }
+  if (showNewResourceDrawer.value) { e.preventDefault(); e.stopImmediatePropagation(); showNewResourceDrawer.value = false; return }
+  if (drawerDemand.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerDemand.value = null; return }
+  if (drawerResource.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerResource.value = null }
 }
 onMounted(() => window.addEventListener('keydown', onHallKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onHallKeydown))

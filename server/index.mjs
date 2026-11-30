@@ -771,6 +771,9 @@ export function createPlatformServer(options = {}) {
       } catch {
         return sendJson(res, 400, { error: "Bad Request" });
       }
+      if (decodedPath.includes("\\")) {
+        return sendJson(res, 403, { error: "Forbidden" });
+      }
       let reqRel = decodedPath === "/" ? "platform.html" : decodedPath.replace(/^\/+/, "");
       let filePath = path.resolve(distDir, reqRel);
       if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) {
@@ -785,8 +788,13 @@ export function createPlatformServer(options = {}) {
         return;
       }
       const ext = path.extname(filePath).toLowerCase();
+      const assetsDir = path.resolve(distDir, "assets");
+      const cacheControl = filePath.startsWith(assetsDir + path.sep)
+        ? "public, max-age=2592000, immutable"
+        : "no-cache";
       res.writeHead(200, {
         "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+        "Cache-Control": cacheControl,
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "SAMEORIGIN"
       });

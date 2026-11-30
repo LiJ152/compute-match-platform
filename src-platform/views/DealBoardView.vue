@@ -268,10 +268,13 @@ function confirmCloseFromBoard() {
   }
 }
 function onBoardKeydown(e) {
-  if (e.key === 'Escape' && closingDeal.value) cancelCloseModal()
+  if (e.key !== 'Escape' || e.defaultPrevented || !closingDeal.value) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  cancelCloseModal()
 }
-onMounted(() => window.addEventListener('keydown', onBoardKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onBoardKeydown))
+onMounted(() => window.addEventListener('keydown', onBoardKeydown, true))
+onUnmounted(() => window.removeEventListener('keydown', onBoardKeydown, true))
 function onColDragLeave(event, colKey) {
   if (event.currentTarget && !event.currentTarget.contains(event.relatedTarget)) {
     if (dragOverCol.value === colKey) dragOverCol.value = ''

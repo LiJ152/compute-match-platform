@@ -244,7 +244,10 @@ function removeDemand() {
 }
 
 function onDrawerEsc(e) {
-  if (e.key === 'Escape') emit('close')
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  emit('close')
 }
 onMounted(() => window.addEventListener('keydown', onDrawerEsc))
 onUnmounted(() => window.removeEventListener('keydown', onDrawerEsc))

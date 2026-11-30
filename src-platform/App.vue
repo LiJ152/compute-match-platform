@@ -547,12 +547,13 @@ function keyboard(event) {
     return
   }
   if (event.key === 'Escape') {
-    if (showConflictModal.value) { showConflictModal.value = false; return }
-    if (showSearch.value) { showSearch.value = false; return }
-    if (showConverterModal.value) { showConverterModal.value = false; return }
-    if (showGlobalSettings.value) { showGlobalSettings.value = false; return }
-    if (recordOpen.value) { recordOpen.value = false; return }
-    if (profileQuery.value) { profileQuery.value = null }
+    if (event.defaultPrevented) return
+    if (showConflictModal.value) { event.preventDefault(); event.stopImmediatePropagation(); showConflictModal.value = false; return }
+    if (showSearch.value) { event.preventDefault(); event.stopImmediatePropagation(); showSearch.value = false; return }
+    if (showConverterModal.value) { event.preventDefault(); event.stopImmediatePropagation(); showConverterModal.value = false; return }
+    if (showGlobalSettings.value) { event.preventDefault(); event.stopImmediatePropagation(); showGlobalSettings.value = false; return }
+    if (recordOpen.value) { event.preventDefault(); event.stopImmediatePropagation(); recordOpen.value = false; return }
+    if (profileQuery.value) { event.preventDefault(); event.stopImmediatePropagation(); profileQuery.value = null }
   }
 }
 const cloudSyncLabel = computed(() => {
@@ -692,7 +693,7 @@ async function pollCloudRev() {
   } catch {}
 }
 onMounted(async () => {
-  window.addEventListener('keydown', keyboard)
+  window.addEventListener('keydown', keyboard, true)
   window.addEventListener('beforeunload', onUnloadSync)
   window.addEventListener('pagehide', onUnloadSync)
   document.addEventListener('visibilitychange', onVisibilityChange)
@@ -718,7 +719,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
-  window.removeEventListener('keydown', keyboard)
+  window.removeEventListener('keydown', keyboard, true)
   window.removeEventListener('beforeunload', onUnloadSync)
   window.removeEventListener('pagehide', onUnloadSync)
   document.removeEventListener('visibilitychange', onVisibilityChange)

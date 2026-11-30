@@ -291,3 +291,31 @@ test("清理无用旧图：保留已引用与新上传图片，安全删除超�
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("静态资源托管：/assets/* 强缓存、入口文件 no-cache 与反斜杠 403 拦截", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-static-"));
+  const distDir = path.join(tmpDir, "dist");
+  const assetsDir = path.join(distDir, "assets");
+  fs.mkdirSync(assetsDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  fs.writeFileSync(path.join(assetsDir, "app-hash123.js"), "console.log('ok');", "utf8");
+  const server = createPlatformServer({ dataDir: tmpDir, distDir });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const homeRes = await fetch(`${base}/`);
+    assert.equal(homeRes.status, 200);
+    assert.equal(homeRes.headers.get("cache-control"), "no-cache");
+
+    const assetRes = await fetch(`${base}/assets/app-hash123.js`);
+    assert.equal(assetRes.status, 200);
+    assert.equal(assetRes.headers.get("cache-control"), "public, max-age=2592000, immutable");
+
+    const backslashRes = await fetch(`${base}/%5Cplatform.html`);
+    assert.equal(backslashRes.status, 403);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

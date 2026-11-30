@@ -227,7 +227,9 @@ function regionText(region) {
   return formatRegionDisplay(region, ' / ')
 }
 function onDrawerEsc(e) {
-  if (e.key !== 'Escape') return
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
   if (showCustomerQuote.value) { showCustomerQuote.value = false; return }
   emit('close')
 }
