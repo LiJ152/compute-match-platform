@@ -109,7 +109,7 @@
     </div>
 
     <!-- 4 个阶段化页签 -->
-    <div class="deal-tabs-bar" role="tablist" aria-label="商机详情页签">
+    <div ref="dealTabsBarRef" class="deal-tabs-bar" role="tablist" aria-label="商机详情页签">
       <button :class="['deal-tab-btn', { active: activeTab === 'quoting' }]" type="button" @click="activeTab = 'quoting'">① 配货报价</button>
       <button :class="['deal-tab-btn', { active: activeTab === 'poc' }]" type="button" @click="activeTab = 'poc'">
         ② 试机与报备
@@ -176,8 +176,8 @@
                   <small>书面依据：{{ evidenceLabel(currentQuote(side.key).evidenceId) }}</small>
                 </div>
                 <div v-else class="empty compact-empty">暂无报价版本</div>
-                <details v-if="canEdit" class="add-form" :open="!currentQuote(side.key)">
-                  <summary>添加{{ side.label }}报价版本</summary>
+                <details v-if="canEdit" class="add-form" :open="!currentQuote(side.key) && side.key === 'upstream'">
+                  <summary>{{ currentQuote(side.key) ? `改价：添加${side.label}报价新版本` : `录入首版${side.label}报价` }}</summary>
                   <QuoteFormFields v-model="quoteForms[side.key]" :can-see-tax="canSeeNet" :evidence-options="evidenceOptions" style="margin-bottom:8px" />
                   <button class="btn btn-pri btn-sm" @click="addQuote(side.key)">保存新版本</button>
                 </details>
@@ -195,8 +195,10 @@
 
         <div class="two-col">
           <section v-if="canSeeNet" class="card">
-            <div class="card-h"><b>谈单利润反推工具</b><span>按客户还价反推底价</span></div>
+            <div class="card-h"><b>谈价小工具</b><span>客户还价时用</span></div>
             <div class="card-body">
+              <details class="fin-more" style="margin-top:0">
+                <summary>客户还价反推：最低能接多少底价</summary>
               <div class="form-grid" style="gap:8px">
                 <label class="field">客户还价含税单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
                 <label class="field">最低保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
@@ -205,7 +207,11 @@
                 <div class="calc-row"><span>所需最低服务费</span><strong class="num">{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</strong></div>
                 <div class="calc-row"><span>上游最高可接价</span><strong class="num text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</strong></div>
               </div>
-              <PriceUnitConverter @notify="$emit('notify', $event)" />
+              </details>
+              <details class="fin-more">
+                <summary>单价口径换算（台/月 ↔ 卡/月 ↔ 卡/时）</summary>
+                <PriceUnitConverter :open-by-default="true" :flat="true" @notify="$emit('notify', $event)" />
+              </details>
             </div>
           </section>
 
@@ -230,12 +236,19 @@
             <span class="tag" :class="pocTone(pocForm.status)">{{ pocForm.status || '未安排' }}</span>
           </div>
           <div class="card-body">
+            <div class="poc-status-row">
+              <span class="small muted">试机进度（点一下立即保存，阶段自动推进）：</span>
+              <button
+                v-for="s in POC_STEPS"
+                :key="s"
+                type="button"
+                :class="['qv-pill', { active: pocForm.status === s }]"
+                :disabled="!canEdit"
+                @click="setPocStatus(s)"
+              >{{ s }}</button>
+              <button v-if="pocForm.status === '验收通过'" class="btn btn-sm btn-pri" type="button" style="margin-left:auto" @click="activeTab = 'finance'">下一步：去签约算账 →</button>
+            </div>
             <div class="form-grid cols-3">
-              <label class="field">试机状态
-                <select v-model="pocForm.status" class="select" :disabled="!canEdit">
-                  <option>未安排</option><option>预约中</option><option>试机中</option><option>验收通过</option><option>未通过</option>
-                </select>
-              </label>
               <label class="field">试机开始<input v-model="pocForm.startAt" class="input" type="date" :disabled="!canEdit" /></label>
               <label class="field">试机截止<input v-model="pocForm.endAt" class="input" type="date" :disabled="!canEdit" /></label>
               <label class="field">机房运维对接人<input v-model="pocForm.opsContact" class="input" :disabled="!canEdit" placeholder="如：陈工（运维）" /></label>
@@ -248,7 +261,7 @@
               <label class="checkline"><input v-model="pocForm.checklist.bandwidthMeasured" type="checkbox" :disabled="!canEdit" />IB / RoCE 带宽实测达标</label>
               <label class="checkline"><input v-model="pocForm.checklist.customerSigned" type="checkbox" :disabled="!canEdit" />客户已确认试机验收</label>
             </div>
-            <button v-if="canEdit" class="btn btn-sm" style="margin-top:10px" @click="savePoc">保存试机记录</button>
+            <button v-if="canEdit" class="btn btn-sm" style="margin-top:10px" @click="savePoc()">保存试机细节</button>
           </div>
         </section>
 
@@ -290,142 +303,198 @@
         </section>
       </div>
 
-      <!-- 页签 3：签约算账 -->
+      <!-- 页签 3：签约算账（账目一览 + 三步走 + 同行分佣） -->
       <div v-show="activeTab === 'finance'" class="stack">
-        <section class="card">
-          <div class="card-h">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <b>收益实时算账</b>
-              <span v-if="isFinanceDraftDirty" class="tag amber">实时试算中（记得点保存）</span>
-              <span v-else class="tag teal">已保存</span>
+        <section class="card fin-summary-card">
+          <div class="fin-summary">
+            <div class="fin-sum-cell">
+              <span>服务费（我收）</span>
+              <strong class="num">{{ money(liveFeeAmount) }}</strong>
             </div>
-            <button class="btn btn-sm" type="button" @click="copyInternalSettlement">复制财务对账单（完整版）</button>
-          </div>
-          <div class="card-body">
-            <div class="finance-hero-grid">
-              <div class="finance-hero-cell">
-                <span>应收居间服务费</span>
-                <strong class="num">{{ money(liveFeeAmount) }}</strong>
-              </div>
-              <div class="finance-hero-cell">
-                <span>应付合作同行合计</span>
-                <strong class="num">{{ money(liveIntermediaryTotal) }}</strong>
-              </div>
-              <div class="finance-hero-cell highlight">
-                <span>预计税后净赚</span>
-                <strong class="num text-teal">{{ canSeeNet ? money(liveProfit.netIncome) : '已隐藏' }}</strong>
-              </div>
-              <div class="finance-hero-cell">
-                <span>已到账节点</span>
-                <strong class="num">{{ settledNodeSummary }}</strong>
-              </div>
+            <span class="fin-op" aria-hidden="true">−</span>
+            <div class="fin-sum-cell">
+              <span>分给同行</span>
+              <strong class="num">{{ canSeeNet ? money(liveProfit.intermediaryCostsAmount) : money(liveIntermediaryTotal) }}</strong>
             </div>
             <template v-if="canSeeNet">
-              <div class="form-grid cols-3" style="margin-top:10px">
-                <div class="calc-row"><span>净利率</span><strong class="num">{{ (Number(liveProfit.netProfitMargin || 0) * 100).toFixed(1) }}%</strong></div>
-                <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(liveProfit.serviceFeeNetAmount) }}</strong></div>
-                <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(liveProfit.vatPayableAmount) }}</strong></div>
-                <div class="calc-row"><span>附加税</span><strong class="num">{{ money(liveProfit.surchargeAmount) }}</strong></div>
-                <div class="calc-row"><span>同行净成本</span><strong class="num">{{ money(liveProfit.intermediaryCostsAmount) }}</strong></div>
-                <div class="calc-row"><span>所得税</span><strong class="num">{{ money(liveProfit.incomeTaxAmount) }}</strong></div>
+              <span class="fin-op" aria-hidden="true">−</span>
+              <div class="fin-sum-cell">
+                <span>税费</span>
+                <strong class="num">{{ money(finTaxTotal) }}</strong>
               </div>
             </template>
-            <div v-else class="callout" style="margin-top:10px">隐私演示模式已隐藏净收入与税率参数。</div>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-h">
-            <div>
-              <b>签约与交付</b>
-              <span class="small muted" style="margin-left:8px">{{ contractSummaryLine }}</span>
+            <span class="fin-op" aria-hidden="true">=</span>
+            <div class="fin-sum-cell fin-sum-net">
+              <span>到手净赚</span>
+              <strong class="num">{{ canSeeNet ? money(liveProfit.netIncome) : '已隐藏' }}</strong>
             </div>
-            <button class="link-button" type="button" @click="showContractDetails = !showContractDetails">
-              {{ showContractDetails ? '收起合同与交付 ▴' : '展开编辑合同与交付 ▾' }}
-            </button>
           </div>
-          <div v-if="showContractDetails" class="card-body">
-            <div class="form-grid">
-              <label class="field">需求方签约主体<input v-model="contract.customerEntity" class="input" :disabled="!canEdit" placeholder="待补" /></label>
-              <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="待补" /></label>
-              <label class="field">供需合同编号<input v-model="contract.number" class="input" :disabled="!canEdit" placeholder="待签约" /></label>
-              <label class="field">签约日期<input v-model="contract.signedAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field">起租日期（用于到期续租提醒）<input v-model="contract.leaseStartAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field">租期（月）<input v-model.number="contract.leaseMonths" class="input" type="number" min="1" :disabled="!canEdit" placeholder="如 6" /></label>
-              <label class="field">预计合同到期日<input :value="computedLeaseEnd" class="input" readonly tabindex="-1" placeholder="填写起租日与租期自动计算" /></label>
-              <label class="field">交付状态<select v-model="delivery.status" class="select" :disabled="!canEdit"><option>待补</option><option>待交付</option><option>交付中</option><option>已验收</option></select></label>
-              <label class="field">验收日期<input v-model="delivery.acceptedAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field span-2">交付与验收记录<textarea v-model="delivery.note" class="textarea" :disabled="!canEdit" placeholder="记录交付节点与书面验收资料" /></label>
-            </div>
-            <button v-if="canEdit" class="btn btn-sm" @click="saveContract">保存签约 / 交付记录</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-h">
-            <b>服务费结算</b>
+          <div class="fin-summary-foot">
+            <span class="small muted">
+              <template v-if="!(liveFeeAmount > 0)">还没定服务费，在下方第 2 步填一个数，这里会实时算出到手多少</template>
+              <template v-else>已收款 {{ settledNodeSummary }}<template v-if="canSeeNet"> · 净利率 {{ (Number(liveProfit.netProfitMargin || 0) * 100).toFixed(1) }}%</template></template>
+            </span>
             <div class="actions">
-              <span class="tag gray">{{ deal.fee?.status || '未约定' }}</span>
-              <button class="link-button" type="button" @click="showFeeAdvanced = !showFeeAdvanced">
-                {{ showFeeAdvanced ? '收起高级税务选项 ▴' : '展开税率/发票/保护期 ▾' }}
-              </button>
+              <button v-if="canSeeNet" class="link-button" type="button" @click="showTaxDetail = !showTaxDetail">{{ showTaxDetail ? '收起税费明细 ▴' : '看税费明细 ▾' }}</button>
+              <button class="link-button" type="button" @click="copyInternalSettlement">复制财务对账单</button>
             </div>
           </div>
-          <div class="card-body">
-            <div class="form-grid cols-3">
-              <label class="field">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-                  <span>含税金额（元）</span>
-                  <button v-if="spreadSuggestedFee" type="button" class="link-button" style="font-size:12px" @click="applySpreadFee">
-                    按差价填入 ¥{{ spreadSuggestedFee.amount.toLocaleString('zh-CN') }}
-                  </button>
-                </div>
-                <input v-model="feeForm.amount" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" />
-              </label>
-              <label class="field">付款方<select v-model="feeForm.payer" class="select" :disabled="!canEdit"><option>客户</option><option>上游</option><option>双方</option></select></label>
-              <label class="field">结算状态<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
-            </div>
-            <div v-if="showFeeAdvanced" class="form-grid cols-3" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line-soft)">
-              <label class="field">计价方式<select v-model="feeForm.priceMode" class="select" :disabled="!canEdit"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-              <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
-              <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
-              <label class="field">客户保护期（天）<input v-model.number="feeForm.protectionDays" class="input" type="number" min="0" placeholder="如 90" :disabled="!canEdit" /></label>
-              <label class="field span-2">服务费触发条件<input v-model="feeForm.trigger" class="input" placeholder="如 供需直签主合同且首付款到账后 5 个工作日" :disabled="!canEdit" /></label>
-            </div>
-            <div class="section-title"><h2>服务费收款 / 开票节点</h2><button v-if="canEdit" class="btn btn-sm" @click="addFeeNode">添加节点</button></div>
-            <div class="table-wrap">
-              <table class="table">
-                <thead><tr><th>节点</th><th>计划日期</th><th>金额（含税）</th><th>到账</th><th>开票</th><th v-if="canEdit">操作</th></tr></thead>
-                <tbody>
-                  <tr v-for="(node, index) in feeForm.nodes" :key="node.id || index">
-                    <td><input v-model="node.name" class="input compact-input" :disabled="!canEdit" /></td>
-                    <td><input v-model="node.plannedAt" class="input compact-input" type="date" :disabled="!canEdit" /></td>
-                    <td><input v-model="node.amount" class="input compact-input" type="number" min="0" step="0.01" :disabled="!canEdit" /></td>
-                    <td><select v-model="node.status" class="select compact-input" :disabled="!canEdit"><option>未到期</option><option>已到期</option><option>部分收付</option><option>已收付</option><option>逾期</option></select></td>
-                    <td><select v-model="node.invoiceStatus" class="select compact-input" :disabled="!canEdit"><option>未开</option><option>已开</option><option>对方无需</option></select></td>
-                    <td v-if="canEdit"><button class="link-button red" type="button" @click="feeForm.nodes.splice(index, 1)">删除</button></td>
-                  </tr>
-                  <tr v-if="!feeForm.nodes.length"><td :colspan="canEdit ? 6 : 5" class="empty">暂无收付节点</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <button v-if="canEdit" class="btn btn-pri btn-sm" @click="saveFee">保存服务费</button>
+          <div v-if="canSeeNet && showTaxDetail" class="form-grid cols-3 fin-tax-detail">
+            <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(liveProfit.serviceFeeNetAmount) }}</strong></div>
+            <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(liveProfit.vatPayableAmount) }}</strong></div>
+            <div class="calc-row"><span>附加税</span><strong class="num">{{ money(liveProfit.surchargeAmount) }}</strong></div>
+            <div class="calc-row"><span>同行净成本</span><strong class="num">{{ money(liveProfit.intermediaryCostsAmount) }}</strong></div>
+            <div class="calc-row"><span>所得税</span><strong class="num">{{ money(liveProfit.incomeTaxAmount) }}</strong></div>
+            <div class="calc-row"><span>税率口径</span><strong>{{ feeForm.priceMode || '含税' }} · {{ feeForm.taxRate }}%</strong></div>
           </div>
         </section>
 
         <section class="card">
-          <div class="card-h"><b>中介费用</b><span>{{ deal.intermediaryFees?.length || 0 }} 家 · 可为 0..n 家</span></div>
+          <div class="card-h">
+            <b>三步搞定签约收款</b>
+            <span>每完成一步自动打勾，商机阶段自动推进</span>
+          </div>
+          <div class="card-body fin-steps">
+            <!-- 第 1 步：签合同 -->
+            <div class="fin-step" :class="{ done: finStepDone.contract }">
+              <div class="fin-step-head">
+                <i class="fin-step-no">{{ finStepDone.contract ? '✓' : '1' }}</i>
+                <b>签合同</b>
+                <span class="small muted">供需双方直接签，这里只记关键信息</span>
+              </div>
+              <div class="fin-step-body">
+                <div class="form-grid cols-4">
+                  <label class="field">合同编号<input v-model="contract.number" class="input" :disabled="!canEdit" placeholder="没有编号可填「已签」" /></label>
+                  <div class="field">
+                    <span class="field-line">签约日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.signedAt = todayStr()">今天</button></span>
+                    <input v-model="contract.signedAt" class="input" type="date" :disabled="!canEdit" />
+                  </div>
+                  <div class="field">
+                    <span class="field-line">起租日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.leaseStartAt = contract.signedAt || todayStr()">同签约日</button></span>
+                    <input v-model="contract.leaseStartAt" class="input" type="date" :disabled="!canEdit" />
+                  </div>
+                  <label class="field">租期（月）<input v-model.number="contract.leaseMonths" class="input" type="number" min="1" :disabled="!canEdit" placeholder="如 12" /></label>
+                </div>
+                <div class="fin-inline-meta">
+                  到期日：<b>{{ computedLeaseEnd || '填起租日期和租期后自动算' }}</b>
+                  <span class="muted"> · 到期前 15 天首页会自动提醒您谈续租</span>
+                </div>
+                <div class="fin-delivery">
+                  <span class="small muted">机器交付：</span>
+                  <button
+                    v-for="s in DELIVERY_STEPS"
+                    :key="s"
+                    type="button"
+                    :class="['qv-pill', { active: delivery.status === s }]"
+                    :disabled="!canEdit"
+                    @click="setDeliveryStatus(s)"
+                  >{{ s }}</button>
+                  <span v-if="delivery.acceptedAt" class="small muted">验收于 {{ delivery.acceptedAt }}</span>
+                </div>
+                <details class="fin-more">
+                  <summary>更多：签约主体、验收日期与交付记录</summary>
+                  <div class="form-grid">
+                    <label class="field">需求方签约主体<input v-model="contract.customerEntity" class="input" :disabled="!canEdit" placeholder="默认客户名称" /></label>
+                    <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="默认机房名称" /></label>
+                    <label class="field">验收日期<input v-model="delivery.acceptedAt" class="input" type="date" :disabled="!canEdit" /></label>
+                    <label class="field">交付与验收记录<input v-model="delivery.note" class="input" :disabled="!canEdit" placeholder="如：12/2 开机，客户书面验收" /></label>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- 第 2 步：定服务费 -->
+            <div class="fin-step" :class="{ done: finStepDone.fee }">
+              <div class="fin-step-head">
+                <i class="fin-step-no">{{ finStepDone.fee ? '✓' : '2' }}</i>
+                <b>定服务费</b>
+                <span class="small muted">平台只单收居间服务费</span>
+              </div>
+              <div class="fin-step-body">
+                <div class="fin-fee-row">
+                  <label class="field fin-fee-amount">
+                    <span class="field-line">
+                      服务费总额（含税，元）
+                      <span v-if="feePrefilled" class="tag teal">已按报价差价自动预填，可直接改</span>
+                    </span>
+                    <input v-model="feeForm.amount" class="input fin-fee-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="填这单您总共收多少" @input="feePrefilled = false" />
+                  </label>
+                  <div class="field">
+                    <span>谁付给您</span>
+                    <div class="fin-pills">
+                      <button v-for="p in ['客户', '上游', '双方']" :key="p" type="button" :class="['qv-pill', { active: feeForm.payer === p }]" :disabled="!canEdit" @click="feeForm.payer = p">{{ p }}付</button>
+                    </div>
+                  </div>
+                </div>
+                <div v-if="spreadSuggestedFee && Number(feeForm.amount) !== spreadSuggestedFee.amount" class="fin-suggest">
+                  <span>按两边报价差价算：<b class="num">¥{{ spreadSuggestedFee.amount.toLocaleString('zh-CN') }}</b>（{{ spreadSuggestedFee.desc }}）</span>
+                  <button v-if="canEdit" class="btn btn-sm" type="button" @click="applySpreadFee">用这个数</button>
+                </div>
+                <details class="fin-more">
+                  <summary>更多：税率、发票、保护期、收费条件</summary>
+                  <div class="form-grid cols-3">
+                    <label class="field">计价方式<select v-model="feeForm.priceMode" class="select" :disabled="!canEdit"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
+                    <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
+                    <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
+                    <label class="field">客户保护期（天）<input v-model.number="feeForm.protectionDays" class="input" type="number" min="0" placeholder="如 90" :disabled="!canEdit" /></label>
+                    <label class="field span-2">服务费触发条件<input v-model="feeForm.trigger" class="input" placeholder="如 供需直签主合同且首付款到账后 5 个工作日" :disabled="!canEdit" /></label>
+                    <label class="field">结算状态（一般自动更新）<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <!-- 第 3 步：收服务费 -->
+            <div class="fin-step" :class="{ done: finStepDone.paid }">
+              <div class="fin-step-head">
+                <i class="fin-step-no">{{ finStepDone.paid ? '✓' : '3' }}</i>
+                <b>收服务费</b>
+                <span class="small muted">{{ feeForm.nodes.length ? settledNodeSummary : '选一种收法，自动生成收款计划' }}</span>
+              </div>
+              <div class="fin-step-body">
+                <div v-if="!feeForm.nodes.length" class="fin-plan">
+                  <span class="small">怎么收？</span>
+                  <button class="btn btn-sm" type="button" :disabled="!canEdit" @click="generateFeePlan('once')">一次收齐</button>
+                  <button class="btn btn-sm" type="button" :disabled="!canEdit" @click="generateFeePlan('half')">首付 50% + 尾款</button>
+                  <button class="btn btn-sm" type="button" :disabled="!canEdit" @click="generateFeePlan('monthly')">按月收（{{ planMonths }} 期）</button>
+                  <button v-if="canEdit" class="link-button" type="button" @click="addFeeNode">自己加一笔</button>
+                </div>
+                <div v-else class="fin-nodes">
+                  <div v-for="(node, index) in feeForm.nodes" :key="node.id || index" class="fin-node" :class="{ paid: node.status === '已收付', late: isNodeLate(node) }">
+                    <input v-model="node.name" class="input compact-input fin-node-name" :disabled="!canEdit" placeholder="款项名称" />
+                    <input v-model="node.plannedAt" class="input compact-input" type="date" :disabled="!canEdit" />
+                    <input v-model="node.amount" class="input compact-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="金额" />
+                    <button class="btn btn-sm" :class="node.status === '已收付' ? 'btn-done' : 'btn-pri'" type="button" :disabled="!canEdit" @click="toggleNodePaid(node)">{{ node.status === '已收付' ? '✓ 已到账' : '标记到账' }}</button>
+                    <button class="btn btn-sm" :class="{ 'btn-done': node.invoiceStatus === '已开' }" type="button" :disabled="!canEdit" @click="toggleNodeInvoice(node)">{{ node.invoiceStatus === '已开' ? '✓ 已开票' : '标记开票' }}</button>
+                    <button v-if="canEdit" class="link-button danger" type="button" @click="removeFeeNode(index)">删除</button>
+                  </div>
+                  <div class="fin-nodes-foot">
+                    <button v-if="canEdit" class="link-button" type="button" @click="addFeeNode">+ 再加一笔</button>
+                    <span class="small" :class="planSumMismatch ? 'text-amber' : 'muted'">
+                      计划合计 ¥{{ planSum.toLocaleString('zh-CN') }}<template v-if="planSumMismatch">，和服务费 ¥{{ Number(liveFeeAmount).toLocaleString('zh-CN') }} 对不上，请核对</template>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-h">
+            <b>同行分佣</b>
+            <span>{{ (deal.intermediaryFees || []).length ? `${deal.intermediaryFees.length} 家同行参与分佣` : '这单没有同行分钱可直接跳过' }}</span>
+          </div>
           <div class="card-body">
             <div v-for="entry in deal.intermediaryFees || []" :key="entry.id" class="intermediary-row">
               <div>
                 <b>{{ intermediaryName(entry.intermediaryId) }}</b>
-                <small>{{ entry.role || '中介' }} · {{ entry.fee?.method || '固定' }}<template v-if="(entry.fee?.method === '比例' || entry.fee?.method === '阶梯') && entry.fee?.value != null">（{{ entry.fee.value }}%）</template> · {{ entry.fee?.invoiceType || '发票待补' }} · {{ entry.fee?.status || entry.status || '未约定' }}<template v-if="entry.reportAt"> · 报备 {{ entry.reportAt }}</template><template v-if="entry.protectionDays != null"> · 保护 {{ entry.protectionDays }}天</template></small>
+                <small>{{ entry.role || '渠道' }} · {{ (entry.fee?.method === '比例' || entry.fee?.method === '阶梯') && entry.fee?.value != null ? `按 ${entry.fee.value}%` : '固定金额' }} · {{ entry.payer || '平台' }}付 · {{ entry.fee?.invoiceType || '发票待补' }}</small>
               </div>
-              <span>{{ money(resolveIntermediaryAmount(entry, deal.fee?.amount)) }} {{ entry.fee?.unit || '元' }}</span>
+              <strong class="num">{{ money(resolveIntermediaryAmount(entry, liveFeeAmount)) }}</strong>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <select class="select compact-input" style="width:auto" :value="entry.fee?.status || entry.status || '未约定'" :disabled="!canEdit" @change="updateIntermediaryStatus(entry, $event.target.value)"><option v-for="s in INTERMEDIARY_FEE_STATUSES" :key="s">{{ s }}</option></select>
-                <span class="tag" :class="entry.payer === '平台' ? 'purple' : 'gray'">付款方 {{ entry.payer || '待补' }}</span>
-                <button class="btn btn-sm" type="button" @click="copyIntermediarySettlement(entry)">复制同行核对单（脱敏）</button>
+                <button class="btn btn-sm" type="button" @click="copyIntermediarySettlement(entry)">复制核对单</button>
                 <button v-if="canEdit" class="btn btn-sm" type="button" @click="startEditIntermediary(entry)">编辑</button>
                 <template v-if="canEdit && deletingIntermediaryId !== entry.id">
                   <button class="btn btn-sm btn-danger" type="button" @click="deletingIntermediaryId = entry.id">删除</button>
@@ -436,26 +505,59 @@
                 </template>
               </div>
             </div>
-            <div v-if="canEdit" class="add-intermediary form-grid">
-              <label class="field">中介<select v-model="intermediaryForm.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-              <label class="field">角色<select v-model="intermediaryForm.role" class="select"><option>渠道</option><option>居间</option><option>介绍</option></select></label>
-              <label class="field">费用类型<select v-model="intermediaryForm.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
-              <label class="field">{{ (intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯') ? '比例值（%）' : '费用金额' }}<input v-model="intermediaryForm.amount" class="input" type="number" min="0" step="0.01" /></label>
-              <label class="field">票种<select v-model="intermediaryForm.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-              <label class="field">付款方<select v-model="intermediaryForm.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
-              <label class="field">税点承担方<select v-model="intermediaryForm.taxBearer" class="select"><option>中介</option><option>平台</option></select></label>
-              <label v-if="canSeeNet" class="field">中介税点 %<input v-model="intermediaryForm.pointRate" class="input" type="number" min="0" step="0.01" /></label>
-              <label class="field">{{ isIntermediaryRatioMethod ? '计提基数' : '费用单位' }}<select v-model="intermediaryForm.unit" class="select"><option v-for="u in intermediaryUnitOptions" :key="u">{{ u }}</option></select></label>
-              <label class="field">报备日期<input v-model="intermediaryForm.reportAt" class="input" type="date" /></label>
-              <label class="field">保护期（天）<input v-model.number="intermediaryForm.protectionDays" class="input" type="number" min="0" /></label>
-              <div class="span-2" style="display:flex;gap:8px;align-items:center">
-                <button class="btn btn-sm btn-pri" type="button" @click="saveIntermediaryFeeEntry">{{ editingIntermediaryId ? '保存修改' : '添加中介费用' }}</button>
-                <button v-if="editingIntermediaryId" class="btn btn-sm" type="button" @click="resetIntermediaryForm">取消编辑</button>
+            <button v-if="canEdit && !showIntermediaryForm && !editingIntermediaryId" class="btn btn-sm" type="button" style="margin-top:6px" @click="showIntermediaryForm = true">+ 有同行要分钱，添加一笔</button>
+            <div v-if="canEdit && (showIntermediaryForm || editingIntermediaryId)" class="add-intermediary">
+              <div class="form-grid cols-4">
+                <label class="field">哪位同行
+                  <select v-model="intermediaryForm.intermediaryId" class="select">
+                    <option value="">选择同行</option>
+                    <option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option>
+                  </select>
+                </label>
+                <div class="field">
+                  <span>怎么分</span>
+                  <div class="fin-pills">
+                    <button type="button" :class="['qv-pill', { active: intermediaryForm.method === '固定' }]" @click="intermediaryForm.method = '固定'">固定金额</button>
+                    <button type="button" :class="['qv-pill', { active: intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯' }]" @click="intermediaryForm.method = '比例'">按比例</button>
+                  </div>
+                </div>
+                <label class="field">{{ isIntermediaryRatioMethod ? '分给他（%）' : '分给他（元）' }}<input v-model="intermediaryForm.amount" class="input" type="number" min="0" step="0.01" :placeholder="isIntermediaryRatioMethod ? '如 20' : '如 3000'" /></label>
+                <label class="field">谁付<select v-model="intermediaryForm.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
+              </div>
+              <div v-if="isIntermediaryRatioMethod && Number(intermediaryForm.amount) > 0" class="small muted" style="margin-top:6px">
+                约 ¥{{ intermediaryPreviewAmount.toLocaleString('zh-CN') }}（{{ intermediaryForm.unit === '按合同额 %' ? '按合同额' : '按服务费 ¥' + Number(liveFeeAmount).toLocaleString('zh-CN') }} 计算）
+              </div>
+              <div v-if="!visibleIntermediaries.length" class="small muted" style="margin-top:6px">
+                还没有同行档案？<button class="link-button" type="button" @click="$emit('navigate', 'intermediaries')">去「同行人脉」添加</button>
+              </div>
+              <details class="fin-more">
+                <summary>更多：角色、票种、税点、计提基数、报备与保护期</summary>
+                <div class="form-grid cols-3">
+                  <label class="field">角色<select v-model="intermediaryForm.role" class="select"><option>渠道</option><option>居间</option><option>介绍</option></select></label>
+                  <label class="field">票种<select v-model="intermediaryForm.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
+                  <label class="field">税点承担方<select v-model="intermediaryForm.taxBearer" class="select"><option value="中介">同行</option><option value="平台">平台</option></select></label>
+                  <label v-if="canSeeNet" class="field">同行税点 %<input v-model="intermediaryForm.pointRate" class="input" type="number" min="0" step="0.01" /></label>
+                  <label class="field">{{ isIntermediaryRatioMethod ? '计提基数' : '费用单位' }}<select v-model="intermediaryForm.unit" class="select"><option v-for="u in intermediaryUnitOptions" :key="u">{{ u }}</option></select></label>
+                  <label class="field">计费方式<select v-model="intermediaryForm.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
+                  <label class="field">报备日期<input v-model="intermediaryForm.reportAt" class="input" type="date" /></label>
+                  <label class="field">保护期（天）<input v-model.number="intermediaryForm.protectionDays" class="input" type="number" min="0" /></label>
+                </div>
+              </details>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+                <button class="btn btn-sm btn-pri" type="button" @click="saveIntermediaryFeeEntry">{{ editingIntermediaryId ? '保存修改' : '保存这笔分佣' }}</button>
+                <button class="btn btn-sm" type="button" @click="resetIntermediaryForm">取消</button>
               </div>
             </div>
-            <p class="small muted">专票按不含税口径判断可抵扣；普票与无票按规则计入成本。默认税率需财务确认。</p>
           </div>
         </section>
+
+        <div v-if="canEdit && finFormDirty" class="fin-save-bar">
+          <span>有改动还没保存（到手净赚已按新数字实时算好）</span>
+          <div class="actions">
+            <button class="btn btn-sm" type="button" @click="resetFinanceForms">撤销改动</button>
+            <button class="btn btn-sm btn-pri" type="button" @click="saveFinanceAll()">保存</button>
+          </div>
+        </div>
       </div>
 
       <!-- 页签 4：跟进与证据 -->
@@ -548,8 +650,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS } from '../data.js'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS, formatLocalDate } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
@@ -622,8 +724,8 @@ const defaultRateForDeal = computed(() => {
   return String(props.state.taxConfig.defaults.serverRental ?? 13)
 })
 const quoteForms = reactive({
-  upstream: { amount: '', unit: '', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', sourceType: '人工确认', changeReason: '' },
-  customer: { amount: '', unit: '', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', sourceType: '人工确认', changeReason: '' }
+  upstream: { amount: '', unit: '元 / 台 / 月', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', sourceType: '人工确认', changeReason: '' },
+  customer: { amount: '', unit: '元 / 台 / 月', priceMode: '含税', taxRate: '13', invoiceType: '待补', validUntil: '', evidenceId: '', sourceType: '人工确认', changeReason: '' }
 })
 const contract = reactive({})
 const delivery = reactive({})
@@ -668,6 +770,14 @@ const showCloseModal = ref(false)
 const showCustomerQuote = ref(false)
 const showContractDetails = ref(false)
 const showFeeAdvanced = ref(false)
+const showTaxDetail = ref(false)
+const feePrefilled = ref(false)
+const showIntermediaryForm = ref(false)
+const finBaseline = ref('')
+const DELIVERY_STEPS = ['待交付', '交付中', '已验收']
+const POC_STEPS = ['未安排', '预约中', '试机中', '验收通过', '未通过']
+function todayStr() { return formatLocalDate() }
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100 }
 const closeReason = ref('')
 const followupText = ref('')
 const followupChannel = ref('微信')
@@ -769,7 +879,7 @@ const isFinanceDraftDirty = computed(() => {
 })
 const settledNodeSummary = computed(() => {
   const nodes = feeForm.nodes || []
-  if (!nodes.length) return '未设节点'
+  if (!nodes.length) return deal.value?.fee?.status === '已结清' ? '已全部结清' : '未设收款计划'
   const paid = nodes.filter(n => n.status === '已收付').reduce((s, n) => s + (Number(n.amount) || 0), 0)
   return `${nodes.filter(n => n.status === '已收付').length}/${nodes.length} 期（¥${paid.toLocaleString('zh-CN')}）`
 })
@@ -850,6 +960,8 @@ watch(deal, item => {
   Object.assign(pocForm, { status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', ...(item.poc || {}), checklist: { accountReady: false, gpuVramVerified: false, bandwidthMeasured: false, customerSigned: false, ...(item.poc?.checklist || {}) } })
   const syncedProtection = item.registration?.protectionDays ?? item.fee?.protectionDays ?? 90
   Object.assign(regForm, { firstRecommendedAt: '', reportedTo: '', protectionDays: syncedProtection, note: '', ...(item.registration || {}) })
+  if (!regForm.reportedTo) regForm.reportedTo = resources.value[0]?.contacts?.[0]?.name || resources.value[0]?.supplierName || ''
+  if (!regForm.firstRecommendedAt) regForm.firstRecommendedAt = String(item.createdAt || '').slice(0, 10)
   reverseForm.targetCustomerPrice = Number(currentQuote('customer')?.amount) || 0
   reverseForm.minNetIncome = Number(item.profit?.netIncome) || 0
   Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? item.registration?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
@@ -865,7 +977,180 @@ watch(deal, item => {
       quoteForms.upstream.validUntil = rq.validUntil || ''
     }
   }
+  feePrefilled.value = false
+  finBaseline.value = finSnapshot()
+  maybePrefillFee()
 }, { immediate: true })
+
+function finSnapshot() {
+  return JSON.stringify({
+    c: ['customerEntity', 'supplierEntity', 'number', 'signedAt', 'leaseStartAt', 'leaseMonths'].map(k => String(contract[k] ?? '')),
+    d: ['status', 'acceptedAt', 'note'].map(k => String(delivery[k] ?? '')),
+    f: ['amount', 'payer', 'priceMode', 'taxRate', 'invoiceType', 'status', 'protectionDays', 'trigger'].map(k => String(feeForm[k] ?? '')),
+    n: feeForm.nodes || []
+  })
+}
+const finFormDirty = computed(() => Boolean(deal.value) && finSnapshot() !== finBaseline.value)
+function maybePrefillFee() {
+  if (activeTab.value !== 'finance' || !deal.value) return
+  if (feeForm.amount !== '' && feeForm.amount != null) return
+  if (Number(deal.value.fee?.amount) > 0) return
+  const s = spreadSuggestedFee.value
+  if (!s || !(s.amount > 0)) return
+  feeForm.amount = s.amount
+  feePrefilled.value = true
+}
+watch(activeTab, () => maybePrefillFee())
+const dealTabsBarRef = ref(null)
+watch(activeTab, async () => {
+  await nextTick()
+  const el = dealTabsBarRef.value
+  if (el && el.getBoundingClientRect().top < 72) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+})
+const finTaxTotal = computed(() => Math.max(0, round2(Number(liveFeeAmount.value || 0) - Number(liveProfit.value?.intermediaryCostsAmount || 0) - Number(liveProfit.value?.netIncome || 0))))
+const finStepDone = computed(() => ({
+  contract: Boolean(deal.value?.contract?.number || deal.value?.contract?.signedAt),
+  fee: Number(deal.value?.fee?.amount) > 0,
+  paid: deal.value?.fee?.status === '已结清'
+}))
+const planMonths = computed(() => Math.min(36, Math.max(1, Number(contract.leaseMonths || demand.value?.rentMonths) || 1)))
+const planSum = computed(() => round2((feeForm.nodes || []).reduce((s, n) => s + (Number(n.amount) || 0), 0)))
+const planSumMismatch = computed(() => (feeForm.nodes || []).length > 0 && Number(liveFeeAmount.value) > 0 && Math.abs(planSum.value - Number(liveFeeAmount.value)) > 0.5)
+const intermediaryPreviewAmount = computed(() => {
+  const base = intermediaryForm.unit === '按合同额 %'
+    ? Number(liveProfit.value?.contractGrossAmount || profit.value?.contractGrossAmount || 0)
+    : Number(liveFeeAmount.value || 0)
+  return round2(base * (Number(intermediaryForm.amount) || 0) / 100)
+})
+function isNodeLate(node) {
+  return node.status !== '已收付' && Boolean(node.plannedAt) && node.plannedAt < todayStr()
+}
+function addMonthsLocal(dateStr, n) {
+  const base = dateStr ? new Date(dateStr + 'T00:00:00') : new Date()
+  if (Number.isNaN(base.getTime())) return todayStr()
+  const d = new Date(base.getFullYear(), base.getMonth() + n, 1)
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  d.setDate(Math.min(base.getDate(), lastDay))
+  return formatLocalDate(d)
+}
+function deriveFeeStatus(amount, nodes, manual) {
+  if (manual === '异常·争议') return manual
+  const list = nodes || []
+  if (list.length) {
+    const paidCount = list.filter(n => n.status === '已收付').length
+    if (paidCount === list.length) return '已结清'
+    if (paidCount > 0 || list.some(n => n.status === '部分收付')) return '部分结算'
+    return Number(amount) > 0 ? '已约定·待结算' : '未约定'
+  }
+  if (manual === '已结清' || manual === '部分结算') return manual
+  return Number(amount) > 0 ? '已约定·待结算' : '未约定'
+}
+function saveFinanceAll(msg = '') {
+  if (!deal.value) return false
+  try {
+    let amount = null
+    if (feeForm.amount !== '' && feeForm.amount != null) {
+      const parsed = Number(feeForm.amount)
+      if (!Number.isFinite(parsed) || parsed < 0) { emit('notify', '服务费金额不能为负数或非法数值'); return false }
+      amount = parsed
+    }
+    const nodes = JSON.parse(JSON.stringify(feeForm.nodes || []))
+    const fee = { ...feeForm, amount, nodes, status: deriveFeeStatus(amount, nodes, feeForm.status) }
+    if (canSeeNet.value) {
+      if (feeForm.taxRate === '' || feeForm.taxRate == null) {
+        delete fee.taxRate
+      } else {
+        const rate = Number(feeForm.taxRate)
+        if (!Number.isFinite(rate) || rate < 0 || rate > 100) { emit('notify', '服务费税率须在 0 至 100 之间'); return false }
+        fee.taxRate = rate
+      }
+    } else {
+      delete fee.taxRate
+    }
+    if (!contract.customerEntity && demand.value?.customerName) contract.customerEntity = demand.value.customerName
+    if (!contract.supplierEntity && resources.value[0]?.supplierName) contract.supplierEntity = resources.value[0].supplierName
+    const dealId = deal.value.id
+    props.api.saveDeal({ ...deal.value, contract: { ...contract, leaseEndAt: computedLeaseEnd.value }, delivery: { ...delivery } })
+    props.api.saveFee(dealId, fee)
+    if (feeForm.protectionDays !== '' && feeForm.protectionDays != null) {
+      regForm.protectionDays = Number(feeForm.protectionDays)
+      props.api.saveDealRegistration(dealId, { ...regForm, protectionDays: Number(feeForm.protectionDays) })
+    }
+    feePrefilled.value = false
+    emit('notify', msg || '已保存，到手净赚与商机阶段已同步更新')
+    return true
+  } catch (error) {
+    emit('notify', error.message || '保存失败')
+    return false
+  }
+}
+function resetFinanceForms() {
+  const item = deal.value
+  if (!item) return
+  Object.keys(contract).forEach(k => { delete contract[k] })
+  Object.assign(contract, item.contract || {})
+  if (!contract.leaseMonths && item.contract?.rentMonths) contract.leaseMonths = item.contract.rentMonths
+  if (!contract.leaseMonths && demand.value?.rentMonths > 0) contract.leaseMonths = demand.value.rentMonths
+  Object.keys(delivery).forEach(k => { delete delivery[k] })
+  Object.assign(delivery, item.delivery || {})
+  Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? item.registration?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
+  feePrefilled.value = false
+  finBaseline.value = finSnapshot()
+  emit('notify', '已撤销未保存的改动')
+}
+function generateFeePlan(type) {
+  const total = Number(feeForm.amount)
+  if (!(total > 0)) return emit('notify', '先在第 2 步填好服务费金额，再选收款方式')
+  const base = contract.leaseStartAt || contract.signedAt || todayStr()
+  const mk = (name, plannedAt, amount) => ({ id: props.api.makeId('node'), name, plannedAt, amount, status: '未到期', invoiceStatus: '未开' })
+  let nodes = []
+  if (type === 'once') {
+    nodes = [mk('服务费（一次收齐）', base, round2(total))]
+  } else if (type === 'half') {
+    const first = round2(total / 2)
+    nodes = [mk('首付 50%', base, first), mk('尾款', addMonthsLocal(base, 1), round2(total - first))]
+  } else {
+    const n = planMonths.value
+    const each = Math.floor((total / n) * 100) / 100
+    nodes = Array.from({ length: n }, (_, i) => mk(`第 ${i + 1} 期`, addMonthsLocal(base, i), i === n - 1 ? round2(total - each * (n - 1)) : each))
+  }
+  feeForm.nodes = nodes
+  saveFinanceAll(`已生成 ${nodes.length} 笔收款计划，到期前首页会自动提醒催收`)
+}
+let finClickLockUntil = 0
+function finClickLocked() {
+  const nowMs = Date.now()
+  if (nowMs < finClickLockUntil) return true
+  finClickLockUntil = nowMs + 900
+  return false
+}
+function toggleNodePaid(node) {
+  if (finClickLocked()) return
+  const paid = node.status !== '已收付'
+  node.status = paid ? '已收付' : '未到期'
+  node.paidAt = paid ? todayStr() : ''
+  saveFinanceAll(paid ? `已标记「${node.name || '该笔'}」到账` : '已撤销到账标记')
+}
+function toggleNodeInvoice(node) {
+  if (finClickLocked()) return
+  const issued = node.invoiceStatus !== '已开'
+  node.invoiceStatus = issued ? '已开' : '未开'
+  saveFinanceAll(issued ? `已标记「${node.name || '该笔'}」开票` : '已撤销开票标记')
+}
+function removeFeeNode(index) {
+  feeForm.nodes.splice(index, 1)
+}
+function setDeliveryStatus(s) {
+  delivery.status = s
+  if (s === '已验收' && !delivery.acceptedAt) delivery.acceptedAt = todayStr()
+  saveFinanceAll(`交付进度已更新为「${s}」`)
+}
+function setPocStatus(s) {
+  pocForm.status = s
+  if ((s === '预约中' || s === '试机中') && !pocForm.startAt) pocForm.startAt = todayStr()
+  if (s === '验收通过') pocForm.checklist.customerSigned = true
+  savePoc(s === '验收通过' ? '试机验收通过，已自动进入「谈判」阶段，下一步去「签约算账」' : `试机进度已更新为「${s}」`)
+}
 
 function currentQuote(side) { return [...(deal.value?.quotes || [])].filter(item => item.side === side && !item.supersededAt).sort((a, b) => b.version - a.version)[0] }
 function quoteHistory(side) { return [...(deal.value?.quotes || [])].filter(item => item.side === side).sort((a, b) => b.version - a.version) }
@@ -881,6 +1166,7 @@ function formatDate(value) { return value ? new Date(value).toLocaleString('zh-C
 function addQuote(side) {
   const form = quoteForms[side]
   if (!(Number(form.amount) > 0)) return emit('notify', '请先填写有效报价金额')
+  if (!form.unit) form.unit = currentQuote(side === 'upstream' ? 'customer' : 'upstream')?.unit || '元 / 台 / 月'
   try {
     const quote = { ...form, amount: Number(form.amount), isDemo: deal.value.isDemo }
     if (canSeeNet.value) {
@@ -903,10 +1189,10 @@ function addQuote(side) {
 function pocTone(status) {
   return status === '验收通过' ? 'teal' : status === '未通过' ? 'red' : status === '试机中' || status === '预约中' ? 'amber' : 'gray'
 }
-function savePoc() {
+function savePoc(msg = '') {
   try {
     props.api.saveDealPoc(deal.value.id, { ...pocForm, checklist: { ...pocForm.checklist } })
-    emit('notify', '试机 / PoC 验收记录已保存')
+    emit('notify', msg || '试机记录已保存')
   } catch (e) { emit('notify', e.message || '保存失败') }
 }
 function saveRegistration() {
@@ -965,6 +1251,7 @@ function updateIntermediaryStatus(entry, status) {
 }
 function resetIntermediaryForm() {
   editingIntermediaryId.value = ''
+  showIntermediaryForm.value = false
   Object.assign(intermediaryForm, { intermediaryId: '', role: '渠道', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', pointRate: 3, unit: '元 / 单', reportAt: '', protectionDays: 30 })
 }
 function startEditIntermediary(entry) {
@@ -1139,7 +1426,7 @@ function onQuoteDispatched(payload) {
       changeReason: `通过${payload.channel || '报价图'}发给客户自动同步`,
       isDemo: deal.value.isDemo
     })
-    emit('notify', '已自动同步为本单「对客报价」并推进阶段')
+    setTimeout(() => emit('notify', '已自动同步为本单「对客报价」并推进阶段'), 1800)
   } catch (e) { emit('notify', e.message || '同步对客报价失败') }
 }
 
@@ -1257,7 +1544,62 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
   gap: 8px;
   flex-wrap: wrap;
 }
+.poc-status-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.fin-summary-card { padding: 16px 18px 12px; }
+.fin-summary { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
+.fin-sum-cell { flex: 1 1 140px; display: grid; gap: 4px; padding: 12px 14px; border-radius: var(--r-sm); background: #F6F9FC; border: 1px solid var(--line); }
+.fin-sum-cell span { font-size: 0.82rem; color: var(--ink-3); }
+.fin-sum-cell strong { font-size: 1.16rem; color: var(--ink); }
+.fin-sum-net { background: linear-gradient(155deg, #E6F5EE 0%, #F7FCF9 100%); border-color: rgba(31, 122, 97, 0.32); }
+.fin-sum-net strong { font-size: 1.42rem; color: var(--teal); }
+.fin-op { align-self: center; font-size: 1.2rem; font-weight: 700; color: var(--ink-3); }
+.fin-summary-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.fin-tax-detail { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.fin-steps { display: grid; gap: 0; padding-top: 6px; padding-bottom: 6px; }
+.fin-step { position: relative; padding: 14px 0 16px 42px; border-bottom: 1px dashed var(--line); }
+.fin-step:last-child { border-bottom: 0; }
+.fin-step-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.fin-step-head b { font-size: 1rem; color: var(--ink); }
+.fin-step-no {
+  position: absolute; left: 0; top: 13px;
+  width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-style: normal; font-weight: 700; font-size: 0.9rem;
+  background: #FFFFFF; border: 2px solid #9EB5C4; color: var(--brand-ink);
+}
+.fin-step.done .fin-step-no { background: var(--teal); border-color: var(--teal); color: #FFFFFF; }
+.field-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.mini-link { font-size: 12px; font-weight: 500; }
+.fin-inline-meta { margin-top: 8px; font-size: 0.86rem; color: var(--ink-2); }
+.fin-delivery { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.fin-more { margin-top: 10px; }
+.fin-more summary { cursor: pointer; color: var(--brand); font-size: 0.86rem; font-weight: 600; margin-bottom: 8px; }
+.fin-fee-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px 16px; align-items: end; }
+.fin-fee-input { min-height: 42px; font-size: 1.12rem; font-weight: 600; }
+.fin-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.fin-suggest { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-sm); background: #F1F8F6; border: 1px solid #C6E3DA; font-size: 0.88rem; color: var(--ink-2); }
+.fin-plan { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--r-sm); background: #F6F9FC; border: 1px dashed #B9CAD6; }
+.fin-nodes { display: grid; gap: 8px; }
+.fin-node { display: grid; grid-template-columns: minmax(120px, 1.3fr) 150px 130px auto auto auto; gap: 8px; align-items: center; padding: 8px 10px; border-radius: var(--r-sm); background: #FFFFFF; border: 1px solid var(--line); }
+.fin-node.paid { background: #F1F9F5; border-color: #BFE2D4; }
+.fin-node.late { border-color: #F2BEB9; background: #FFF7F6; }
+.fin-nodes-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.btn.btn-done { border-color: rgba(31, 122, 97, 0.35); background: #E6F5EE; color: var(--teal); box-shadow: none; }
+.fin-save-bar {
+  position: sticky; bottom: 12px; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 16px; border-radius: 10px;
+  background: #13303A; color: #F1F7F9; font-size: 0.88rem;
+  box-shadow: 0 8px 24px rgba(15, 41, 51, 0.28);
+}
+.fin-save-bar .btn:not(.btn-pri) { background: rgba(255, 255, 255, 0.12); color: #FFFFFF; border-color: rgba(255, 255, 255, 0.24); box-shadow: none; }
+@media (max-width: 900px) {
+  .fin-fee-row { grid-template-columns: 1fr; }
+  .fin-node { grid-template-columns: 1fr 1fr; }
+  .fin-op { display: none; }
+}
 .deal-tabs-bar {
+  scroll-margin-top: 84px;
   display: inline-flex;
   align-items: center;
   gap: 6px;

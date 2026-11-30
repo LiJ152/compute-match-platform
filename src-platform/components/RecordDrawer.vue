@@ -70,13 +70,13 @@
               <div v-else class="deal-link-inline">
                 <select v-model="dealId" class="select select-sm">
                   <option value="">不关联在谈商机</option>
-                  <option v-for="deal in state.deals" :key="deal.id" :value="deal.id">{{ deal.title }}</option>
+                  <option v-for="deal in state.deals" :key="deal.id" :value="deal.id">{{ deal.title }}（{{ String(deal.createdAt || '').slice(0, 10) || '编号 ' + String(deal.id).slice(-4) }}{{ deal.status === '已关闭' ? ' · 已关闭' : '' }}）</option>
                 </select>
                 <button class="link-button" type="button" @click="dealId = ''; showDealLink = false">取消</button>
               </div>
             </div>
             <div v-else class="small muted">当前为补充老记录模式</div>
-            <button class="link-button subbar-link" type="button" :disabled="aiParsing" @click="prepare()">本地规则秒拆</button>
+            <button class="btn btn-sm" type="button" :disabled="aiParsing" title="不调用 AI，按本地规则瞬间拆单" @click="prepare()">本地规则秒拆（不耗 AI）</button>
           </div>
         </section>
 

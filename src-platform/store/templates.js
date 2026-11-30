@@ -186,16 +186,19 @@ export function buildCustomerQuoteText({
     ? `¥${Number(customerPrice).toLocaleString("zh-CN")} ${customerUnit || "元 / 台 / 月"}（${priceMode || "含税"} · ${invoiceType || "专票"}）`
     : "待报价确认";
 
+  const items = [
+    `核心配置：${brandModel}${vram}`,
+    `规模与节点：${scale} · 机房区域：${regionText}`,
+    specParts.length ? `硬件与网络：${specParts.join("；")}` : "",
+    `交付与商务：${resource.deliveryMode || "待确认"} · 付款 ${resource.paymentMethod || "待确认"} · 起租 ${resource.minRentalUnit || "1 台"} / 租期 ${resource.rentTerm || "待确认"}`,
+    `验证与包含：${resource.trialSupported ? "支持远程试机" : "试机待协商"} / ${resource.siteVisitAllowed ? "可预约看机房" : "看机房待协商"}${inclusions !== "待确认" && inclusions !== "—" ? ` · 费用含：${inclusions}` : ""}`,
+    `报价金额：${priceLine}`,
+    `报价有效期：${validUntil || "7 日内有效（以正式书面盖章为准）"}`
+  ].filter(Boolean).map((text, idx) => `${idx + 1}. ${text}`);
   const lines = [
     `【算力方案报价单】${demand.customerName ? `致 ${demand.customerName}` : ""}`,
     `方案节点：${nodeLabel || "节点 A"}（已脱敏）`,
-    `1. 核心配置：${brandModel}${vram}`,
-    `2. 规模与节点：${scale} · 机房区域：${regionText}`,
-    specParts.length ? `3. 硬件与网络：${specParts.join("；")}` : "",
-    `4. 交付与商务：${resource.deliveryMode || "待确认"} · 付款 ${resource.paymentMethod || "待确认"} · 起租 ${resource.minRentalUnit || "1 台"} / 租期 ${resource.rentTerm || "待确认"}`,
-    `5. 验证与包含：${resource.trialSupported ? "支持远程试机" : "试机待协商"} / ${resource.siteVisitAllowed ? "可预约看机房" : "看机房待协商"}${inclusions !== "待确认" && inclusions !== "—" ? ` · 费用含：${inclusions}` : ""}`,
-    `6. 报价金额：${priceLine}`,
-    `7. 报价有效期：${validUntil || "7 日内有效（以正式书面盖章为准）"}`,
+    ...items,
     note ? `补充说明：${note}` : ""
   ].filter(Boolean);
   return lines.join("\n");

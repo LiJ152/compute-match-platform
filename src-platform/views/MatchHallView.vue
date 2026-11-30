@@ -258,7 +258,7 @@
                   <strong class="hall-primary-price num" :style="currentQuote(item.resource)?.status === '已过期' ? 'opacity:0.55;text-decoration:line-through' : 'color:#15805B'">
                     {{ currentQuote(item.resource)?.amount ? money(currentQuote(item.resource).amount) + ' ' + currentQuote(item.resource).unit : '待报价' }}
                   </strong>
-                  <div v-if="spreadHint(item.resource)" class="small text-teal">{{ spreadHint(item.resource) }}</div>
+                  <div v-if="spreadHint(item.resource)" class="small" :class="/超出/.test(spreadHint(item.resource)) ? 'text-red' : 'text-teal'">{{ /超出/.test(spreadHint(item.resource)) ? '⚠ ' : '' }}{{ spreadHint(item.resource) }}</div>
                 </div>
               </div>
               <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">

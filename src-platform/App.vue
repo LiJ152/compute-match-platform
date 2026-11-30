@@ -20,14 +20,14 @@
 
         <nav class="rail-nav">
 
-          <button :class="['rail-item', { active: page === 'dashboard' }]" type="button" title="今天" @click="go('dashboard')">
+          <button :class="['rail-item', { active: navPage === 'dashboard' }]" type="button" title="今天" @click="go('dashboard')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
               <span class="rail-label">今天</span>
             </span>
           </button>
 
-          <button :class="['rail-item', { active: page === 'match' }]" type="button" :title="reviewCount ? `撮合大厅 · ${reviewCount} 批货源待书面核验` : '撮合大厅'" @click="go('match')">
+          <button :class="['rail-item', { active: navPage === 'match' }]" type="button" :title="reviewCount ? `撮合大厅 · ${reviewCount} 批货源待书面核验` : '撮合大厅'" @click="go('match')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/></svg>
               <span class="rail-label">撮合大厅</span>
@@ -35,7 +35,7 @@
             <span v-if="reviewCount" class="rail-badge" :title="`有 ${reviewCount} 批货源待书面核验，建议优先核验再推单`">{{ reviewCount }}</span>
           </button>
 
-          <button :class="['rail-item', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" type="button" title="在谈单子" @click="go('deals')">
+          <button :class="['rail-item', { active: navPage === 'deals' }]" type="button" title="在谈单子" @click="go('deals')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
               <span class="rail-label">在谈单子</span>
@@ -43,7 +43,7 @@
             <span v-if="lateCount" class="rail-badge warn" :title="`有 ${lateCount} 笔商机超期`">{{ lateCount }}</span>
           </button>
 
-          <button :class="['rail-item', { active: page === 'intermediaries' }]" type="button" title="人脉同行" @click="go('intermediaries')">
+          <button :class="['rail-item', { active: navPage === 'intermediaries' }]" type="button" title="人脉同行" @click="go('intermediaries')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
               <span class="rail-label">人脉同行</span>
@@ -54,7 +54,7 @@
         <div class="rail-group">
           <div class="rail-section-label">数据台账</div>
           <nav class="rail-nav">
-            <button :class="['rail-item', { active: ['demands', 'demand-detail'].includes(page) }]" type="button" title="需求全表" @click="go('demands')">
+            <button :class="['rail-item', { active: navPage === 'demands' }]" type="button" title="需求全表" @click="go('demands')">
               <span class="rail-item-main">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                 <span class="rail-label">需求全表</span>
@@ -62,7 +62,7 @@
               <span v-if="demandCount" class="rail-badge">{{ demandCount }}</span>
             </button>
 
-            <button :class="['rail-item', { active: page === 'resources' }]" type="button" title="货源全表" @click="go('resources')">
+            <button :class="['rail-item', { active: navPage === 'resources' }]" type="button" title="货源全表" @click="go('resources')">
               <span class="rail-item-main">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
                 <span class="rail-label">货源全表</span>
@@ -70,7 +70,7 @@
               <span v-if="resourceCount" class="rail-badge">{{ resourceCount }}</span>
             </button>
 
-            <button :class="['rail-item', { active: page === 'spec-kb' }]" type="button" title="算力装机库" @click="go('spec-kb')">
+            <button :class="['rail-item', { active: navPage === 'spec-kb' }]" type="button" title="算力装机库" @click="go('spec-kb')">
               <span class="rail-item-main">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
                 <span class="rail-label">算力装机库</span>
@@ -149,7 +149,7 @@
             <kbd>Ctrl K</kbd>
           </button>
 
-          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板微信文本并 AI 拆单" @click="openRecordFromClipboard">
+          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板微信文本并 AI 拆单" @click="openRecordFromClipboard(false)">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             AI 粘贴录单
           </button>
@@ -360,6 +360,21 @@ watch(() => [route.meta?.page, route.params?.id], ([nextPage, nextId]) => {
   if (nextPage) page.value = String(nextPage)
   selectedId.value = nextId ? String(nextId) : ''
 })
+// 左侧导航高亮直接以当前地址为准，避免跳转后高亮错位
+const navPage = computed(() => {
+  const p = String(route.path || '')
+  if (p.startsWith('/match')) return 'match'
+  if (p.startsWith('/deals')) return 'deals'
+  if (p.startsWith('/demands')) return 'demands'
+  if (p.startsWith('/resources')) return 'resources'
+  if (p.startsWith('/intermediaries')) return 'intermediaries'
+  if (p.startsWith('/spec-kb')) return 'spec-kb'
+  if (p.startsWith('/dashboard')) return 'dashboard'
+  const pg = page.value
+  if (['deal-detail', 'new-deal'].includes(pg)) return 'deals'
+  if (pg === 'demand-detail') return 'demands'
+  return pg
+})
 
 const api = {
   makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote,
@@ -395,7 +410,8 @@ const visibleDeals = computed(() => state.deals.filter(item => !state.settings.h
 const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 8 && item.status !== '已关闭' && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
 const demandCount = computed(() => visibleDemands.value.length)
 const resourceCount = computed(() => visibleResources.value.length)
-const activeDealsList = computed(() => visibleDeals.value.filter(item => item.status !== '已关闭'))
+// 与首页「在谈商机」统一口径：未关闭且尚未完成服务费结清
+const activeDealsList = computed(() => visibleDeals.value.filter(item => item.status !== '已关闭' && !(Number(item.stage) >= 8 && item.fee?.status === '已结清')))
 const activeDealCount = computed(() => activeDealsList.value.length)
 const sidebarNetIncomeText = computed(() => {
   if (state.role !== 'boss') return '已隐藏'
@@ -520,7 +536,7 @@ function notify(message) {
 }
 function openRecord(payload = '') {
   if (payload && typeof payload === 'object') {
-    recordDealId.value = payload.dealId || (page.value === 'deal-detail' ? selectedId.value : '')
+    recordDealId.value = 'dealId' in payload ? (payload.dealId || '') : (page.value === 'deal-detail' ? selectedId.value : '')
     recordInitialText.value = payload.text || ''
     recordAutoParse.value = Boolean(payload.autoParse)
   } else {
@@ -530,15 +546,17 @@ function openRecord(payload = '') {
   }
   recordOpen.value = true
 }
-async function openRecordFromClipboard() {
+// 顶部按钮：只带入剪贴板文字、不自动调用 AI、不默认绑定当前商机；快捷键 Ctrl+Shift+V 才一键自动拆单
+async function openRecordFromClipboard(autoParse = false) {
+  const auto = autoParse === true
   try {
     const text = (await navigator.clipboard?.readText()) || ''
     if (text.trim()) {
-      openRecord({ text, autoParse: true })
+      openRecord({ text, autoParse: auto, dealId: '' })
       return
     }
   } catch {}
-  openRecord('')
+  openRecord({ text: '', autoParse: false, dealId: '' })
 }
 function onRecordSaved(message) {
   recordOpen.value = false
@@ -596,7 +614,7 @@ function keyboard(event) {
     const tag = document.activeElement?.tagName
     if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
       event.preventDefault()
-      openRecordFromClipboard()
+      openRecordFromClipboard(true)
     }
     return
   }

@@ -316,6 +316,12 @@ export function analyzeChat(text, options = {}) {
   const machinesMatch = raw.match(/([0-9一二两三四五六七八九十]+)\s*台/);
   const cards = cardsMatch ? toNum(cardsMatch[1]) : null;
   const machines = machinesMatch ? toNum(machinesMatch[1]) : null;
+  // 「八卡整机 / 8卡机 / 单机8卡」表示单台卡数，需求总卡数 = 台数 × 单台卡数
+  const perMachineCards = Boolean(cards) && (
+    /[0-9一二两三四五六七八九十]+\s*卡\s*(?:整机|机器|机|服务器|裸金属|节点)/.test(raw)
+    || /(?:单机|每台|单台|一台)\s*[0-9一二两三四五六七八九十]+\s*卡/.test(raw)
+  );
+  const demandTotalCards = cards && machines && perMachineCards ? cards * machines : cards;
   const monthsMatch = raw.match(/(\d+)\s*个月/) || raw.match(/租\s*(\d+)\s*年/);
   const rentMonths = monthsMatch ? Number(monthsMatch[1]) * (/年/.test(monthsMatch[0]) ? 12 : 1) : null;
 
@@ -376,7 +382,8 @@ export function analyzeChat(text, options = {}) {
     networkNeed,
     paymentPreference,
     invoiceRequirement: biz.invoiceType === "专票" || biz.invoiceType === "普票" ? biz.invoiceType : "不限",
-    totalCards: cards,
+    totalCards: demandTotalCards,
+    cardsPerMachine: perMachineCards ? cards : null,
     machineCount: machines,
     rentMonths,
     budget,

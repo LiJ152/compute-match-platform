@@ -25,7 +25,8 @@ test("纯需求聊天：只生成需求草稿，裸型号与中文数字可识�
   assert.ok(r.demandDraft);
   assert.equal(r.resourceDraft, null);
   assert.equal(r.demandDraft.machineCount, 4);
-  assert.equal(r.demandDraft.totalCards, 8);
+  assert.equal(r.demandDraft.totalCards, 32);
+  assert.equal(r.demandDraft.cardsPerMachine, 8);
   assert.equal(r.demandDraft.rentMonths, 6);
   assert.match(r.demandDraft.modelText, /4090/);
   assert.equal(r.demandDraft.region.city, "杭州市");

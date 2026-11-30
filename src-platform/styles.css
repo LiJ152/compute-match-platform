@@ -588,6 +588,15 @@ button { cursor: pointer; }
 .empty button { margin-top: 9px; }
 .contact-avatar { flex: 0 0 24px; }
 
+@media (max-width: 1240px) {
+  /* 笔记本 / 微信分屏宽度：侧栏自动收成图标条，把空间让给表格与看板 */
+  .side-rail { width: 68px; flex: 0 0 68px; padding: 16px 8px 14px; }
+  .rail-brand-title, .rail-label, .rail-badge, .rail-section-label, .rail-summary-card { display: none; }
+  .rail-brand { justify-content: center; padding: 4px; }
+  .rail-item { justify-content: center; padding: 10px 0; }
+  .page { padding-left: 20px; padding-right: 20px; }
+  .workspace-topbar { padding-left: 20px; padding-right: 20px; }
+}
 @media (max-width: 1120px) {
   .two-col, .split-layout, .three-col { grid-template-columns: 1fr; }
   .side-summary { position: static; }

@@ -942,7 +942,8 @@ const SYSTEM_NEXT_STEP_HINTS = new Set([
   "试机已通过，推进谈判与签约",
   "跟进机房交付与开机验收",
   "核对验收结果并推进服务费结算",
-  "跟进服务费开票与尾款结清"
+  "跟进服务费开票与尾款结清",
+  "服务费已结清，可归档复盘或跟进续租"
 ]);
 
 function autoAdvanceDealStage(deal, minStage, nextStepHint = "") {
@@ -1091,7 +1092,9 @@ export function saveFee(dealId, input = {}) {
   deal.profit = dealProfit(deal, deal.taxConfigSnapshot);
   deal.updatedAt = now();
   log(deal, "更新服务费与收益测算");
-  if (["部分结算", "已结清"].includes(deal.fee.status) || (deal.fee.nodes || []).some((n) => ["部分收付", "已收付"].includes(n.status))) {
+  if (deal.fee.status === "已结清") {
+    autoAdvanceDealStage(deal, 8, "服务费已结清，可归档复盘或跟进续租");
+  } else if (["部分结算"].includes(deal.fee.status) || (deal.fee.nodes || []).some((n) => ["部分收付", "已收付"].includes(n.status))) {
     autoAdvanceDealStage(deal, 8, "跟进服务费开票与尾款结清");
   }
   return deal.fee;

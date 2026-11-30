@@ -363,4 +363,6 @@ test("回归：商机全流程事实驱动自动推进（建单带入底价→�
   assert.equal(afterDelivery.stage, 7);
   data.saveFee(afterDelivery.id, { amount: 10000, status: "已结清" });
   assert.equal(data.state.deals.find((d) => d.id === deal.id)?.stage, 8);
+  // 服务费结清后，下一步不再提示催收尾款
+  assert.match(data.state.deals.find((d) => d.id === deal.id)?.nextStep || "", /已结清/);
 });

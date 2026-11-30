@@ -122,7 +122,7 @@
                 <small>{{ item.sub }}</small>
               </div>
               <div class="actions" @click.stop>
-                <button v-if="item.quickType === 'record'" class="btn btn-sm" type="button" @click="$emit('record', item.id)">记一笔</button>
+                <button v-if="item.quickType === 'record'" class="btn btn-sm" type="button" @click="openQuickFollowup(item)">记跟进</button>
                 <button v-else-if="item.quickType === 'renew'" class="btn btn-sm" type="button" @click="renew7Days(item.id)">有效 +7天</button>
                 <button v-else-if="item.quickType === 'match'" class="btn btn-sm" type="button" @click="$emit('navigate', 'match', item.id)">去配货</button>
               </div>
@@ -236,6 +236,36 @@
           </div>
         </section>
       </aside>
+    </div>
+
+    <!-- 极速记跟进小窗 -->
+    <div v-if="quickFollowupItem" class="modal-backdrop" @click.self="quickFollowupItem = null">
+      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="记跟进">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px;background:transparent">
+          <b>记跟进 · {{ quickFollowupItem.title }}</b>
+          <button class="drawer-close" type="button" aria-label="关闭" @click="quickFollowupItem = null">×</button>
+        </div>
+        <div style="display:grid;gap:10px">
+          <label class="field">
+            <span>沟通结果（回车直接保存）</span>
+            <input ref="qfInputRef" v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
+          </label>
+          <label class="field">
+            <span>下一步做什么（可选）</span>
+            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" @keydown.enter.prevent="submitQuickFollowup" />
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="small muted">下次跟进：</span>
+            <input v-model="qfForm.nextDate" class="input" style="width:150px;min-height:32px;padding:4px 8px" type="date" />
+            <button v-for="p in qfPresets" :key="p.key" type="button" :class="['qv-pill', { active: qfForm.nextDate === qfPresetDate(p.key) }]" style="padding:3px 10px;font-size:12px" @click="qfForm.nextDate = qfPresetDate(p.key)">{{ p.label }}</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="quickFollowupItem = null">取消</button>
+          <button class="btn" type="button" @click="$emit('record', quickFollowupItem.id); quickFollowupItem = null">粘贴聊天记录录入</button>
+          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
+        </div>
+      </section>
     </div>
   </section>
 </template>
@@ -546,6 +576,39 @@ function renew7Days(resourceId) {
     props.api.renewResourceValidity(resourceId, 7)
     emit('notify', '已将该货源报价与库存有效期顺延 7 天')
   } catch (e) { emit('notify', e.message) }
+}
+
+// 极速记跟进：针对当前待办商机，不打开整页粘贴录单
+const quickFollowupItem = ref(null)
+const qfInputRef = ref(null)
+const qfForm = ref({ content: '', nextNote: '', nextDate: '' })
+const qfPresets = [
+  { key: 'tomorrow', label: '明天' },
+  { key: 'plus3', label: '3天后' },
+  { key: 'nextMonday', label: '下周一' }
+]
+function qfPresetDate(key) { return props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate(key) : '' }
+async function openQuickFollowup(item) {
+  const deal = props.state.deals.find(d => d.id === item.id)
+  quickFollowupItem.value = item
+  qfForm.value = { content: '', nextNote: deal?.nextStep || '', nextDate: qfPresetDate('tomorrow') }
+  await nextTick()
+  qfInputRef.value?.focus()
+}
+function submitQuickFollowup() {
+  const item = quickFollowupItem.value
+  if (!item) return
+  if (!qfForm.value.content.trim()) return emit('notify', '请先写一句沟通结果')
+  try {
+    props.api.addFollowUp('deal', item.id, {
+      content: qfForm.value.content.trim(),
+      channel: '微信',
+      nextFollowUpAt: qfForm.value.nextDate,
+      nextFollowUpNote: qfForm.value.nextNote
+    })
+    emit('notify', '跟进已记下，下次提醒已更新')
+    quickFollowupItem.value = null
+  } catch (e) { emit('notify', e.message || '保存失败') }
 }
 
 async function copyDailyBrief() {

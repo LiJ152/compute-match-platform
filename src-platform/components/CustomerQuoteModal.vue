@@ -82,6 +82,10 @@
         </div>
         <img :src="previewImageUrl" alt="对客报价方案卡片预览" class="quote-preview-img" />
       </div>
+      <div v-if="syncedNote" class="banner teal" style="margin-top:12px">
+        <b>✓ 已保存</b><span>{{ syncedNote }}</span>
+      </div>
+      <div v-else-if="deal?.id" class="small muted" style="margin-top:12px">复制或下载报价后，会自动记入本单「对客报价」并推进商机阶段，无需另外保存。</div>
       <div class="modal-actions quote-actions">
         <button class="btn" type="button" @click="printPdf">打印卡片 / 另存 PDF</button>
         <button class="btn" type="button" @click="downloadQuoteImage">下载报价图</button>
@@ -189,7 +193,11 @@ function emitDispatched(channel) {
     validUntil: form.validUntil || '',
     channel
   })
+  if (props.deal?.id) {
+    syncedNote.value = `已自动记入本单「对客报价」：¥${Number(form.customerPrice).toLocaleString('zh-CN')} ${form.customerUnit || '元 / 台 / 月'}，商机阶段已同步推进`
+  }
 }
+const syncedNote = ref('')
 
 let lastDispatchSig = ''
 let lastDispatchAt = 0
