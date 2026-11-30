@@ -168,7 +168,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { STAGES, formatRegionDisplay } from '../data.js'
 
 const props = defineProps({
@@ -242,6 +242,12 @@ function removeDemand() {
     emit('close')
   } catch (e) { emit('notify', e.message || '删除失败') }
 }
+
+function onDrawerEsc(e) {
+  if (e.key === 'Escape') emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onDrawerEsc))
+onUnmounted(() => window.removeEventListener('keydown', onDrawerEsc))
 
 function demandSpec(d) { return d?.modelText || (d?.model === '其他' ? (d?.customModel || '其他型号') : d?.model) || '规格待补' }
 function demandBrand(d) { const b = d?.customerBrand === '其他' ? (d?.customerBrandCustom || '其他品牌') : d?.customerBrand; return b || d?.brand || '' }

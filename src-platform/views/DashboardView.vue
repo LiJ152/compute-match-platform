@@ -41,11 +41,10 @@
       <div class="card dash-kpi-card profit-card">
         <div class="dash-kpi-top">
           <span>预计税后净利</span>
-          <span class="tag teal">{{ canSeeNetIncome ? `目标 ${targetPercent}%` : '隐私隐藏' }}</span>
+          <span class="tag teal">{{ canSeeNetIncome ? '实时测算' : '隐私隐藏' }}</span>
         </div>
-        <div class="dash-kpi-val num text-teal">{{ canSeeNetIncome ? money(netIncome) : '已隐藏' }}</div>
-        <div class="progress" style="margin-top:8px"><span :style="{ width: Math.min(100, targetPercent) + '%' }"></span></div>
-        <div class="dash-kpi-sub">月度净利目标 {{ canSeeNetIncome ? money(netIncomeTarget) : '—' }}</div>
+        <div class="dash-kpi-val num text-teal">{{ canSeeNetIncome ? money2(netIncome) : '已隐藏' }}</div>
+        <div class="dash-kpi-sub">{{ canSeeNetIncome ? `共 ${activeDeals.length} 笔在谈商机税后净利合计` : '仅老板视角可见' }}</div>
       </div>
     </div>
 
@@ -60,7 +59,7 @@
             </span>
             <div class="cta-copy">
               <strong>来了新客户</strong>
-              <small>记型号、数量与预算</small>
+              <small>记型号与预算</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>
@@ -71,7 +70,7 @@
             </span>
             <div class="cta-copy">
               <strong>来了新机房</strong>
-              <small>录底价与现货状态</small>
+              <small>录底价与状态</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>
@@ -81,7 +80,7 @@
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
             </span>
             <div class="cta-copy">
-              <strong>贴一段微信自动记</strong>
+              <strong>微信粘贴录单</strong>
               <small>自动拆需求或货源</small>
             </div>
             <span class="cta-arrow">→</span>
@@ -361,7 +360,22 @@ function dealNetProfit(deal) {
   }
 }
 const netIncome = computed(() => canSeeNetIncome.value ? activeDeals.value.reduce((sum, deal) => sum + dealNetProfit(deal), 0) : 0)
-const targetPercent = computed(() => canSeeNetIncome.value ? Math.round((netIncome.value / netIncomeTarget.value) * 100) : 0)
+const targetRawPercent = computed(() => canSeeNetIncome.value ? (netIncome.value / netIncomeTarget.value) * 100 : 0)
+const targetPercent = computed(() => Math.round(targetRawPercent.value))
+const targetPercentLabel = computed(() => {
+  if (!canSeeNetIncome.value) return '0%'
+  const raw = targetRawPercent.value
+  if (raw <= 0) return '0%'
+  if (raw < 1) {
+    const oneDec = raw.toFixed(1)
+    return oneDec === '0.0' ? '<0.1%' : `${oneDec}%`
+  }
+  return `${Math.round(raw)}%`
+})
+const targetProgressWidth = computed(() => {
+  if (!canSeeNetIncome.value || netIncome.value <= 0) return 0
+  return Math.min(100, Math.max(3, targetRawPercent.value))
+})
 
 const lowBudgetThreshold = computed(() => Number(props.state.settings?.lowBudgetThreshold ?? 100000))
 const lowBudgetBasis = computed(() => props.state.settings?.lowBudgetBasis || 'monthly')
@@ -526,15 +540,16 @@ function exportCsv() {
 }
 
 function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) : '待测算' }
+function money2(value) { return Number.isFinite(Number(value)) ? '¥' + Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '待测算' }
 </script>
 
 <style scoped>
 .dash-head-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin-bottom: 12px; flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  margin-bottom: 18px; flex-wrap: wrap;
 }
 .dash-greeting {
-  font-size: 0.98rem; font-weight: 600; color: var(--ink); letter-spacing: -0.01em;
+  font-size: 1.34rem; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; line-height: 1.3;
 }
 .ai-seg {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
@@ -564,27 +579,28 @@ function money(value) { return Number.isFinite(Number(value)) ? '¥' + Number(va
 .ai-brief-text { font-size: 0.84rem; color: var(--ink-2); line-height: 1.5; }
 .dash-kpi-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px; margin-bottom: 16px;
+  gap: 16px; margin-bottom: 18px;
 }
 .dash-kpi-card {
-  display: flex; flex-direction: column; gap: 6px; padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 8px; padding: 20px 22px;
   text-align: left; transition: border-color 0.14s, transform 0.14s, box-shadow 0.14s;
 }
 button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(16, 38, 46, 0.06); }
 .dash-kpi-card.profit-card {
-  border-top: 3px solid var(--brand);
-  background: linear-gradient(180deg, #F5FAFB 0%, #FFFFFF 48%);
+  border-color: rgba(31, 122, 97, 0.22);
+  background: linear-gradient(155deg, rgba(233, 247, 241, 0.85) 0%, rgba(255, 255, 255, 0.96) 58%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 10px rgba(31, 122, 97, 0.06);
 }
-.dash-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.84rem; color: var(--ink-3); font-weight: 500; }
-.dash-kpi-val { font-size: 1.65rem; font-weight: 700; color: var(--ink); line-height: 1.15; letter-spacing: -0.02em; }
-.dash-kpi-val small { font-size: 0.85rem; font-weight: 500; color: var(--ink-3); font-family: var(--font-sans); }
-.dash-kpi-sub { font-size: 0.8rem; color: var(--ink-3); margin-top: 2px; }
+.dash-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.9rem; color: var(--ink-3); font-weight: 500; }
+.dash-kpi-val { font-size: 1.88rem; font-weight: 700; color: var(--ink); line-height: 1.15; letter-spacing: -0.02em; }
+.dash-kpi-val small { font-size: 0.92rem; font-weight: 500; color: var(--ink-3); font-family: var(--font-sans); }
+.dash-kpi-sub { font-size: 0.85rem; color: var(--ink-3); margin-top: 2px; }
 
 .dash-two-col {
-  display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, 1fr);
-  gap: 16px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(310px, 1fr);
+  gap: 18px; align-items: start;
 }
-.dash-col-main, .dash-col-side { display: grid; gap: 16px; align-content: start; }
+.dash-col-main, .dash-col-side { display: grid; gap: 18px; align-content: start; }
 
 .stage-bucket-row { display: grid; gap: 6px; cursor: pointer; padding: 2px 0; }
 .stage-bucket-row:hover span:first-child { color: var(--brand) !important; }
@@ -609,22 +625,35 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
 .today-cta-btn {
   display: flex;
   align-items: center;
-  gap: 13px;
-  padding: 15px 18px;
+  gap: 10px;
+  padding: 13px 14px;
   text-align: left;
-  transition: border-color 0.14s, transform 0.14s, box-shadow 0.14s;
+  border-color: rgba(27, 77, 92, 0.13);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 248, 250, 0.76) 100%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 2px 8px rgba(16, 38, 46, 0.05);
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
-.today-cta-btn:hover { border-color: var(--brand); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(16, 38, 46, 0.07); }
-.today-cta-btn.primary { border-color: #C3D9E0; background: #F1F7F8; }
+.today-cta-btn:hover {
+  border-color: rgba(27, 77, 92, 0.34);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(246, 250, 252, 0.88) 100%);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 6px 16px rgba(16, 38, 46, 0.09);
+}
+.today-cta-btn.primary {
+  border-color: rgba(27, 77, 92, 0.22);
+  background: linear-gradient(180deg, rgba(240, 248, 250, 0.92) 0%, rgba(227, 240, 244, 0.80) 100%);
+}
 .cta-icon {
-  width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+  width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
   display: grid; place-items: center;
   background: var(--surface-tint); color: var(--brand);
 }
 .today-cta-btn.primary .cta-icon { background: var(--brand); color: #FFFFFF; }
 .cta-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.cta-copy strong { font-size: 0.96rem; color: var(--ink); font-weight: 600; }
-.cta-copy small { font-size: 0.82rem; color: var(--ink-3); }
+.cta-copy strong { font-size: 0.96rem; color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cta-copy small { font-size: 0.82rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cta-arrow { color: var(--ink-3); font-size: 1rem; font-weight: 500; }
 .today-cta-btn:hover .cta-arrow { color: var(--brand); }
 
@@ -632,16 +661,16 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 6px;
+  padding: 14px 8px;
   border-bottom: 1px solid var(--line-soft);
   cursor: pointer;
 }
 .action-row:last-child { border-bottom: 0; }
-.action-row:hover { background: var(--surface-soft); margin: 0 -8px; padding-left: 14px; padding-right: 14px; border-radius: var(--r-sm); }
+.action-row:hover { background: var(--surface-soft); margin: 0 -8px; padding-left: 16px; padding-right: 16px; border-radius: var(--r-sm); }
 .action-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .action-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.action-title-line strong { font-size: 0.94rem; color: var(--ink); }
-.action-main small { font-size: 0.84rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-title-line strong { font-size: 0.98rem; color: var(--ink); }
+.action-main small { font-size: 0.86rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .online-hint { display: block; width: 100%; padding: 10px 4px 2px; text-align: left; }
 
@@ -649,7 +678,7 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
   .dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-two-col { grid-template-columns: 1fr; }
 }
-@media (max-width: 960px) {
+@media (max-width: 640px) {
   .today-cta-grid { grid-template-columns: 1fr; }
 }
 </style>

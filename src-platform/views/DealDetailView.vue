@@ -7,13 +7,18 @@
         <p>{{ demand?.customerName || '需求资料待补' }} · {{ demand?.modelText || demand?.model || demand?.serviceType || '型号待补' }}</p>
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
-      <div class="actions">
-        <button class="btn btn-orange" @click="showCustomerQuote = true">生成高清报价图</button>
-        <button v-if="deal.status !== '已关闭'" class="btn btn-danger" @click="showCloseModal = true">关闭商机</button>
-        <button v-else class="btn" @click="reopenDeal">重新开启</button>
-        <button class="btn btn-danger" @click="removeDeal">删除</button>
-        <button class="btn" @click="$emit('record', deal.id)">记一笔</button>
-        <button class="btn btn-pri" :disabled="deal.status === '已关闭'" @click="advanceStage">推进阶段</button>
+      <div class="deal-head-actions">
+        <div class="actions">
+          <button class="btn" type="button" @click="$emit('record', deal.id)">记一笔</button>
+          <button class="btn btn-orange" type="button" @click="showCustomerQuote = true">生成高清报价图</button>
+          <button class="btn btn-pri" type="button" :disabled="deal.status === '已关闭'" @click="advanceStage">推进阶段</button>
+        </div>
+        <span class="action-sep" aria-hidden="true"></span>
+        <div class="actions">
+          <button v-if="deal.status !== '已关闭'" class="btn btn-sm btn-danger" type="button" @click="showCloseModal = true">关闭商机</button>
+          <button v-else class="btn btn-sm" type="button" @click="reopenDeal">重新开启</button>
+          <button class="btn btn-sm btn-danger" type="button" @click="removeDeal">删除</button>
+        </div>
       </div>
     </div>
 
@@ -92,16 +97,16 @@
           <div class="card-h"><b>供需桥接与报价版本</b><span>上游 / 对客独立版本</span></div>
           <div class="card-body">
             <div class="bridge">
-              <div class="bridge-box"><small>供给方</small><strong>{{ resourceNames || '资源待补' }}</strong><small>{{ currentQuote('upstream')?.amount ?? '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</small></div>
+              <div class="bridge-box"><small>供给方</small><strong>{{ resourceNames || '资源待补' }}</strong><small class="num">{{ currentQuote('upstream')?.amount != null ? moneyQuote(currentQuote('upstream').amount) : '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</small></div>
               <div class="bridge-arrow">⇄</div>
-              <div class="bridge-box"><small>需求方</small><strong>{{ demand?.customerName || '待补需求' }}</strong><small>{{ currentQuote('customer')?.amount ?? '待报价' }} {{ currentQuote('customer')?.unit || '' }}</small></div>
+              <div class="bridge-box"><small>需求方</small><strong>{{ demand?.customerName || '待补需求' }}</strong><small class="num">{{ currentQuote('customer')?.amount != null ? moneyQuote(currentQuote('customer').amount) : '待报价' }} {{ currentQuote('customer')?.unit || '' }}</small></div>
               <div class="fee-line"><span class="tag purple">平台居间</span><span>服务费单独约定，供需双方直接签约</span></div>
             </div>
             <div class="quote-columns">
               <div v-for="side in quoteSides" :key="side.key" class="quote-pane">
                 <h3>{{ side.label }}报价</h3>
                 <div class="quote-current" v-if="currentQuote(side.key)">
-                  <b>v{{ currentQuote(side.key).version }} · {{ currentQuote(side.key).amount }} {{ currentQuote(side.key).unit }}</b>
+                  <b class="num">v{{ currentQuote(side.key).version }} · {{ moneyQuote(currentQuote(side.key).amount) }} {{ currentQuote(side.key).unit }}</b>
                   <span class="tag" :class="quoteTone(currentQuote(side.key).status)">{{ currentQuote(side.key).status }}</span>
                   <small>{{ currentQuote(side.key).priceMode }}<template v-if="canSeeNet"> · 税率 {{ currentQuote(side.key).taxRate }}%</template> · {{ currentQuote(side.key).invoiceType }} · 有效期 {{ currentQuote(side.key).validUntil || '待补' }}</small>
                   <small>书面依据：{{ evidenceLabel(currentQuote(side.key).evidenceId) }}</small>
@@ -115,7 +120,7 @@
                 <div class="quote-history">
                   <small class="muted">历史版本</small>
                   <div v-for="item in quoteHistory(side.key)" :key="item.id" class="history-row">
-                    <span>v{{ item.version }} · {{ item.amount }} {{ item.unit }}</span>
+                    <span class="num">v{{ item.version }} · {{ moneyQuote(item.amount) }} {{ item.unit }}</span>
                     <span>{{ item.status }} · {{ item.validUntil || '有效期待补' }}</span>
                   </div>
                 </div>
@@ -682,6 +687,10 @@ function removeDeal() {
   emit('notify', '商机已删除')
   emit('navigate', 'deals')
 }
+function moneyQuote(n) {
+  if (n == null || n === '' || !Number.isFinite(Number(n))) return '待报价'
+  return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+}
 function advanceStage() {
   if (Number(deal.value.stage) >= 8) return emit('notify', '当前已到服务费结算阶段')
   try { props.api.updateDealStage(deal.value.id, Number(deal.value.stage) + 1); emit('notify', '阶段已推进并写入跟进记录') }
@@ -690,9 +699,11 @@ function advanceStage() {
 </script>
 
 <style scoped>
-.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.detail-head h1 { margin: 4px 0; font-size: 19px; }
-.detail-head p { margin: 4px 0 8px; color: var(--ink-2); font-size:.86rem; }
+.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.detail-head h1 { margin: 4px 0; font-size: 1.32rem; }
+.detail-head p { margin: 4px 0 8px; color: var(--ink-2); font-size: 0.88rem; }
+.deal-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.action-sep { width: 1px; height: 22px; background: var(--line); }
 .deal-summary-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -716,15 +727,23 @@ function advanceStage() {
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(27, 77, 92, 0.14);
   border-radius: 999px;
-  background: var(--card);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 247, 249, 0.72) 100%);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 4px rgba(16, 38, 46, 0.04);
   color: var(--ink-2);
   font-size: 0.88rem;
   font-weight: 500;
+  transition: all 0.14s ease;
 }
-.deal-tab-btn:hover { border-color: var(--brand); color: var(--ink); }
-.deal-tab-btn.active { border-color: var(--brand); background: var(--brand); color: #FFFFFF; font-weight: 600; }
+.deal-tab-btn:hover { border-color: rgba(27, 77, 92, 0.34); color: var(--ink); }
+.deal-tab-btn.active {
+  border-color: rgba(255, 255, 255, 0.25);
+  background: linear-gradient(180deg, rgba(35, 98, 117, 0.92) 0%, rgba(19, 61, 75, 0.96) 100%);
+  color: #FFFFFF; font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 3px 10px rgba(19, 61, 75, 0.22);
+}
 .deal-tab-btn.active .tag { background: rgba(255,255,255,0.2); color: #FFFFFF; border-color: transparent; }
 @media (max-width: 900px) { .deal-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .detail-layout { margin-top: 12px; grid-template-columns: minmax(0,1fr) 310px; }
@@ -755,8 +774,8 @@ function advanceStage() {
 .quick-followup-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px auto; gap: 8px; align-items: center; }
 .quick-followup-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .compact-channel { min-height: 34px; padding: 4px 8px; }
-.compact-date { width: 145px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
-.compact-next { flex: 1; min-width: 150px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
+.compact-date { width: 145px; min-height: 30px; padding: 4px 8px; font-size: 0.86rem; }
+.compact-next { flex: 1; min-width: 150px; min-height: 30px; padding: 4px 8px; font-size: 0.86rem; }
 .mini-lcd { padding: 12px 14px; margin-bottom: 10px; }
 .lcd-mini-label { font-size: .86rem; color: #8CD6A8; }
 .lcd-mini-val { font-size: 1.55rem; font-weight: 700; color: #8EF0B5; margin: 4px 0 2px; }
@@ -764,7 +783,7 @@ function advanceStage() {
 .calc-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--line-soft); color: var(--ink-2); font-size:.88rem; }
 .calc-row:last-child { border-bottom: 0; }
 .calc-total { display: grid; gap: 4px; margin: 8px 0; padding: 9px; border-radius: 6px; background: var(--teal-soft); color: #0e7f6e; }
-.calc-total strong { font-size: 18px; }
+.calc-total strong { font-size: 1.2rem; }
 .evidence-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size:.88rem; }
 .evidence-row small { grid-column: 1 / -1; color: var(--ink-3); font-size:.86rem; }
 @media(max-width: 1399px) { .detail-layout { grid-template-columns: minmax(0,1fr) 280px; } }

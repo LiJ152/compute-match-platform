@@ -171,7 +171,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { formatFieldLabel, formatFieldValue, getResourceMissingFields, formatRegionDisplay } from '../data.js'
 import CustomerQuoteModal from './CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from './ScreenshotEvidencePanel.vue'
@@ -226,6 +226,14 @@ const contactSummary = computed(() => {
 function regionText(region) {
   return formatRegionDisplay(region, ' / ')
 }
+function onDrawerEsc(e) {
+  if (e.key !== 'Escape') return
+  if (showCustomerQuote.value) { showCustomerQuote.value = false; return }
+  emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onDrawerEsc))
+onUnmounted(() => window.removeEventListener('keydown', onDrawerEsc))
+
 function formatTime(at) {
   return at ? String(at).replace('T', ' ').slice(0, 16) : ''
 }

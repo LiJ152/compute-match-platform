@@ -194,7 +194,7 @@ function emptyState() {
       netIncomeTarget: 1000000,
       lowBudgetThreshold: 100000,
       lowBudgetBasis: "monthly",
-      fontSize: 14,
+      fontSize: 15,
       quickPhrases: clone(DEFAULT_QUICK_PHRASES)
     },
     taxConfig: clone(DEFAULT_TAX_CONFIG),

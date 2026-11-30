@@ -1,10 +1,7 @@
 ﻿<template>
   <section class="page">
-    <div class="page-head">
-      <div>
-        <h1>货源库</h1>
-        <p>管理手里可调度的机房与同行货盘，15 秒建档，行内一键出脱敏报价图发微信。</p>
-      </div>
+    <div class="page-toolbar-head">
+      <span class="page-toolbar-hint">管理手里可调度的机房与同行货盘，15 秒建档，行内一键出脱敏报价图发微信。</span>
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
@@ -183,14 +180,14 @@
           <tr v-for="resource in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span class="row-title">{{ resource.supplierName }}</span>
-                <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
+                <span class="row-title" :title="resource.supplierName">{{ resource.supplierName }}</span>
+                <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:0.8rem" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
               </div>
               <span class="row-sub">{{ sourceTierLabel(resource) }} · {{ regionText(resource.region) || '地域待补' }}</span>
               <div v-if="creditSummary(resource)" class="small muted" style="margin-top:2px">{{ creditSummary(resource) }}</div>
             </td>
             <td>
-              <span class="row-title">{{ displayModel(resource) }}</span>
+              <span class="row-title" :title="displayModel(resource)">{{ displayModel(resource) }}</span>
               <span class="row-sub">{{ resource.rentableMachines || 0 }} 台（{{ resource.cardsPerMachine || 8 }} 卡/台）</span>
             </td>
             <td>
@@ -198,7 +195,7 @@
               <span class="row-sub">{{ resource.deliveryMode || '交付待补' }}</span>
             </td>
             <td>
-              {{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount) + ' ' + currentQuote(resource).unit : '待报价' }}
+              <span class="num">{{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount) + ' ' + currentQuote(resource).unit : '待报价' }}</span>
               <span v-if="isQuoteExpired(resource)" class="tag red" style="margin-left:4px">需重新核价</span>
               <span class="row-sub">{{ currentQuote(resource)?.validUntil ? '有效至 ' + currentQuote(resource).validUntil : '有效期待补' }}</span>
             </td>
@@ -206,8 +203,8 @@
             <td><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
             <td @click.stop>
               <div class="actions">
-                <button class="link-button" type="button" @click="openQuoteFor(resource)">报价图</button>
-                <button class="link-button" type="button" @click="renew7Days(resource)">续期7天</button>
+                <button class="btn btn-sm" type="button" @click="openQuoteFor(resource)">报价图</button>
+                <button class="link-button" type="button" @click="renew7Days(resource)">续期</button>
                 <button class="link-button" type="button" @click="editResource(resource)">编辑</button>
                 <button class="link-button danger" type="button" @click="removeResource(resource)">删除</button>
               </div>

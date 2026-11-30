@@ -1,9 +1,11 @@
 ﻿<template>
   <section class="page">
-    <div class="page-head">
-      <div>
-        <h1>商机看板</h1>
-        <p>配货报价 → 试机看机房 → 谈判签约 → 交付结佣（支持拖拽推进）</p>
+    <div class="page-toolbar-head">
+      <div class="quick-view-bar" style="padding:0" role="tablist" aria-label="商机快捷视图">
+        <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'today' }]" type="button" @click="quickView = 'today'">今日待跟进 <span class="qv-count">{{ quickCounts.today }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'overdue' }]" type="button" @click="quickView = 'overdue'">已超期 <span class="qv-count">{{ quickCounts.overdue }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">沉睡预警（&gt;3天） <span class="qv-count">{{ quickCounts.stale }}</span></button>
       </div>
       <div class="page-head-actions">
         <input v-model="search" class="input" style="width:190px" placeholder="搜索客户、机型、货源" aria-label="搜索商机" />
@@ -19,20 +21,16 @@
       </div>
     </div>
 
-    <div class="quick-view-bar" style="padding:0 0 12px" role="tablist" aria-label="商机快捷视图">
-      <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'today' }]" type="button" @click="quickView = 'today'">今日待跟进 <span class="qv-count">{{ quickCounts.today }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'overdue' }]" type="button" @click="quickView = 'overdue'">已超期 <span class="qv-count">{{ quickCounts.overdue }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">沉睡预警（&gt;3天） <span class="qv-count">{{ quickCounts.stale }}</span></button>
-    </div>
-
     <!-- 4 列成交漏斗看板 -->
     <div v-if="view === 'kanban'" class="kanban-4col" @dragover.prevent>
       <section
         v-for="col in funnelColumns"
         :key="col.key"
         class="kanban-col"
-        @dragover.prevent
+        :class="{ 'drag-over': dragOverCol === col.key }"
+        @dragenter.prevent="dragOverCol = col.key"
+        @dragover.prevent="dragOverCol = col.key"
+        @dragleave="onColDragLeave($event, col.key)"
         @drop.prevent="dropOnColumn(col)"
       >
         <div class="kanban-title">
@@ -40,7 +38,12 @@
             <i class="led-dot" :class="col.dot"></i>
             <span>{{ col.label }}</span>
           </div>
-          <b class="num">{{ String(dealsInColumn(col).length).padStart(2, '0') }}</b>
+          <div class="col-head-right">
+            <span v-if="state.role === 'boss' && dealsInColumn(col).length" class="col-profit-sum num" title="该列预计税后净利合计">
+              {{ money2(colNetProfit(col)) }}
+            </span>
+            <b class="num">{{ String(dealsInColumn(col).length).padStart(2, '0') }}</b>
+          </div>
         </div>
 
         <button
@@ -50,7 +53,7 @@
           :class="{ overdue: isOverdue(deal) }"
           draggable="true"
           @dragstart="dragging = deal.id"
-          @dragend="dragging = ''"
+          @dragend="dragging = ''; dragOverCol = ''"
           @click="$emit('navigate', 'deal-detail', deal.id)"
         >
           <div class="deal-title">{{ deal.title }}</div>
@@ -107,11 +110,31 @@
         </table>
       </div>
     </section>
+    <!-- 关闭商机原因弹窗（替代原生 prompt） -->
+    <div v-if="closingDeal" class="modal-backdrop" @click.self="cancelCloseModal">
+      <section class="modal-card" role="dialog" aria-modal="true" aria-label="填写关闭原因">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>关闭商机</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="cancelCloseModal">×</button>
+        </div>
+        <p style="margin:0 0 10px">关闭「<strong>{{ closingDeal.title }}</strong>」前，请填写关闭原因（便于后续复盘）：</p>
+        <input
+          v-model="closeReasonInput"
+          class="input"
+          placeholder="如：客户预算不足 / 暂缓采购 / 已选其他方案"
+          @keydown.enter.prevent="confirmCloseFromBoard"
+        />
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="cancelCloseModal">取消</button>
+          <button class="btn btn-danger" type="button" @click="confirmCloseFromBoard">确认关闭</button>
+        </div>
+      </section>
+    </div>
   </section>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { formatLocalDate } from '../data.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
@@ -135,6 +158,10 @@ const deadlineFilter = ref('')
 const quickView = ref('all')
 const showClosed = ref(false)
 const dragging = ref('')
+const dragOverCol = ref('')
+const closingDeal = ref(null)
+const closeReasonInput = ref('')
+const closingSelectEl = ref(null)
 
 const baseDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
@@ -183,7 +210,11 @@ function dealNetProfit(deal) {
     return Number(deal.profit?.netIncome || 0)
   }
 }
+function colNetProfit(col) {
+  return dealsInColumn(col).reduce((sum, d) => sum + dealNetProfit(d), 0)
+}
 function money(n) { return '¥' + Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }
+function money2(n) { return '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
 function isOverdue(deal) {
   if (Number(deal.stage) >= 8 || !deal.nextStepDue || deal.status === '已关闭') return false
   return new Date(deal.nextStepDue + 'T00:00:00') < new Date(new Date().toDateString())
@@ -204,15 +235,50 @@ function setStage(deal, event) {
   const value = event.target.value
   try {
     if (value === 'closed') {
-      const reason = window.prompt('请填写关闭原因')
-      if (!reason?.trim()) { event.target.value = String(deal.stage); return }
-      props.api.updateDealStage(deal.id, 'closed', reason.trim())
-    } else {
-      props.api.updateDealStage(deal.id, Number(value))
+      closingDeal.value = deal
+      closeReasonInput.value = ''
+      closingSelectEl.value = event.target
+      return
     }
+    props.api.updateDealStage(deal.id, Number(value))
   } catch (error) { emit('notify', error.message); event.target.value = String(deal.stage) }
 }
+function cancelCloseModal() {
+  if (closingSelectEl.value && closingDeal.value) {
+    closingSelectEl.value.value = String(closingDeal.value.stage)
+  }
+  closingDeal.value = null
+  closeReasonInput.value = ''
+  closingSelectEl.value = null
+}
+function confirmCloseFromBoard() {
+  if (!closingDeal.value) return
+  if (!closeReasonInput.value.trim()) {
+    emit('notify', '请先填写关闭原因')
+    return
+  }
+  try {
+    props.api.updateDealStage(closingDeal.value.id, 'closed', closeReasonInput.value.trim())
+    emit('notify', '商机已关闭')
+    closingDeal.value = null
+    closeReasonInput.value = ''
+    closingSelectEl.value = null
+  } catch (error) {
+    emit('notify', error.message || '关闭失败')
+  }
+}
+function onBoardKeydown(e) {
+  if (e.key === 'Escape' && closingDeal.value) cancelCloseModal()
+}
+onMounted(() => window.addEventListener('keydown', onBoardKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onBoardKeydown))
+function onColDragLeave(event, colKey) {
+  if (event.currentTarget && !event.currentTarget.contains(event.relatedTarget)) {
+    if (dragOverCol.value === colKey) dragOverCol.value = ''
+  }
+}
 function dropOnColumn(col) {
+  dragOverCol.value = ''
   if (!dragging.value) return
   const deal = props.state.deals.find(item => item.id === dragging.value)
   if (!deal || col.stages.includes(Number(deal.stage))) { dragging.value = ''; return }
@@ -229,9 +295,20 @@ function dropOnColumn(col) {
 .kanban-col {
   min-height: 430px; padding: 12px; border: 1px solid rgba(20, 38, 48, 0.06);
   border-radius: var(--r); background: rgba(255, 255, 255, 0.55);
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
-.kanban-title { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 12px; }
+.kanban-col.drag-over {
+  border: 2px dashed #1D6FD6;
+  background: rgba(235, 243, 254, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(29, 111, 214, 0.12), 0 4px 16px rgba(29, 111, 214, 0.08);
+}
+.kanban-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 2px 12px; }
 .col-head-left { display: flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 700; color: var(--ink); }
+.col-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.col-profit-sum {
+  font-size: .78rem; font-weight: 600; color: var(--teal);
+  background: var(--teal-soft); padding: 2px 7px; border-radius: 6px;
+}
 .kanban-title b {
   min-width: 24px; padding: 2px 7px; border-radius: 6px; background: var(--surface-tint);
   color: var(--ink-2); font-size: .86rem; text-align: center;

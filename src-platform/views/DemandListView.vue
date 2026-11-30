@@ -1,10 +1,7 @@
 ﻿<template>
   <section class="page">
-    <div class="page-head">
-      <div>
-        <h1>需求库</h1>
-        <p>15 秒登记客户要租什么，支持一键去配货或打开详情抽屉发群寻卡。</p>
-      </div>
+    <div class="page-toolbar-head">
+      <span class="page-toolbar-hint">15 秒登记客户要租什么，支持一键去配货或打开详情抽屉发群寻卡。</span>
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
@@ -156,22 +153,22 @@
           <tr v-for="item in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span class="row-title">{{ item.customerName || '客户待补' }}</span>
-                <button v-if="item.customerName" class="link-button" type="button" style="font-size:12px" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
+                <span class="row-title" :title="item.customerName || '客户待补'">{{ item.customerName || '客户待补' }}</span>
+                <button v-if="item.customerName" class="link-button" type="button" style="font-size:0.8rem" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
               </div>
               <span class="row-sub">{{ sourceLabel(item) }}</span>
             </td>
             <td>
-              <span class="row-title">{{ demandSpec(item) }}</span>
+              <span class="row-title" :title="demandSpec(item)">{{ demandSpec(item) }}</span>
               <span class="row-sub">{{ demandBrand(item) || item.serviceType }}</span>
             </td>
             <td>{{ quantity(item) }}<span class="row-sub">{{ item.rentMonths ? item.rentMonths + ' 个月' : '租期待补' }}</span></td>
-            <td><span class="row-title">{{ regionLabel(item.region) || '不限 / 待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '不限' }}</span></td>
-            <td>{{ item.budget ? money(item.budget) : '预算待补' }}<span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
+            <td><span class="row-title" :title="regionLabel(item.region) || '不限 / 待补'">{{ regionLabel(item.region) || '不限 / 待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '不限' }}</span></td>
+            <td><span class="num">{{ item.budget ? money(item.budget) : '预算待补' }}</span><span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
             <td><span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span></td>
             <td @click.stop>
               <div class="actions">
-                <button class="link-button" type="button" @click="$emit('navigate','match',item.id)">配货</button>
+                <button class="btn btn-sm" type="button" @click="$emit('navigate','match',item.id)">配货</button>
                 <button class="link-button danger" type="button" @click="removeDemand(item)">删除</button>
               </div>
             </td>

@@ -1,23 +1,19 @@
 ﻿<template>
   <section class="page">
-    <header class="page-head">
-      <div>
-        <h1>人脉同行</h1>
-        <p>找调货同行、查微信电话、核对返佣与报备保护期，三件事分开看更清楚。</p>
+    <header class="page-toolbar-head">
+      <div class="view-pills" role="tablist" aria-label="视图切换">
+        <button :class="['v-pill', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
+          合作同行 <span class="num">{{ visibleIntermediaries.length }}</span>
+        </button>
+        <button :class="['v-pill', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
+          通讯录找人 <span class="num">{{ allContacts.length }}</span>
+        </button>
+        <button :class="['v-pill', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
+          返佣与撞单
+          <span v-if="conflicts.length || unsettledCount" class="num" style="margin-left:2px">({{ conflicts.length || unsettledCount }})</span>
+        </button>
       </div>
       <div class="page-head-actions">
-        <div class="view-pills" role="tablist" aria-label="视图切换">
-          <button :class="['v-pill', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
-            合作同行 <span class="num">{{ visibleIntermediaries.length }}</span>
-          </button>
-          <button :class="['v-pill', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
-            通讯录找人 <span class="num">{{ allContacts.length }}</span>
-          </button>
-          <button :class="['v-pill', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
-            返佣与撞单
-            <span v-if="conflicts.length || unsettledCount" class="num" style="margin-left:2px">({{ conflicts.length || unsettledCount }})</span>
-          </button>
-        </div>
         <button v-if="activeView === 'contacts'" class="btn btn-pri" type="button" @click="startCreateContact()">＋ 新建联系人</button>
         <button v-else class="btn btn-pri" type="button" @click="startCreate">＋ 新建同行</button>
       </div>
@@ -81,7 +77,7 @@
                 <div style="min-width:0">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <strong class="partner-name">{{ item.name }}</strong>
-                    <span v-if="item.isDemo" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">演示</span>
+                    <span v-if="item.isDemo" class="tag gray" style="min-height:18px;padding:0 6px;font-size:0.74rem">演示</span>
                   </div>
                   <div class="partner-sub">{{ item.type || '公司' }} · {{ item.invoiceCapability || '票种待确认' }}</div>
                 </div>
@@ -94,7 +90,7 @@
               <div class="partner-contact-row" @click.stop>
                 <span class="small muted">联系：</span>
                 <span class="num small" style="color:var(--ink)">{{ item.contact || '联系方式待补' }}</span>
-                <button v-if="item.contact" class="link-button" style="font-size:12px" type="button" @click="copyText(item.contact, '联系方式')">复制</button>
+                <button v-if="item.contact" class="link-button" style="font-size:0.8rem" type="button" @click="copyText(item.contact, '联系方式')">复制</button>
               </div>
 
               <div v-if="tagList(item.specialtyTags).length" class="tag-wrap">
@@ -654,9 +650,25 @@ function money(value) {
 </script>
 
 <style scoped>
-.view-pills { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-tint); border: 1px solid var(--line); gap: 2px; }
-.v-pill { border: 0; border-radius: 7px; background: transparent; padding: 6px 14px; font-size: .86rem; color: var(--ink-2); font-weight: 500; transition: all 0.12s; }
-.v-pill.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08); }
+.view-pills {
+  display: inline-flex; padding: 4px; border-radius: 12px; gap: 3px;
+  background: linear-gradient(180deg, rgba(239, 243, 246, 0.88) 0%, rgba(231, 238, 242, 0.72) 100%);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid rgba(27, 77, 92, 0.12);
+  box-shadow: inset 0 1px 2px rgba(16, 38, 46, 0.05);
+}
+.v-pill {
+  border: 1px solid transparent; border-radius: 8px; background: transparent;
+  padding: 6px 14px; font-size: .88rem; color: var(--ink-2); font-weight: 500;
+  transition: all 0.16s ease;
+}
+.v-pill:hover { color: var(--ink); }
+.v-pill.active {
+  border-color: rgba(255, 255, 255, 0.9);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 250, 252, 0.88) 100%);
+  color: var(--brand-ink); font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 2px 8px rgba(16, 38, 46, 0.08);
+}
 
 .partner-brief-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;

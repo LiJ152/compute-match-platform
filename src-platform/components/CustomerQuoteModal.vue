@@ -6,7 +6,7 @@
           <b>脱敏对客报价方案卡</b>
           <span class="tag teal">已隐藏上游名称与底价</span>
         </div>
-        <button class="link-button" type="button" @click="$emit('close')">关闭</button>
+        <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="$emit('close')">×</button>
       </div>
 
       <div v-if="recentQuotes.length" class="banner blue" style="margin-bottom:12px">
@@ -54,7 +54,7 @@
 </template>
 
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, onMounted, onUnmounted, reactive } from 'vue'
 import { QUOTE_UNITS, buildCustomerQuoteText, getRecentQuotesForCustomer, recordQuoteDispatch } from '../data.js'
 
 const props = defineProps({
@@ -299,6 +299,11 @@ function printPdf() {
   win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>算力方案报价单</title><style>body{font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;padding:42px;color:#141C21;line-height:1.8;font-size:14px}h1{font-size:20px;border-bottom:1px solid #DCE4E7;padding-bottom:10px;margin-bottom:20px}.box{background:#F4F7F8;border:1px solid #DCE4E7;border-radius:10px;padding:20px}</style></head><body><h1>算力资源配置与报价方案</h1><div class="box">${escaped}</div><script>window.print()<\/script></body></html>`)
   win.document.close()
 }
+function onModalEsc(e) {
+  if (e.key === 'Escape') emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onModalEsc))
+onUnmounted(() => window.removeEventListener('keydown', onModalEsc))
 </script>
 
 <style scoped>

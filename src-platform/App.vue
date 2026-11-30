@@ -27,7 +27,7 @@
             </span>
           </button>
 
-          <button :class="['rail-item', { active: isHallPage }]" type="button" title="撮合大厅" @click="go('match')">
+          <button :class="['rail-item', { active: page === 'match' }]" type="button" title="撮合大厅" @click="go('match')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/></svg>
               <span class="rail-label">撮合大厅</span>
@@ -50,9 +50,47 @@
             </span>
           </button>
         </nav>
+
+        <div class="rail-group">
+          <div class="rail-section-label">数据台账</div>
+          <nav class="rail-nav">
+            <button :class="['rail-item', { active: ['demands', 'demand-detail'].includes(page) }]" type="button" title="需求全表" @click="go('demands')">
+              <span class="rail-item-main">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span class="rail-label">需求全表</span>
+              </span>
+              <span v-if="demandCount" class="rail-badge">{{ demandCount }}</span>
+            </button>
+
+            <button :class="['rail-item', { active: page === 'resources' }]" type="button" title="货源全表" @click="go('resources')">
+              <span class="rail-item-main">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+                <span class="rail-label">货源全表</span>
+              </span>
+              <span v-if="resourceCount" class="rail-badge">{{ resourceCount }}</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="rail-summary-card">
+          <div class="rail-summary-head">
+            <span>今日盘面</span>
+            <i class="led-dot" :class="lateCount ? 'amber' : 'green'"></i>
+          </div>
+          <div class="rail-summary-row">
+            <span>在谈商机</span>
+            <b class="num">{{ activeDealCount }} 单</b>
+          </div>
+          <div v-if="state.role === 'boss'" class="rail-summary-row">
+            <span>预计净利</span>
+            <b class="num rail-summary-profit">{{ sidebarNetIncomeText }}</b>
+          </div>
+          <button class="rail-quick-btn" type="button" @click="openRecord('')">+ 快速录单</button>
+        </div>
       </div>
 
       <div class="rail-foot">
+        <div class="rail-section-label">工具</div>
         <button v-if="cloudMode" class="rail-item" type="button" :title="cloudSyncLabel" @click="syncNow">
           <span class="rail-item-main">
             <i class="led-dot" :class="cloudSyncStatus === 'error' ? 'red' : cloudSyncStatus === 'syncing' ? 'amber' : 'green'"></i>
@@ -92,14 +130,15 @@
         <div class="topbar-left">
           <div class="topbar-title-group">
             <h1>{{ pageMeta.title }}</h1>
-            <span class="topbar-date-pill">{{ todayHeaderLabel }}</span>
+            <span v-if="page === 'dashboard'" class="topbar-date-pill">{{ todayHeaderLabel }}</span>
+            <span v-else class="topbar-sub">{{ pageMeta.sub }}</span>
           </div>
         </div>
 
         <div class="header-actions">
           <button class="search-trigger" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <span class="search-trigger-text">搜索客户、机房、型号或手机后四位…</span>
+            <span class="search-trigger-text">搜客户 / 机房 / 型号</span>
             <kbd>Ctrl K</kbd>
           </button>
 
@@ -170,7 +209,7 @@
       <section class="modal-card" style="width:min(540px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="单价口径换算器">
         <div class="card-h" style="padding:0 0 10px;border-bottom:1px dashed var(--line);margin-bottom:10px">
           <b>单价口径快速换算</b>
-          <button class="link-button" type="button" @click="showConverterModal = false">关闭</button>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="showConverterModal = false">×</button>
         </div>
         <PriceUnitConverter :open-by-default="true" @notify="notify" />
       </section>
@@ -298,6 +337,20 @@ const visibleResources = computed(() => state.resources.filter(item => !state.se
 const visibleDeals = computed(() => state.deals.filter(item => !state.settings.hideDemo || !item.isDemo))
 const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 8 && item.status !== '已关闭' && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
 const demandCount = computed(() => visibleDemands.value.length)
+const resourceCount = computed(() => visibleResources.value.length)
+const activeDealsList = computed(() => visibleDeals.value.filter(item => item.status !== '已关闭'))
+const activeDealCount = computed(() => activeDealsList.value.length)
+const sidebarNetIncomeText = computed(() => {
+  if (state.role !== 'boss') return '已隐藏'
+  const total = activeDealsList.value.reduce((sum, deal) => {
+    try {
+      return sum + Number(calculateProfit({ fee: deal.fee, intermediaryFees: deal.intermediaryFees, taxConfig: deal.taxConfigSnapshot || state.taxConfig, role: state.role }).netIncome || 0)
+    } catch {
+      return sum + Number(deal.profit?.netIncome || 0)
+    }
+  }, 0)
+  return '¥' + total.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+})
 const reviewCount = computed(() => visibleResources.value.filter(item => !['已书面核验', '书面已确认'].includes(item.verifiedStatus)).length)
 const isHallPage = computed(() => ['demands', 'demand-detail', 'resources', 'match'].includes(page.value))
 const todayHeaderLabel = computed(() => {
@@ -458,7 +511,7 @@ function searchActive() {
   const target = searchResults.value[activeSearchIndex.value] || searchResults.value[0]
   if (target) openSearchResult(target)
 }
-const currentFontSize = computed(() => Math.min(18, Math.max(12, Number(state.settings?.fontSize) || 14)))
+const currentFontSize = computed(() => Math.min(18, Math.max(12, Number(state.settings?.fontSize) || 15)))
 watch(currentFontSize, (size) => {
   document.documentElement.style.setProperty('--app-font-size', size + 'px')
   document.documentElement.style.fontSize = size + 'px'
@@ -485,11 +538,11 @@ function keyboard(event) {
     return
   }
   if (event.key === 'Escape') {
-    recordOpen.value = false
-    showConverterModal.value = false
-    showSearch.value = false
-    showGlobalSettings.value = false
-    profileQuery.value = null
+    if (showSearch.value) { showSearch.value = false; return }
+    if (showConverterModal.value) { showConverterModal.value = false; return }
+    if (showGlobalSettings.value) { showGlobalSettings.value = false; return }
+    if (recordOpen.value) { recordOpen.value = false; return }
+    if (profileQuery.value) { profileQuery.value = null }
   }
 }
 const cloudSyncLabel = computed(() => {

@@ -704,7 +704,7 @@ function save() {
       }
     }
     emit('saved', changes.length ? '已保存：' + changes.join('、') : '没有勾选要保存的内容')
-  } catch (error) { alert(error.message || '保存失败，可检查必填项后重试') }
+  } catch (error) { emit('notify', error.message || '保存失败，可检查必填项后重试') }
 }
 function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
 </script>
@@ -712,10 +712,11 @@ function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
 <style scoped>
 .record-modal-backdrop {
   position: fixed; inset: 0; z-index: 90;
-  background: rgba(15, 31, 38, 0.48);
-  backdrop-filter: blur(2px);
+  background: rgba(15, 31, 38, 0.44);
+  backdrop-filter: blur(3px);
   display: flex; align-items: center; justify-content: center;
   padding: 16px;
+  animation: backdropFadeIn 0.2s ease-out both;
 }
 .record-modal {
   width: min(1060px, 96vw);
@@ -726,10 +727,13 @@ function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
   box-shadow: 0 24px 64px rgba(10, 28, 36, 0.25);
   display: flex; flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
+  animation: modalPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .record-header {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 14px 22px; border-bottom: 1px solid var(--line); background: #FFFFFF;
+  padding: 14px 22px; border-bottom: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(10px);
   flex-shrink: 0;
 }
 .record-header-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }

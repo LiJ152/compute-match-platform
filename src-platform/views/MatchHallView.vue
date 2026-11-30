@@ -1,10 +1,7 @@
 <template>
   <section class="page hall-page">
-    <div class="page-head" style="margin-bottom:12px">
-      <div>
-        <h1>撮合大厅</h1>
-        <p>左蓝买方找卡，右绿卖方出货；点中左侧任意客户需求，右侧自动按匹配度与毛利重排。</p>
-      </div>
+    <div class="page-toolbar-head">
+      <span class="page-toolbar-hint">左蓝买方找卡，右绿卖方出货；点中左侧客户需求，右侧自动按匹配度与毛利重排。</span>
       <div class="page-head-actions">
         <div class="actions" style="margin-right:6px;gap:10px">
           <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
@@ -173,18 +170,22 @@
                     <input type="checkbox" :checked="selectedCompareIds.includes(item.resource.id)" @change="toggleCompare(item.resource.id)" />
                     <span class="small muted">对比</span>
                   </label>
-                  <strong class="hall-title">{{ item.resource.supplierName || '未命名机房' }}</strong>
+                  <strong class="hall-primary-spec">{{ displayModel(item.resource) }} · 可租 {{ item.resource.rentableMachines || 0 }} 台</strong>
                   <span class="tag" :class="tone(item.conclusion)">{{ item.conclusion }}</span>
                 </div>
-                <div style="text-align:right">
-                  <strong class="num" :style="currentQuote(item.resource)?.status === '已过期' ? 'opacity:0.55;text-decoration:line-through' : ''">
+                <div style="text-align:right;flex-shrink:0">
+                  <strong class="hall-primary-price num" :style="currentQuote(item.resource)?.status === '已过期' ? 'opacity:0.55;text-decoration:line-through' : 'color:#15805B'">
                     {{ currentQuote(item.resource)?.amount ? money(currentQuote(item.resource).amount) + ' ' + currentQuote(item.resource).unit : '待报价' }}
                   </strong>
                   <div v-if="spreadHint(item.resource)" class="small text-teal">{{ spreadHint(item.resource) }}</div>
                 </div>
               </div>
-              <div class="hall-item-sub">
-                {{ displayModel(item.resource) }} · 可租 {{ item.resource.rentableMachines || 0 }} 台（{{ item.resource.cardsPerMachine || 8 }}卡/台） · {{ regionText(item.resource.region) }}
+              <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>{{ item.resource.supplierName || '未命名机房' }}</span>
+                <span class="muted">·</span>
+                <span>{{ regionText(item.resource.region) || '地域待补' }}</span>
+                <span class="muted">·</span>
+                <span>{{ item.resource.cardsPerMachine || 8 }}卡/台</span>
               </div>
               <div v-if="item.hardReasons.length" class="small text-red" style="margin-top:4px">
                 已排除：{{ item.hardReasons.join('、') }}
@@ -347,7 +348,7 @@
       <section class="modal-card" style="width:min(680px,calc(100% - 32px));max-height:90vh;overflow:auto" role="dialog" aria-modal="true" aria-label="多节点横向对比发客文案">
         <div class="card-h" style="padding:0 0 12px;border-bottom:1px dashed var(--line)">
           <b>多节点横向对比发客文案（已自动脱敏）</b>
-          <button class="link-button" type="button" @click="showCompareModal = false">关闭</button>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="showCompareModal = false">×</button>
         </div>
         <div style="display:grid;gap:8px;margin:12px 0">
           <div v-for="(res, idx) in compareResources" :key="res.id" style="display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px solid var(--line-soft)">
@@ -375,7 +376,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { DEMAND_NETWORK_NEEDS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, computeSpreadHint, formatRegionDisplay } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import DemandDetailDrawer from '../components/DemandDetailDrawer.vue'
@@ -609,6 +610,18 @@ function quantity(d) { return d?.totalCards ? d.totalCards + ' 卡' : d?.machine
 function regionLabel(v) { return formatRegionDisplay(v, ' · ') }
 function regionText(r) { return formatRegionDisplay(r, ' ') }
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
+function onHallKeydown(e) {
+  if (e.key !== 'Escape') return
+  if (quoteTarget.value) { quoteTarget.value = null; return }
+  if (showCompareModal.value) { showCompareModal.value = false; return }
+  if (showNewDemandDrawer.value) { showNewDemandDrawer.value = false; return }
+  if (showNewResourceDrawer.value) { showNewResourceDrawer.value = false; return }
+  if (drawerDemand.value) { drawerDemand.value = null; return }
+  if (drawerResource.value) { drawerResource.value = null }
+}
+onMounted(() => window.addEventListener('keydown', onHallKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onHallKeydown))
+
 function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无效·暂停' ? 'gray' : s === '需求确认中' ? 'blue' : 'amber' }
 function stockClass(s) { return s === '可租' ? 'teal' : s === '已过期' || s === '暂不可用' ? 'red' : 'amber' }
 function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : c === '部分符合' ? 'amber' : 'gray' }
@@ -632,8 +645,12 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 .role-solid-badge.role-upstream { background: #15805B; color: #FFFFFF; }
 .hall-context-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-  padding: 9px 16px; background: #EBF3FE; border-bottom: 1px solid #C8DDFB;
-  font-size: 0.86rem; color: #16488D;
+  padding: 10px 16px;
+  background: linear-gradient(180deg, rgba(235, 243, 254, 0.94) 0%, rgba(224, 237, 253, 0.84) 100%);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border-bottom: 1px solid #BCD6FA;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  font-size: 0.86rem; color: #144385;
 }
 .hall-list {
   display: grid;
@@ -653,7 +670,11 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 .buyer-item { border-left: 3px solid #1D6FD6; }
 .seller-item { border-left: 3px solid #15805B; }
 .hall-item:hover { border-color: var(--brand); background: var(--surface-soft); }
-.hall-item.selected { border-color: #1D6FD6; background: #F0F6FE; box-shadow: 0 2px 10px rgba(29, 111, 214, 0.1); }
+.hall-item.selected {
+  border-color: #1D6FD6;
+  background: #EFF6FF;
+  box-shadow: 0 0 0 2px rgba(29, 111, 214, 0.16), 0 4px 14px rgba(29, 111, 214, 0.12);
+}
 .hall-item.excluded { opacity: 0.72; }
 .hall-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .hall-primary-spec { font-size: 0.98rem; font-weight: 700; color: var(--ink); }

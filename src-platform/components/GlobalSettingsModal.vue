@@ -6,7 +6,7 @@
           <b>系统设置</b>
           <span class="small muted" style="margin-left:10px">按大类归口管理界面习惯、微信话术、业务税率与备份安全</span>
         </div>
-        <button class="link-button" type="button" @click="$emit('close')">关闭</button>
+        <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="$emit('close')">×</button>
       </div>
 
       <div class="settings-shell">
@@ -38,8 +38,8 @@
                 <select v-model.number="fontSize" class="select select-compact" @change="applyFontSize(fontSize)">
                   <option :value="12">12px（紧凑）</option>
                   <option :value="13">13px（偏小）</option>
-                  <option :value="14">14px（默认）</option>
-                  <option :value="15">15px（舒适）</option>
+                  <option :value="14">14px（标准）</option>
+                  <option :value="15">15px（舒适 · 默认）</option>
                   <option :value="16">16px（大号）</option>
                   <option :value="18">18px（超大）</option>
                 </select>
@@ -127,7 +127,6 @@
           <div v-show="activeTab === 'business'" class="settings-pane">
             <div class="settings-group-title">工作台督办规则</div>
             <div class="tax-config-grid">
-              <label class="field">月度税后净收入目标 <span class="input-suffix"><input v-model.number="netIncomeTarget" class="input" type="number" min="1" step="1000"><i>元</i></span></label>
               <label class="field">低预算线上触达阈值 <span class="input-suffix"><input v-model.number="lowBudgetThreshold" class="input" type="number" min="0" step="1000"><i>元</i></span></label>
               <label class="field">低预算判定口径
                 <select v-model="lowBudgetBasis" class="select">
@@ -174,7 +173,7 @@
             <div class="setting-row">
               <div class="setting-copy">
                 <strong>仅看真实业务数据（隐藏演示种子）</strong>
-                <small>开启后工作台、需求库、资源库、撮合单仅展示你录入的真实数据</small>
+                <small>开启后工作台、需求全表、货源全表、撮合单仅展示你录入的真实数据</small>
               </div>
               <div class="setting-ctrl">
                 <button type="button" class="demo-pill" :class="{ 'real-only': state.settings.hideDemo }" @click="toggleHideDemo">
