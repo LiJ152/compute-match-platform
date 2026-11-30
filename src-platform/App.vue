@@ -69,6 +69,13 @@
               </span>
               <span v-if="resourceCount" class="rail-badge">{{ resourceCount }}</span>
             </button>
+
+            <button :class="['rail-item', { active: page === 'spec-kb' }]" type="button" title="算力装机库" @click="go('spec-kb')">
+              <span class="rail-item-main">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                <span class="rail-label">算力装机库</span>
+              </span>
+            </button>
           </nav>
         </div>
 
@@ -270,7 +277,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
-import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DealBoardView from './views/DealBoardView.vue'
@@ -281,6 +288,7 @@ const ResourceListView = defineAsyncComponent(() => import('./views/ResourceList
 const DealDetailView = defineAsyncComponent(() => import('./views/DealDetailView.vue'))
 const NewDealView = defineAsyncComponent(() => import('./views/NewDealView.vue'))
 const IntermediaryView = defineAsyncComponent(() => import('./views/IntermediaryView.vue'))
+const SpecBuilderView = defineAsyncComponent(() => import('./views/SpecBuilderView.vue'))
 const RecordDrawer = defineAsyncComponent(() => import('./components/RecordDrawer.vue'))
 const GlobalSettingsModal = defineAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
 const EntityProfileDrawer = defineAsyncComponent(() => import('./components/EntityProfileDrawer.vue'))
@@ -325,7 +333,7 @@ const api = {
   deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus,
   saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch,
   getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv,
-  calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSettings, exportBackupData, importBackupData,
+  calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData,
   computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched,
   findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES
 }
@@ -340,6 +348,7 @@ const currentView = computed(() => ({
   match: MatchHallView,
   'new-deal': NewDealView,
   intermediaries: IntermediaryView,
+  'spec-kb': SpecBuilderView,
 })[page.value] || DashboardView)
 
 const visibleDemands = computed(() => state.demands.filter(item => !state.settings.hideDemo || !item.isDemo))
@@ -377,7 +386,8 @@ const pageMeta = computed(() => ({
   deals: { title: '在谈单子', sub: '全流程商机看板与推进' },
   'deal-detail': { title: '商机详情', sub: '配货报价、试机报备、签约算账' },
   'new-deal': { title: '新建商机', sub: '从撮合结果立项建单' },
-  intermediaries: { title: '人脉同行', sub: '居间人、上下游通讯录管理' }
+  intermediaries: { title: '人脉同行', sub: '居间人、上下游通讯录管理' },
+  'spec-kb': { title: '算力装机库', sub: '主流服务器标配知识库与装机式租金测算' }
 })[page.value] || { title: '工作台', sub: '算力整合平台' })
 
 const searchResults = computed(() => {

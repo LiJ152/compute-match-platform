@@ -38,14 +38,14 @@
             <button :class="['qv-pill', { active: demandQuick === 'untouched' }]" type="button" @click="demandQuick = 'untouched'">3天未跟进 <span class="qv-count">{{ demandCounts.untouched }}</span></button>
           </div>
           <div class="toolbar hall-filter-bar">
-            <input v-model="demandQuery" class="input" style="flex:1;min-width:130px" placeholder="搜客户、型号、地域" />
-            <select v-model="demandStatus" class="select" style="width:105px">
+            <input v-model="demandQuery" class="input" placeholder="搜客户、型号、地域" />
+            <select v-model="demandStatus" class="select">
               <option value="">全部状态</option>
               <option>待核验</option><option>需求确认中</option><option>已转撮合单</option><option>无效·暂停</option>
             </select>
             <input v-model.number="demandMinBudget" type="number" min="0" class="input price-mini" placeholder="最低预算" />
             <input v-model.number="demandMaxBudget" type="number" min="0" class="input price-mini" placeholder="最高预算" />
-            <select v-model="demandSort" class="select" style="width:105px">
+            <select v-model="demandSort" class="select">
               <option value="default">默认排序</option>
               <option value="budget_desc">预算从高到低</option>
               <option value="budget_asc">预算从低到高</option>
@@ -168,11 +168,11 @@
             <button :class="['qv-pill', { active: resQuick === 'high_credit' }]" type="button" @click="resQuick = 'high_credit'">高信用 <span class="qv-count">{{ resCounts.high_credit }}</span></button>
           </div>
           <div class="toolbar hall-filter-bar">
-            <input v-model="resQuery" class="input" style="flex:1;min-width:130px" placeholder="搜机房、型号、地域" />
-            <select v-model="resCategory" class="select" style="width:100px"><option value="">全部</option><option>GPU</option><option>NPU</option></select>
+            <input v-model="resQuery" class="input" placeholder="搜机房、型号、地域" />
+            <select v-model="resCategory" class="select"><option value="">全部</option><option>GPU</option><option>NPU</option></select>
             <input v-model.number="resMinPrice" type="number" min="0" class="input price-mini" placeholder="最低单价" />
             <input v-model.number="resMaxPrice" type="number" min="0" class="input price-mini" placeholder="最高单价" />
-            <select v-model="resSort" class="select" style="width:105px">
+            <select v-model="resSort" class="select">
               <option value="default">默认排序</option>
               <option value="price_asc">单价从低到高</option>
               <option value="price_desc">单价从高到低</option>
@@ -800,6 +800,15 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 </script>
 
 <style scoped>
+.page-toolbar-head .page-head-actions .link-button {
+  font-size: 0.94rem;
+  padding: 4px 6px;
+}
+.page-toolbar-head .page-head-actions .btn {
+  min-height: 38px;
+  padding: 0 16px;
+  font-size: 0.92rem;
+}
 .hall-split {
   display: grid;
   grid-template-columns: minmax(340px, 5fr) minmax(420px, 7fr);
@@ -807,11 +816,12 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   align-items: start;
 }
 .hall-pane { overflow: hidden; }
+.hall-pane .card-h b { font-size: 1.14rem; }
 .buyer-pane { border-top: 3px solid #1D6FD6; }
 .seller-pane { border-top: 3px solid #15805B; }
 .role-solid-badge {
-  display: inline-flex; align-items: center; min-height: 22px; padding: 1px 8px;
-  border-radius: 6px; font-size: 0.76rem; font-weight: 600; white-space: nowrap;
+  display: inline-flex; align-items: center; min-height: 26px; padding: 3px 10px;
+  border-radius: 6px; font-size: 0.86rem; font-weight: 600; white-space: nowrap;
 }
 .role-solid-badge.role-downstream { background: #1D6FD6; color: #FFFFFF; }
 .role-solid-badge.role-upstream { background: #15805B; color: #FFFFFF; }
@@ -832,7 +842,7 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   overflow-y: auto;
 }
 .hall-item {
-  padding: 12px 14px;
+  padding: 15px 16px;
   border: 1px solid var(--line-soft);
   border-radius: var(--r-sm);
   background: var(--card);
@@ -857,16 +867,32 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   border-bottom-color: #A7E3CA;
   color: #115E43;
 }
-.hall-filter-bar { flex-wrap: wrap; gap: 6px; }
-.price-mini { width: 84px; min-height: 32px; padding: 4px 7px; font-size: 0.82rem; }
+.hall-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 16px;
+}
+.hall-filter-bar .input,
+.hall-filter-bar .select {
+  width: 100%;
+  min-width: 0;
+}
+.hall-filter-bar > :nth-child(1) { grid-column: span 4; }
+.hall-filter-bar > :nth-child(2),
+.hall-filter-bar > :nth-child(3),
+.hall-filter-bar > :nth-child(4),
+.hall-filter-bar > :nth-child(5) { grid-column: span 2; }
+.price-mini { min-height: 34px; padding: 4px 9px; font-size: 0.86rem; }
 .hall-item.excluded { opacity: 0.72; }
 .hall-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.hall-primary-spec { font-size: 0.98rem; font-weight: 700; color: var(--ink); }
-.hall-primary-price { font-size: 0.96rem; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.hall-primary-spec { font-size: 1.08rem; font-weight: 700; color: var(--ink); }
+.hall-primary-price { font-size: 1.06rem; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .hall-title { font-size: 0.96rem; color: var(--ink); }
-.hall-item-sub { margin-top: 5px; font-size: 0.85rem; color: var(--ink-2); }
-.hall-item-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 0.84rem; color: var(--ink-3); }
-.hall-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.hall-item-sub { margin-top: 6px; font-size: 0.92rem; color: var(--ink-2); }
+.hall-item-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 0.86rem; color: var(--ink-3); }
+.hall-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); font-size: 0.88rem; }
+.hall-item-foot .link-button { font-size: 0.88rem; }
 .match-bar-inline {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 10px 14px; border-bottom: 1px solid var(--line-soft); background: var(--surface-soft);
@@ -880,5 +906,13 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 @media (max-width: 1040px) {
   .hall-split { grid-template-columns: 1fr; }
   .hall-list { max-height: none; }
+}
+@media (max-width: 600px) {
+  .hall-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hall-filter-bar > :nth-child(1) { grid-column: 1 / -1; }
+  .hall-filter-bar > :nth-child(2),
+  .hall-filter-bar > :nth-child(3),
+  .hall-filter-bar > :nth-child(4),
+  .hall-filter-bar > :nth-child(5) { grid-column: span 1; }
 }
 </style>

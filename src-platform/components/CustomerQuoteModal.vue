@@ -92,6 +92,7 @@ const props = defineProps({
   initialPrice: { type: [Number, String], default: '' },
   initialUnit: { type: String, default: '元 / 台 / 月' },
   initialInvoice: { type: String, default: '专票' },
+  initialPriceMode: { type: String, default: '含税' },
   initialValidUntil: { type: String, default: '' }
 })
 const emit = defineEmits(['close', 'notify'])
@@ -100,7 +101,7 @@ const form = reactive({
   customerName: props.demand?.customerName || '',
   customerPrice: props.initialPrice === '' ? null : Number(props.initialPrice),
   customerUnit: props.initialUnit || '元 / 台 / 月',
-  priceMode: '含税',
+  priceMode: props.initialPriceMode || '含税',
   invoiceType: props.initialInvoice || '专票',
   validUntil: props.initialValidUntil || '',
   nodeLabel: '节点 A',

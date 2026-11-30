@@ -16,6 +16,7 @@ const routes = [
   { path: '/deals/new', name: 'new-deal', component: DummyView, meta: { page: 'new-deal' } },
   { path: '/deals/:id', name: 'deal-detail', component: DummyView, meta: { page: 'deal-detail' } },
   { path: '/intermediaries', name: 'intermediaries', component: DummyView, meta: { page: 'intermediaries' } },
+  { path: '/spec-kb', name: 'spec-kb', component: DummyView, meta: { page: 'spec-kb' } },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
 ]
 
@@ -37,7 +38,8 @@ export function pageToLocation(target, id = '') {
     resources: '/resources',
     match: '/match',
     deals: '/deals',
-    intermediaries: '/intermediaries'
+    intermediaries: '/intermediaries',
+    'spec-kb': '/spec-kb'
   }
   return { path: map[target] || '/dashboard' }
 }

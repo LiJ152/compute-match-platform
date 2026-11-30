@@ -42,6 +42,15 @@ import {
   convertComputeUnitPrices
 } from "./store/templates.js";
 import { createBuiltinDemoState as buildBuiltinDemoState } from "./store/seed.js";
+import {
+  DEFAULT_SPEC_BENCHMARKS,
+  RIG_SCENARIO_PRESETS,
+  getMergedBenchmarks,
+  evaluateLlmCapability,
+  estimateRigPrice,
+  buildRigShareText,
+  buildRigCompareText
+} from "./store/spec-kb.js";
 
 export {
   REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES,
@@ -56,7 +65,9 @@ export {
   buildResourceFollowUpText, buildDemandFollowUpText, buildCustomerQuoteText,
   buildGroupSourcingText, buildMultiNodeCompareText,
   buildInternalSettlementText, buildIntermediarySettlementText,
-  computeQuickFollowUpDate, convertComputeUnitPrices
+  computeQuickFollowUpDate, convertComputeUnitPrices,
+  DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
+  evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -101,7 +112,8 @@ function emptyState() {
       lowBudgetThreshold: 100000,
       lowBudgetBasis: "monthly",
       fontSize: 15,
-      quickPhrases: clone(DEFAULT_QUICK_PHRASES)
+      quickPhrases: clone(DEFAULT_QUICK_PHRASES),
+      specBenchmarks: {}
     },
     taxConfig: clone(DEFAULT_TAX_CONFIG),
     role: "boss"
@@ -279,7 +291,10 @@ function normalizeLoaded(value) {
     catalogVersion: CATALOG_VERSION,
     quickPhrases: Array.isArray(value.settings?.quickPhrases) && value.settings.quickPhrases.length
       ? clone(value.settings.quickPhrases)
-      : clone(DEFAULT_QUICK_PHRASES)
+      : clone(DEFAULT_QUICK_PHRASES),
+    specBenchmarks: value.settings?.specBenchmarks && typeof value.settings.specBenchmarks === "object" && !Array.isArray(value.settings.specBenchmarks)
+      ? clone(value.settings.specBenchmarks)
+      : {}
   };
   result.taxConfig = {
     ...clone(DEFAULT_TAX_CONFIG),
@@ -1681,6 +1696,43 @@ export function saveSettings(patch = {}) {
   return state.settings;
 }
 
+export function saveSpecBenchmark(modelKey, patch = {}) {
+  if (state.role !== "boss") throw new Error("只有老板或财务视角可以维护装机行情基准价。");
+  const key = String(modelKey || patch.key || patch.model || "").trim();
+  if (!key) throw new Error("请指定机型标识或名称。");
+  if (!state.settings.specBenchmarks || typeof state.settings.specBenchmarks !== "object") {
+    state.settings.specBenchmarks = {};
+  }
+  const prev = state.settings.specBenchmarks[key] || {};
+  const next = { ...prev, ...clone(patch), key, updatedAt: now() };
+  if (next.baseMonthly8Card !== undefined) {
+    const num = Number(next.baseMonthly8Card);
+    if (!Number.isFinite(num) || num <= 0) throw new Error("8 卡基准月租必须大于 0。");
+    next.baseMonthly8Card = Math.round(num);
+  }
+  state.settings.specBenchmarks = { ...state.settings.specBenchmarks, [key]: next };
+  persist();
+  return state.settings.specBenchmarks[key];
+}
+
+export function resetSpecBenchmark(modelKey = "") {
+  if (state.role !== "boss") throw new Error("只有老板或财务视角可以恢复默认行情基准。");
+  if (!state.settings.specBenchmarks || typeof state.settings.specBenchmarks !== "object") {
+    state.settings.specBenchmarks = {};
+    persist();
+    return state.settings.specBenchmarks;
+  }
+  if (!modelKey) {
+    state.settings.specBenchmarks = {};
+  } else {
+    const copy = { ...state.settings.specBenchmarks };
+    delete copy[modelKey];
+    state.settings.specBenchmarks = copy;
+  }
+  persist();
+  return state.settings.specBenchmarks;
+}
+
 export function changeTaxConfig(patch = {}) {
   if (state.role !== "boss") throw new Error("只有老板或财务视角可以修改税率参数。");
   state.taxConfig = {
@@ -2150,6 +2202,8 @@ export const platformData = {
   getCloudRev,
   changeTaxConfig,
   saveModelCatalog,
+  saveSpecBenchmark,
+  resetSpecBenchmark,
   retryPersist,
   resetDemo,
   exportBackupData,
