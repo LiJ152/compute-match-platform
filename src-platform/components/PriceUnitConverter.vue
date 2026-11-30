@@ -1,6 +1,11 @@
 <template>
-  <details class="unit-conv-box" :open="openByDefault || undefined">
-    <summary>单价口径快速换算（台/月 ↔ 卡/月 ↔ 卡/时，仅聊单辅助参考）</summary>
+  <component
+    :is="flat ? 'div' : 'details'"
+    class="unit-conv-box"
+    :class="{ 'unit-conv-flat': flat }"
+    :open="flat ? undefined : (openByDefault || undefined)"
+  >
+    <summary v-if="!flat">单价口径快速换算（台/月 ↔ 卡/月 ↔ 卡/时，仅聊单辅助参考）</summary>
     <div class="unit-conv-grid">
       <label class="field">
         <span>输入报价数值</span>
@@ -26,14 +31,17 @@
       <span>折整年：<b class="num">¥{{ fmt(converted.machineYear) }}</b> / 台 / 年</span>
       <button class="btn btn-sm" type="button" @click="copySummary">复制换算</button>
     </div>
-  </details>
+  </component>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
 import { convertComputeUnitPrices } from '../data.js'
 
-const props = defineProps({ openByDefault: { type: Boolean, default: false } })
+const props = defineProps({
+  openByDefault: { type: Boolean, default: false },
+  flat: { type: Boolean, default: false }
+})
 const emit = defineEmits(['notify'])
 const amount = ref(null)
 const fromUnit = ref('machine_month')
@@ -69,6 +77,15 @@ async function copySummary() {
   border: 1px dashed var(--line);
   border-radius: var(--r-sm);
   background: var(--surface-soft);
+}
+.unit-conv-flat {
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.unit-conv-flat .unit-conv-grid {
+  margin-top: 0;
 }
 .unit-conv-box summary {
   cursor: pointer;

@@ -152,7 +152,7 @@
         <span class="muted small">{{ filtered.length }} 条需求</span>
       </div>
       <div class="table-wrap"><table class="table demand-table">
-        <thead><tr><th style="width:18%">客户 / 来源</th><th style="width:20%">需求规格</th><th style="width:13%">数量 / 租期</th><th style="width:14%">地域 / 发票</th><th style="width:13%">预算 / 截止</th><th style="width:10%">状态</th><th style="width:14%">快捷操作</th></tr></thead>
+        <thead><tr><th style="width:17%">客户 / 来源</th><th style="width:18%">需求规格</th><th style="width:12%">数量 / 租期</th><th style="width:12%">地域 / 发票</th><th style="width:13%">预算 / 截止</th><th style="width:12%">状态</th><th style="width:16%">快捷操作</th></tr></thead>
         <tbody>
           <tr v-for="item in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
             <td>
@@ -167,18 +167,24 @@
               <span class="row-sub">{{ demandBrand(item) || item.serviceType }}</span>
             </td>
             <td>{{ quantity(item) }}<span class="row-sub">{{ item.rentMonths ? item.rentMonths + ' 个月' : '租期待补' }}</span></td>
-            <td><span class="row-title" :title="regionLabel(item.region) || '不限 / 待补'">{{ regionLabel(item.region) || '不限 / 待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '不限' }}</span></td>
+            <td><span class="row-title" :title="regionLabel(item.region) || '不限 / 待补'">{{ shortRegion(item.region) || '不限 / 待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '不限' }}</span></td>
             <td><span class="num">{{ item.budget ? money(item.budget) : '预算待补' }}</span><span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
-            <td><span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span></td>
+            <td class="status-cell"><span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span></td>
             <td @click.stop>
-              <div class="actions">
+              <div class="table-actions">
                 <button class="btn btn-sm" type="button" @click="$emit('navigate','match',item.id)">配货</button>
                 <button class="btn btn-sm" type="button" @click="copySourcing(item)">寻卡</button>
-                <button class="link-button danger" type="button" @click="removeDemand(item)">删除</button>
+                <button class="btn btn-sm btn-danger-text" type="button" @click="removeDemand(item)">删除</button>
               </div>
             </td>
           </tr>
-          <tr v-if="!filtered.length"><td colspan="7" class="empty"><strong>没有符合条件的需求</strong>调整筛选条件，或点右上角新建需求。</td></tr>
+          <tr v-if="!filtered.length">
+            <td colspan="7" class="empty">
+              <strong>没有符合条件的需求</strong>
+              <div>{{ hasActiveFilters ? '可重置筛选条件查看全部需求，或点右上角新建需求。' : '点右上角新建需求或微信粘贴录单。' }}</div>
+              <button v-if="hasActiveFilters" class="btn btn-sm" type="button" style="margin-top:10px" @click="resetFilters">一键重置筛选</button>
+            </td>
+          </tr>
         </tbody>
       </table></div>
     </section>
@@ -298,7 +304,23 @@ function sourceLabel(item) {
 function quantity(d) { return d.totalCards ? d.totalCards + ' 卡' : d.machineCount ? d.machineCount + ' 台' : '数量待补' }
 function demandSpec(d) { return d.modelText || (d.model === '其他' ? (d.customModel || '其他型号') : d.model) || '规格待补' }
 function demandBrand(d) { const b = d.customerBrand === '其他' ? (d.customerBrandCustom || '其他品牌') : d.customerBrand; return b || d.brand || '' }
+const hasActiveFilters = computed(() => Boolean(query.value.trim() || statusFilter.value || invoiceFilter.value || quickView.value !== 'all'))
+function resetFilters() {
+  query.value = ''
+  statusFilter.value = ''
+  invoiceFilter.value = ''
+  quickView.value = 'all'
+}
 function regionLabel(value) { return formatRegionDisplay(value, ' · ') }
+function shortRegion(value) {
+  const full = formatRegionDisplay(value, '·')
+  if (!full) return ''
+  return full
+    .split('·')
+    .map(s => s.trim().replace(/(?:维吾尔|壮族|回族)?自治区$|特别行政区$|[省市]$/, ''))
+    .filter(Boolean)
+    .join('·')
+}
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
 function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无效·暂停' ? 'gray' : s === '需求确认中' ? 'blue' : 'amber' }
 </script>

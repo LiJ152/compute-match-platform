@@ -4,6 +4,7 @@
     <div class="dash-head-bar">
       <strong class="dash-greeting">{{ greetingSummary }}</strong>
       <div class="actions">
+        <button class="btn btn-sm ai-jump-btn" type="button" @click="jumpToAiCopilot">AI 微信回话</button>
         <button class="btn btn-sm" type="button" @click="copyDailyBrief">复制今日战报</button>
         <button v-if="canSeeNetIncome" class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
       </div>
@@ -152,7 +153,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section ref="aiCopilotRef" class="card">
           <div class="card-h">
             <b>AI 副驾驶</b>
             <button class="link-button" type="button" @click="$emit('open-settings', 'ai')">API 设置</button>
@@ -190,6 +191,7 @@
               </div>
               <div style="display:flex;gap:6px">
                 <input
+                  ref="aiInputRef"
                   v-model="aiPrompt"
                   class="input"
                   style="flex:1;min-height:34px"
@@ -239,7 +241,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
@@ -273,6 +275,15 @@ const stageBuckets = computed(() => {
 })
 const aiTab = ref('reply')
 const aiPrompt = ref('')
+const aiCopilotRef = ref(null)
+const aiInputRef = ref(null)
+
+async function jumpToAiCopilot() {
+  aiTab.value = 'reply'
+  await nextTick()
+  aiCopilotRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  aiInputRef.value?.focus({ preventScroll: true })
+}
 const aiReplyLoading = ref(false)
 const aiReplies = ref([])
 const aiBriefLoading = ref(false)
@@ -657,7 +668,10 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
 
 .online-hint { display: block; width: 100%; padding: 10px 4px 2px; text-align: left; }
 
+.ai-jump-btn { display: none; }
+
 @media (max-width: 1120px) {
+  .ai-jump-btn { display: inline-flex; }
   .dash-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dash-two-col { grid-template-columns: 1fr; }
 }

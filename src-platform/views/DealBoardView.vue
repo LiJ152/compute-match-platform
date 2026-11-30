@@ -10,6 +10,9 @@
       </div>
       <div class="page-head-actions">
         <input v-model="search" class="input" style="width:190px" placeholder="搜索客户、机型、货源" aria-label="搜索商机" />
+        <label v-if="view === 'kanban'" class="checkline small" style="white-space:nowrap;margin:0">
+          <input v-model="hideEmptyCols" type="checkbox" />隐藏空列
+        </label>
         <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" type="button" @click="view = 'kanban'">4 列看板</button>
         <button class="btn" :class="{ 'btn-pri': view === 'list' }" type="button" @click="view = 'list'">列表</button>
         <button class="btn btn-orange" type="button" @click="$emit('navigate', 'new-deal')">＋ 新建商机</button>
@@ -17,11 +20,17 @@
     </div>
 
     <!-- 4 列成交漏斗看板 -->
-    <div v-if="view === 'kanban'" class="kanban-4col" @dragover.prevent>
-      <section
-        v-for="col in funnelColumns"
-        :key="col.key"
-        class="kanban-col"
+    <template v-if="view === 'kanban'">
+      <div v-if="!filteredDeals.length && hasActiveFilter" class="card empty" style="margin-bottom:12px">
+        <strong>没有符合筛选条件的商机</strong>
+        <button class="btn btn-sm btn-pri" type="button" @click="resetFilters">一键重置筛选</button>
+      </div>
+      <div v-if="visibleFunnelColumns.length" class="kanban-scroll-wrap" @dragover.prevent>
+        <div class="kanban-4col" :style="{ '--kanban-cols': Math.max(1, visibleFunnelColumns.length) }">
+          <section
+            v-for="col in visibleFunnelColumns"
+            :key="col.key"
+            class="kanban-col"
         :class="{ 'drag-over': dragOverCol === col.key }"
         @dragenter.prevent="dragOverCol = col.key"
         @dragover.prevent="dragOverCol = col.key"
@@ -72,8 +81,10 @@
         </article>
 
         <div v-if="!dealsInColumn(col).length" class="empty stage-empty">拖动商机卡到此列</div>
-      </section>
-    </div>
+          </section>
+        </div>
+      </div>
+    </template>
 
     <!-- 列表模式：可精细切换 9 个阶段 -->
     <section v-else class="card list-card">
@@ -105,7 +116,12 @@
               <td><span :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</span></td>
               <td><button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button></td>
             </tr>
-            <tr v-if="!filteredDeals.length"><td colspan="7" class="empty">没有符合筛选条件的商机</td></tr>
+            <tr v-if="!filteredDeals.length">
+              <td colspan="7" class="empty">
+                <span>没有符合筛选条件的商机</span>
+                <button v-if="hasActiveFilter" class="btn btn-sm btn-pri" type="button" style="margin-left:10px" @click="resetFilters">一键重置筛选</button>
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -222,6 +238,7 @@ const view = ref('kanban')
 const search = ref('')
 const quickView = ref('all')
 const showClosed = ref(false)
+const hideEmptyCols = ref(false)
 const dragging = ref('')
 const dragOverCol = ref('')
 const pendingDrop = ref(null)
@@ -295,6 +312,13 @@ const filteredDeals = computed(() => baseDeals.value.filter(deal => {
 }))
 
 function dealsInColumn(col) { return filteredDeals.value.filter(item => item.status !== '已关闭' && col.stages.includes(Number(item.stage))) }
+const visibleFunnelColumns = computed(() => hideEmptyCols.value ? funnelColumns.filter(col => dealsInColumn(col).length > 0) : funnelColumns)
+const hasActiveFilter = computed(() => quickView.value !== 'all' || Boolean(search.value.trim()))
+function resetFilters() {
+  quickView.value = 'all'
+  search.value = ''
+  hideEmptyCols.value = false
+}
 function stageLabel(stage) { return allStages.find(s => s.index === Number(stage))?.label || '推进中' }
 function demandName(id) { return props.state.demands.find(item => item.id === id)?.customerName || '需求待补' }
 function resourceNames(deal) {
@@ -311,8 +335,8 @@ function dealNetProfit(deal) {
 function colNetProfit(col) {
   return dealsInColumn(col).reduce((sum, d) => sum + dealNetProfit(d), 0)
 }
-function money(n) { return '¥' + Number(n || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 }) }
-function money2(n) { return '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+function money(n) { return '¥' + Number(n || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+function money2(n) { return money(n) }
 function isOverdue(deal) {
   if (Number(deal.stage) >= 8 || !deal.nextStepDue || deal.status === '已关闭') return false
   return new Date(deal.nextStepDue + 'T00:00:00') < new Date(new Date().toDateString())
@@ -423,7 +447,8 @@ function dropOnColumn(col) {
 </script>
 
 <style scoped>
-.kanban-4col { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 14px; overflow-x: auto; padding-bottom: 10px; }
+.kanban-scroll-wrap { width: 100%; overflow-x: auto; overflow-y: visible; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.kanban-4col { display: grid; grid-template-columns: repeat(var(--kanban-cols, 4), minmax(250px, 1fr)); gap: 14px; min-width: 100%; padding-bottom: 4px; }
 .kanban-col {
   min-height: 430px; padding: 12px; border: 1px solid rgba(20, 38, 48, 0.06);
   border-radius: var(--r); background: rgba(255, 255, 255, 0.55);

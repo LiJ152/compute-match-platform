@@ -149,36 +149,11 @@
             <kbd>Ctrl K</kbd>
           </button>
 
-          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板文本并 AI 拆单" @click="openRecordFromClipboard">
+          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板微信文本并 AI 拆单" @click="openRecordFromClipboard">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            粘贴录单
+            AI 粘贴录单
           </button>
           <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
-
-          <!-- 弹出全局搜索 -->
-          <div v-if="showSearch" class="popover-box search-popover">
-            <input
-              ref="searchInputRef"
-              v-model="search"
-              class="input"
-              placeholder="搜人名、公司、手机后四位、型号、城市或备注（↑↓选择，Enter直达）"
-              @keydown.down.prevent="moveSearchSelection(1)"
-              @keydown.up.prevent="moveSearchSelection(-1)"
-              @keydown.enter.prevent="searchActive"
-            />
-            <div v-if="search && searchResults.length" class="search-results">
-              <button
-                v-for="(result, idx) in searchResults"
-                :key="result.key || result.id"
-                :class="{ active: idx === activeSearchIndex }"
-                @mouseenter="activeSearchIndex = idx"
-                @click="openSearchResult(result)"
-              >
-                <span class="search-type">{{ result.typeLabel }}</span><span>{{ result.title }}</span><small>{{ result.subtitle }}</small>
-              </button>
-            </div>
-            <div v-else-if="search" class="small muted" style="padding:8px 4px">没有找到匹配记录</div>
-          </div>
         </div>
       </header>
 
@@ -207,13 +182,50 @@
       </main>
     </div>
 
+    <div v-if="showSearch" class="modal-backdrop command-backdrop" @click.self="showSearch = false">
+      <section class="modal-card command-palette" role="dialog" aria-modal="true" aria-label="全局搜索">
+        <div class="command-input-wrap">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input
+            ref="searchInputRef"
+            v-model="search"
+            class="input command-input"
+            placeholder="搜客户、机房、型号、城市或手机后四位..."
+            @keydown.down.prevent="moveSearchSelection(1)"
+            @keydown.up.prevent="moveSearchSelection(-1)"
+            @keydown.enter.prevent="searchActive"
+            @keydown.esc.prevent="showSearch = false"
+          />
+          <button class="drawer-close" type="button" aria-label="关闭搜索" title="关闭 (Esc)" @click="showSearch = false">×</button>
+        </div>
+        <div v-if="search && searchResults.length" class="search-results command-results">
+          <button
+            v-for="(result, idx) in searchResults"
+            :key="result.key || result.id"
+            :class="{ active: idx === activeSearchIndex }"
+            @mouseenter="activeSearchIndex = idx"
+            @click="openSearchResult(result)"
+          >
+            <span class="search-type">{{ result.typeLabel }}</span><span>{{ result.title }}</span><small>{{ result.subtitle }}</small>
+          </button>
+        </div>
+        <div v-else-if="search" class="small muted command-empty">没有找到匹配记录</div>
+        <div v-else class="small muted command-empty">输入关键词即时检索需求、货源、商机、同行或联系人</div>
+        <div class="command-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+          <span><kbd>Enter</kbd> 直达</span>
+          <span><kbd>Esc</kbd> 关闭</span>
+        </div>
+      </section>
+    </div>
+
     <div v-if="showConverterModal" class="modal-backdrop" @click.self="showConverterModal = false">
       <section class="modal-card" style="width:min(540px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="单价口径换算器">
         <div class="card-h" style="padding:0 0 10px;border-bottom:1px dashed var(--line);margin-bottom:10px">
           <b>单价口径快速换算</b>
           <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="showConverterModal = false">×</button>
         </div>
-        <PriceUnitConverter :open-by-default="true" @notify="notify" />
+        <PriceUnitConverter :open-by-default="true" :flat="true" @notify="notify" />
       </section>
     </div>
 
@@ -613,7 +625,7 @@ async function loadCloudState(defaultPassword = false) {
       notify('云端数据格式异常，未上传本机数据')
     }
     if (page.value === 'login') go('dashboard')
-    if (defaultPassword) notify('当前正在使用默认密码，建议到「系统设置 → 数据与备份」修改密码')
+    if (defaultPassword) notify('当前正在使用默认密码，建议到「系统设置 → 账号与安全」修改密码')
   } catch {
     notify('读取云端数据失败，未上传本机数据；当前暂用本机缓存')
   }
@@ -775,6 +787,22 @@ onUnmounted(() => {
   background: var(--card); box-shadow: var(--shadow-float);
 }
 .search-results { margin-top: 8px; display: grid; gap: 3px; max-height: 380px; overflow-y: auto; }
+.command-backdrop { align-items: start; padding-top: min(14vh, 110px); }
+.command-palette { width: min(580px, calc(100% - 32px)); padding: 14px 16px 12px; }
+.command-input-wrap { display: flex; align-items: center; gap: 10px; color: var(--ink-3); }
+.command-input { flex: 1; min-width: 0; }
+.command-results { margin-top: 10px; max-height: min(52vh, 380px); }
+.command-empty { padding: 18px 6px; text-align: center; }
+.command-foot {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-soft);
+  font-size: 0.78rem; color: var(--ink-3);
+}
+.command-foot kbd {
+  display: inline-block; padding: 1px 5px; margin-right: 3px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--surface-soft);
+  font-family: var(--font-mono); font-size: 0.74rem; color: var(--ink-2);
+}
 .search-results button, .notice-popover button {
   display: grid; width: 100%; grid-template-columns: 54px 1fr; gap: 2px 8px; padding: 8px;
   border: 0; border-radius: var(--r-sm); background: transparent; text-align: left; color: var(--ink);

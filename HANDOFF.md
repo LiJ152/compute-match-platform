@@ -3,14 +3,13 @@
 > 本文件随 Git 同步，用于对齐「Gemini 出方案 + 反重力实施」双端上下文。**严禁在此文件写入任何真实公网 IP、密码、私钥路径或敏感凭据。**
 
 ## 1. 当前基线
-- **最近代码基线**：`f188f21`（已完成全站三批全面优化与回归加固）：
-  - **撮合大厅与供需管理**：清理孤儿文件 `MatchView.vue`；修复抽屉实时刷新、编辑直达、`hideDemo` 全链路过滤、「接受全国」与缺项判断、联系人姓名/微信拆分及柔和内联删除确认。
-  - **商机看板与财务居间**：支持按卡建单 `totalCards` 折算与 `scale` 持久化、时间线按 `id` 去重、跨列拖拽精细落位与防跳级、比例/阶梯中介费与保护期同步、同行身份与税率保留、财务 CSV 按角色脱敏净利。
-  - **报价、装机库与词法解析**：对外报价单脱敏去「已隐藏」字样、Canvas 自动换行与实时预览、多图拖拽/粘贴压缩；装机库 2.0 精确现货对照、动态卡数、默认交付/付款防误承诺；`chatparse.js` 词边界精确匹配防止 H20/L4 串台与违禁词过滤。
-  - **外壳、安全与后端引擎**：修复大字号/中屏/窄屏自适应与 Toast 层级；LoginView 统一几何 SVG 徽标；每日行情定时任务失败重试（当日最多 3 次）、改密同步下发新 Cookie 且旧 Cookie 失效、`uploads/cleanup` 串行锁与 `backups/` 快照引用保护、SSRF/限流/AI 枚举兜底。
+- **最近代码基线**：基于 `f188f21` 完成本批 15 项打包优化（待提交推送）：
+  - **词法解析、报价图与装机库（fix-core-parser）**：`chatparse.js` 按行/语境严格隔离需求侧与机房供应侧说话人、联系人及地域并新增回归单测；`CustomerQuoteModal.vue` 统一「生成高清对客报价图」文案与 Canvas 主工作台双斜切 `//` 几何徽标；`SpecBuilderView.vue` 新增偏差超 25% 一键按自家现货价重算、960px 响应式断点、机型列表滚动限高及右侧明细默认折叠。
+  - **商机看板与同行人脉（fix-deals-people）**：`DealDetailView.vue` 修复编辑字段实时同步、`IntermediaryView` 返回定位与居间保护期展示精简；`DealBoardView.vue` 合并周期筛选、卡片换行与空筛选一键重置；`NewDealView.vue` 单行 6 步向导对齐与防折行；`IntermediaryView.vue` 搜索占位词精简、通讯录姓名与手机号拆分及空筛选重置；`EntityProfileDrawer.vue` 清晰分组「同行对接人」与「关联客户/机房联系人」。
+  - **外壳导航与供需列表（fix-shell-lists）**：`App.vue` 全局搜索改为居中 Command Palette 模态框（支持 `↑↓/Enter/Esc`）、明确「AI 粘贴录单」与「+ 手动录单」区分、更新默认密码提示路径；`LoginView.vue` 消除嵌套 `<main>` 并新增密码显隐切换；`PriceUnitConverter.vue` 支持 `flat` 平铺模式；`DashboardView.vue` 窄分屏新增「AI 微信回话」快捷锚点；`DemandListView.vue` / `ResourceListView.vue` / `MatchHallView.vue` 精简省市短名、状态列防裁切、操作列与数字单位防折行、清理孤立点号并统一补齐「一键重置筛选」。
 - **线上同步基线**：云服务器当前已同步运行 `f188f21`（`suanli-platform` 状态 `active`）
-- **自动化测试基线**：11 个测试文件（`src-platform/tests/*.test.js`），**112/112** 全部通过（含本批新增 6 项核心回归单测）
-- **真实构建命令**：`npx vite build --config vite.platform.config.js`（已验证 `✓ built in 1.63s`；勿用 `package.json` 的 `npm run build`）
+- **自动化测试基线**：11 个测试文件（`src-platform/tests/*.test.js`），**113/113** 全部通过（含本批新增 1 项供需混合文本主客/地域隔离回归单测）
+- **真实构建命令**：`npx vite build --config vite.platform.config.js`（已验证 `✓ built in 1.92s`；勿用 `package.json` 的 `npm run build`）
 
 ## 2. 长期工程红线与重点保护路径
 1. **产品定位**：纯算力中介日常工作台（供需直签、单列居间服务费、不垫资不锁量），追求轻快顺手，不做重型 ERP、云调度或复杂金融模块。

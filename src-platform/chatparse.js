@@ -198,7 +198,33 @@ function parseBusinessConditions(raw) {
   };
 }
 
-function extractContacts(raw) {
+const DEMAND_LINE_RE = /(?:找我要|要租|想租|想买|求购|采购|预算|客户|这边要|那边要|急找|需求)/;
+const RESOURCE_LINE_RE = /(?:机房|现货|报价|底价|可租|可供|手里|库存|剩\s*[0-9一二两三四五六七八九十]|整机品牌|可租数量|可供数量|机房位置|机房区域|报价单)/;
+
+function classifyLines(lines) {
+  const demandLines = [];
+  const resourceLines = [];
+  for (const line of lines) {
+    const hasDemand = DEMAND_LINE_RE.test(line);
+    const hasResource = RESOURCE_LINE_RE.test(line);
+    if (hasDemand && !hasResource) {
+      demandLines.push(line);
+    } else if (hasResource && !hasDemand) {
+      resourceLines.push(line);
+    } else if (hasDemand && hasResource) {
+      // 同一行同时出现时，先看是否明确以供应方或客户方为主语
+      if (/^(?:我|本人|客户)\s*[:：]/.test(line) || /预算|找我要|要租|那边要/.test(line)) {
+        demandLines.push(line);
+      } else {
+        resourceLines.push(line);
+      }
+    }
+  }
+  return { demandLines, resourceLines };
+}
+
+function extractContacts(raw, options = {}) {
+  const { isDemandSide = false } = options;
   const skipSpeaker = /^(我|本人|对方|客户|需求|报价|预算|配置|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|可租|可租数量|可供数量|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|wx|vx)$/i;
   let speaker = "";
   for (const line of String(raw || "").split(/\r?\n/)) {
@@ -206,6 +232,13 @@ function extractContacts(raw) {
     if (m && !skipSpeaker.test(m[1]) && !/^\d+$/.test(m[1])) {
       speaker = m[1].trim();
       break;
+    }
+  }
+  if (!speaker && isDemandSide) {
+    const inlineCustomer = String(raw || "").match(/(?:^|[\s:：，,；;])([A-Za-z\u4e00-\u9fa5]{1,3}(?:总|先生|女士|老板))(?=(?:那边|这边|要|想|找|需要|问|预算|要求|在|人))/)
+      || String(raw || "").match(/(?:客户(?:名称)?)\s*[:：]\s*([^\s，,；;]{2,16})/);
+    if (inlineCustomer && inlineCustomer[1] && !skipSpeaker.test(inlineCustomer[1])) {
+      speaker = inlineCustomer[1].trim();
     }
   }
   const phoneMatch = String(raw || "").match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})(?!\d)/);
@@ -285,7 +318,6 @@ export function analyzeChat(text, options = {}) {
   const machines = machinesMatch ? toNum(machinesMatch[1]) : null;
   const monthsMatch = raw.match(/(\d+)\s*个月/) || raw.match(/租\s*(\d+)\s*年/);
   const rentMonths = monthsMatch ? Number(monthsMatch[1]) * (/年/.test(monthsMatch[0]) ? 12 : 1) : null;
-  const region = findRegion(raw);
 
   const modelText = models.length
     ? models.join(" / ") + (cards ? ` ${cards}卡` : "") + (/整机|裸金属|物理机/.test(raw) ? "整机" : "")
@@ -308,13 +340,30 @@ export function analyzeChat(text, options = {}) {
   const demandSignal = /要|需要|想买|想租|求购|采购|预算|客户/.test(raw);
   const resourceSignal = /现货|可供|出租|手里|库存|剩|可租/.test(raw) || hasHardwareSpec;
 
+  const { demandLines, resourceLines } = classifyLines(lines);
+  const demandText = demandLines.join("\n");
+  const resourceText = resourceLines.join("\n");
+
+  const demandRegion = (demandText ? findRegion(demandText) : "")
+    || (!resourceSignal ? findRegion(raw) : "");
+  const explicitResRegionLine = extractLineValue(raw, /(?:机房位置|机房区域|机房地址|所在地区)\s*[:：]\s*(.+)/);
+  const resourceRegion = (explicitResRegionLine ? findRegion(explicitResRegionLine) : "")
+    || (resourceText ? findRegion(resourceText) : "")
+    || (!demandSignal ? findRegion(raw) : "");
+
   const purpose = /预训练/.test(raw) ? "大模型预训练" : /微调/.test(raw) ? "模型微调" : /推理/.test(raw) ? "推理部署" : /渲染/.test(raw) ? "渲染" : "";
   const networkNeed = /\bIB\b|RoCE|多机互联/i.test(raw) ? "需多机高速互联（IB / RoCE）" : "待确认";
   const paymentPreference = biz.paymentMethod === "月结后付" ? "月结" : /预付|押/.test(biz.paymentMethod) ? "接受预付 / 押金" : "待确认";
-  const { speaker, contacts } = extractContacts(raw);
+
+  const demandScopeText = demandText || (!resourceSignal ? raw : "");
+  const resourceScopeText = resourceText || (!demandSignal ? raw : "");
+  const demandContactInfo = extractContacts(demandScopeText, { isDemandSide: true });
+  const resourceContactInfo = extractContacts(resourceScopeText, { isDemandSide: false });
+  const explicitSupplierName = extractLineValue(raw, /(?:机房名称|供应商|供应方)\s*[:：]\s*(.+)/);
+  const supplierName = explicitSupplierName || resourceContactInfo.speaker || "";
 
   const demandDraft = demandSignal ? {
-    customerName: speaker || "",
+    customerName: demandContactInfo.speaker || "",
     customerBrand: brands[0] || "",
     customerBrandCustom: "",
     modelText,
@@ -333,13 +382,13 @@ export function analyzeChat(text, options = {}) {
     budget,
     budgetPeriod: "月",
     budgetTaxIncluded: biz.priceMode !== "未税",
-    region,
-    contacts,
+    region: demandRegion,
+    contacts: demandContactInfo.contacts,
     source: "聊天文本"
   } : null;
 
   const resourceDraft = resourceSignal ? {
-    supplierName: "",
+    supplierName,
     machineBrand: serverBrand || brands[0] || "",
     machineBrandCustom: "",
     modelText,
@@ -367,8 +416,8 @@ export function analyzeChat(text, options = {}) {
     trialSupported: biz.trialSupported,
     siteVisitAllowed: biz.siteVisitAllowed,
     machineSpec,
-    contacts,
-    region
+    contacts: resourceContactInfo.contacts,
+    region: resourceRegion
   } : null;
 
   return {

@@ -17,24 +17,51 @@
         <section class="profile-hero-card" :class="primaryIdentity.cls">
           <div class="profile-hero-title">
             <b>联系方式</b>
-            <span class="small muted">{{ profile.contacts.length }} 位对接人</span>
+            <span class="small muted">
+              <template v-if="partnerContacts.length">{{ partnerContacts.length }} 位同行对接人<template v-if="relatedPartyContacts.length"> · {{ relatedPartyContacts.length }} 位关联方</template></template>
+              <template v-else>{{ relatedPartyContacts.length }} 位对接人</template>
+            </span>
           </div>
-          <div v-if="profile.contacts.length" class="profile-contacts-grid">
-            <div v-for="(c, idx) in profile.contacts" :key="idx" class="profile-contact-item">
-              <div style="min-width:0">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <strong>{{ c.name || '未命名' }}</strong>
-                  <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">{{ c.channelType }}</span>
+          <template v-if="partnerContacts.length || relatedPartyContacts.length">
+            <div v-if="partnerContacts.length" class="profile-contact-group">
+              <div class="profile-group-label">同行对接人（{{ partnerContacts.length }}）</div>
+              <div class="profile-contacts-grid">
+                <div v-for="(c, idx) in partnerContacts" :key="'p-' + idx" class="profile-contact-item">
+                  <div style="min-width:0">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <strong>{{ c.name || '未命名' }}</strong>
+                      <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">{{ c.channelType }}</span>
+                    </div>
+                    <small class="muted">{{ [c.company, c.roleTitle || c.title].filter(Boolean).join(' · ') || '同行对接人' }}</small>
+                  </div>
+                  <div class="actions">
+                    <button v-if="c.phone" class="btn btn-sm" type="button" title="点击复制手机号" @click="copyVal(c.phone, '电话')">手机 {{ c.phone }}</button>
+                    <button v-if="c.wechat" class="btn btn-sm" type="button" title="点击复制微信号" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
+                    <button v-if="c.qq" class="btn btn-sm" type="button" title="点击复制QQ号" @click="copyVal(c.qq, 'QQ')">QQ {{ c.qq }}</button>
+                  </div>
                 </div>
-                <small class="muted">{{ [c.company, c.roleTitle || c.title].filter(Boolean).join(' · ') || '对接联系人' }}</small>
-              </div>
-              <div class="actions">
-                <button v-if="c.phone" class="btn btn-sm" type="button" title="点击复制手机号" @click="copyVal(c.phone, '电话')">手机 {{ c.phone }}</button>
-                <button v-if="c.wechat" class="btn btn-sm" type="button" title="点击复制微信号" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
-                <button v-if="c.qq" class="btn btn-sm" type="button" title="点击复制QQ号" @click="copyVal(c.qq, 'QQ')">QQ {{ c.qq }}</button>
               </div>
             </div>
-          </div>
+            <div v-if="relatedPartyContacts.length" class="profile-contact-group">
+              <div class="profile-group-label">关联客户 / 机房联系人（{{ relatedPartyContacts.length }}）</div>
+              <div class="profile-contacts-grid">
+                <div v-for="(c, idx) in relatedPartyContacts" :key="'r-' + idx" class="profile-contact-item">
+                  <div style="min-width:0">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <strong>{{ c.name || '未命名' }}</strong>
+                      <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">{{ c.channelType }}</span>
+                    </div>
+                    <small class="muted">{{ [c.company, c.roleTitle || c.title].filter(Boolean).join(' · ') || '关联方联系人' }}</small>
+                  </div>
+                  <div class="actions">
+                    <button v-if="c.phone" class="btn btn-sm" type="button" title="点击复制手机号" @click="copyVal(c.phone, '电话')">手机 {{ c.phone }}</button>
+                    <button v-if="c.wechat" class="btn btn-sm" type="button" title="点击复制微信号" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
+                    <button v-if="c.qq" class="btn btn-sm" type="button" title="点击复制QQ号" @click="copyVal(c.qq, 'QQ')">QQ {{ c.qq }}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
           <div v-else class="small muted">暂未登记电话或微信号</div>
         </section>
 
@@ -147,6 +174,15 @@ const profile = computed(() => props.api.getEntityProfile(props.query, {
   dataState: props.state
 }))
 
+function isPartnerContact(c) {
+  const ch = String(c?.channelType || '')
+  if (ch === '下游客户' || ch === '上游机房') return false
+  if (ch.includes('同行') || ch.includes('渠道')) return true
+  return Boolean(profile.value.intermediaryRole) && !ch
+}
+const partnerContacts = computed(() => (profile.value.contacts || []).filter(isPartnerContact))
+const relatedPartyContacts = computed(() => (profile.value.contacts || []).filter(c => !isPartnerContact(c)))
+
 const primaryIdentity = computed(() => {
   const role = String(profile.value.intermediaryRole || '').trim()
   if (role === '上游找货同行') return { label: '上游找货同行', cls: 'role-upstream' }
@@ -255,6 +291,8 @@ async function copyVal(val, label) {
 .profile-hero-card.role-downstream { border-left-color: #1D6FD6; }
 .profile-hero-card.role-both { border-left-color: #6D42B5; }
 .profile-hero-title { display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; color: var(--ink); }
+.profile-contact-group { display: grid; gap: 6px; }
+.profile-group-label { font-size: 0.78rem; font-weight: 600; color: var(--ink-2); }
 .profile-contacts-grid { display: grid; gap: 8px; }
 .profile-contact-item {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;

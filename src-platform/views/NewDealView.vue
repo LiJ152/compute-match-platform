@@ -30,7 +30,7 @@
         </section>
 
         <section v-else-if="currentStep === 1" class="card">
-          <div class="card-h"><b>2. 选择候选资源</b><span>允许多选，不表示库存已确认（{{ sortedResources.length }} 条可选）</span></div>
+          <div class="card-h"><b>2. 选择候选货源</b><span>允许多选，不表示库存已确认（{{ sortedResources.length }} 条可选）</span></div>
           <div class="card-body">
             <input v-model="resourceSearch" class="input search-input" style="margin-bottom:10px" placeholder="搜索供应商、型号、地域或服务类型" />
             <div v-for="resource in sortedResources" :key="resource.id" class="choice-card resource-choice">
@@ -42,7 +42,7 @@
               <span class="tag amber">{{ resource.stockStatus || '待确认' }}</span>
               <small>可租 {{ resource.rentableMachines ?? '待补' }} 台 · 报价 {{ resource.quoteStatus || resource.quotes?.[0]?.status || '待报价' }}</small>
             </div>
-            <div class="callout">库存待确认的资源可以作为候选，需要书面确认后再判断可交付状态。</div>
+            <div class="callout">库存待确认的货源可以作为候选，需要书面确认后再判断可交付状态。</div>
           </div>
         </section>
 
@@ -105,26 +105,26 @@
         </section>
 
         <section v-else class="card">
-          <div class="card-h"><b>6. 中介费用</b><span>一单可登记 0..n 家</span></div>
+          <div class="card-h"><b>6. 同行返佣</b><span>一单可登记 0..n 家</span></div>
           <div class="card-body">
-            <label class="checkline"><input v-model="draft.skipIntermediaries" type="checkbox" />本单暂不登记中介</label>
+            <label class="checkline"><input v-model="draft.skipIntermediaries" type="checkbox" />本单暂不登记同行返佣</label>
             <template v-if="!draft.skipIntermediaries">
               <div v-for="(entry, index) in draft.intermediaryFees" :key="entry.key" class="intermediary-edit">
-                <div class="between"><b>中介 {{ index + 1 }}</b><button class="link-button red" @click="draft.intermediaryFees.splice(index,1)">移除</button></div>
+                <div class="between"><b>同行 {{ index + 1 }}</b><button class="link-button red" @click="draft.intermediaryFees.splice(index,1)">移除</button></div>
                 <div class="form-grid cols-3">
-                  <label class="field">中介档案<select v-model="entry.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+                  <label class="field">合作同行<select v-model="entry.intermediaryId" class="select"><option value="">选择合作同行</option><option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
                   <label class="field">角色<select v-model="entry.role" class="select"><option>渠道</option><option>居间</option><option>介绍</option></select></label>
                   <label class="field">金额<input v-model="entry.amount" class="input" type="number" min="0" step="0.01" /></label>
                   <label class="field">计费方式<select v-model="entry.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
                   <label class="field">票种<select v-model="entry.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
                   <label class="field">付款方<select v-model="entry.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
-                  <label class="field">税点承担方<select v-model="entry.taxBearer" class="select"><option>中介</option><option>平台</option></select></label>
-                  <label v-if="state.role === 'boss'" class="field">中介税点 %（待确认）<input v-model="entry.pointRate" class="input" type="number" min="0" step="0.01" /></label>
+                  <label class="field">税点承担方<select v-model="entry.taxBearer" class="select"><option value="中介">同行</option><option value="平台">平台</option></select></label>
+                  <label v-if="state.role === 'boss'" class="field">同行税点 %（待确认）<input v-model="entry.pointRate" class="input" type="number" min="0" step="0.01" /></label>
                   <label class="field">报备日期<input v-model="entry.reportAt" class="input" type="date" /></label>
                   <label class="field">保护期（天）<input v-model="entry.protectionDays" class="input" type="number" min="0" /></label>
                 </div>
               </div>
-              <button class="btn btn-sm" @click="addIntermediary">添加中介费用</button>
+              <button class="btn btn-sm" @click="addIntermediary">添加同行返佣</button>
             </template>
             <div class="section-title"><h2>建单前检查</h2></div>
             <div v-for="item in checklist" :key="item.label" class="check-item">
@@ -140,7 +140,7 @@
             <button v-if="currentStep > 0" class="btn" @click="currentStep--">上一步</button>
             <button v-if="currentStep < steps.length - 1" class="btn btn-pri" @click="currentStep++">下一步</button>
             <button class="btn" @click="save(false)">保存草稿</button>
-            <button class="btn btn-pri" @click="save(true)">保存并进入详情</button>
+            <button class="btn btn-pri" style="white-space:nowrap" @click="save(true)">保存并进入详情</button>
           </div>
         </div>
       </div>
@@ -151,10 +151,10 @@
           <div class="calc-row"><span>合同额（估算）</span><b>{{ money(profit.contractGrossAmount) }}</b></div>
           <div class="calc-row"><span>服务费（含税）</span><b>{{ money(draft.fee.amount) }}</b></div>
           <div class="calc-row"><span>服务费不含税</span><b>{{ money(profit.serviceFeeNetAmount) }}</b></div>
-          <div class="calc-row"><span>中介净成本</span><b>{{ money(profit.intermediaryCostsAmount) }}</b></div>
+          <div class="calc-row"><span>同行净成本</span><b>{{ money(profit.intermediaryCostsAmount) }}</b></div>
           <div v-if="state.role === 'boss'" class="calc-row"><span>预计税后净收入</span><b class="text-teal">{{ money(profit.netIncome) }}</b></div>
           <div class="small muted">金额按定点数计算，报价与服务费税率随单据留存快照。</div>
-          <div v-if="draft.intermediaryFees.length && (feeRatio * 100) > intermediaryLimitPercent" class="banner red">中介费用占服务费比例超过 {{ intermediaryLimitPercent }}% 默认阈值，请复核。</div>
+          <div v-if="draft.intermediaryFees.length && (feeRatio * 100) > intermediaryLimitPercent" class="banner red">同行返佣占服务费比例超过 {{ intermediaryLimitPercent }}% 默认阈值，请复核。</div>
           <div v-if="isPriceInverted" class="banner red">对客报价低于上游报价</div>
           <div v-if="state.role === 'boss'" class="divider"></div>
           <div v-if="state.role === 'boss'" style="display:grid;gap:6px">
@@ -183,7 +183,7 @@ function modelText(item){const brand=item?.customerBrand==='其他'?(item?.custo
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
 const route = useRoute()
-const steps = ['需求', '候选资源', '基本信息', '报价', '服务费', '中介费用']
+const steps = ['需求', '候选货源', '基本信息', '报价', '服务费', '同行返佣']
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
 const currentStep = ref(0)
 const demandSearch = ref('')
@@ -285,7 +285,7 @@ const isPriceInverted = computed(() => {
 const feeRatio = computed(() => Number(draft.fee.amount) ? draft.intermediaryFees.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) / Number(draft.fee.amount) : 0)
 const checklist = computed(() => [
   { label: '选择需求', ok: Boolean(draft.demandId) },
-  { label: '至少选择一个候选资源', ok: draft.candidateResourceIds.length > 0 },
+  { label: '至少选择一个候选货源', ok: draft.candidateResourceIds.length > 0 },
   { label: '撮合标题与资源规模', ok: Boolean(draft.title.trim() && draft.scale.trim()) },
   { label: '下一步期限与行动', ok: Boolean(draft.nextStepDue && draft.nextStep.trim()) },
   { label: '报价与服务费按确认情况填写', ok: Boolean(draft.upstream.amount || draft.customer.amount || draft.fee.amount) }
@@ -423,8 +423,8 @@ function save(goToDetail) {
 <style scoped>
 .wizard-grid { display: grid; grid-template-columns: minmax(0,1fr) 310px; gap: 12px; align-items: start; }
 .wizard-main { min-width: 0; display: grid; gap: 11px; padding-bottom: 45px; }
-.steps6 { display: flex; justify-content: space-between; gap: 5px; padding: 7px; }
-.wizard-step { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size:.88rem; cursor: pointer; }
+.steps6 { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 7px; flex-wrap: nowrap; overflow-x: auto; }
+.wizard-step { display: flex; align-items: center; gap: 5px; padding: 6px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size:.86rem; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .wizard-step b { display: grid; width: 21px; height: 21px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: #fff; }
 .wizard-step.active { color: var(--brand); font-weight: 600; }
 .wizard-step.active b { border-color: var(--brand); background: var(--brand); color: #fff; }
@@ -445,9 +445,10 @@ function save(goToDetail) {
 .intermediary-edit { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
 .check-item { display: flex; align-items: center; gap: 7px; margin: 5px 0; color: var(--ink-2); font-size:.88rem; }
 .wizard-main .sticky-actions { margin-bottom: -30px; }
+.wizard-main .sticky-actions .actions .btn { white-space: nowrap; }
 .calc-panel { position: sticky; top: 70px; }
 .calc-row { display: flex; justify-content: space-between; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); color: var(--ink-2); font-size:.88rem; }
 .calc-row b { color: var(--ink); }
 .calc-panel .banner { margin-top: 10px; }
-@media(max-width: 1399px) { .wizard-grid { grid-template-columns: minmax(0,1fr) 280px; } .steps6 { flex-wrap: wrap; } }
+@media(max-width: 1399px) { .wizard-grid { grid-template-columns: minmax(0,1fr) 280px; } }
 </style>

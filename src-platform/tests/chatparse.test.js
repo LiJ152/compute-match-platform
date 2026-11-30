@@ -111,3 +111,26 @@ test("回归：H20 与 L4 精确词边界匹配，不串台到 H200 / L40", () =
   assert.doesNotMatch(l4.resourceDraft.modelText, /L40/);
   assert.ok(!String(l4.resourceDraft.model || "").includes("L40"));
 });
+
+test("回归：供需混合文本主客说话人与地域严格隔离，不串台", () => {
+  // 1) 内置 DEMO：王经理是机房供应方，刘总是客户，深圳是客户地域
+  const demo = analyzeChat(DEMO);
+  assert.ok(demo.demandDraft);
+  assert.ok(demo.resourceDraft);
+  assert.equal(demo.demandDraft.customerName, "刘总");
+  assert.notEqual(demo.demandDraft.customerName, "王经理");
+  assert.equal(demo.demandDraft.region.city, "深圳市");
+  assert.equal(demo.resourceDraft.supplierName, "王经理");
+  assert.equal(demo.resourceDraft.region, "");
+
+  // 2) 双方均有地域与联系人时各归其位
+  const mixed = analyzeChat(
+    "陈工：宁夏中卫机房有 H100 8卡 4台现货，报价 11.5 万/台/月\n赵总：找我要租 2台 H100，预算 12.5 万以内，人在深圳"
+  );
+  assert.ok(mixed.demandDraft);
+  assert.ok(mixed.resourceDraft);
+  assert.equal(mixed.demandDraft.customerName, "赵总");
+  assert.equal(mixed.demandDraft.region.city, "深圳市");
+  assert.equal(mixed.resourceDraft.supplierName, "陈工");
+  assert.equal(mixed.resourceDraft.region.city, "中卫市");
+});

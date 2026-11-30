@@ -49,7 +49,7 @@
           </button>
         </div>
         <div class="toolbar">
-          <input v-model="search" class="input" style="flex:1;min-width:200px;max-width:300px" placeholder="搜同行名称、联系人或擅长型号（如 H200）" />
+          <input v-model="search" class="input" style="flex:1;min-width:200px;max-width:300px" placeholder="搜姓名、公司、型号或地区" />
           <select v-model="typeFilter" class="select">
             <option value="">全部主体</option>
             <option value="公司">公司</option>
@@ -64,6 +64,7 @@
           <div v-if="!filteredIntermediaries.length" class="empty">
             <strong>{{ search || typeFilter || roleFilter ? '没有符合条件的同行' : '还没有同行/渠道记录' }}</strong>
             <span>录入常合作的调货同行和带客渠道，急找卡时一搜直达。</span>
+            <button v-if="search || typeFilter || roleFilter" class="btn btn-sm btn-pri" type="button" @click="resetPartnerFilters">一键重置筛选</button>
           </div>
 
           <div v-else class="partner-card-grid">
@@ -197,6 +198,7 @@
                 <td colspan="4" class="empty">
                   <strong>没有匹配的联系人</strong>
                   <span>可点击右上角新建独立联系人（如机房运维、财务对账），或在需求/货源中登记联系人自动汇聚。</span>
+                  <button v-if="contactSearch || contactChannelFilter" class="btn btn-sm btn-pri" type="button" style="margin-top:6px" @click="resetContactFilters">一键重置筛选</button>
                 </td>
               </tr>
             </tbody>
@@ -283,7 +285,10 @@
                 <button class="inline-link" type="button" @click="openDeal(row.deal)">查看</button>
               </div>
             </article>
-            <div v-if="!filteredSettlementRows.length" class="empty compact-empty">尚无符合条件的同行返佣结算记录。</div>
+            <div v-if="!filteredSettlementRows.length" class="empty compact-empty">
+              <span>尚无符合条件的同行返佣结算记录。</span>
+              <button v-if="settlementPayerFilter || settlementStatusFilter" class="btn btn-sm btn-pri" type="button" style="margin-top:6px" @click="settlementPayerFilter = ''; settlementStatusFilter = ''">一键重置筛选</button>
+            </div>
           </div>
         </section>
       </div>
@@ -486,7 +491,35 @@ const roleCounts = computed(() => ({
   both: visibleIntermediaries.value.filter(i => !i.channelRole || i.channelRole === '双向合作同行').length
 }))
 
-const allContacts = computed(() => props.api.getAllContacts({ hideDemo: Boolean(props.state.settings?.hideDemo) }))
+function normalizeContactRow(c) {
+  const rawName = String(c.name || '').trim()
+  let displayName = rawName
+  let extractedPhone = String(c.phone || '').trim()
+  const phoneMatch = rawName.match(/(?:^|[\s·•\-/|(（]+)(1[3-9]\d{9})(?:$|[\s·•\-/|)）]+)/)
+  if (phoneMatch) {
+    const matchedPhone = phoneMatch[1]
+    if (!extractedPhone) extractedPhone = matchedPhone
+    displayName = rawName.replace(matchedPhone, '').replace(/^[\s·•\-/|()（）]+|[\s·•\-/|()（）]+$/g, '').trim()
+  }
+  if (!displayName || displayName === '未命名') {
+    displayName = c.channelType?.includes('同行') ? '未留姓名同行' : '未留姓名联系人'
+  }
+  return {
+    ...c,
+    name: displayName,
+    phone: extractedPhone
+  }
+}
+function resetPartnerFilters() {
+  search.value = ''
+  typeFilter.value = ''
+  roleFilter.value = ''
+}
+function resetContactFilters() {
+  contactSearch.value = ''
+  contactChannelFilter.value = ''
+}
+const allContacts = computed(() => props.api.getAllContacts({ hideDemo: Boolean(props.state.settings?.hideDemo) }).map(normalizeContactRow))
 const filteredContacts = computed(() => allContacts.value.filter(c => {
   const q = contactSearch.value.trim().toLowerCase()
   const matchQ = !q || [c.name, c.company, c.roleTitle, c.wechat, c.qq, c.phone, c.tags, c.notes].join(' ').toLowerCase().includes(q)

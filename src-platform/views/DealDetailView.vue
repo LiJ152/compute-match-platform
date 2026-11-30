@@ -4,7 +4,7 @@
       <div>
         <button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
         <h1>{{ deal.title }}</h1>
-        <p>{{ demand?.customerName || '需求资料待补' }} · {{ demand?.modelText || demand?.model || demand?.serviceType || '型号待补' }}</p>
+        <p>{{ dealSummaryLine }}</p>
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="deal-head-actions">
@@ -281,7 +281,8 @@
                 <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(liveProfit.serviceFeeNetAmount) }}</strong></div>
                 <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(liveProfit.vatPayableAmount) }}</strong></div>
                 <div class="calc-row"><span>附加税</span><strong class="num">{{ money(liveProfit.surchargeAmount) }}</strong></div>
-                <div class="calc-row"><span>同行净成本 / 所得税</span><strong class="num">{{ money(liveProfit.intermediaryCostsAmount) }} / {{ money(liveProfit.incomeTaxAmount) }}</strong></div>
+                <div class="calc-row"><span>同行净成本</span><strong class="num">{{ money(liveProfit.intermediaryCostsAmount) }}</strong></div>
+                <div class="calc-row"><span>所得税</span><strong class="num">{{ money(liveProfit.incomeTaxAmount) }}</strong></div>
               </div>
             </template>
             <div v-else class="callout" style="margin-top:10px">隐私演示模式已隐藏净收入与税率参数。</div>
@@ -399,7 +400,7 @@
               <label class="field">付款方<select v-model="intermediaryForm.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
               <label class="field">税点承担方<select v-model="intermediaryForm.taxBearer" class="select"><option>中介</option><option>平台</option></select></label>
               <label v-if="canSeeNet" class="field">中介税点 %<input v-model="intermediaryForm.pointRate" class="input" type="number" min="0" step="0.01" /></label>
-              <label class="field">费用单位<select v-model="intermediaryForm.unit" class="select"><option v-for="u in FEE_UNITS" :key="u">{{ u }}</option></select></label>
+              <label class="field">{{ isIntermediaryRatioMethod ? '计提基数' : '费用单位' }}<select v-model="intermediaryForm.unit" class="select"><option v-for="u in intermediaryUnitOptions" :key="u">{{ u }}</option></select></label>
               <label class="field">报备日期<input v-model="intermediaryForm.reportAt" class="input" type="date" /></label>
               <label class="field">保护期（天）<input v-model.number="intermediaryForm.protectionDays" class="input" type="number" min="0" /></label>
               <div class="span-2" style="display:flex;gap:8px;align-items:center">
@@ -528,15 +529,35 @@ const canEdit = computed(() => true)
 const canSeeNet = computed(() => props.state.role === 'boss')
 const quoteSides = [{ key: 'upstream', label: '上游' }, { key: 'customer', label: '对客' }]
 const evidenceOptions = computed(() => props.state.evidence.filter(item => (!props.state.settings?.hideDemo || !item.isDemo) && (item.entityType === 'resource' || item.entityId === deal.value?.id)))
+const dealSummaryLine = computed(() => {
+  const parts = []
+  const contact = demand.value?.contacts?.[0]
+  const contactName = typeof contact === 'string' ? contact : (contact?.name || contact?.wechat || contact?.phone)
+  if (contactName) parts.push(`联系人：${contactName}`)
+  const months = Number(contract.leaseMonths || demand.value?.rentMonths || 0)
+  if (months > 0) parts.push(`租期 ${months} 个月`)
+  const cards = Number(demand.value?.totalCards || 0)
+  const machines = Number(demand.value?.machineCount || 0)
+  if (cards > 0) parts.push(`总卡数 ${cards} 卡`)
+  else if (machines > 0) parts.push(`规模 ${machines} 台`)
+  else if (deal.value?.scale) parts.push(deal.value.scale)
+  if (deal.value?.owner) parts.push(`负责人：${deal.value.owner}`)
+  return parts.join(' · ') || '客户联系人、租期与规模待补'
+})
 const timeline = computed(() => {
   const followups = props.state.followups.filter(item => item.entityType === 'deal' && item.entityId === deal.value?.id)
   const merged = [...followups, ...(deal.value?.logs || [])]
-  const seen = new Set()
+  const seenIds = new Set()
+  const seenContentKeys = new Set()
   const deduped = []
   for (const item of merged) {
-    const key = item.id || `${item.at || item.d || ''}|${item.content || item.t || ''}|${item.channel || ''}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (item.id && seenIds.has(item.id)) continue
+    const secTime = String(item.at || item.d || '').slice(0, 19)
+    const text = String(item.t || item.content || '').trim()
+    const contentKey = `${secTime}|${text}`
+    if (seenContentKeys.has(contentKey)) continue
+    if (item.id) seenIds.add(item.id)
+    seenContentKeys.add(contentKey)
     deduped.push(item)
   }
   return deduped.sort((a, b) => new Date(b.at || b.d || 0) - new Date(a.at || a.d || 0))
@@ -578,7 +599,18 @@ const reverseResult = computed(() => {
 })
 const computedLeaseEnd = computed(() => props.api.computeLeaseEndDate?.(contract.leaseStartAt, contract.leaseMonths || contract.rentMonths) || contract.leaseEndAt || '')
 const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', protectionDays: '', trigger: '', nodes: [] })
+const RATIO_BASIS_UNITS = ['按服务费 %', '按合同额 %']
 const intermediaryForm = reactive({ intermediaryId: '', role: '渠道', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', pointRate: 3, unit: '元 / 单', reportAt: '', protectionDays: 30 })
+const isIntermediaryRatioMethod = computed(() => intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯')
+const intermediaryUnitOptions = computed(() => isIntermediaryRatioMethod.value ? RATIO_BASIS_UNITS : FEE_UNITS)
+watch(() => intermediaryForm.method, (method) => {
+  const isRatio = method === '比例' || method === '阶梯'
+  if (isRatio && !RATIO_BASIS_UNITS.includes(intermediaryForm.unit)) {
+    intermediaryForm.unit = RATIO_BASIS_UNITS[0]
+  } else if (!isRatio && !FEE_UNITS.includes(intermediaryForm.unit)) {
+    intermediaryForm.unit = '元 / 单'
+  }
+})
 const editingIntermediaryId = ref('')
 const deletingIntermediaryId = ref('')
 const confirmingDeleteDeal = ref(false)
@@ -625,7 +657,8 @@ const liveIntermediaryDrafts = computed(() => {
   if (intermediaryForm.intermediaryId && Number(intermediaryForm.amount) > 0) {
     const isRatio = intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯'
     const inputVal = Number(intermediaryForm.amount)
-    const computedAmt = isRatio ? Math.round(liveFeeAmount.value * (inputVal / 100) * 100) / 100 : inputVal
+    const ratioBase = intermediaryForm.unit === '按合同额 %' ? Number(profit.value?.contractGrossAmount || 0) : liveFeeAmount.value
+    const computedAmt = isRatio ? Math.round(ratioBase * (inputVal / 100) * 100) / 100 : inputVal
     const draftItem = {
       id: editingIntermediaryId.value || 'draft-new',
       intermediaryId: intermediaryForm.intermediaryId,
@@ -898,7 +931,7 @@ function startEditIntermediary(entry) {
     payer: entry.payer || '平台',
     taxBearer: entry.fee?.taxBearer || '中介',
     pointRate: entry.fee?.pointRate ?? 3,
-    unit: entry.fee?.unit || '元 / 单',
+    unit: isRatio ? (RATIO_BASIS_UNITS.includes(entry.fee?.unit) ? entry.fee.unit : RATIO_BASIS_UNITS[0]) : (entry.fee?.unit || '元 / 单'),
     reportAt: entry.reportAt || '',
     protectionDays: entry.protectionDays ?? 30
   })
@@ -918,7 +951,9 @@ function saveIntermediaryFeeEntry() {
   const rawVal = Number(intermediaryForm.amount)
   if (!Number.isFinite(rawVal) || rawVal < 0) return emit('notify', '中介费用不能为负数或非法数值')
   const isRatio = intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯'
-  const serviceFeeBase = liveFeeAmount.value
+  const serviceFeeBase = intermediaryForm.unit === '按合同额 %'
+    ? Number(liveProfit.value?.contractGrossAmount || profit.value?.contractGrossAmount || 0)
+    : liveFeeAmount.value
   const computedAmt = isRatio ? Math.round(serviceFeeBase * (rawVal / 100) * 100) / 100 : rawVal
   const existing = editingIntermediaryId.value ? (deal.value?.intermediaryFees || []).find(e => e.id === editingIntermediaryId.value) : null
   try {

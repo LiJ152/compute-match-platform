@@ -1,5 +1,5 @@
 ﻿<template>
-  <main class="login-gate">
+  <div class="login-gate">
     <section class="card gate-card" role="main" aria-label="系统登录">
       <div class="gate-head">
         <div class="brand-mark" aria-hidden="true">
@@ -21,7 +21,34 @@
         </label>
         <label class="field">
           <span>登录密码</span>
-          <input v-model="password" class="input" type="password" autocomplete="current-password" required placeholder="请输入登录密码" />
+          <div class="pwd-field">
+            <input
+              v-model="password"
+              class="input"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="current-password"
+              required
+              placeholder="请输入登录密码"
+            />
+            <button
+              class="pwd-toggle"
+              type="button"
+              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+              :title="showPassword ? '隐藏密码' : '显示密码'"
+              @click="showPassword = !showPassword"
+            >
+              <svg v-if="showPassword" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+                <line x1="1" y1="1" x2="23" y2="23"/>
+              </svg>
+              <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
         </label>
         <div v-if="errorMsg" class="banner red" style="padding:8px 12px;font-size:.82rem">{{ errorMsg }}</div>
         <button class="btn btn-orange gate-submit" type="submit" :disabled="submitting">
@@ -38,7 +65,7 @@
         <small class="muted">{{ cloudMode ? '数据加密保存于私有服务器，每日自动快照备份' : '当前为本地离线模式' }}</small>
       </div>
     </section>
-  </main>
+  </div>
 </template>
 
 <script setup>
@@ -51,6 +78,7 @@ const emit = defineEmits(['enter', 'authenticated'])
 
 const username = ref('admin')
 const password = ref('')
+const showPassword = ref(false)
 const errorMsg = ref('')
 const submitting = ref(false)
 
@@ -95,6 +123,15 @@ async function submitLogin() {
 .gate-head h1 { margin: 0; font-size: 1.32rem; font-weight: 700; color: var(--ink); }
 .gate-head p { margin: 4px 0 0; font-size: .82rem; color: var(--ink-3); }
 .gate-form { display: grid; gap: 13px; }
+.pwd-field { position: relative; display: flex; align-items: center; }
+.pwd-field .input { padding-right: 38px; width: 100%; }
+.pwd-toggle {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; color: var(--ink-3); cursor: pointer;
+}
+.pwd-toggle:hover { color: var(--brand); background: var(--surface-soft); }
 .gate-submit { width: 100%; height: 40px; margin-top: 4px; font-size: .92rem; }
 .gate-foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px dashed var(--line-soft); }
 </style>

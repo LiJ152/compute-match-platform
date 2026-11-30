@@ -26,7 +26,7 @@
         </div>
 
         <div v-if="selectedResource" class="hall-context-bar seller-context">
-          <span>正在以货找客：<b>{{ selectedResource.supplierName }}</b> · {{ displayModel(selectedResource) }}（可租 {{ selectedResource.rentableMachines || 0 }} 台）</span>
+          <span>正在以货找客：<b>{{ selectedResource.supplierName }}</b> · {{ displayModel(selectedResource) }}（<span class="nowrap-unit">可租 {{ selectedResource.rentableMachines || 0 }} 台</span>）</span>
           <button class="link-button" type="button" @click="selectedResourceId = ''">返回看全部需求</button>
         </div>
 
@@ -53,7 +53,11 @@
           </div>
 
           <div class="hall-list">
-            <div v-if="!filteredDemands.length" class="empty"><strong>暂无匹配的需求</strong>点右上角「+ 新客户」快速登记。</div>
+            <div v-if="!filteredDemands.length" class="empty">
+              <strong>暂无匹配的需求</strong>
+              <div>{{ hasDemandFilters ? '可一键重置筛选条件，或点右上角「+ 新客户」快速登记。' : '点右上角「+ 新客户」快速登记。' }}</div>
+              <button v-if="hasDemandFilters" class="btn btn-sm" type="button" style="margin-top:10px" @click="resetDemandFilters">一键重置筛选</button>
+            </div>
             <article
               v-for="item in filteredDemands"
               :key="item.id"
@@ -63,14 +67,12 @@
             >
               <div class="hall-item-top">
                 <div style="min-width:0">
-                  <strong class="hall-primary-spec">{{ demandSpec(item) }} · {{ quantity(item) }}</strong>
+                  <strong class="hall-primary-spec">{{ demandSpec(item) }} · <span class="nowrap-unit">{{ quantity(item) }}</span></strong>
                 </div>
                 <strong class="hall-primary-price num">{{ item.budget ? money(item.budget) + '/' + (item.budgetPeriod || '月') : '预算待补' }}</strong>
               </div>
               <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span>{{ item.customerName || '客户待补' }}</span>
-                <span class="muted">·</span>
-                <span>{{ regionLabel(item.region) || '不限地域' }}</span>
+                <span>{{ [item.customerName || '客户待补', regionLabel(item.region) || '不限地域'].filter(Boolean).join(' · ') }}</span>
               </div>
               <div class="hall-item-foot" @click.stop>
                 <div style="display:flex;align-items:center;gap:6px">
@@ -110,15 +112,13 @@
             >
               <div class="hall-item-top">
                 <div style="display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap">
-                  <strong class="hall-primary-spec">{{ demandSpec(item.demand) }} · {{ quantity(item.demand) }}</strong>
+                  <strong class="hall-primary-spec">{{ demandSpec(item.demand) }} · <span class="nowrap-unit">{{ quantity(item.demand) }}</span></strong>
                   <span class="tag" :class="tone(item.conclusion)">{{ item.conclusion }}</span>
                 </div>
                 <strong class="hall-primary-price num">{{ item.demand.budget ? money(item.demand.budget) + '/' + (item.demand.budgetPeriod || '月') : '预算待补' }}</strong>
               </div>
               <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span>{{ item.demand.customerName || '客户待补' }}</span>
-                <span class="muted">·</span>
-                <span>{{ regionLabel(item.demand.region) || '不限地域' }}</span>
+                <span>{{ [item.demand.customerName || '客户待补', regionLabel(item.demand.region) || '不限地域'].filter(Boolean).join(' · ') }}</span>
               </div>
               <div v-if="item.hardReasons.length" class="small text-red" style="margin-top:4px">
                 已排除：{{ item.hardReasons.join('、') }}
@@ -156,7 +156,7 @@
         </div>
 
         <div v-if="selectedDemand" class="hall-context-bar">
-          <span>正在匹配：<b>{{ selectedDemand.customerName }}</b> · {{ demandSpec(selectedDemand) }}（{{ quantity(selectedDemand) }}）</span>
+          <span>正在匹配：<b>{{ selectedDemand.customerName }}</b> · {{ demandSpec(selectedDemand) }}（<span class="nowrap-unit">{{ quantity(selectedDemand) }}</span>）</span>
           <button class="link-button" type="button" @click="selectedDemandId = ''">返回看全部货源</button>
         </div>
 
@@ -181,7 +181,11 @@
           </div>
 
           <div class="hall-list">
-            <div v-if="!filteredResourcesOnly.length" class="empty"><strong>暂无匹配的机房货源</strong>点右上角「+ 新机房」补充货盘。</div>
+            <div v-if="!filteredResourcesOnly.length" class="empty">
+              <strong>暂无匹配的机房货源</strong>
+              <div>{{ hasResourceFilters ? '可一键重置筛选条件，或点右上角「+ 新机房」补充货盘。' : '点右上角「+ 新机房」补充货盘。' }}</div>
+              <button v-if="hasResourceFilters" class="btn btn-sm" type="button" style="margin-top:10px" @click="resetResourceFilters">一键重置筛选</button>
+            </div>
             <article
               v-for="r in filteredResourcesOnly"
               :key="r.id"
@@ -191,7 +195,7 @@
             >
               <div class="hall-item-top">
                 <div style="min-width:0">
-                  <strong class="hall-primary-spec">{{ displayModel(r) }} · 可租 {{ r.rentableMachines || 0 }} 台</strong>
+                  <strong class="hall-primary-spec">{{ displayModel(r) }} · <span class="nowrap-unit">可租 {{ r.rentableMachines || 0 }} 台</span></strong>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
                   <strong class="hall-primary-price num" :style="isQuoteExpired(r) ? 'color:var(--ink-3)' : 'color:#15805B'">
@@ -201,9 +205,7 @@
                 </div>
               </div>
               <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span>{{ r.supplierName || '未命名机房' }}</span>
-                <span class="muted">·</span>
-                <span>{{ regionText(r.region) || '地域待补' }}</span>
+                <span>{{ [r.supplierName || '未命名机房', regionText(r.region) || '地域待补'].filter(Boolean).join(' · ') }}</span>
               </div>
               <div class="hall-item-foot" @click.stop>
                 <div style="display:flex;align-items:center;gap:6px">
@@ -249,7 +251,7 @@
                     <input type="checkbox" :checked="selectedCompareIds.includes(item.resource.id)" @change="toggleCompare(item.resource.id)" />
                     <span class="small muted">对比</span>
                   </label>
-                  <strong class="hall-primary-spec">{{ displayModel(item.resource) }} · 可租 {{ item.resource.rentableMachines || 0 }} 台</strong>
+                  <strong class="hall-primary-spec">{{ displayModel(item.resource) }} · <span class="nowrap-unit">可租 {{ item.resource.rentableMachines || 0 }} 台</span></strong>
                   <span class="tag" :class="tone(item.conclusion)">{{ item.conclusion }}</span>
                 </div>
                 <div style="text-align:right;flex-shrink:0">
@@ -260,11 +262,9 @@
                 </div>
               </div>
               <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span>{{ item.resource.supplierName || '未命名机房' }}</span>
+                <span>{{ [item.resource.supplierName || '未命名机房', regionText(item.resource.region) || '地域待补'].filter(Boolean).join(' · ') }}</span>
                 <span class="muted">·</span>
-                <span>{{ regionText(item.resource.region) || '地域待补' }}</span>
-                <span class="muted">·</span>
-                <span>{{ item.resource.cardsPerMachine || 8 }}卡/台</span>
+                <span class="nowrap-unit">{{ item.resource.cardsPerMachine || 8 }}卡/台</span>
               </div>
               <div v-if="item.hardReasons.length" class="small text-red" style="margin-top:4px">
                 已排除：{{ item.hardReasons.join('、') }}
@@ -539,6 +539,29 @@ const filteredDemands = computed(() => {
   if (demandSort.value === 'budget_asc') return [...list].sort((a, b) => (Number(a.budget) || Infinity) - (Number(b.budget) || Infinity))
   return list
 })
+
+const hasDemandFilters = computed(() => Boolean(
+  demandQuick.value !== 'all' || demandQuery.value.trim() || demandStatus.value || demandMinBudget.value !== '' || demandMaxBudget.value !== '' || demandSort.value !== 'default'
+))
+function resetDemandFilters() {
+  demandQuick.value = 'all'
+  demandQuery.value = ''
+  demandStatus.value = ''
+  demandMinBudget.value = ''
+  demandMaxBudget.value = ''
+  demandSort.value = 'default'
+}
+const hasResourceFilters = computed(() => Boolean(
+  resQuick.value !== 'all' || resQuery.value.trim() || resCategory.value || resMinPrice.value !== '' || resMaxPrice.value !== '' || resSort.value !== 'default'
+))
+function resetResourceFilters() {
+  resQuick.value = 'all'
+  resQuery.value = ''
+  resCategory.value = ''
+  resMinPrice.value = ''
+  resMaxPrice.value = ''
+  resSort.value = 'default'
+}
 
 const selectedDemand = computed(() => props.state.demands.find(d => d.id === selectedDemandId.value) || null)
 const selectedResource = computed(() => props.state.resources.find(r => r.id === selectedResourceId.value) || null)

@@ -1,11 +1,11 @@
 ﻿<template>
   <section class="page">
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">管理手里可调度的机房与同行货盘，15 秒建档，行内一键出脱敏报价图发微信。</span>
+      <span class="page-toolbar-hint">管理手里可调度的机房与同行货盘，15 秒建档，行内一键出高清客户报价图发微信。</span>
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record')">微信粘贴录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
-        <button class="btn btn-orange" type="button" @click="showForm ? cancelForm() : (showForm = true)">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
+        <button :class="showForm ? 'btn' : 'btn btn-orange'" type="button" @click="showForm ? cancelForm() : (showForm = true)">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
       </div>
     </div>
 
@@ -179,7 +179,7 @@
         <span class="muted small">{{ filtered.length }} 批货源</span>
       </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:18%">供应方 / 来源</th><th style="width:19%">卡型与规模</th><th style="width:13%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:11%">库存状态</th><th style="width:10%">核验状态</th><th style="width:13%">微信快捷操作</th></tr></thead>
+        <thead><tr><th style="width:17%">供应方 / 来源</th><th style="width:17%">卡型与规模</th><th style="width:12%">组网 / 交付</th><th style="width:14%">上游底价 / 有效期</th><th style="width:11%">库存状态</th><th style="width:12%">核验状态</th><th style="width:17%">微信快捷操作</th></tr></thead>
         <tbody>
           <tr v-for="resource in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
@@ -187,7 +187,7 @@
                 <span class="row-title" :title="resource.supplierName">{{ resource.supplierName }}</span>
                 <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:0.8rem" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
               </div>
-              <span class="row-sub">{{ sourceTierLabel(resource) }} · {{ regionText(resource.region) || '地域待补' }}</span>
+              <span class="row-sub" :title="regionText(resource.region) || '地域待补'">{{ sourceTierLabel(resource) }} · {{ shortRegion(resource.region) || '地域待补' }}</span>
               <div v-if="creditSummary(resource)" class="small muted" style="margin-top:2px">{{ creditSummary(resource) }}</div>
             </td>
             <td>
@@ -203,18 +203,24 @@
               <span v-if="isQuoteExpired(resource)" class="tag red" style="margin-left:4px">需重新核价</span>
               <span class="row-sub">{{ currentQuote(resource)?.validUntil ? '有效至 ' + currentQuote(resource).validUntil : '有效期待补' }}</span>
             </td>
-            <td><span :class="['tag', stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span></td>
-            <td><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
+            <td class="status-cell"><span :class="['tag', stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span></td>
+            <td class="status-cell"><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
             <td @click.stop>
-              <div class="actions">
+              <div class="table-actions">
                 <button class="btn btn-sm" type="button" @click="openQuoteFor(resource)">报价图</button>
-                <button class="link-button" type="button" @click="renew7Days(resource)">续期</button>
-                <button class="link-button" type="button" @click="editResource(resource)">编辑</button>
-                <button class="link-button danger" type="button" @click="removeResource(resource)">删除</button>
+                <button class="btn btn-sm" type="button" @click="renew7Days(resource)">续期</button>
+                <button class="btn btn-sm" type="button" @click="editResource(resource)">编辑</button>
+                <button class="btn btn-sm btn-danger-text" type="button" @click="removeResource(resource)">删除</button>
               </div>
             </td>
           </tr>
-          <tr v-if="!filtered.length"><td colspan="7" class="empty"><strong>没有符合条件的货源</strong>点击右上角新建货源或粘贴参数表自动录单。</td></tr>
+          <tr v-if="!filtered.length">
+            <td colspan="7" class="empty">
+              <strong>没有符合条件的货源</strong>
+              <div>{{ hasActiveFilters ? '可重置筛选条件查看全部货源，或点右上角新建货源。' : '点击右上角新建货源或粘贴参数表自动录单。' }}</div>
+              <button v-if="hasActiveFilters" class="btn btn-sm" type="button" style="margin-top:10px" @click="resetFilters">一键重置筛选</button>
+            </td>
+          </tr>
         </tbody>
       </table></div>
     </section>
@@ -407,6 +413,23 @@ function sourceTierLabel(r) {
     if (name) return `同行 · ${name}`
   }
   return r.sourceTier || '一手直签'
+}
+const hasActiveFilters = computed(() => Boolean(query.value.trim() || categoryFilter.value || stockFilter.value || verifiedFilter.value || quickView.value !== 'all'))
+function resetFilters() {
+  query.value = ''
+  categoryFilter.value = ''
+  stockFilter.value = ''
+  verifiedFilter.value = ''
+  quickView.value = 'all'
+}
+function shortRegion(value) {
+  const full = formatRegionDisplay(value, '·')
+  if (!full) return ''
+  return full
+    .split('·')
+    .map(s => s.trim().replace(/(?:维吾尔|壮族|回族)?自治区$|特别行政区$|[省市]$/, ''))
+    .filter(Boolean)
+    .join('·')
 }
 function displayModel(r) { return r.modelText || (r.model === '其他' ? (r.customModel || '其他型号') : r.model) || '型号待补' }
 function currentQuote(r) { return [...(r.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代') || r.quotes?.[r.quotes.length - 1] }

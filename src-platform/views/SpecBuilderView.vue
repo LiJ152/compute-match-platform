@@ -2,7 +2,7 @@
   <section class="page spec-builder-page">
     <!-- 顶部工具提示条 -->
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">按谈单场景一键配单，自动核算整机配置、显存池、大模型适配度与含税/电费参考报价。</span>
+      <span class="page-toolbar-hint">按谈单场景一键配单，实时核算配置、显存与参考月租。</span>
       <div class="page-head-actions">
         <button class="btn btn-sm" type="button" @click="$emit('navigate', 'match')">撮合大厅</button>
         <button class="btn btn-sm" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
@@ -663,10 +663,13 @@
               </div>
             </div>
 
-            <!-- 整机硬件配置清单 -->
+            <!-- 可折叠：整机硬件配置清单 -->
             <div class="spec-box">
-              <div class="sub-label">整机硬件配置清单</div>
-              <div class="spec-list">
+              <button type="button" class="collapse-head" @click="hwSpecOpen = !hwSpecOpen">
+                <span class="sub-label" style="margin:0">整机硬件配置清单</span>
+                <span class="collapse-toggle">{{ hwSpecOpen ? '收起 ▲' : '展开 ▼' }}</span>
+              </button>
+              <div v-if="hwSpecOpen" class="spec-list" style="margin-top:8px">
                 <div v-for="(item, idx) in result.specItems" :key="idx" class="spec-row">
                   <span class="spec-k">{{ item.label }}</span>
                   <span class="spec-v">{{ item.value }}</span>
@@ -772,6 +775,17 @@
                     <span class="spot-mini-name">{{ res.supplierName }}<small v-if="res.regionText" class="muted"> · {{ res.regionText }}</small></span>
                     <span class="spot-mini-meta num">{{ res.price ? money(res.price) + '/台' : '待报价' }} · {{ res.machines || 0 }}台 →</span>
                   </button>
+                </div>
+                <div v-if="spotPriceDeviation.hasAlert" class="banner amber spot-deviation-alert">
+                  <div class="spot-deviation-body">
+                    <span>
+                      <b>价格偏差提醒</b>：库内现货最低价（<b class="num">{{ money(spotPriceDeviation.minPrice) }}</b>）{{ spotPriceDeviation.direction }}当前测算参考价
+                      <b class="num">{{ spotPriceDeviation.diffPct }}%</b>，建议核对或按现货价报价。
+                    </span>
+                    <button class="btn btn-sm btn-pri" type="button" @click="applySpotMinPrice">
+                      一键按自家现货价重算
+                    </button>
+                  </div>
                 </div>
               </div>
               <div v-else class="small muted">
@@ -1014,6 +1028,7 @@ const modelSearchQuery = ref('')
 const activePresetId = ref('')
 const showQuoteModal = ref(false)
 const compareBasket = ref([])
+const hwSpecOpen = ref(false)
 const expertSpecOpen = ref(false)
 const breakdownOpen = ref(false)
 
@@ -1512,6 +1527,29 @@ const matchingSpotStats = computed(() => {
   return { count: matched.length, totalMachines, minPrice, topResources: topResources.slice(0, 3) }
 })
 
+const spotPriceDeviation = computed(() => {
+  const minPrice = Number(matchingSpotStats.value.minPrice || 0)
+  const refPrice = Number(result.value.unitMonthly || 0)
+  if (!(minPrice > 0 && refPrice > 0)) {
+    return { hasAlert: false, diffPct: 0, direction: '', minPrice: 0 }
+  }
+  const ratio = Math.abs(minPrice - refPrice) / refPrice
+  const diffPct = Math.round(ratio * 100)
+  return {
+    hasAlert: ratio > 0.25,
+    diffPct,
+    direction: minPrice < refPrice ? '低于' : '高于',
+    minPrice
+  }
+})
+
+function applySpotMinPrice() {
+  const minPrice = Math.round(Number(matchingSpotStats.value.minPrice || 0))
+  if (!(minPrice > 0)) return
+  customerUnitPrice.value = minPrice
+  emit('notify', `已按库内现货最低价（${money(minPrice)}/台/月）更新对客测算单价`)
+}
+
 // 老板在线维护行情
 const bossOpen = ref(false)
 const bossTab = ref('edit')
@@ -1940,7 +1978,7 @@ function money(n) {
 
 .builder-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.95fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.95fr);
   gap: 16px;
   align-items: start;
 }
@@ -1983,7 +2021,7 @@ function money(n) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
-  max-height: 330px;
+  max-height: 360px;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -2375,6 +2413,20 @@ function money(n) {
   color: var(--brand);
   font-weight: 600;
 }
+.spot-deviation-alert {
+  margin-top: 2px;
+  padding: 9px 11px;
+}
+.spot-deviation-body {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
 
 .spec-modal-backdrop {
   position: fixed;
@@ -2449,7 +2501,7 @@ function money(n) {
   background: #FAFBFB;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 960px) {
   .builder-grid {
     grid-template-columns: 1fr;
   }

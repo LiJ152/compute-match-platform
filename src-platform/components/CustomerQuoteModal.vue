@@ -1,6 +1,6 @@
 ﻿<template>
   <div class="modal-backdrop" @click.self="$emit('close')">
-    <section class="modal-card quote-modal" role="dialog" aria-modal="true" aria-label="生成脱敏对客报价单">
+    <section class="modal-card quote-modal" role="dialog" aria-modal="true" aria-label="生成高清对客报价图">
       <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
         <div style="display:flex;align-items:center;gap:8px">
           <b>对客报价方案卡</b>
@@ -384,13 +384,40 @@ function renderQuoteCardCanvas() {
   ctx.lineWidth = 1
   ctx.stroke()
 
-  // 朱砂方印 Logo「算」
-  drawRoundedRect(ctx, cardX + 28, cardY + 24, 34, 34, 8)
-  ctx.fillStyle = '#D6453A'
+  // 深墨青圆角底 + 白色与青绿色双斜切 // 几何徽标（与主工作台品牌标一致）
+  const logoX = cardX + 28
+  const logoY = cardY + 24
+  const logoSize = 34
+  drawRoundedRect(ctx, logoX, logoY, logoSize, logoSize, 9)
+  const logoGrad = ctx.createLinearGradient(logoX, logoY, logoX + logoSize * 0.4, logoY + logoSize)
+  logoGrad.addColorStop(0, '#13303A')
+  logoGrad.addColorStop(1, '#0D222A')
+  ctx.fillStyle = logoGrad
   ctx.fill()
+  ctx.strokeStyle = 'rgba(27, 77, 92, 0.25)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  ctx.save()
+  ctx.translate(logoX + 5, logoY + 5)
   ctx.fillStyle = '#FFFFFF'
-  ctx.font = '700 17px Inter, "PingFang SC", "Microsoft YaHei", sans-serif'
-  ctx.fillText('算', cardX + 36, cardY + 47)
+  ctx.beginPath()
+  ctx.moveTo(5, 18)
+  ctx.lineTo(11.5, 6)
+  ctx.lineTo(14.5, 6)
+  ctx.lineTo(8, 18)
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.fillStyle = '#5EEAD4'
+  ctx.beginPath()
+  ctx.moveTo(11, 18)
+  ctx.lineTo(17.5, 6)
+  ctx.lineTo(20, 6)
+  ctx.lineTo(13.5, 18)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
 
   // 标题与日期
   ctx.fillStyle = '#141C21'
