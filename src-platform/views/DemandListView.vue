@@ -152,9 +152,9 @@
         <span class="muted small">{{ filtered.length }} 条需求</span>
       </div>
       <div class="table-wrap"><table class="table demand-table">
-        <thead><tr><th style="width:17%">客户 / 来源</th><th style="width:18%">需求规格</th><th style="width:12%">数量 / 租期</th><th style="width:12%">地域 / 发票</th><th style="width:13%">预算 / 截止</th><th style="width:12%">状态</th><th style="width:16%">快捷操作</th></tr></thead>
+        <thead><tr><th style="width:17%">客户 / 来源</th><th style="width:19%">需求规格</th><th style="width:12%">数量 / 租期</th><th style="width:12%">地域 / 发票</th><th style="width:13%">预算 / 截止</th><th style="width:12%">状态</th><th style="width:148px;text-align:right">操作</th></tr></thead>
         <tbody>
-          <tr v-for="item in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
+          <tr v-for="(item, dIdx) in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="row-title" :title="item.customerName || '客户待补'">{{ item.customerName || '客户待补' }}</span>
@@ -170,11 +170,37 @@
             <td><span class="row-title" :title="regionLabel(item.region) || '不限 / 待补'">{{ shortRegion(item.region) || '不限 / 待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '不限' }}</span></td>
             <td><span class="num">{{ item.budget ? money(item.budget) : '预算待补' }}</span><span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
             <td class="status-cell"><span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span></td>
-            <td @click.stop>
-              <div class="table-actions">
-                <button class="btn btn-sm" type="button" @click="$emit('navigate','match',item.id)">配货</button>
-                <button class="btn btn-sm" type="button" @click="copySourcing(item)">寻卡</button>
-                <button class="btn btn-sm btn-danger-text" type="button" @click="removeDemand(item)">删除</button>
+            <td class="actions-cell" @click.stop>
+              <div class="row-ops">
+                <button class="act-pill" type="button" @click="$emit('navigate','match',item.id)">配货</button>
+                <button class="act-link" type="button" @click="copySourcing(item)">寻卡</button>
+                <div class="row-more-wrap">
+                  <button
+                    class="act-more-btn"
+                    type="button"
+                    aria-label="更多操作"
+                    :aria-expanded="openMenuId === item.id"
+                    @click.stop="toggleRowMenu(item.id)"
+                  >···</button>
+                  <div
+                    v-if="openMenuId === item.id"
+                    :class="['row-more-menu', { up: dIdx >= filtered.length - 1 && filtered.length > 1 }]"
+                    @click.stop
+                  >
+                    <button class="menu-item" type="button" @click="$emit('navigate','demand-detail',item.id); closeRowMenu()">查看详情</button>
+                    <div class="menu-divider"></div>
+                    <template v-if="confirmDeleteId !== item.id">
+                      <button class="menu-item danger" type="button" @click="confirmDeleteId = item.id">删除需求</button>
+                    </template>
+                    <div v-else class="menu-confirm">
+                      <span class="menu-confirm-tip">确认永久删除？</span>
+                      <div class="menu-confirm-btns">
+                        <button class="btn btn-sm" type="button" @click="confirmDeleteId = ''">取消</button>
+                        <button class="btn btn-sm btn-danger" type="button" @click="confirmRemoveDemand(item)">确认</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </td>
           </tr>
@@ -192,7 +218,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES, formatRegionDisplay } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
@@ -285,10 +311,39 @@ async function copySourcing(item) {
     emit('notify', '复制失败，请进入详情页手动复制')
   }
 }
-function removeDemand(item) {
-  if (!window.confirm(`确认删除需求「${item.customerName || '未命名'}」？此操作不可撤销。`)) return
+const openMenuId = ref('')
+const confirmDeleteId = ref('')
+function toggleRowMenu(id) {
+  if (openMenuId.value === id) {
+    closeRowMenu()
+  } else {
+    openMenuId.value = id
+    confirmDeleteId.value = ''
+  }
+}
+function closeRowMenu() {
+  openMenuId.value = ''
+  confirmDeleteId.value = ''
+}
+function onDocClick() {
+  if (openMenuId.value) closeRowMenu()
+}
+function onKeydown(e) {
+  if (e.key === 'Escape' && openMenuId.value) closeRowMenu()
+}
+onMounted(() => {
+  document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onKeydown)
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick)
+  document.removeEventListener('keydown', onKeydown)
+})
+
+function confirmRemoveDemand(item) {
   try {
     props.api.deleteDemand(item.id)
+    closeRowMenu()
     emit('notify', '需求已删除')
   } catch (error) {
     emit('notify', error.message || '删除失败')
@@ -339,5 +394,46 @@ function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无�
 .rule-chips button { padding: 0; border: 0; background: transparent; color: inherit; font-size: .92rem; }
 .form-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 12px; }
 .demand-table tbody tr { cursor: pointer; }
+.actions-cell { white-space: nowrap; text-align: right; }
+.row-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
+.act-pill {
+  padding: 4px 10px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
+  color: var(--ink); font-size: 0.8rem; font-weight: 500; white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.act-pill:hover { border-color: var(--brand); color: var(--brand); background: #F2F8FA; }
+.act-link {
+  border: 0; background: transparent; padding: 4px 4px;
+  color: var(--brand); font-size: 0.82rem; font-weight: 500; white-space: nowrap;
+}
+.act-link:hover { text-decoration: underline; }
+.row-more-wrap { position: relative; display: inline-flex; }
+.act-more-btn {
+  width: 28px; height: 26px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--ink-3); font-weight: 700; letter-spacing: 0.5px;
+  display: grid; place-items: center;
+}
+.act-more-btn:hover, .act-more-btn[aria-expanded="true"] {
+  background: var(--surface-soft); border-color: var(--line); color: var(--ink);
+}
+.row-more-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 40;
+  min-width: 148px; padding: 5px; border-radius: 10px;
+  background: #FFFFFF; border: 1px solid var(--line);
+  box-shadow: 0 10px 26px rgba(15, 31, 38, 0.14);
+  display: grid; gap: 2px; text-align: left;
+}
+.row-more-menu.up { top: auto; bottom: calc(100% + 4px); }
+.menu-item {
+  width: 100%; border: 0; background: transparent; border-radius: 6px;
+  padding: 7px 10px; font-size: 0.82rem; color: var(--ink); text-align: left;
+}
+.menu-item:hover { background: var(--surface-soft); }
+.menu-item.danger { color: #C43427; }
+.menu-item.danger:hover { background: #FDECE9; }
+.menu-divider { height: 1px; background: var(--line-soft); margin: 3px 4px; }
+.menu-confirm { padding: 6px 8px; display: grid; gap: 6px; }
+.menu-confirm-tip { font-size: 0.78rem; color: #C43427; font-weight: 600; }
+.menu-confirm-btns { display: flex; justify-content: flex-end; gap: 6px; }
 @media (max-width: 760px) { .region-rule-row { grid-template-columns: 1fr; } }
 </style>

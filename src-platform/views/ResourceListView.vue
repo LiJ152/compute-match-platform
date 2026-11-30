@@ -179,9 +179,9 @@
         <span class="muted small">{{ filtered.length }} 批货源</span>
       </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:17%">供应方 / 来源</th><th style="width:17%">卡型与规模</th><th style="width:12%">组网 / 交付</th><th style="width:14%">上游底价 / 有效期</th><th style="width:11%">库存状态</th><th style="width:12%">核验状态</th><th style="width:17%">微信快捷操作</th></tr></thead>
+        <thead><tr><th style="width:17%">供应方 / 来源</th><th style="width:17%">卡型与规模</th><th style="width:12%">组网 / 交付</th><th style="width:15%">上游底价 / 有效期</th><th style="width:11%">库存状态</th><th style="width:12%">核验状态</th><th style="width:152px;text-align:right">操作</th></tr></thead>
         <tbody>
-          <tr v-for="resource in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
+          <tr v-for="(resource, rIdx) in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="row-title" :title="resource.supplierName">{{ resource.supplierName }}</span>
@@ -205,12 +205,37 @@
             </td>
             <td class="status-cell"><span :class="['tag', stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span></td>
             <td class="status-cell"><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
-            <td @click.stop>
-              <div class="table-actions">
-                <button class="btn btn-sm" type="button" @click="openQuoteFor(resource)">报价图</button>
-                <button class="btn btn-sm" type="button" @click="renew7Days(resource)">续期</button>
-                <button class="btn btn-sm" type="button" @click="editResource(resource)">编辑</button>
-                <button class="btn btn-sm btn-danger-text" type="button" @click="removeResource(resource)">删除</button>
+            <td class="actions-cell" @click.stop>
+              <div class="row-ops">
+                <button class="act-pill" type="button" @click="openQuoteFor(resource)">报价图</button>
+                <button class="act-link" type="button" @click="editResource(resource)">编辑</button>
+                <div class="row-more-wrap">
+                  <button
+                    class="act-more-btn"
+                    type="button"
+                    aria-label="更多操作"
+                    :aria-expanded="openMenuId === resource.id"
+                    @click.stop="toggleRowMenu(resource.id)"
+                  >···</button>
+                  <div
+                    v-if="openMenuId === resource.id"
+                    :class="['row-more-menu', { up: rIdx >= filtered.length - 1 && filtered.length > 1 }]"
+                    @click.stop
+                  >
+                    <button class="menu-item" type="button" @click="renew7Days(resource); closeRowMenu()">续期 7 天</button>
+                    <div class="menu-divider"></div>
+                    <template v-if="confirmDeleteId !== resource.id">
+                      <button class="menu-item danger" type="button" @click="confirmDeleteId = resource.id">删除货源</button>
+                    </template>
+                    <div v-else class="menu-confirm">
+                      <span class="menu-confirm-tip">确认永久删除？</span>
+                      <div class="menu-confirm-btns">
+                        <button class="btn btn-sm" type="button" @click="confirmDeleteId = ''">取消</button>
+                        <button class="btn btn-sm btn-danger" type="button" @click="confirmRemoveResource(resource)">确认</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </td>
           </tr>
@@ -241,7 +266,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
@@ -389,6 +414,35 @@ async function saveResource() {
     emit('notify', error.message || '保存失败，请重试')
   }
 }
+const openMenuId = ref('')
+const confirmDeleteId = ref('')
+function toggleRowMenu(id) {
+  if (openMenuId.value === id) {
+    closeRowMenu()
+  } else {
+    openMenuId.value = id
+    confirmDeleteId.value = ''
+  }
+}
+function closeRowMenu() {
+  openMenuId.value = ''
+  confirmDeleteId.value = ''
+}
+function onDocClick() {
+  if (openMenuId.value) closeRowMenu()
+}
+function onKeydown(e) {
+  if (e.key === 'Escape' && openMenuId.value) closeRowMenu()
+}
+onMounted(() => {
+  document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onKeydown)
+})
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick)
+  document.removeEventListener('keydown', onKeydown)
+})
+
 function openQuoteFor(resource) { quoteTarget.value = resource }
 function renew7Days(resource) {
   try {
@@ -398,10 +452,10 @@ function renew7Days(resource) {
     emit('notify', error.message || '续期失败')
   }
 }
-function removeResource(resource) {
-  if (!window.confirm(`确认删除货源「${resource.supplierName}」？此操作不可撤销。`)) return
+function confirmRemoveResource(resource) {
   try {
     props.api.deleteResource(resource.id)
+    closeRowMenu()
     emit('notify', '货源已删除')
   } catch (error) {
     emit('notify', error.message || '删除失败')
@@ -454,4 +508,45 @@ function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过
 .spec-details summary { cursor: pointer; color: var(--ink-2); font-size: .84rem; font-weight: 500; }
 .spec-details[open] summary { margin-bottom: 8px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.actions-cell { white-space: nowrap; text-align: right; }
+.row-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
+.act-pill {
+  padding: 4px 10px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
+  color: var(--ink); font-size: 0.8rem; font-weight: 500; white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.act-pill:hover { border-color: var(--brand); color: var(--brand); background: #F2F8FA; }
+.act-link {
+  border: 0; background: transparent; padding: 4px 4px;
+  color: var(--brand); font-size: 0.82rem; font-weight: 500; white-space: nowrap;
+}
+.act-link:hover { text-decoration: underline; }
+.row-more-wrap { position: relative; display: inline-flex; }
+.act-more-btn {
+  width: 28px; height: 26px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--ink-3); font-weight: 700; letter-spacing: 0.5px;
+  display: grid; place-items: center;
+}
+.act-more-btn:hover, .act-more-btn[aria-expanded="true"] {
+  background: var(--surface-soft); border-color: var(--line); color: var(--ink);
+}
+.row-more-menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 40;
+  min-width: 148px; padding: 5px; border-radius: 10px;
+  background: #FFFFFF; border: 1px solid var(--line);
+  box-shadow: 0 10px 26px rgba(15, 31, 38, 0.14);
+  display: grid; gap: 2px; text-align: left;
+}
+.row-more-menu.up { top: auto; bottom: calc(100% + 4px); }
+.menu-item {
+  width: 100%; border: 0; background: transparent; border-radius: 6px;
+  padding: 7px 10px; font-size: 0.82rem; color: var(--ink); text-align: left;
+}
+.menu-item:hover { background: var(--surface-soft); }
+.menu-item.danger { color: #C43427; }
+.menu-item.danger:hover { background: #FDECE9; }
+.menu-divider { height: 1px; background: var(--line-soft); margin: 3px 4px; }
+.menu-confirm { padding: 6px 8px; display: grid; gap: 6px; }
+.menu-confirm-tip { font-size: 0.78rem; color: #C43427; font-weight: 600; }
+.menu-confirm-btns { display: flex; justify-content: flex-end; gap: 6px; }
 </style>
