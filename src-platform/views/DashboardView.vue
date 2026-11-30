@@ -547,23 +547,23 @@ function money2(value) { return Number.isFinite(Number(value)) ? '¥' + Number(v
 }
 .ai-seg {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
-  padding: 3px; border-radius: var(--r-sm);
-  background: var(--surface-soft); border: 1px solid var(--line-soft);
+  padding: 4px; border-radius: 10px;
+  background: #E2EAF1; border: 1px solid #CDD9E5;
 }
 .ai-seg-btn {
-  padding: 6px 10px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--ink-3); font-size: 0.84rem; font-weight: 500;
+  padding: 6px 10px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--ink-2); font-size: 0.86rem; font-weight: 500;
   transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 .ai-seg-btn.active {
-  background: #FFFFFF; color: var(--ink); font-weight: 600;
-  box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08);
+  background: #FFFFFF; color: var(--brand-ink); font-weight: 600;
+  box-shadow: 0 1px 4px rgba(16, 38, 46, 0.12);
 }
 .ai-brief-list { display: grid; gap: 8px; }
 .ai-brief-item {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 9px 11px; border-radius: var(--r-sm);
-  background: var(--surface-soft); border: 1px solid var(--line-soft);
+  background: var(--surface-soft); border: 1px solid var(--line);
 }
 .ai-brief-idx {
   font-family: var(--font-mono); font-size: 0.76rem; font-weight: 700;
@@ -601,7 +601,7 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
 
 .phrase-quick-item {
   display: grid; gap: 4px; padding: 10px 12px; width: 100%; text-align: left;
-  border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft);
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-soft);
   transition: border-color 0.12s, background 0.12s;
 }
 .phrase-quick-item:hover { border-color: var(--brand); background: var(--card); }

@@ -86,7 +86,7 @@
           <span class="tag" :class="deal.nextStepDue ? 'blue' : 'gray'">{{ deal.nextStepDue || '无截止' }}</span>
         </div>
       </div>
-      <div class="summary-cell">
+      <div class="summary-cell summary-cell-profit">
         <label>预计税后净收入</label>
         <div class="summary-val">
           <strong class="num text-teal">{{ canSeeNet ? money(profit.netIncome) : '已隐藏' }}</strong>
@@ -116,17 +116,22 @@
           <div class="card-h"><b>供需桥接与报价版本</b><span>上游 / 对客独立版本</span></div>
           <div class="card-body">
             <div class="bridge">
-              <div class="bridge-box"><small>供给方</small><strong>{{ resourceNames || '资源待补' }}</strong><small class="num">{{ currentQuote('upstream')?.amount != null ? moneyQuote(currentQuote('upstream').amount) : '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</small></div>
+              <div class="bridge-box bridge-box-upstream"><small>供给方</small><strong>{{ resourceNames || '资源待补' }}</strong><small class="num">{{ currentQuote('upstream')?.amount != null ? moneyQuote(currentQuote('upstream').amount) : '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</small></div>
               <div class="bridge-arrow">⇄</div>
-              <div class="bridge-box"><small>需求方</small><strong>{{ demand?.customerName || '待补需求' }}</strong><small class="num">{{ currentQuote('customer')?.amount != null ? moneyQuote(currentQuote('customer').amount) : '待报价' }} {{ currentQuote('customer')?.unit || '' }}</small></div>
+              <div class="bridge-box bridge-box-customer"><small>需求方</small><strong>{{ demand?.customerName || '待补需求' }}</strong><small class="num">{{ currentQuote('customer')?.amount != null ? moneyQuote(currentQuote('customer').amount) : '待报价' }} {{ currentQuote('customer')?.unit || '' }}</small></div>
               <div class="fee-line"><span class="tag purple">平台居间</span><span>服务费单独约定，供需双方直接签约</span></div>
             </div>
             <div class="quote-columns">
-              <div v-for="side in quoteSides" :key="side.key" class="quote-pane">
-                <h3>{{ side.label }}报价</h3>
+              <div v-for="side in quoteSides" :key="side.key" class="quote-pane" :class="'quote-pane-' + side.key">
+                <div class="quote-pane-head">
+                  <h3>{{ side.label }}报价</h3>
+                  <span class="tag" :class="side.key === 'upstream' ? 'blue' : 'amber'">{{ side.key === 'upstream' ? '成本底价' : '对外卖价' }}</span>
+                </div>
                 <div class="quote-current" v-if="currentQuote(side.key)">
-                  <b class="num">v{{ currentQuote(side.key).version }} · {{ moneyQuote(currentQuote(side.key).amount) }} {{ currentQuote(side.key).unit }}</b>
-                  <span class="tag" :class="quoteTone(currentQuote(side.key).status)">{{ currentQuote(side.key).status }}</span>
+                  <div class="quote-current-head">
+                    <b class="num">v{{ currentQuote(side.key).version }} · {{ moneyQuote(currentQuote(side.key).amount) }} {{ currentQuote(side.key).unit }}</b>
+                    <span class="tag" :class="quoteTone(currentQuote(side.key).status)">{{ currentQuote(side.key).status }}</span>
+                  </div>
                   <small>{{ currentQuote(side.key).priceMode }}<template v-if="canSeeNet"> · 税率 {{ currentQuote(side.key).taxRate }}%</template> · {{ currentQuote(side.key).invoiceType }} · 有效期 {{ currentQuote(side.key).validUntil || '待补' }}</small>
                   <small>书面依据：{{ evidenceLabel(currentQuote(side.key).evidenceId) }}</small>
                 </div>
@@ -156,7 +161,7 @@
                 <label class="field">客户还价含税单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
                 <label class="field">最低保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
               </div>
-              <div v-if="reverseResult" style="margin-top:8px;display:grid;gap:4px">
+              <div v-if="reverseResult" class="reverse-result-box">
                 <div class="calc-row"><span>所需最低服务费</span><strong class="num">{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</strong></div>
                 <div class="calc-row"><span>上游最高可接价</span><strong class="num text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</strong></div>
               </div>
@@ -1099,44 +1104,60 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 .deal-summary-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  padding: 12px 16px;
-  margin-bottom: 12px;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
 }
-.summary-cell { display: grid; gap: 4px; min-width: 0; }
-.summary-cell label { font-size: 0.82rem; color: var(--ink-3); }
+.summary-cell {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--line-soft);
+  align-content: start;
+}
+.summary-cell-profit {
+  background: linear-gradient(155deg, #E8F6F0 0%, #F7FCF9 100%);
+  border-color: rgba(31, 122, 97, 0.28);
+}
+.summary-cell label { font-size: 0.82rem; color: var(--ink-3); font-weight: 500; }
 .summary-val { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.summary-val strong { font-size: 0.94rem; color: var(--ink); }
+.summary-val strong { font-size: 0.96rem; color: var(--ink); }
 .deal-tabs-bar {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  padding: 5px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: #E2EAF1;
+  border: 1px solid #CDD9E5;
+  box-shadow: inset 0 1px 2px rgba(16, 38, 46, 0.05);
 }
 .deal-tab-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  border: 1px solid rgba(27, 77, 92, 0.14);
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 247, 249, 0.72) 100%);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 4px rgba(16, 38, 46, 0.04);
+  padding: 7px 15px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
   color: var(--ink-2);
-  font-size: 0.88rem;
-  font-weight: 500;
+  font-size: 0.9rem;
+  font-weight: 600;
   transition: all 0.14s ease;
 }
-.deal-tab-btn:hover { border-color: rgba(27, 77, 92, 0.34); color: var(--ink); }
+.deal-tab-btn:hover { background: rgba(255, 255, 255, 0.72); color: var(--ink); }
 .deal-tab-btn.active {
-  border-color: rgba(255, 255, 255, 0.25);
-  background: linear-gradient(180deg, rgba(35, 98, 117, 0.92) 0%, rgba(19, 61, 75, 0.96) 100%);
+  border-color: rgba(19, 61, 75, 0.22);
+  background: linear-gradient(180deg, #1E5A6C 0%, #143D4B 100%);
   color: #FFFFFF; font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 3px 10px rgba(19, 61, 75, 0.22);
+  box-shadow: 0 2px 8px rgba(19, 61, 75, 0.24);
 }
-.deal-tab-btn.active .tag { background: rgba(255,255,255,0.2); color: #FFFFFF; border-color: transparent; }
+.deal-tab-btn.active .tag { background: rgba(255,255,255,0.22); color: #FFFFFF; border-color: transparent; }
 @media (max-width: 900px) { .deal-summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .detail-layout { margin-top: 12px; grid-template-columns: minmax(0,1fr) 310px; }
 .stage-line { grid-template-columns: repeat(9,minmax(0,1fr)); padding: 15px 12px 10px; }
@@ -1145,33 +1166,44 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 .stage-btn:hover:not(:disabled) { background: var(--surface-soft); }
 .stage-btn:disabled { cursor: default; opacity: 0.7; }
 .finance-hero-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.finance-hero-cell { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line-soft); }
-.finance-hero-cell.highlight { background: linear-gradient(155deg, rgba(233, 247, 241, 0.85) 0%, rgba(255, 255, 255, 0.96) 65%); border-color: rgba(31, 122, 97, 0.24); }
+.finance-hero-cell { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-sm); background: #F6F9FC; border: 1px solid var(--line); }
+.finance-hero-cell.highlight { background: linear-gradient(155deg, rgba(233, 247, 241, 0.85) 0%, rgba(255, 255, 255, 0.96) 65%); border-color: rgba(31, 122, 97, 0.28); }
 .finance-hero-cell span { font-size: 0.8rem; color: var(--ink-3); }
 .finance-hero-cell strong { font-size: 1.12rem; color: var(--ink); }
 @media (max-width: 900px) { .finance-hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-top: 13px; }
-.quote-pane { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
-.quote-pane h3 { margin: 0 0 9px; color: var(--ink-2); font-size:.86rem; }
-.quote-current { display: grid; gap: 6px; padding: 10px; border-radius: var(--r-sm); background: var(--card); border: 1px solid var(--line-soft); font-size:.88rem; }
+.bridge-box-upstream { border-top: 3px solid #1B6CA8; }
+.bridge-box-customer { border-top: 3px solid #D95A2B; }
+.bridge-arrow { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: #FFFFFF; border: 1px solid var(--line); color: var(--brand); font-weight: 700; }
+.fee-line { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-top: 2px; border-radius: var(--r-sm); background: #F7F4FA; border: 1px solid #DFD5EC; font-size: 0.86rem; color: var(--ink-2); }
+.quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 14px; }
+.quote-pane { padding: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #F6F9FC; }
+.quote-pane-upstream { border-top: 3px solid #1B6CA8; }
+.quote-pane-customer { border-top: 3px solid #D95A2B; }
+.quote-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.quote-pane-head h3 { margin: 0; color: var(--ink); font-size: .92rem; font-weight: 600; }
+.quote-current { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-sm); background: #FFFFFF; border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(16, 38, 46, 0.04); font-size:.88rem; }
+.quote-current-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.quote-current-head b { font-size: 1rem; color: var(--ink); }
 .quote-current small { color: var(--ink-3); font-size:.86rem; }
-.add-form { margin-top: 9px; color: var(--brand); font-size:.88rem; }
-.add-form summary { margin-bottom: 8px; cursor: pointer; }
+.add-form { margin-top: 10px; color: var(--brand); font-size:.88rem; }
+.add-form summary { display: inline-flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px; margin-bottom: 8px; border: 1px dashed #9EB5C4; border-radius: var(--r-sm); background: #FFFFFF; color: var(--brand-ink); font-weight: 600; cursor: pointer; transition: border-color 0.14s, background 0.14s; }
+.add-form summary:hover { border-color: var(--brand); background: var(--brand-soft); }
 .add-form .form-grid { margin-bottom: 8px; }
 .compact-empty { padding: 10px; font-size:.88rem; }
-.quote-history { display: grid; gap: 5px; margin-top: 9px; }
-.history-row { display: flex; justify-content: space-between; gap: 8px; color: var(--ink-2); font-size:.86rem; }
+.quote-history { display: grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.history-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.78); border: 1px solid var(--line-soft); color: var(--ink-2); font-size:.85rem; }
+.reverse-result-box { margin: 10px 0 8px; padding: 8px 12px; border-radius: var(--r-sm); background: #F1F8F6; border: 1px solid #C6E3DA; display: grid; gap: 4px; }
 .detail-item { min-height: 42px; }
 .section-title { margin: 12px 0 7px; }
 .compact-input { width: 100%; min-width: 80px; min-height: 30px; padding: 4px 8px; font-size:.86rem; }
 .intermediary-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); font-size:.88rem; }
 .intermediary-row small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.86rem; }
-.add-intermediary { margin: 12px 0 8px; padding: 12px; border-radius: var(--r-sm); background: var(--surface-soft); }
+.add-intermediary { margin: 12px 0 8px; padding: 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line); }
 .timeline-item { display: grid; grid-template-columns: 115px 1fr; gap: 9px; padding: 7px 0; border-bottom: 1px dashed var(--line-soft); color: var(--ink-2); font-size:.88rem; }
 .timeline-item time { color: var(--ink-3); font-size:.86rem; }
 .timeline-item small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.86rem; }
 .followup-form { display: grid; gap: 8px; margin-top: 10px; }
-.quick-followup-box { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line-soft); }
+.quick-followup-box { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line); }
 .quick-followup-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px auto; gap: 8px; align-items: center; }
 .quick-followup-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .compact-channel { min-height: 34px; padding: 4px 8px; }

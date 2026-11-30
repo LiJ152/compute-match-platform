@@ -3,13 +3,13 @@
 > 本文件随 Git 同步，用于对齐「Gemini 出方案 + 反重力实施」双端上下文。**严禁在此文件写入任何真实公网 IP、密码、私钥路径或敏感凭据。**
 
 ## 1. 当前基线
-- **最近代码基线**：`90fd9ce`（基于 `f188f21` 完成 15 项打包优化 `3fdf1bc` + 货源/需求操作列单行悬浮菜单与旧分包无缝自动刷新兜底 `90fd9ce`）：
-  - **词法解析、报价图与装机库（fix-core-parser）**：`chatparse.js` 按行/语境严格隔离需求侧与机房供应侧说话人、联系人及地域并新增回归单测；`CustomerQuoteModal.vue` 统一「生成高清对客报价图」文案与 Canvas 主工作台双斜切 `//` 几何徽标；`SpecBuilderView.vue` 新增偏差超 25% 一键按自家现货价重算、960px 响应式断点、机型列表滚动限高及右侧明细默认折叠。
-  - **商机看板与同行人脉（fix-deals-people）**：`DealDetailView.vue` 修复编辑字段实时同步、`IntermediaryView` 返回定位与居间保护期展示精简；`DealBoardView.vue` 合并周期筛选、卡片换行与空筛选一键重置；`NewDealView.vue` 单行 6 步向导对齐与防折行；`IntermediaryView.vue` 搜索占位词精简、通讯录姓名与手机号拆分及空筛选重置；`EntityProfileDrawer.vue` 清晰分组「同行对接人」与「关联客户/机房联系人」。
-  - **外壳导航、供需列表与发版兜底（fix-shell-lists）**：`App.vue` 全局搜索改为居中 Command Palette 模态框（支持 `↑↓/Enter/Esc`）、明确「AI 粘贴录单」与「+ 手动录单」区分、更新默认密码提示路径，并封装异步分包加载失败自动无缝刷新兜底；`LoginView.vue` 消除嵌套 `<main>` 并新增密码显隐切换；`PriceUnitConverter.vue` 支持 `flat` 平铺模式；`DashboardView.vue` 窄分屏新增「AI 微信回话」快捷锚点；`DemandListView.vue` / `ResourceListView.vue` / `MatchHallView.vue` 精简省市短名、操作列重构为单行紧凑 + 顶层 `<Teleport to="body">` 悬浮 `···` 菜单并统一补齐「一键重置筛选」。
+- **最近代码基线**：待推送（基于 `90fd9ce` 完成全站分区清晰度与商机详情视觉层次升级）：
+  - **全站基础视觉层次（styles.css）**：压深冷雾灰画布底色、强化卡片顶带与边框对比、加清输入框与表头边界、统一筛选栏与快捷选项胶囊区隔。
+  - **商机详情与高频界面（DealDetailView / Dashboard / MatchHall / GlobalSettingsModal）**：商机 4 格摘要独立分区并高亮净收入、4 页签收进一体化凹槽切换条、修复「有效」标签整行拉伸问题并明确区分「上游成本底价（蓝）」与「对外卖价（橙）」阵营；同步拉齐首页 AI 分段、配货大厅卡片及系统设置弹窗层次。
+  - **历史基线参考**：`3fdf1bc`（15 项打包优化）、`90fd9ce`（操作列单行悬浮与发版防卡死）。
 - **线上同步基线**：云服务器当前已同步运行 `90fd9ce`（`suanli-platform` 状态 `active`）
-- **自动化测试基线**：11 个测试文件（`src-platform/tests/*.test.js`），**113/113** 全部通过（含本批新增 1 项供需混合文本主客/地域隔离回归单测）
-- **真实构建命令**：`npx vite build --config vite.platform.config.js`（已验证 `✓ built in 1.67s`；勿用 `package.json` 的 `npm run build`）
+- **自动化测试基线**：11 个测试文件（`src-platform/tests/*.test.js`），**113/113** 全部通过
+- **真实构建命令**：`npx vite build --config vite.platform.config.js`（已验证 `✓ built in 1.84s`；勿用 `package.json` 的 `npm run build`）
 
 ## 2. 长期工程红线与重点保护路径
 1. **产品定位**：纯算力中介日常工作台（供需直签、单列居间服务费、不垫资不锁量），追求轻快顺手，不做重型 ERP、云调度或复杂金融模块。

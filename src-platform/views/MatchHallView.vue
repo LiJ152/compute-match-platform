@@ -896,16 +896,18 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 }
 .hall-list {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   padding: 12px;
+  background: #F4F7FA;
   max-height: calc(100vh - 280px);
   overflow-y: auto;
 }
 .hall-item {
   padding: 15px 16px;
-  border: 1px solid var(--line-soft);
+  border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--card);
+  box-shadow: 0 1px 2px rgba(16, 38, 46, 0.04);
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s;
 }

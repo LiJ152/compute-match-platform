@@ -563,19 +563,19 @@ function saveBusiness() {
 .settings-shell { display: grid; grid-template-columns: 176px minmax(0, 1fr); flex: 1; min-height: 0; overflow: hidden; }
 .settings-nav {
   display: flex; flex-direction: column; gap: 4px; padding: 14px 10px;
-  background: var(--surface-soft); border-right: 1px solid var(--line-soft); overflow-y: auto;
+  background: #ECF1F6; border-right: 1px solid var(--line); overflow-y: auto;
 }
 .snav-item {
   width: 100%; text-align: left; padding: 9px 12px; border: 0; border-radius: var(--r-sm);
   background: transparent; color: var(--ink-2); font-size: .88rem; font-weight: 500;
   transition: background 0.12s, color 0.12s;
 }
-.snav-item:hover { background: var(--surface-tint); color: var(--ink); }
-.snav-item.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08); }
-.settings-content { padding: 18px 22px 24px; overflow-y: auto; height: 100%; }
+.snav-item:hover { background: rgba(255, 255, 255, 0.6); color: var(--ink); }
+.snav-item.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 4px rgba(16, 38, 46, 0.10), inset 3px 0 0 var(--brand); }
+.settings-content { padding: 18px 22px 24px; background: #F7F9FB; overflow-y: auto; height: 100%; }
 .settings-group-title {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  font-size: .82rem; font-weight: 600; color: var(--ink-3); padding-bottom: 4px; border-bottom: 1px solid var(--line-soft);
+  font-size: .84rem; font-weight: 600; color: var(--ink-2); padding-bottom: 6px; border-bottom: 1px solid var(--line);
 }
 .settings-pane { display: grid; gap: 12px; align-content: start; }
 @media (max-width: 720px) {
@@ -584,7 +584,7 @@ function saveBusiness() {
   .settings-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line-soft); }
   .snav-item { width: auto; }
 }
-.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); flex-wrap: wrap; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); flex-wrap: wrap; }
 .setting-copy { display: grid; gap: 3px; }
 .setting-copy strong { font-size: .9rem; font-weight: 600; color: var(--ink); }
 .setting-copy small { font-size: .86rem; color: var(--ink-3); }
@@ -594,7 +594,7 @@ function saveBusiness() {
 .font-control button:hover { background: var(--surface-tint); color: var(--ink); }
 .font-control span { padding: 0 8px; border-left: 1px solid var(--line-soft); border-right: 1px solid var(--line-soft); font-size: .86rem; color: var(--ink-2); }
 .select-compact { width: auto; min-width: 132px; }
-.role-pills { display: inline-flex; padding: 2px; border-radius: var(--r-sm); background: var(--surface-tint); }
+.role-pills { display: inline-flex; padding: 3px; border-radius: var(--r-sm); background: #E2EAF1; border: 1px solid #CDD9E5; }
 .role-pills button { border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); padding: 5px 10px; font-size: .8rem; }
 .role-pills button.selected { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(20, 38, 48, .08); }
 .demo-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1px solid #FDE68A; border-radius: 6px; background: var(--amber-soft); color: var(--amber); font-size: .82rem; font-weight: 500; }
