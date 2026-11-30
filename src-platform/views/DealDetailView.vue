@@ -115,11 +115,19 @@
         <section class="card">
           <div class="card-h"><b>供需桥接与报价版本</b><span>上游 / 对客独立版本</span></div>
           <div class="card-body">
-            <div class="bridge">
-              <div class="bridge-box bridge-box-upstream"><small>供给方</small><strong>{{ resourceNames || '资源待补' }}</strong><small class="num">{{ currentQuote('upstream')?.amount != null ? moneyQuote(currentQuote('upstream').amount) : '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</small></div>
-              <div class="bridge-arrow">⇄</div>
-              <div class="bridge-box bridge-box-customer"><small>需求方</small><strong>{{ demand?.customerName || '待补需求' }}</strong><small class="num">{{ currentQuote('customer')?.amount != null ? moneyQuote(currentQuote('customer').amount) : '待报价' }} {{ currentQuote('customer')?.unit || '' }}</small></div>
-              <div class="fee-line"><span class="tag purple">平台居间</span><span>服务费单独约定，供需双方直接签约</span></div>
+            <div class="deal-bridge-strip">
+              <div class="bridge-party">
+                <span class="tag blue">供给方</span>
+                <strong class="bridge-name">{{ resourceNames || '资源待补' }}</strong>
+                <span class="bridge-price num">{{ currentQuote('upstream')?.amount != null ? moneyQuote(currentQuote('upstream').amount) : '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</span>
+              </div>
+              <span class="bridge-sep" aria-hidden="true">⇄</span>
+              <div class="bridge-party">
+                <span class="tag amber">需求方</span>
+                <strong class="bridge-name">{{ demand?.customerName || '待补需求' }}</strong>
+                <span class="bridge-price num">{{ currentQuote('customer')?.amount != null ? moneyQuote(currentQuote('customer').amount) : '待报价' }} {{ currentQuote('customer')?.unit || '' }}</span>
+              </div>
+              <span class="bridge-meta"><span class="bridge-meta-dot" aria-hidden="true"></span>平台居间 · 服务费单独约定，供需直签</span>
             </div>
             <div class="quote-columns">
               <div v-for="side in quoteSides" :key="side.key" class="quote-pane" :class="'quote-pane-' + side.key">
@@ -1171,10 +1179,35 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 .finance-hero-cell span { font-size: 0.8rem; color: var(--ink-3); }
 .finance-hero-cell strong { font-size: 1.12rem; color: var(--ink); }
 @media (max-width: 900px) { .finance-hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.bridge-box-upstream { border-top: 3px solid #1B6CA8; }
-.bridge-box-customer { border-top: 3px solid #D95A2B; }
-.bridge-arrow { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: #FFFFFF; border: 1px solid var(--line); color: var(--brand); font-weight: 700; }
-.fee-line { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-top: 2px; border-radius: var(--r-sm); background: #F7F4FA; border: 1px solid #DFD5EC; font-size: 0.86rem; color: var(--ink-2); }
+.deal-bridge-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 9px 14px;
+  border-radius: var(--r-sm);
+  background: transparent;
+  border-bottom: 1px dashed var(--line);
+}
+.bridge-party {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.bridge-name { font-size: 0.94rem; font-weight: 600; color: var(--ink); }
+.bridge-price { font-size: 0.88rem; font-weight: 600; color: var(--ink-2); }
+.bridge-sep { color: var(--ink-3); font-weight: 700; font-size: 0.92rem; }
+.bridge-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--ink-3);
+}
+.bridge-meta-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); opacity: 0.65; }
 .quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 14px; }
 .quote-pane { padding: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #F6F9FC; }
 .quote-pane-upstream { border-top: 3px solid #1B6CA8; }
