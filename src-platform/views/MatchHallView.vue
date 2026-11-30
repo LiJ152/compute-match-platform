@@ -621,7 +621,7 @@ const evaluatedDemands = computed(() => {
   if (!selectedResource.value) return []
   const rank = { '符合': 0, '部分符合': 1, '待补资料': 2, '不符合': 3 }
   return baseDemands.value
-    .map(demand => props.api.evaluateMatch(demand, selectedResource.value, hard, props.state.role))
+    .map(demand => ({ ...props.api.evaluateMatch(demand, selectedResource.value, hard, props.state.role), demand }))
     .sort((a, b) => {
       const hardDiff = a.hardReasons.length - b.hardReasons.length
       if (hardDiff) return hardDiff
@@ -681,6 +681,14 @@ function attachToExistingDeal(item) {
     const match = props.api.saveMatch({ demandId: selectedDemand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(item.resource.isDemo || selectedDemand.value.isDemo) })
     props.api.attachResourceToDeal(target.id, item.resource.id, match.id)
     emit('notify', `已将 ${item.resource.supplierName} 并入商机单：${target.title}`)
+  } catch (e) { emit('notify', e.message) }
+}
+function createDeal(item) {
+  try {
+    const match = props.api.saveMatch({ demandId: selectedDemand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(item.resource.isDemo || selectedDemand.value.isDemo) })
+    const deal = props.api.createDealFromMatch(match.id, { title: selectedDemand.value.customerName + ' · ' + (selectedDemand.value.modelText || selectedDemand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: Boolean(match.isDemo) })
+    emit('notify', '已立项建单，正在跳转商机详情')
+    emit('navigate', 'deal-detail', deal.id)
   } catch (e) { emit('notify', e.message) }
 }
 function createDealReverse(item) {

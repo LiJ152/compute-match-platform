@@ -204,7 +204,7 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
           ? "部分符合"
           : "符合";
   if (hardReasons.length) conclusion = "不符合";
-  return { resource, hardReasons, dimensions: dimensionsResult, diffReasons, conclusion };
+  return { demand: demandItem, resource, hardReasons, dimensions: dimensionsResult, diffReasons, conclusion };
 }
 
 export function computeSpreadHint(demandItem, resource) {

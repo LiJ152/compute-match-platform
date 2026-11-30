@@ -74,43 +74,7 @@
         </button>
 
         <div v-if="!dealsInColumn(col).length" class="empty stage-empty">拖动商机卡到此列</div>
-        <!-- 极速记跟进浮窗 -->
-    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
-      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
-        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
-          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
-          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
-        </div>
-        <div style="display:grid;gap:10px">
-          <div class="form-grid" style="grid-template-columns:1fr 110px">
-            <label class="field">
-              <span>沟通结果（按回车立即保存）</span>
-              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
-            </label>
-            <label class="field">
-              <span>渠道</span>
-              <select v-model="qfForm.channel" class="select">
-                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
-              </select>
-            </label>
-          </div>
-          <label class="field">
-            <span>下一步行动（可选）</span>
-            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
-          </label>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span class="small muted">下次跟进：</span>
-            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
-            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
-          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
-        </div>
       </section>
-    </div>
-  </section>
     </div>
 
     <!-- 列表模式：可精细切换 9 个阶段 -->
@@ -146,43 +110,7 @@
           </tbody>
         </table>
       </div>
-      <!-- 极速记跟进浮窗 -->
-    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
-      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
-        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
-          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
-          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
-        </div>
-        <div style="display:grid;gap:10px">
-          <div class="form-grid" style="grid-template-columns:1fr 110px">
-            <label class="field">
-              <span>沟通结果（按回车立即保存）</span>
-              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
-            </label>
-            <label class="field">
-              <span>渠道</span>
-              <select v-model="qfForm.channel" class="select">
-                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
-              </select>
-            </label>
-          </div>
-          <label class="field">
-            <span>下一步行动（可选）</span>
-            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
-          </label>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span class="small muted">下次跟进：</span>
-            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
-            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
-          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
-        </div>
-      </section>
-    </div>
-  </section>
+    </section>
     <!-- 关闭商机原因弹窗（替代原生 prompt） -->
     <div v-if="closingDeal" class="modal-backdrop" @click.self="cancelCloseModal">
       <section class="modal-card" role="dialog" aria-modal="true" aria-label="填写关闭原因">
@@ -201,43 +129,7 @@
           <button class="btn" type="button" @click="cancelCloseModal">取消</button>
           <button class="btn btn-danger" type="button" @click="confirmCloseFromBoard">确认关闭</button>
         </div>
-        <!-- 极速记跟进浮窗 -->
-    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
-      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
-        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
-          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
-          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
-        </div>
-        <div style="display:grid;gap:10px">
-          <div class="form-grid" style="grid-template-columns:1fr 110px">
-            <label class="field">
-              <span>沟通结果（按回车立即保存）</span>
-              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
-            </label>
-            <label class="field">
-              <span>渠道</span>
-              <select v-model="qfForm.channel" class="select">
-                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
-              </select>
-            </label>
-          </div>
-          <label class="field">
-            <span>下一步行动（可选）</span>
-            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
-          </label>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span class="small muted">下次跟进：</span>
-            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
-            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
-          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
-        </div>
       </section>
-    </div>
-  </section>
     </div>
     <!-- 极速记跟进浮窗 -->
     <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">

@@ -149,3 +149,11 @@ test("回归：normalizeRegionRecord 对直辖市与未知地域严格幂等，�
   const second = normalizeRegionRecord(first);
   assert.equal(second.customTag, first.customTag);
 });
+
+test("回归：evaluateMatch 同时返回 demand 与 resource 对象，支持双向配货读取 .id", () => {
+  const demand = { id: "dem_rev_1", customerName: "星辰科技", model: "H200", machineCount: 4 };
+  const resource = { id: "res_rev_1", supplierName: "西部机房", model: "H200", cardsPerMachine: 8, rentableMachines: 8 };
+  const res = evaluateMatch(demand, resource);
+  assert.equal(res.demand.id, "dem_rev_1");
+  assert.equal(res.resource.id, "res_rev_1");
+});
