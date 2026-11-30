@@ -115,19 +115,38 @@
         <section class="card">
           <div class="card-h"><b>供需桥接与报价版本</b><span>上游 / 对客独立版本</span></div>
           <div class="card-body">
-            <div class="deal-bridge-strip">
-              <div class="bridge-party">
-                <span class="tag blue">供给方</span>
-                <strong class="bridge-name">{{ resourceNames || '资源待补' }}</strong>
-                <span class="bridge-price num">{{ currentQuote('upstream')?.amount != null ? moneyQuote(currentQuote('upstream').amount) : '待报价' }} {{ currentQuote('upstream')?.unit || '' }}</span>
+            <div class="deal-bridge-banner">
+              <div class="bridge-grid">
+                <div class="bridge-side bridge-side-upstream">
+                  <div class="bridge-side-info">
+                    <span class="bridge-role"><i class="bridge-dot upstream" aria-hidden="true"></i>供给方 · 上游资源</span>
+                    <strong class="bridge-entity" :title="resourceNames || '资源待补'">{{ resourceNames || '资源待补' }}</strong>
+                  </div>
+                  <div class="bridge-side-quote">
+                    <strong v-if="currentQuote('upstream')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('upstream').amount) }}</strong>
+                    <span v-else class="bridge-pending">待报价</span>
+                    <small v-if="currentQuote('upstream')?.amount != null" class="bridge-unit">{{ currentQuote('upstream')?.unit || '' }}</small>
+                  </div>
+                </div>
+
+                <div class="bridge-center-badge" aria-hidden="true">⇄</div>
+
+                <div class="bridge-side bridge-side-customer">
+                  <div class="bridge-side-info">
+                    <span class="bridge-role"><i class="bridge-dot customer" aria-hidden="true"></i>需求方 · 目标客户</span>
+                    <strong class="bridge-entity" :title="demand?.customerName || '待补需求'">{{ demand?.customerName || '待补需求' }}</strong>
+                  </div>
+                  <div class="bridge-side-quote">
+                    <strong v-if="currentQuote('customer')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('customer').amount) }}</strong>
+                    <span v-else class="bridge-pending">待报价</span>
+                    <small v-if="currentQuote('customer')?.amount != null" class="bridge-unit">{{ currentQuote('customer')?.unit || '' }}</small>
+                  </div>
+                </div>
               </div>
-              <span class="bridge-sep" aria-hidden="true">⇄</span>
-              <div class="bridge-party">
-                <span class="tag amber">需求方</span>
-                <strong class="bridge-name">{{ demand?.customerName || '待补需求' }}</strong>
-                <span class="bridge-price num">{{ currentQuote('customer')?.amount != null ? moneyQuote(currentQuote('customer').amount) : '待报价' }} {{ currentQuote('customer')?.unit || '' }}</span>
+              <div class="bridge-footnote">
+                <span class="bridge-foot-pill">平台居间</span>
+                <span>服务费单独约定，供需双方直接签约</span>
               </div>
-              <span class="bridge-meta"><span class="bridge-meta-dot" aria-hidden="true"></span>平台居间 · 服务费单独约定，供需直签</span>
             </div>
             <div class="quote-columns">
               <div v-for="side in quoteSides" :key="side.key" class="quote-pane" :class="'quote-pane-' + side.key">
@@ -1179,35 +1198,141 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 .finance-hero-cell span { font-size: 0.8rem; color: var(--ink-3); }
 .finance-hero-cell strong { font-size: 1.12rem; color: var(--ink); }
 @media (max-width: 900px) { .finance-hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.deal-bridge-strip {
+.deal-bridge-banner {
+  border-radius: 10px;
+  background: linear-gradient(135deg, #163A47 0%, #0F2933 60%, #13323E 100%);
+  border: 1px solid #1E4D5D;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 14px rgba(15, 41, 51, 0.14);
+  overflow: hidden;
+  color: #F4F9FB;
+}
+.bridge-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+}
+.bridge-side {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 9px 14px;
-  border-radius: var(--r-sm);
-  background: transparent;
-  border-bottom: 1px dashed var(--line);
-}
-.bridge-party {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 12px;
   min-width: 0;
-  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
 }
-.bridge-name { font-size: 0.94rem; font-weight: 600; color: var(--ink); }
-.bridge-price { font-size: 0.88rem; font-weight: 600; color: var(--ink-2); }
-.bridge-sep { color: var(--ink-3); font-weight: 700; font-size: 0.92rem; }
-.bridge-meta {
-  margin-left: auto;
+.bridge-side-upstream {
+  padding-right: 26px;
+  border-left: 3px solid #38BDF8;
+}
+.bridge-side-customer {
+  padding-left: 26px;
+  border-left: 3px solid #FB923C;
+}
+.bridge-side-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.bridge-role {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.82rem;
-  color: var(--ink-3);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: rgba(214, 232, 238, 0.78);
 }
-.bridge-meta-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); opacity: 0.65; }
+.bridge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.bridge-dot.upstream { background: #38BDF8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.65); }
+.bridge-dot.customer { background: #FB923C; box-shadow: 0 0 8px rgba(251, 146, 60, 0.65); }
+.bridge-entity {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bridge-side-quote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.bridge-amount {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #FFFFFF;
+  line-height: 1.15;
+}
+.bridge-unit {
+  font-size: 0.76rem;
+  color: rgba(206, 226, 232, 0.74);
+}
+.bridge-pending {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: rgba(226, 240, 245, 0.86);
+}
+.bridge-center-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #102B35;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  color: #7DD3FC;
+  font-size: 0.96rem;
+  font-weight: 700;
+}
+.bridge-footnote {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: rgba(0, 0, 0, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 0.8rem;
+  color: rgba(214, 232, 238, 0.82);
+}
+.bridge-foot-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(192, 132, 252, 0.20);
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  color: #E9D5FF;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+@media (max-width: 780px) {
+  .bridge-grid { grid-template-columns: 1fr; gap: 10px; }
+  .bridge-side-upstream, .bridge-side-customer { padding: 10px 14px; }
+  .bridge-center-badge { display: none; }
+}
 .quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 14px; }
 .quote-pane { padding: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #F6F9FC; }
 .quote-pane-upstream { border-top: 3px solid #1B6CA8; }
