@@ -338,7 +338,14 @@
         <div class="drawer-save-actions">
           <button v-if="draft || sourceText" class="btn" type="button" @click="resetToInput">清空重来</button>
           <button class="btn" type="button" @click="$emit('close')">取消</button>
-          <button class="btn btn-pri" type="button" :disabled="!draft" @click="save">确认入库</button>
+          <button
+            v-if="targetMode === 'new' && selected.demand && draft?.demand"
+            class="btn"
+            type="button"
+            :disabled="!draft"
+            @click="save(true)"
+          >入库并去配货</button>
+          <button class="btn btn-pri" type="button" :disabled="!draft" @click="save(false)">确认入库</button>
         </div>
       </footer>
     </aside>
@@ -359,7 +366,7 @@ const props = defineProps({
   initialText: { type: String, default: '' },
   autoParse: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'saved', 'notify'])
+const emit = defineEmits(['close', 'saved', 'saved-and-match', 'notify'])
 const targetMode = ref('new')
 const targetResourceId = ref('')
 const targetDemandId = ref('')
@@ -665,8 +672,9 @@ function mergeIntoDemand() {
   return true
 }
 
-function save() {
+function save(goMatch = false) {
   const changes = []
+  let savedDemandId = ''
   try {
     if (targetMode.value === 'resource') {
       if (mergeIntoResource()) emit('saved', '已将解析字段补充到所选老货源')
@@ -685,7 +693,8 @@ function save() {
       return
     }
     if (selected.value.demand && draft.value.demand) {
-      props.api.saveDemand({ ...cloneJson(draft.value.demand), isDemo: false, status: '待核验' })
+      const savedDem = props.api.saveDemand({ ...cloneJson(draft.value.demand), isDemo: false, status: '待核验' })
+      savedDemandId = savedDem?.id || ''
       changes.push('新需求')
     }
     if (selected.value.resource && draft.value.resource) {
@@ -718,7 +727,12 @@ function save() {
         changes.push('意向事件')
       }
     }
-    emit('saved', changes.length ? '已保存：' + changes.join('、') : '没有勾选要保存的内容')
+    const msg = changes.length ? '已保存：' + changes.join('、') : '没有勾选要保存的内容'
+    if (goMatch && savedDemandId) {
+      emit('saved-and-match', { message: msg + '，已直达快速配货', demandId: savedDemandId })
+    } else {
+      emit('saved', msg)
+    }
   } catch (error) { emit('notify', error.message || '保存失败，可检查必填项后重试') }
 }
 function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }

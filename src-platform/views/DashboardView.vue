@@ -252,7 +252,7 @@ const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 const visibleDemands = computed(() => props.state.demands.filter(d => !hideDemo.value || !d.isDemo))
 const visibleResources = computed(() => props.state.resources.filter(r => !hideDemo.value || !r.isDemo))
 const visibleDeals = computed(() => props.state.deals.filter(d => !hideDemo.value || !d.isDemo))
-const activeDeals = computed(() => visibleDeals.value.filter(d => d.status !== '已关闭' && Number(d.stage) < 8))
+const activeDeals = computed(() => visibleDeals.value.filter(d => d.status !== '已关闭' && (Number(d.stage) < 8 || d.fee?.status !== '已结清')))
 
 const pendingDemandCount = computed(() => visibleDemands.value.filter(d => ['待核验', '需求确认中'].includes(d.status)).length)
 const listedResourcesCount = computed(() => visibleResources.value.filter(r => (r.listingStatus || '上架') === '上架').length)
@@ -416,9 +416,49 @@ const actionList = computed(() => {
       .forEach(s => staleMap.set(s.deal.id, s.staleDays))
   }
 
-  // 1. 进行中商机（超期 / 今日 / 沉睡 / 试机催结论 / 7天内）
+  // 1. 进行中商机（超期 / 今日 / 沉睡 / 试机催结论 / 收款催收 / 合同续租）
   activeDeals.value.forEach(deal => {
-    if (Number(deal.stage) >= 8) return
+    // 1a. 服务费收款节点临期/逾期催收
+    ;(deal.fee?.nodes || []).forEach(node => {
+      if (node.status === '已收付' || !node.plannedAt) return
+      const diffDays = Math.floor((new Date(node.plannedAt).getTime() - todayMs) / 86_400_000)
+      if (diffDays > 3) return
+      const isLate = diffDays < 0
+      items.push({
+        key: `fee-${deal.id}-${node.id || node.name}`,
+        priority: isLate ? 11 : 19,
+        route: 'deal-detail',
+        id: deal.id,
+        kindLabel: isLate ? '服务费逾期' : diffDays === 0 ? '今日应收款' : `${diffDays}天后收款`,
+        tagTone: isLate ? 'red' : 'amber',
+        dot: isLate ? 'red' : 'amber',
+        title: `${deal.title} · ${node.name || '服务费节点'}`,
+        sub: `${node.amount ? money(node.amount) + ' · ' : ''}${node.invoiceStatus || '未开票'} · 计划 ${node.plannedAt}`,
+        quickType: 'record'
+      })
+    })
+
+    // 1b. 合同到期前 15 天续租提醒
+    const leaseEnd = deal.contract?.leaseEndAt
+    if (leaseEnd) {
+      const leaseDiff = Math.floor((new Date(leaseEnd).getTime() - todayMs) / 86_400_000)
+      if (leaseDiff >= 0 && leaseDiff <= 15) {
+        items.push({
+          key: `lease-${deal.id}`,
+          priority: 28,
+          route: 'deal-detail',
+          id: deal.id,
+          kindLabel: leaseDiff === 0 ? '今日到期续租' : `${leaseDiff}天后到期`,
+          tagTone: 'blue',
+          dot: 'blue',
+          title: `续租跟进：${deal.title}`,
+          sub: `合同预计 ${leaseEnd} 到期 · 提前联系客户与机房确认续租方案`,
+          quickType: 'record'
+        })
+      }
+    }
+
+    if (Number(deal.stage) >= 8 && deal.fee?.status === '已结清') return
     const due = deal.nextStepDue || ''
     const staleDays = staleMap.get(deal.id) || 0
     const pocDue = deal.poc && ['预约中', '试机中'].includes(deal.poc.status) && deal.poc.endAt

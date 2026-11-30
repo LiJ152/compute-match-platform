@@ -248,6 +248,7 @@
       :auto-parse="recordAutoParse"
       @close="recordOpen = false"
       @saved="onRecordSaved"
+      @saved-and-match="onRecordSavedAndMatch"
       @notify="notify"
     />
 
@@ -542,6 +543,11 @@ async function openRecordFromClipboard() {
 function onRecordSaved(message) {
   recordOpen.value = false
   notify(message || '记录已保存')
+}
+function onRecordSavedAndMatch({ message, demandId } = {}) {
+  recordOpen.value = false
+  notify(message || '记录已保存')
+  if (demandId) navigate('match', demandId)
 }
 function openEntityProfile(query) {
   profileQuery.value = query

@@ -106,7 +106,7 @@ const props = defineProps({
   initialPriceMode: { type: String, default: '含税' },
   initialValidUntil: { type: String, default: '' }
 })
-const emit = defineEmits(['close', 'notify'])
+const emit = defineEmits(['close', 'notify', 'dispatched'])
 
 const form = reactive({
   customerName: props.demand?.customerName || '',
@@ -179,9 +179,22 @@ function pickMarkupPreset(p) {
   applyMarkup()
 }
 
+function emitDispatched(channel) {
+  if (!(Number(form.customerPrice) > 0)) return
+  emit('dispatched', {
+    price: Number(form.customerPrice),
+    unit: form.customerUnit || '元 / 台 / 月',
+    priceMode: form.priceMode || '含税',
+    invoiceType: form.invoiceType || '专票',
+    validUntil: form.validUntil || '',
+    channel
+  })
+}
+
 let lastDispatchSig = ''
 let lastDispatchAt = 0
 function logDispatch(channel) {
+  emitDispatched(channel)
   if (!form.customerName.trim() && !(form.customerPrice > 0)) return false
   const customerName = form.customerName.trim() || '未指定客户'
   const sig = [

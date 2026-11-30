@@ -91,9 +91,22 @@
         <div class="summary-val">
           <strong class="num text-teal">{{ canSeeNet ? money(profit.netIncome) : '已隐藏' }}</strong>
           <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ (deal.fee?.protectionDays ?? deal.registration?.protectionDays) ? (deal.fee?.protectionDays ?? deal.registration?.protectionDays) + '天' : '待补' }}</span>
+          <button v-if="canSeeNet && !(Number(deal.fee?.amount) > 0) && spreadSuggestedFee" type="button" class="link-button" style="font-size:12px" @click="quickApplySpreadFromHeader">
+            有差价可算 · 去填入 →
+          </button>
         </div>
       </div>
     </section>
+
+    <div v-if="currentActionGuide" class="deal-guide-bar" :class="currentActionGuide.tone">
+      <div class="deal-guide-copy">
+        <span class="tag" :class="currentActionGuide.tagTone">{{ currentActionGuide.stepLabel }}</span>
+        <span>{{ currentActionGuide.text }}</span>
+      </div>
+      <button v-if="currentActionGuide.cta" class="btn btn-sm btn-pri" type="button" @click="handleGuideAction(currentActionGuide.action)">
+        {{ currentActionGuide.cta }}
+      </button>
+    </div>
 
     <!-- 4 个阶段化页签 -->
     <div class="deal-tabs-bar" role="tablist" aria-label="商机详情页签">
@@ -163,7 +176,7 @@
                   <small>书面依据：{{ evidenceLabel(currentQuote(side.key).evidenceId) }}</small>
                 </div>
                 <div v-else class="empty compact-empty">暂无报价版本</div>
-                <details v-if="canEdit" class="add-form">
+                <details v-if="canEdit" class="add-form" :open="!currentQuote(side.key)">
                   <summary>添加{{ side.label }}报价版本</summary>
                   <QuoteFormFields v-model="quoteForms[side.key]" :can-see-tax="canSeeNet" :evidence-options="evidenceOptions" style="margin-bottom:8px" />
                   <button class="btn btn-pri btn-sm" @click="addQuote(side.key)">保存新版本</button>
@@ -530,6 +543,7 @@
     :initial-valid-until="currentQuote('customer')?.validUntil || ''"
     @close="showCustomerQuote = false"
     @notify="$emit('notify', $event)"
+    @dispatched="onQuoteDispatched"
   />
 </template>
 
@@ -546,10 +560,13 @@ const stages = ['有需求', '找货源', '上游报价', '报给下游', '试�
 const intentStatuses = ['提出', '预约', '已完成', '已取消', '客户取消']
 const deal = computed(() => props.state.deals.find(item => item.id === props.selectedId))
 const activeTab = ref('quoting')
+function tabForStage(stageIdx) {
+  const s = Number(stageIdx) || 0
+  return s === 4 ? 'poc' : s >= 5 ? 'finance' : 'quoting'
+}
 watch(() => deal.value?.id, (id) => {
   if (!id || !deal.value) return
-  const st = Number(deal.value.stage) || 0
-  activeTab.value = st === 4 ? 'poc' : st >= 5 ? 'finance' : 'quoting'
+  activeTab.value = tabForStage(deal.value.stage)
 }, { immediate: true })
 const demand = computed(() => props.state.demands.find(item => item.id === deal.value?.demandId))
 const resources = computed(() => (deal.value?.candidateResourceIds || []).map(id => props.state.resources.find(item => item.id === id)).filter(Boolean))
@@ -1070,8 +1087,66 @@ function moneyQuote(n) {
   if (n == null || n === '' || !Number.isFinite(Number(n))) return '待报价'
   return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
+const currentActionGuide = computed(() => {
+  if (!deal.value || deal.value.status === '已关闭') return null
+  const up = currentQuote('upstream')
+  const cust = currentQuote('customer')
+  const st = Number(deal.value.stage) || 0
+  const pocSt = pocForm.status || deal.value.poc?.status || '未安排'
+  if (!up?.amount) {
+    return { stepLabel: '第 1 步', tagTone: 'blue', tone: '', text: '请先录入或核对「上游报价（成本底价）」，系统将自动推进阶段', cta: '去录上游底价', action: 'focus-upstream' }
+  }
+  if (!cust?.amount) {
+    return { stepLabel: '第 2 步', tagTone: 'amber', tone: '', text: '已有上游底价，可直接给客户加价生成高清报价图（发出后自动记入对客报价）', cta: '生成高清报价图', action: 'open-quote-modal' }
+  }
+  if (pocSt === '未安排' && st < 4) {
+    return { stepLabel: '第 3 步', tagTone: 'blue', tone: '', text: '双边报价已就绪，可跟进客户反馈并登记防跳单报备与试机安排', cta: '去试机与报备', action: 'goto-poc' }
+  }
+  if (pocSt === '预约中' || pocSt === '试机中') {
+    return { stepLabel: '第 3 步', tagTone: 'amber', tone: '', text: '试机推进中，验收后更新试机结论将自动进入谈判签约阶段', cta: '更新试机结论', action: 'goto-poc' }
+  }
+  if (!(contract.number || contract.signedAt || deal.value.contract?.number || deal.value.contract?.signedAt)) {
+    return { stepLabel: '第 4 步', tagTone: 'blue', tone: '', text: '录入供需直签合同编号与居间服务费金额，即可测算税后净利', cta: '去签约算账', action: 'goto-contract' }
+  }
+  if ((deal.value.fee?.status || feeForm.status) !== '已结清') {
+    return { stepLabel: '第 5 步', tagTone: 'teal', tone: '', text: '合同已登记，请跟踪机房交付验收与服务费开票到账节点', cta: '核对收款节点', action: 'goto-finance' }
+  }
+  return { stepLabel: '已结清', tagTone: 'teal', tone: 'done', text: '本单已完成服务费结清，可随时归档复盘或跟进到期续租', cta: '', action: '' }
+})
+function handleGuideAction(action) {
+  if (action === 'focus-upstream') { activeTab.value = 'quoting'; return }
+  if (action === 'open-quote-modal') { showCustomerQuote.value = true; return }
+  if (action === 'goto-poc') { activeTab.value = 'poc'; return }
+  if (action === 'goto-contract') { activeTab.value = 'finance'; showContractDetails.value = true; return }
+  if (action === 'goto-finance') { activeTab.value = 'finance' }
+}
+function quickApplySpreadFromHeader() {
+  activeTab.value = 'finance'
+  applySpreadFee()
+}
+function onQuoteDispatched(payload) {
+  if (!deal.value || !(Number(payload?.price) > 0)) return
+  const cur = currentQuote('customer')
+  if (cur && Number(cur.amount) === Number(payload.price) && String(cur.unit || '') === String(payload.unit || '')) return
+  try {
+    props.api.saveQuote(deal.value.id, 'customer', {
+      amount: Number(payload.price),
+      unit: payload.unit || '元 / 台 / 月',
+      priceMode: payload.priceMode || '含税',
+      invoiceType: payload.invoiceType || '专票',
+      validUntil: payload.validUntil || '',
+      sourceType: '对客报价发出',
+      changeReason: `通过${payload.channel || '报价图'}发给客户自动同步`,
+      isDemo: deal.value.isDemo
+    })
+    emit('notify', '已自动同步为本单「对客报价」并推进阶段')
+  } catch (e) { emit('notify', e.message || '同步对客报价失败') }
+}
+
 function jumpToStage(targetIndex) {
   if (!deal.value || deal.value.status === '已关闭') return
+  activeTab.value = tabForStage(targetIndex)
+  if (targetIndex === 6 || targetIndex === 7) showContractDetails.value = true
   if (Number(deal.value.stage) === targetIndex) return
   try {
     props.api.updateDealStage(deal.value.id, targetIndex)
@@ -1080,7 +1155,13 @@ function jumpToStage(targetIndex) {
 }
 function advanceStage() {
   if (Number(deal.value.stage) >= 8) return emit('notify', '当前已到服务费结算阶段')
-  try { props.api.updateDealStage(deal.value.id, Number(deal.value.stage) + 1); emit('notify', '阶段已推进并写入跟进记录') }
+  const nextStage = Number(deal.value.stage) + 1
+  try {
+    props.api.updateDealStage(deal.value.id, nextStage)
+    activeTab.value = tabForStage(nextStage)
+    if (nextStage === 6 || nextStage === 7) showContractDetails.value = true
+    emit('notify', '阶段已推进并写入跟进记录')
+  }
   catch (error) { emit('notify', error.message) }
 }
 async function copyInternalSettlement() {
@@ -1152,6 +1233,30 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 .summary-cell label { font-size: 0.82rem; color: var(--ink-3); font-weight: 500; }
 .summary-val { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .summary-val strong { font-size: 0.96rem; color: var(--ink); }
+.deal-guide-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--r-sm);
+  background: #F4F8FB;
+  border: 1px solid #C8DAE6;
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+.deal-guide-bar.done {
+  background: #EFF9F4;
+  border-color: #BBE2CE;
+}
+.deal-guide-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .deal-tabs-bar {
   display: inline-flex;
   align-items: center;

@@ -296,8 +296,25 @@ watch(selectedDemand, item => {
   if (!draft.title) draft.title = item.customerName + ' · ' + modelText(item)
   if (!draft.scale) draft.scale = [item.machineCount ? item.machineCount + ' 台' : '', item.rentMonths ? item.rentMonths + ' 个月' : ''].filter(Boolean).join(' × ')
   if (!draft.quantity) draft.quantity = deriveContractQuantity(item)
+  if (!draft.customerEntity) draft.customerEntity = item.customerName || ''
   draft.upstream.taxRate = demandTaxRate.value
   draft.customer.taxRate = demandTaxRate.value
+})
+watch(() => draft.candidateResourceIds[0], (resId) => {
+  if (!resId) return
+  const res = props.state.resources.find(r => r.id === resId)
+  if (!res) return
+  if (!draft.supplierEntity) draft.supplierEntity = res.supplierName || ''
+  if (draft.upstream.amount === '' || draft.upstream.amount == null) {
+    const q = [...(res.quotes || [])].reverse().find(x => !x.supersededAt && x.status !== '已被新版本取代' && Number(x.amount) > 0)
+    if (q) {
+      draft.upstream.amount = Number(q.amount)
+      draft.upstream.unit = q.unit || '元 / 台 / 月'
+      draft.upstream.priceMode = q.priceMode || '含税'
+      draft.upstream.invoiceType = q.invoiceType || res.invoiceType || '待补'
+      draft.upstream.validUntil = q.validUntil || ''
+    }
+  }
 })
 watch(draft, value => {
   try { localStorage.setItem('算力整合平台-v2.2:new-deal-draft', JSON.stringify(value)) } catch {}
@@ -370,6 +387,7 @@ function save(goToDetail) {
       }
     }
     const isDemoDeal = Boolean(selectedDemand.value?.isDemo)
+    const initialStage = Number(draft.stage) || (draft.candidateResourceIds.length > 0 ? 1 : 0)
     const deal = props.api.saveDeal({
       id: draft.dealId || undefined,
       title: draft.title || '待补撮合单',
@@ -378,7 +396,7 @@ function save(goToDetail) {
       candidateResourceIds: draft.candidateResourceIds.slice(),
       primaryResourceId: draft.candidateResourceIds[0] || '',
       owner: draft.owner,
-      stage: Number(draft.stage),
+      stage: initialStage,
       nextStep: draft.nextStep,
       nextStepDue: draft.nextStepDue,
       nextFollowUpAt: draft.nextStepDue,
@@ -388,6 +406,10 @@ function save(goToDetail) {
       logs: [],
       isDemo: isDemoDeal
     })
+    if (selectedDemand.value && selectedDemand.value.status !== '无效·暂停' && selectedDemand.value.status !== '已转撮合单') {
+      selectedDemand.value.status = '已转撮合单'
+      selectedDemand.value.updatedAt = new Date().toISOString()
+    }
     draft.dealId = deal.id
     saveQuoteIfPresent(deal.id, 'upstream', draft.upstream)
     saveQuoteIfPresent(deal.id, 'customer', draft.customer)

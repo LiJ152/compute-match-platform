@@ -68,8 +68,8 @@
           <div class="deal-dashed"></div>
           <div class="deal-foot">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+              <span class="tag blue">{{ stageLabel(deal.stage) }}</span>
               <span v-if="state.role === 'boss'" class="tag teal num">预计净赚 {{ money(dealNetProfit(deal)) }}</span>
-              <span v-else class="tag blue">{{ stageLabel(deal.stage) }}</span>
               <span v-if="staleDaysOf(deal) >= 3" class="tag amber">沉睡 {{ staleDaysOf(deal) }} 天</span>
               <button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button>
             </div>

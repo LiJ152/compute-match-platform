@@ -187,8 +187,15 @@
         </section>
       </div>
     </div>
-    <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid var(--line-soft)">
-      <button class="btn btn-sm btn-danger" type="button" @click="removeDemand">删除需求</button>
+    <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line-soft)">
+      <template v-if="!confirmingDelete">
+        <button class="btn btn-sm btn-danger" type="button" @click="confirmingDelete = true">删除需求</button>
+      </template>
+      <template v-else>
+        <span class="small muted">确认删除「{{ demand.customerName }}」？不可撤销</span>
+        <button class="btn btn-sm btn-danger" type="button" @click="removeDemand">确认删除</button>
+        <button class="btn btn-sm" type="button" @click="confirmingDelete = false">取消</button>
+      </template>
     </div>
     <div v-if="showContact" class="modal-backdrop" @click.self="showContact=false"><section class="modal-card"><h2>添加联系人</h2><div class="form-grid"><label class="field"><span>姓名</span><input v-model="contactForm.name" class="input"></label><label class="field"><span>职务</span><input v-model="contactForm.title" class="input"></label><label class="field"><span>电话</span><input v-model="contactForm.phone" class="input"></label><label class="field"><span>微信 / QQ</span><input v-model="contactForm.wechat" class="input"></label><label class="field span-2"><span>首选联系渠道</span><select v-model="contactForm.preferredChannel" class="select"><option>微信</option><option>电话</option><option>邮件</option><option>其他</option></select></label></div><div class="modal-actions"><button class="btn" @click="showContact=false">取消</button><button class="btn btn-pri" @click="addContact">保存联系人</button></div></section></div>
   </section>
@@ -203,7 +210,7 @@ const props=defineProps({state:{type:Object,required:true},api:{type:Object,requ
 const emit=defineEmits(['navigate','notify','open-profile'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
-const editing=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
+const editing=ref(false),showContact=ref(false),confirmingDelete=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
 const intentType=ref('要报价'),intentNote=ref(''),showSourcingPreview=ref(false),hideBudget=ref(true),sourcingText=ref('')
 function refreshSourcingText(){
   sourcingText.value=props.api.buildGroupSourcingText(demand.value,{hideBudget:hideBudget.value})
@@ -242,7 +249,7 @@ function removeContact(index){const contacts=(demand.value.contacts||[]).filter(
 function formatTime(at){return at?String(at).replace('T',' ').slice(0,16):'刚刚'}
 function createDeal(){emit('navigate','new-deal',demand.value.id)}
 function removeDemand(){
-  if(!window.confirm(`确认删除需求「${demand.value.customerName}」？此操作不可撤销。`))return
+  confirmingDelete.value=false
   try{props.api.deleteDemand(demand.value.id);emit('notify','需求已删除');emit('navigate','demands')}
   catch(e){emit('notify',e.message||'删除失败')}
 }

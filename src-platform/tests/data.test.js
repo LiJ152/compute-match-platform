@@ -315,3 +315,52 @@ test("回归：updateDealStage 不双写冗余日志，合并时间线按 id 去
   const stageHits = deduped.filter((item) => String(item.content || "").includes("推进至"));
   assert.equal(stageHits.length, 1);
 });
+
+test("回归：商机全流程事实驱动自动推进（建单带入底价→对客报价→试机→签约→交付→结佣）且只进不退", () => {
+  const dem = data.saveDemand({
+    customerName: "全流程测试客户",
+    modelText: "H200 8卡整机",
+    machineCount: 2,
+    rentMonths: 12,
+    budget: 145000,
+    budgetPeriod: "月"
+  });
+  const res = data.saveResource({
+    supplierName: "全流程测试机房",
+    modelText: "H200 8卡整机",
+    cardsPerMachine: 8,
+    rentableMachines: 4,
+    quotes: [{ amount: 138000, unit: "元 / 台 / 月", priceMode: "含税", invoiceType: "专票" }]
+  });
+  const match = data.saveMatch({ demandId: dem.id, resourceId: res.id, conclusion: "符合" });
+  const deal = data.createDealFromMatch(match.id, { title: "全流程自动推进单" });
+
+  // 建单自动带入机房底价并推进到阶段 2（上游报价），同时需求状态变为已转撮合单
+  assert.equal(deal.stage, 2);
+  assert.equal(deal.quotes.length, 1);
+  assert.equal(deal.quotes[0].side, "upstream");
+  assert.equal(deal.quotes[0].amount, 138000);
+  assert.equal(data.state.demands.find((d) => d.id === dem.id)?.status, "已转撮合单");
+
+  // 录对客报价 → 自动推进到 3（报给下游）
+  data.saveQuote(deal.id, "customer", { amount: 145000, unit: "元 / 台 / 月" });
+  assert.equal(deal.stage, 3);
+
+  // 安排试机 → 4；验收通过 → 5
+  data.saveDealPoc(deal.id, { status: "试机中" });
+  assert.equal(deal.stage, 4);
+  data.saveDealPoc(deal.id, { status: "验收通过" });
+  assert.equal(deal.stage, 5);
+
+  // 再次保存上游报价不会倒退阶段（只进不退）
+  data.saveQuote(deal.id, "upstream", { amount: 136000, unit: "元 / 台 / 月" });
+  assert.equal(deal.stage, 5);
+
+  // 登记合同 → 6；交付验收 → 7；服务费部分/已结清 → 8
+  const afterContract = data.saveDeal({ ...deal, contract: { ...deal.contract, number: "HT-2026-001", signedAt: "2026-12-01" } });
+  assert.equal(afterContract.stage, 6);
+  const afterDelivery = data.saveDeal({ ...afterContract, delivery: { status: "已验收", acceptedAt: "2026-12-02" } });
+  assert.equal(afterDelivery.stage, 7);
+  data.saveFee(afterDelivery.id, { amount: 10000, status: "已结清" });
+  assert.equal(data.state.deals.find((d) => d.id === deal.id)?.stage, 8);
+});

@@ -899,6 +899,13 @@ export function saveDeal(input = {}) {
   }
   changes("deal", entity, old, input);
   update(list, entity);
+  if (entity.status !== "已关闭") {
+    if (entity.delivery?.status === "交付中" || entity.delivery?.status === "已验收" || entity.delivery?.acceptedAt) {
+      autoAdvanceDealStage(entity, 7, "核对验收结果并推进服务费结算");
+    } else if (entity.contract?.number || entity.contract?.signedAt) {
+      autoAdvanceDealStage(entity, 6, "跟进机房交付与开机验收");
+    }
+  }
   return entity;
 }
 
@@ -925,6 +932,29 @@ export function saveIntermediary(input = {}) {
   entity.fieldChanges = clone(old?.fieldChanges || []);
   changes("intermediary", entity, old, input);
   return update(list, entity);
+}
+
+const SYSTEM_NEXT_STEP_HINTS = new Set([
+  "核对供需资料并推进报价",
+  "核对上游底价并向客户报价",
+  "跟进客户报价反馈并安排试机",
+  "跟踪试机与验卡结论",
+  "试机已通过，推进谈判与签约",
+  "跟进机房交付与开机验收",
+  "核对验收结果并推进服务费结算",
+  "跟进服务费开票与尾款结清"
+]);
+
+function autoAdvanceDealStage(deal, minStage, nextStepHint = "") {
+  if (!deal || deal.status === "已关闭") return deal;
+  if (!Number.isInteger(minStage) || minStage < 0 || minStage > 8) return deal;
+  if (nextStepHint && (!String(deal.nextStep || "").trim() || SYSTEM_NEXT_STEP_HINTS.has(String(deal.nextStep || "").trim()))) {
+    deal.nextStep = nextStepHint;
+  }
+  if (Number(deal.stage || 0) < minStage) {
+    return updateDealStage(deal.id, minStage);
+  }
+  return deal;
 }
 
 export function updateDealStage(id, stage, reason = "") {
@@ -1032,6 +1062,11 @@ export function saveQuote(dealId, side, input = {}) {
   deal.quotes.push(quote);
   deal.updatedAt = now();
   log(deal, "新增" + (side === "upstream" ? "上游" : "对客") + "报价版本 " + version);
+  autoAdvanceDealStage(
+    deal,
+    side === "upstream" ? 2 : 3,
+    side === "upstream" ? "核对上游底价并向客户报价" : "跟进客户报价反馈并安排试机"
+  );
   return quote;
 }
 
@@ -1056,6 +1091,9 @@ export function saveFee(dealId, input = {}) {
   deal.profit = dealProfit(deal, deal.taxConfigSnapshot);
   deal.updatedAt = now();
   log(deal, "更新服务费与收益测算");
+  if (["部分结算", "已结清"].includes(deal.fee.status) || (deal.fee.nodes || []).some((n) => ["部分收付", "已收付"].includes(n.status))) {
+    autoAdvanceDealStage(deal, 8, "跟进服务费开票与尾款结清");
+  }
   return deal.fee;
 }
 
@@ -1485,18 +1523,72 @@ export function createDealFromMatch(matchId, input = {}) {
   const match = state.matches.find((item) => item.id === matchId);
   if (!match) throw new Error("找不到供需匹配评估。");
   if (!match.demandId) throw new Error("匹配评估缺少需求。");
+  const demand = state.demands.find((item) => item.id === match.demandId);
+  const candidateResourceIds = input.candidateResourceIds || (match.resourceId ? [match.resourceId] : []);
+  const primaryResourceId = input.primaryResourceId || match.resourceId || candidateResourceIds[0] || "";
+  const primaryResource = state.resources.find((item) => item.id === primaryResourceId);
+  const resQuote = [...(primaryResource?.quotes || [])]
+    .reverse()
+    .find((q) => !q.supersededAt && q.status !== "已被新版本取代" && Number(q.amount) > 0);
+  const initialQuotes = [];
+  if (resQuote) {
+    const rate = resQuote.taxRate ?? defaultQuoteRate({ demandId: match.demandId });
+    const q = {
+      id: makeId("quote"),
+      side: "upstream",
+      version: 1,
+      amount: Number(resQuote.amount),
+      unit: resQuote.unit || "元 / 台 / 月",
+      priceMode: resQuote.priceMode || "含税",
+      taxRate: rate,
+      taxRateSnapshot: rate,
+      taxConfirmationSnapshot: state.taxConfig.confirmationStatus,
+      invoiceType: resQuote.invoiceType || primaryResource?.invoiceType || "待补",
+      validUntil: resQuote.validUntil || "",
+      sourceType: resQuote.sourceType || "人工确认",
+      evidenceId: resQuote.evidenceId || "",
+      changeReason: "建单自动带入机房现有报价",
+      createdAt: now(),
+      createdBy: actor(),
+      isDemo: input.isDemo ?? match.isDemo
+    };
+    q.grossAmountCents = calculateQuoteGross(q);
+    q.tax = calculateQuoteNetAndTax(q);
+    q.status = quoteStatus(q);
+    initialQuotes.push(q);
+  }
+  const initialStage = input.stage != null ? Number(input.stage) : (initialQuotes.length > 0 ? 2 : (primaryResourceId ? 1 : 0));
+  const defaultScale = [
+    demand?.machineCount ? `${demand.machineCount} 台` : (demand?.totalCards ? `${demand.totalCards} 卡` : ""),
+    demand?.rentMonths ? `${demand.rentMonths} 个月` : ""
+  ].filter(Boolean).join(" × ");
+  const defaultNextStep = initialStage >= 2 ? "核对上游底价并向客户报价" : "核对供需资料并推进报价";
   const deal = saveDeal({
     title: input.title || "新撮合单", demandId: match.demandId,
-    candidateResourceIds: input.candidateResourceIds || (match.resourceId ? [match.resourceId] : []),
-    primaryResourceId: input.primaryResourceId || match.resourceId || "",
-    owner: input.owner || actor(), stage: 0,
-    nextStep: input.nextStep || "核对供需资料并推进报价",
+    scale: input.scale || defaultScale,
+    candidateResourceIds,
+    primaryResourceId,
+    owner: input.owner || actor(), stage: initialStage,
+    nextStep: input.nextStep || defaultNextStep,
     nextStepDue: input.nextStepDue || "", nextFollowUpAt: input.nextFollowUpAt || "",
-    quotes: [], intentEvents: [], contract: input.contract || {}, delivery: {},
+    quotes: initialQuotes, intentEvents: [],
+    contract: {
+      customerEntity: demand?.customerName || "",
+      supplierEntity: primaryResource?.supplierName || "",
+      quantity: deriveContractQuantity(demand),
+      rentMonths: Number(demand?.rentMonths) || 1,
+      ...(Number(demand?.rentMonths) > 0 ? { leaseMonths: Number(demand.rentMonths) } : {}),
+      ...(input.contract || {})
+    },
+    delivery: {},
     fee: {}, intermediaryFees: [], logs: [], matchId, isDemo: input.isDemo ?? match.isDemo
   });
   match.dealId = deal.id;
   match.updatedAt = now();
+  if (demand && demand.status !== "无效·暂停" && demand.status !== "已转撮合单") {
+    demand.status = "已转撮合单";
+    demand.updatedAt = now();
+  }
   log(deal, "根据已保存的匹配评估创建撮合单");
   addFollowUp("deal", deal.id, { channel: "系统", content: "建单", origin: "建单", nextFollowUpAt: deal.nextFollowUpAt });
   return deal;
@@ -2038,6 +2130,11 @@ export function saveDealPoc(dealId, poc = {}) {
   };
   deal.updatedAt = now();
   log(deal, `更新试机状态：${deal.poc.status}${deal.poc.endAt ? "（截至 " + deal.poc.endAt + "）" : ""}`);
+  if (deal.poc.status === "验收通过") {
+    autoAdvanceDealStage(deal, 5, "试机已通过，推进谈判与签约");
+  } else if (["预约中", "试机中"].includes(deal.poc.status)) {
+    autoAdvanceDealStage(deal, 4, "跟踪试机与验卡结论");
+  }
   persist();
   return deal.poc;
 }

@@ -3,13 +3,13 @@
 > 本文件随 Git 同步，用于对齐「Gemini 出方案 + 反重力实施」双端上下文。**严禁在此文件写入任何真实公网 IP、密码、私钥路径或敏感凭据。**
 
 ## 1. 当前基线
-- **最近代码基线**：待推送（基于 `90fd9ce` 完成全站分区清晰度与商机详情视觉层次升级）：
-  - **全站基础视觉层次（styles.css）**：压深冷雾灰画布底色、强化卡片顶带与边框对比、加清输入框与表头边界、统一筛选栏与快捷选项胶囊区隔。
-  - **商机详情与高频界面（DealDetailView / Dashboard / MatchHall / GlobalSettingsModal）**：商机 4 格摘要独立分区并高亮净收入、4 页签收进一体化凹槽切换条、修复「有效」标签整行拉伸问题并明确区分「上游成本底价（蓝）」与「对外卖价（橙）」阵营；同步拉齐首页 AI 分段、配货大厅卡片及系统设置弹窗层次。
-  - **历史基线参考**：`3fdf1bc`（15 项打包优化）、`90fd9ce`（操作列单行悬浮与发版防卡死）。
+- **最近代码基线**：待推送（基于 `6016fa4` 完成全平台全流程自动联动与断点打通）：
+  - **底层事实驱动自动推进（data.js）**：`createDealFromMatch` 建单自动带入机房现有底价、填充规模/双方主体并置需求为「已转撮合单」；`saveQuote`、`saveDealPoc`、`saveDeal`（合同/交付）、`saveFee` 按实际业务进展自动推进商机阶段（只进不退）并刷新默认下一步建议。
+  - **商机详情与报价回写（DealDetailView / CustomerQuoteModal）**：顶部进度条与 4 个工作页签双向联动、新增智能行动引导条、空报价表单默认展开、净收入格支持有差价一键填入、发送/下载/复制对客报价图自动回写本单「对客报价」并推进阶段。
+  - **录单、向导、看板与首页雷达（RecordDrawer / App / NewDealView / DealBoardView / DashboardView / DemandDetailView）**：粘贴录单支持「入库并去配货」、新建向导自动带出主体与机房底价、看板卡片全视角展示当前阶段、首页待办新增服务费节点临期催收与合同到期前 15 天续租提醒、需求删除改为页内二次确认。
 - **线上同步基线**：云服务器当前已同步运行 `90fd9ce`（`suanli-platform` 状态 `active`）
-- **自动化测试基线**：11 个测试文件（`src-platform/tests/*.test.js`），**113/113** 全部通过
-- **真实构建命令**：`npx vite build --config vite.platform.config.js`（已验证 `✓ built in 1.84s`；勿用 `package.json` 的 `npm run build`）
+- **自动化测试基线**：11 个测试文件（`src-platform/tests/*.test.js`），**114/114** 全部通过（含新增商机全流程自动推进回归单测）
+- **真实构建命令**：`npx vite build --config vite.platform.config.js`（已验证 `✓ built in 2.56s`；勿用 `package.json` 的 `npm run build`）
 
 ## 2. 长期工程红线与重点保护路径
 1. **产品定位**：纯算力中介日常工作台（供需直签、单列居间服务费、不垫资不锁量），追求轻快顺手，不做重型 ERP、云调度或复杂金融模块。
