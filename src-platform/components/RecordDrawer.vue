@@ -233,6 +233,10 @@
                     <label class="field"><span>卡数</span><input v-model.number="draft.demand.totalCards" type="number" min="0" class="input" /></label>
                     <label class="field"><span>租期（月）</span><input v-model.number="draft.demand.rentMonths" type="number" min="0" class="input" /></label>
                     <label class="field"><span>预算（元 / 月）</span><input v-model.number="draft.demand.budget" type="number" min="0" class="input" /></label>
+                    <label class="field"><span>预算口径</span><select v-model="draft.demand.budgetTaxIncluded" class="select"><option :value="true">含税</option><option :value="false">未税（不含税）</option></select></label>
+                    <label class="field"><span>发票要求</span><select v-model="draft.demand.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
+                    <label class="field"><span>微信</span><input :value="demandContact.wechat" class="input" placeholder="微信号" @input="setDemandContactField('wechat', $event.target.value)" /></label>
+                    <label class="field"><span>手机号</span><input :value="demandContact.phone" class="input" placeholder="联系电话" @input="setDemandContactField('phone', $event.target.value)" /></label>
                   </div>
                   <div class="field" style="margin-top:8px"><span>地域</span><RegionPicker v-model="draft.demand.region" /></div>
                   <div class="extra-toggle-wrap">
@@ -591,8 +595,8 @@ async function smartParse() {
 }
 
 function mergeIntoResource() {
-  if (!targetResourceId.value) { alert('请先选择要补充的老货源'); return false }
-  if (!draft.value?.resource) { alert('没有可补充的货源字段'); return false }
+  if (!targetResourceId.value) { emit('notify', '请先选择要补充的老货源'); return false }
+  if (!draft.value?.resource) { emit('notify', '没有可补充的货源字段'); return false }
   const old = props.state.resources.find(r => r.id === targetResourceId.value)
   if (!old) return false
   const patch = cloneJson(draft.value.resource)
@@ -639,8 +643,8 @@ function mergeIntoResource() {
 }
 
 function mergeIntoDemand() {
-  if (!targetDemandId.value) { alert('请先选择要补充的老需求'); return false }
-  if (!draft.value?.demand) { alert('没有可补充的需求字段'); return false }
+  if (!targetDemandId.value) { emit('notify', '请先选择要补充的老需求'); return false }
+  if (!draft.value?.demand) { emit('notify', '没有可补充的需求字段'); return false }
   const old = props.state.demands.find(d => d.id === targetDemandId.value)
   if (!old) return false
   const patch = cloneJson(draft.value.demand)
@@ -669,12 +673,12 @@ function save() {
       return
     }
     if (selected.value.demand && draft.value.demand) {
-      if (!draft.value.demand.customerName.trim()) { alert('请填写需求客户名称'); return }
+      if (!draft.value.demand.customerName.trim()) { emit('notify', '请填写需求客户名称'); return }
       props.api.saveDemand({ ...cloneJson(draft.value.demand), isDemo: false, status: '待核验' })
       changes.push('新需求')
     }
     if (selected.value.resource && draft.value.resource) {
-      if (!draft.value.resource.supplierName.trim()) { alert('请填写供应方名称'); return }
+      if (!draft.value.resource.supplierName.trim()) { emit('notify', '请填写供应方名称'); return }
       const r = cloneJson(draft.value.resource)
       const quotes = r.quoteAmount ? [{ id: props.api.makeId('quote_'), amount: r.quoteAmount, unit: r.quoteUnit, priceMode: r.priceMode || '含税', taxRate: r.taxRate ?? (props.state.taxConfig.defaults.serverRental ?? 13), invoiceType: r.invoiceType || '待补', sourceType: '人工确认', validUntil: r.validUntil || '', version: 1, status: '草稿', createdAt: new Date().toISOString() }] : []
       const stockQty = r.stockQty
@@ -708,6 +712,14 @@ function save() {
   } catch (error) { emit('notify', error.message || '保存失败，可检查必填项后重试') }
 }
 function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
+const demandContact = computed(() => draft.value?.demand?.contacts?.[0] || { name: '', phone: '', wechat: '' })
+function setDemandContactField(key, val) {
+  if (!draft.value?.demand) return
+  if (!Array.isArray(draft.value.demand.contacts) || !draft.value.demand.contacts.length) {
+    draft.value.demand.contacts = [{ name: draft.value.demand.customerName || '联系人', phone: '', wechat: '', preferredChannel: '微信' }]
+  }
+  draft.value.demand.contacts[0][key] = val
+}
 </script>
 
 <style scoped>
@@ -879,6 +891,7 @@ function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   flex-wrap: wrap; margin-bottom: 10px;
 }
+.draft-status-bar .tag { flex-shrink: 0; white-space: nowrap; }
 .draft-card {
   margin: 12px 0; border: 1px solid #DCE4E8; border-radius: 12px;
   background: #FFFFFF; overflow: hidden;

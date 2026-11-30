@@ -86,3 +86,14 @@ test("P2-9: 否定前缀过滤、可用率不误判税率、品牌大小写不�
   assert.equal(r.resourceDraft.validUntil, "2026-01-05");
   assert.equal(r.due, "2026-11-28");
 });
+
+test("本地规则兜底：提取行首说话人客户名、不含税口径、微信号与带空格手机号", () => {
+  const r = analyzeChat("张总：急找上海或周边 A100 8卡 2台，预算8万/月不含税，租3个月，加我 vx: zhang_a100，电话 138 0013 9988");
+  assert.ok(r.demandDraft);
+  assert.equal(r.demandDraft.customerName, "张总");
+  assert.equal(r.demandDraft.budget, 80000);
+  assert.equal(r.demandDraft.budgetTaxIncluded, false);
+  assert.equal(r.demandDraft.contacts.length, 1);
+  assert.equal(r.demandDraft.contacts[0].wechat, "zhang_a100");
+  assert.equal(r.demandDraft.contacts[0].phone, "13800139988");
+});

@@ -46,15 +46,18 @@
           </div>
         </div>
 
-        <button
+        <article
           v-for="deal in dealsInColumn(col)"
           :key="deal.id"
           class="deal-card"
           :class="{ overdue: isOverdue(deal) }"
+          role="button"
+          tabindex="0"
           draggable="true"
           @dragstart="dragging = deal.id"
           @dragend="dragging = ''; dragOverCol = ''"
           @click="$emit('navigate', 'deal-detail', deal.id)"
+          @keydown.enter.self="$emit('navigate', 'deal-detail', deal.id)"
         >
           <div class="deal-title">{{ deal.title }}</div>
           <div class="deal-sub">货源：{{ resourceNames(deal) }}</div>
@@ -71,7 +74,7 @@
               <small>{{ deal.nextStep || stageLabel(deal.stage) }}</small>
             </div>
           </div>
-        </button>
+        </article>
 
         <div v-if="!dealsInColumn(col).length" class="empty stage-empty">拖动商机卡到此列</div>
       </section>

@@ -80,7 +80,7 @@
         <label>预计税后净收入</label>
         <div class="summary-val">
           <strong class="num text-teal">{{ canSeeNet ? money(profit.netIncome) : '已隐藏' }}</strong>
-          <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ deal.fee?.protectionDays ?? '—' }}天</span>
+          <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ deal.fee?.protectionDays ? deal.fee.protectionDays + '天' : '待补' }}</span>
         </div>
       </div>
     </section>
@@ -679,6 +679,7 @@ watch(deal, item => {
   if (!item) return
   Object.assign(contract, item.contract || {})
   if (!contract.leaseMonths && item.contract?.rentMonths) contract.leaseMonths = item.contract.rentMonths
+  if (!contract.leaseMonths && demand.value?.rentMonths > 0) contract.leaseMonths = demand.value.rentMonths
   Object.assign(delivery, item.delivery || {})
   Object.assign(pocForm, { status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', ...(item.poc || {}), checklist: { accountReady: false, gpuVramVerified: false, bandwidthMeasured: false, customerSigned: false, ...(item.poc?.checklist || {}) } })
   Object.assign(regForm, { firstRecommendedAt: '', reportedTo: '', protectionDays: 90, note: '', ...(item.registration || {}) })
@@ -687,6 +688,16 @@ watch(deal, item => {
   Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
   quoteForms.upstream.taxRate = defaultRateForDeal.value
   quoteForms.customer.taxRate = defaultRateForDeal.value
+  if (!currentQuote('upstream') && resources.value[0]) {
+    const rq = [...(resources.value[0].quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代' && Number(q.amount) > 0)
+    if (rq) {
+      quoteForms.upstream.amount = rq.amount
+      quoteForms.upstream.unit = rq.unit || '元 / 台 / 月'
+      quoteForms.upstream.invoiceType = rq.invoiceType || '待补'
+      quoteForms.upstream.priceMode = rq.priceMode || '含税'
+      quoteForms.upstream.validUntil = rq.validUntil || ''
+    }
+  }
 }, { immediate: true })
 
 function currentQuote(side) { return [...(deal.value?.quotes || [])].filter(item => item.side === side && !item.supersededAt).sort((a, b) => b.version - a.version)[0] }
@@ -717,6 +728,7 @@ function addQuote(side) {
       delete quote.taxRate
     }
     props.api.saveQuote(deal.value.id, side, quote)
+    form.amount = ''
     form.changeReason = ''
     emit('notify', '报价新版本已保存，历史版本已保留')
   } catch (error) { emit('notify', error.message) }

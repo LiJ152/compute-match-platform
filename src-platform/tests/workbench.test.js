@@ -16,7 +16,8 @@ import {
   getDemandMissingFields,
   getResourceMissingFields,
   buildInternalSettlementText,
-  buildIntermediarySettlementText
+  buildIntermediarySettlementText,
+  buildCustomerQuoteText
 } from "../data.js";
 
 test("DEFAULT_QUICK_PHRASES 含 4 条默认话术且不含违禁词", () => {
@@ -234,4 +235,13 @@ test("双版结款对账单：内部财务版完整清晰，合作同行核对�
   assert.ok(!partnerText.includes("保密上游机房"));
   assert.ok(!partnerText.includes("另一家渠道"));
   assert.ok(!partnerText.includes("星辰科技"));
+});
+
+test("回归：对客报价文案在未填费用包含项与空地域时绝不暴露 {} 或空冒号", () => {
+  const text = buildCustomerQuoteText({
+    resource: { modelText: "H200 8卡", feeInclusions: {}, region: "" },
+    customerPrice: 145000
+  });
+  assert.ok(!text.includes("{}"));
+  assert.ok(text.includes("机房区域：待确认"));
 });

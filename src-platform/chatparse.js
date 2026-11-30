@@ -179,6 +179,26 @@ function parseBusinessConditions(raw) {
   };
 }
 
+function extractContacts(raw) {
+  const skipSpeaker = /^(我|本人|需求|报价|预算|配置|CPU|内存|存储|网络|机房|可租|费用|GPU|整机|型号|地域|付款|备注)$/i;
+  let speaker = "";
+  for (const line of String(raw || "").split(/\r?\n/)) {
+    const m = line.trim().match(/^([^\s:：]{1,12})\s*[:：]\s*(.+)$/);
+    if (m && !skipSpeaker.test(m[1]) && !/^\d+$/.test(m[1])) {
+      speaker = m[1].trim();
+      break;
+    }
+  }
+  const phoneMatch = String(raw || "").match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})(?!\d)/);
+  const phone = phoneMatch ? phoneMatch[1].replace(/[\s-]+/g, "") : "";
+  const wxMatch = String(raw || "").match(/(?:vx|wx|wechat|微信号|微信)\s*[:：]?\s*([a-zA-Z0-9_-]{4,32})/i);
+  const wechat = wxMatch ? wxMatch[1].trim() : "";
+  const contacts = (speaker || phone || wechat)
+    ? [{ name: speaker || "联系人", phone, wechat, preferredChannel: "微信" }]
+    : [];
+  return { speaker, contacts };
+}
+
 export function analyzeChat(text, options = {}) {
   const raw = String(text || "");
   const baseDate = options.now || new Date();
@@ -232,9 +252,10 @@ export function analyzeChat(text, options = {}) {
   const purpose = /预训练/.test(raw) ? "大模型预训练" : /微调/.test(raw) ? "模型微调" : /推理/.test(raw) ? "推理部署" : /渲染/.test(raw) ? "渲染" : "";
   const networkNeed = /\bIB\b|RoCE|多机互联/i.test(raw) ? "需多机高速互联（IB / RoCE）" : "待确认";
   const paymentPreference = biz.paymentMethod === "月结后付" ? "月结" : /预付|押/.test(biz.paymentMethod) ? "接受预付 / 押金" : "待确认";
+  const { speaker, contacts } = extractContacts(raw);
 
   const demandDraft = demandSignal ? {
-    customerName: "",
+    customerName: speaker || "",
     customerBrand: brands[0] || "",
     customerBrandCustom: "",
     modelText,
@@ -252,7 +273,9 @@ export function analyzeChat(text, options = {}) {
     rentMonths,
     budget,
     budgetPeriod: "月",
+    budgetTaxIncluded: biz.priceMode !== "未税",
     region,
+    contacts,
     source: "聊天文本"
   } : null;
 
@@ -285,6 +308,7 @@ export function analyzeChat(text, options = {}) {
     trialSupported: biz.trialSupported,
     siteVisitAllowed: biz.siteVisitAllowed,
     machineSpec,
+    contacts,
     region
   } : null;
 

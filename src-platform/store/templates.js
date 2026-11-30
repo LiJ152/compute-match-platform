@@ -17,6 +17,7 @@ export function formatFieldValue(value) {
     return value.map((item) => formatFieldValue(item)).join("、");
   }
   if (typeof value === "object") {
+    if (!Object.keys(value).length) return "待确认";
     if ("province" in value || "city" in value || "customTag" in value || "label" in value) {
       return formatRegionDisplay(value, " / ") || "未填写";
     }
@@ -161,8 +162,8 @@ export function buildCustomerQuoteText({
   note = ""
 } = {}) {
   const regionText = typeof resource.region === "string"
-    ? resource.region
-    : [resource.region?.province, resource.region?.city].filter(Boolean).join(" ") || "待确认";
+    ? (resource.region.trim() || "待确认")
+    : ([resource.region?.province, resource.region?.city].filter(Boolean).join(" ") || "待确认");
   const brandModel = [
     resource.machineBrand === "其他" ? resource.machineBrandCustom : resource.machineBrand,
     resource.modelText || (resource.model === "其他" ? resource.customModel : resource.model)

@@ -566,9 +566,18 @@ const filteredResourcesOnly = computed(() => {
     if (!q) return true
     return [r.supplierName, r.model, r.modelText, regionText(r.region)].join(' ').toLowerCase().includes(q)
   })
-  const priceOf = (r) => Number(currentQuote(r)?.amount)
-  if (resSort.value === 'price_asc') return [...list].sort((a, b) => (priceOf(a) > 0 ? priceOf(a) : Infinity) - (priceOf(b) > 0 ? priceOf(b) : Infinity))
-  if (resSort.value === 'price_desc') return [...list].sort((a, b) => (priceOf(b) > 0 ? priceOf(b) : -1) - (priceOf(a) > 0 ? priceOf(a) : -1))
+  function normalizedMonthlyUnitPrice(r) {
+    const q = currentQuote(r)
+    const amt = Number(q?.amount)
+    if (!Number.isFinite(amt) || amt <= 0) return null
+    const unit = String(q?.unit || '').replace(/\s+/g, '')
+    const cpm = Math.max(1, Number(r?.cardsPerMachine) || 8)
+    if (unit.includes('卡/小时')) return amt * 720 * cpm
+    if (unit.includes('卡/月')) return amt * cpm
+    return amt
+  }
+  if (resSort.value === 'price_asc') return [...list].sort((a, b) => (normalizedMonthlyUnitPrice(a) ?? Infinity) - (normalizedMonthlyUnitPrice(b) ?? Infinity))
+  if (resSort.value === 'price_desc') return [...list].sort((a, b) => (normalizedMonthlyUnitPrice(b) ?? -1) - (normalizedMonthlyUnitPrice(a) ?? -1))
   return list
 })
 
@@ -720,7 +729,7 @@ function saveNewDemand() {
 }
 
 // 新建货源抽屉
-const initRes = () => ({ supplierName: '', sourceTier: '一手直签', modelText: '', cardsPerMachine: 8, rentableMachines: 0, region: props.state.settings?.defaultRegion || '', deliveryMode: '待确认', clusterNetwork: '待确认', listingStatus: '上架', stock: { qty: 0, confirmedAt: '', validUntil: '', note: '' }, verifiedStatus: '待核验', isDemo: false })
+const initRes = () => ({ supplierName: '', sourceTier: '一手直签', modelText: '', cardsPerMachine: 8, rentableMachines: null, region: props.state.settings?.defaultRegion || '', deliveryMode: '待确认', clusterNetwork: '待确认', listingStatus: '上架', stock: { qty: 0, confirmedAt: '', validUntil: '', note: '' }, verifiedStatus: '待核验', isDemo: false })
 const resForm = reactive(initRes()), resContactWechat = ref(''), resQuote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' })
 const duplicateResources = computed(() => (showNewResourceDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('resource', resForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
 function openNewResource() { Object.assign(resForm, initRes()); resContactWechat.value = ''; Object.assign(resQuote, { amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' }); showResourceMore.value = false; showNewResourceDrawer.value = true }
@@ -764,7 +773,12 @@ function currentQuote(r) { return [...(r?.quotes || [])].reverse().find(q => !q.
 function isQuoteExpired(r) { return currentQuote(r)?.status === '已过期' }
 function demandSpec(d) { return d?.modelText || (d?.model === '其他' ? (d?.customModel || '其他型号') : d?.model) || '规格待补' }
 function displayModel(r) { return r?.modelText || (r?.model === '其他' ? (r?.customModel || '其他型号') : r?.model) || '型号待补' }
-function quantity(d) { return d?.totalCards ? d.totalCards + ' 卡' : d?.machineCount ? d.machineCount + ' 台' : '数量待补' }
+function quantity(d) {
+  if (d?.machineCount > 0 && d?.totalCards >= d.machineCount * 4) return `${d.machineCount} 台（${d.totalCards} 卡）`
+  if (d?.machineCount > 0) return `${d.machineCount} 台`
+  if (d?.totalCards > 0) return `${d.totalCards} 卡`
+  return '数量待补'
+}
 function regionLabel(v) { return formatRegionDisplay(v, ' · ') }
 function regionText(r) { return formatRegionDisplay(r, ' ') }
 function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
