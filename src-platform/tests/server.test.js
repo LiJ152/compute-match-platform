@@ -157,3 +157,91 @@ test("DeepSeek AI 配置鉴权、脱敏读取、未配置拦截与清除", async
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("P0安全加固：反代IP隔离限流、防匿名踢出、SSRF拦截、AI限流、JSON400与并发串行写盘", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-p0-sec-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  const server = createPlatformServer({ dataDir: tmpDir, distDir, aiRateLimitPerMinute: 2 });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    // 1. 反代 X-Real-IP 隔离限流：攻击 IP 失败 10 次封锁，正常 IP 仍可登录
+    for (let i = 0; i < 10; i++) {
+      await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Real-IP": "203.0.113.10" },
+        body: JSON.stringify({ username: "admin", password: "wrong" })
+      });
+    }
+    const blockedRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Real-IP": "203.0.113.10" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    assert.equal(blockedRes.status, 429);
+
+    const normalRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Real-IP": "203.0.113.99" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    assert.equal(normalRes.status, 200);
+    const cookie = normalRes.headers.get("set-cookie").split(";")[0];
+
+    // 2. 匿名 POST /api/auth/logout 不应踢掉已登录管理员会话
+    const anonLogout = await fetch(`${base}/api/auth/logout`, { method: "POST" });
+    assert.equal(anonLogout.status, 200);
+    const stillValid = await fetch(`${base}/api/auth/me`, { headers: { Cookie: cookie } });
+    assert.equal((await stillValid.json()).authenticated, true);
+
+    // 3. 畸形 JSON 返回 400 而非 500
+    const badJson = await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: "{bad-json"
+    });
+    assert.equal(badJson.status, 400);
+
+    // 4. AI 配置拦截内网 / 云元数据 SSRF 地址
+    for (const badUrl of ["https://169.254.169.254", "https://10.0.0.1", "https://192.168.1.1"]) {
+      const ssrfRes = await fetch(`${base}/api/ai/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ baseUrl: badUrl })
+      });
+      assert.equal(ssrfRes.status, 400);
+    }
+
+    // 5. AI 接口每分钟限流（aiRateLimitPerMinute = 2，第 3 次返回 429）
+    for (let i = 0; i < 2; i++) {
+      await fetch(`${base}/api/ai/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ task: "ping" })
+      });
+    }
+    const aiLimited = await fetch(`${base}/api/ai/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ task: "ping" })
+    });
+    assert.equal(aiLimited.status, 429);
+
+    // 6. 并发 PUT /api/state 串行落盘，版本号连续递增
+    const writes = await Promise.all([1, 2, 3, 4].map((n) =>
+      fetch(`${base}/api/state`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ state: { demands: [{ id: `d_${n}`, customerName: `并发_${n}` }], resources: [], deals: [] } })
+      }).then((r) => r.json())
+    ));
+    const revs = writes.map((w) => w.rev).sort((a, b) => a - b);
+    assert.deepEqual(revs, [1, 2, 3, 4]);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

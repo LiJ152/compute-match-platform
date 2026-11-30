@@ -51,10 +51,14 @@ function verifyPassword(password, salt, expectedHex) {
   return crypto.timingSafeEqual(actual, expected);
 }
 
-function atomicWriteJson(filePath, data) {
+function atomicWriteJson(filePath, data, mode = null) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8");
+  const writeOpts = mode != null ? { encoding: "utf8", mode } : "utf8";
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), writeOpts);
+  if (mode != null) {
+    try { fs.chmodSync(tmpPath, mode); } catch {}
+  }
   fs.renameSync(tmpPath, filePath);
 }
 
@@ -114,7 +118,9 @@ function readBody(req, maxBytes = 20 * 1024 * 1024) {
       total += chunk.length;
       if (total > maxBytes) {
         req.destroy();
-        reject(new Error("请求体过大（上限 20MB）"));
+        const err = new Error("请求体过大（上限 20MB）");
+        err.statusCode = 413;
+        reject(err);
         return;
       }
       chunks.push(chunk);
@@ -122,6 +128,49 @@ function readBody(req, maxBytes = 20 * 1024 * 1024) {
     req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
+}
+
+async function readJsonBody(req, maxBytes = 20 * 1024 * 1024) {
+  const raw = await readBody(req, maxBytes);
+  if (!raw || !raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const err = new Error("无效的 JSON 请求体");
+    err.statusCode = 400;
+    throw err;
+  }
+}
+
+function isLoopbackAddr(addr) {
+  const ip = String(addr || "").trim();
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+function getClientIp(req) {
+  const remote = String(req.socket?.remoteAddress || "unknown").trim();
+  if (isLoopbackAddr(remote)) {
+    const realIp = String(req.headers["x-real-ip"] || "").trim();
+    if (realIp) return realIp;
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    if (forwarded) return forwarded;
+  }
+  return remote;
+}
+
+function isPrivateOrMetadataHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (h === "0.0.0.0" || h === "::" || h === "metadata.google.internal" || h.endsWith(".internal") || h.endsWith(".local")) return true;
+  if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
+  const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!ipv4) return false;
+  const [, a, b] = ipv4.map(Number);
+  if (a === 10 || a === 0 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
 }
 
 export function createPlatformServer(options = {}) {
@@ -165,8 +214,13 @@ export function createPlatformServer(options = {}) {
 
   function validateAiBaseUrl(rawUrl) {
     const u = new URL(String(rawUrl || "").trim());
-    if (u.protocol === "https:") return u.toString().replace(/\/+$/, "");
     if (u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost")) {
+      return u.toString().replace(/\/+$/, "");
+    }
+    if (u.protocol === "https:") {
+      if (u.hostname === "127.0.0.1" || u.hostname === "localhost" || isPrivateOrMetadataHost(u.hostname)) {
+        throw new Error("API 地址不允许指向内网或保留地址");
+      }
       return u.toString().replace(/\/+$/, "");
     }
     throw new Error("API 地址仅支持 https://（或本机 http://127.0.0.1）");
@@ -174,7 +228,7 @@ export function createPlatformServer(options = {}) {
 
   async function callDeepSeek({ baseUrl, apiKey, model, messages, temperature = 0.2, jsonMode = false }) {
     const cleanBase = validateAiBaseUrl(baseUrl || "https://api.deepseek.com");
-    const endpoint = cleanBase.endsWith("/v1") ? `${cleanBase}/chat/completions` : `${cleanBase}/chat/completions`;
+    const endpoint = cleanBase.endsWith("/chat/completions") ? cleanBase : `${cleanBase}/chat/completions`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
@@ -222,7 +276,7 @@ export function createPlatformServer(options = {}) {
       defaultPassword: initialPass === "Suanli@2026",
       updatedAt: new Date().toISOString()
     };
-    atomicWriteJson(authFile, auth);
+    atomicWriteJson(authFile, auth, 0o600);
     return auth;
   }
 
@@ -232,9 +286,13 @@ export function createPlatformServer(options = {}) {
   // 登录限流：同一 IP 15 分钟内最多 10 次失败
   const loginAttempts = new Map();
   function loginBlocked(ip) {
+    const nowMs = Date.now();
+    for (const [k, v] of loginAttempts.entries()) {
+      if (nowMs > v.resetAt) loginAttempts.delete(k);
+    }
     const rec = loginAttempts.get(ip);
-    if (!rec || Date.now() > rec.resetAt) {
-      loginAttempts.set(ip, { count: 0, resetAt: Date.now() + 15 * 60 * 1000 });
+    if (!rec || nowMs > rec.resetAt) {
+      loginAttempts.set(ip, { count: 0, resetAt: nowMs + 15 * 60 * 1000 });
       return false;
     }
     return rec.count >= 10;
@@ -244,9 +302,31 @@ export function createPlatformServer(options = {}) {
     if (rec) rec.count += 1;
   }
 
+  // AI 接口每分钟调用限流
+  const aiRateLimit = Number(options.aiRateLimitPerMinute ?? 30);
+  const aiCallsWindow = [];
+  function checkAiRateLimit() {
+    if (!(aiRateLimit > 0)) return false;
+    const nowMs = Date.now();
+    while (aiCallsWindow.length && nowMs - aiCallsWindow[0] > 60_000) {
+      aiCallsWindow.shift();
+    }
+    if (aiCallsWindow.length >= aiRateLimit) return true;
+    aiCallsWindow.push(nowMs);
+    return false;
+  }
+
+  // state.json 串行写入队列，防止并发请求覆盖/损坏
+  let stateWriteChain = Promise.resolve();
+  function withStateWriteLock(fn) {
+    const next = stateWriteChain.then(fn, fn);
+    stateWriteChain = next.catch(() => {});
+    return next;
+  }
+
   function bumpTokenVersion() {
     auth = { ...auth, tokenVersion: (auth.tokenVersion || 0) + 1 };
-    atomicWriteJson(authFile, auth);
+    atomicWriteJson(authFile, auth, 0o600);
   }
 
   const beijingDate = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
@@ -308,11 +388,11 @@ export function createPlatformServer(options = {}) {
       }
 
       if (pathname === "/api/auth/login" && req.method === "POST") {
-        const ip = req.socket.remoteAddress || "unknown";
+        const ip = getClientIp(req);
         if (loginBlocked(ip)) {
           return sendJson(res, 429, { error: "尝试过于频繁，请 15 分钟后再试" });
         }
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const u = String(body.username || "").trim();
         const p = String(body.password || "");
         if (u !== auth.username || !verifyPassword(p, auth.salt, auth.passwordHash)) {
@@ -330,14 +410,15 @@ export function createPlatformServer(options = {}) {
       }
 
       if (pathname === "/api/auth/logout" && req.method === "POST") {
-        bumpTokenVersion();
+        const session = getSession(req);
+        if (session) bumpTokenVersion();
         return sendJson(res, 200, { ok: true }, { "Set-Cookie": makeCookieHeader("", 0) });
       }
 
       if (pathname === "/api/auth/password" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "请先登录" });
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const oldPass = String(body.oldPassword || "");
         const newPass = String(body.newPassword || "");
         if (!verifyPassword(oldPass, auth.salt, auth.passwordHash)) {
@@ -355,7 +436,7 @@ export function createPlatformServer(options = {}) {
           tokenVersion: (auth.tokenVersion || 0) + 1,
           updatedAt: new Date().toISOString()
         };
-        atomicWriteJson(authFile, auth);
+        atomicWriteJson(authFile, auth, 0o600);
         return sendJson(res, 200, { ok: true });
       }
 
@@ -392,7 +473,7 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/backups/restore" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const name = String(body.name || "").trim();
         if (!name || name.includes("/") || name.includes("\\") || name.includes("..") || !/^[a-zA-Z0-9._-]+\.json$/.test(name)) {
           return sendJson(res, 403, { error: "Forbidden" });
@@ -409,11 +490,14 @@ export function createPlatformServer(options = {}) {
         if (!payload || !Array.isArray(payload.demands) || !Array.isArray(payload.resources) || !Array.isArray(payload.deals)) {
           return sendJson(res, 400, { error: "无效的快照业务数据格式" });
         }
-        const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
-        const currentRev = Number(prev?.rev) || 0;
-        const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
-        if (prev) writeBackups(prev, record);
-        atomicWriteJson(stateFile, record);
+        const record = await withStateWriteLock(() => {
+          const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
+          const currentRev = Number(prev?.rev) || 0;
+          const nextRec = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
+          if (prev) writeBackups(prev, nextRec);
+          atomicWriteJson(stateFile, nextRec);
+          return nextRec;
+        });
         return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt, state: payload });
       }
 
@@ -432,7 +516,7 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/ai/config" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const prev = readAiConfig();
         let nextBaseUrl = prev.baseUrl;
         if (body.baseUrl !== undefined && String(body.baseUrl).trim()) {
@@ -450,7 +534,7 @@ export function createPlatformServer(options = {}) {
           nextKey = body.apiKey.trim();
         }
         const saved = { baseUrl: nextBaseUrl, model: nextModel, apiKey: nextKey, updatedAt: new Date().toISOString() };
-        atomicWriteJson(aiConfigFile, saved);
+        atomicWriteJson(aiConfigFile, saved, 0o600);
         return sendJson(res, 200, {
           ok: true,
           configured: Boolean(saved.apiKey),
@@ -463,11 +547,14 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/ai/chat" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
+        if (checkAiRateLimit()) {
+          return sendJson(res, 429, { error: "AI 调用过于频繁，请 1 分钟后再试" });
+        }
         const cfg = readAiConfig();
         if (!cfg.apiKey) {
           return sendJson(res, 400, { error: "尚未配置 DeepSeek API Key，请先到「系统设置 → AI 助手」填写并保存" });
         }
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const task = String(body.task || "").trim();
         const input = String(body.input || "").trim();
         const context = body.context && typeof body.context === "object" ? body.context : {};
@@ -553,26 +640,32 @@ export function createPlatformServer(options = {}) {
       if ((pathname === "/api/state" && req.method === "PUT") || (pathname === "/api/state/beacon" && req.method === "POST")) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const payload = body.state && typeof body.state === "object" ? body.state : body;
         if (!payload || !Array.isArray(payload.demands) || !Array.isArray(payload.resources) || !Array.isArray(payload.deals)) {
           return sendJson(res, 400, { error: "无效的业务数据格式" });
         }
-        const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
-        const currentRev = Number(prev?.rev) || 0;
-        if (body.baseRev != null && prev && Number(body.baseRev) !== currentRev) {
-          return sendJson(res, 409, { error: "云端数据已被其他设备更新", rev: currentRev, updatedAt: prev.updatedAt || null });
+        const result = await withStateWriteLock(() => {
+          const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
+          const currentRev = Number(prev?.rev) || 0;
+          if (body.baseRev != null && prev && Number(body.baseRev) !== currentRev) {
+            return { conflict: true, currentRev, updatedAt: prev.updatedAt || null };
+          }
+          const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
+          atomicWriteJson(stateFile, record);
+          writeBackups(prev, record);
+          return { conflict: false, record };
+        });
+        if (result.conflict) {
+          return sendJson(res, 409, { error: "云端数据已被其他设备更新", rev: result.currentRev, updatedAt: result.updatedAt });
         }
-        const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
-        atomicWriteJson(stateFile, record);
-        writeBackups(prev, record);
-        return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt });
+        return sendJson(res, 200, { ok: true, rev: result.record.rev, updatedAt: result.record.updatedAt });
       }
 
       if (pathname === "/api/uploads" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        const body = JSON.parse((await readBody(req)) || "{}");
+        const body = await readJsonBody(req);
         const rawDataUrl = String(body.dataUrl || "");
         const match = rawDataUrl.match(/^data:([a-zA-Z0-9/+.-]+);base64,([A-Za-z0-9+/=\r\n]+)$/);
         if (!match) {
@@ -663,8 +756,11 @@ export function createPlatformServer(options = {}) {
       });
       fs.createReadStream(filePath).pipe(res);
     } catch (err) {
-      console.error("[suanli-platform]", req.method, req.url, err?.message || err);
-      sendJson(res, 500, { error: err?.message || "服务器内部错误" });
+      const code = Number(err?.statusCode) || 500;
+      if (code >= 500) {
+        console.error("[suanli-platform]", req.method, req.url, err?.message || err);
+      }
+      sendJson(res, code, { error: err?.message || "服务器内部错误" });
     }
   });
 
