@@ -357,6 +357,8 @@ test("AI 拆单结果归一化：含税/未税、万转元、单位、票种与�
 });
 
 test("每日全网算力行情引擎：鉴权拦截、配置保存与Key脱敏、未配AI拦截及清空待审核建议", async () => {
+  const prevDeepSeekKey = process.env.DEEPSEEK_API_KEY;
+  delete process.env.DEEPSEEK_API_KEY;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-market-test-"));
   const distDir = path.join(tmpDir, "dist");
   fs.mkdirSync(distDir, { recursive: true });
@@ -464,6 +466,8 @@ test("每日全网算力行情引擎：鉴权拦截、配置保存与Key脱敏�
     const fullClearData = await fullClearRes.json();
     assert.deepEqual(fullClearData.pendingSuggestions, []);
   } finally {
+    if (prevDeepSeekKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = prevDeepSeekKey;
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
