@@ -10,6 +10,9 @@
       <div class="deal-head-actions">
         <div class="actions">
           <button class="btn" type="button" @click="$emit('record', deal.id)">记一笔</button>
+          <select v-if="resources.length > 1" v-model="selectedQuoteResourceId" class="select compact-input" style="width:auto" aria-label="选择报价货源">
+            <option v-for="r in resources" :key="r.id" :value="r.id">{{ r.supplierName || '未命名货源' }}</option>
+          </select>
           <button class="btn btn-orange" type="button" @click="showCustomerQuote = true">生成高清报价图</button>
           <button class="btn btn-pri" type="button" :disabled="deal.status === '已关闭'" @click="advanceStage">推进阶段</button>
         </div>
@@ -17,7 +20,14 @@
         <div class="actions">
           <button v-if="deal.status !== '已关闭'" class="btn btn-sm btn-danger" type="button" @click="showCloseModal = true">关闭商机</button>
           <button v-else class="btn btn-sm" type="button" @click="reopenDeal">重新开启</button>
-          <button class="btn btn-sm btn-danger" type="button" @click="removeDeal">删除</button>
+          <template v-if="!confirmingDeleteDeal">
+            <button class="btn btn-sm btn-danger" type="button" @click="confirmingDeleteDeal = true">删除</button>
+          </template>
+          <template v-else>
+            <span class="small muted">确认删除？</span>
+            <button class="btn btn-sm btn-danger" type="button" @click="removeDeal">确认</button>
+            <button class="btn btn-sm" type="button" @click="confirmingDeleteDeal = false">取消</button>
+          </template>
         </div>
       </div>
     </div>
@@ -80,7 +90,7 @@
         <label>预计税后净收入</label>
         <div class="summary-val">
           <strong class="num text-teal">{{ canSeeNet ? money(profit.netIncome) : '已隐藏' }}</strong>
-          <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ deal.fee?.protectionDays ? deal.fee.protectionDays + '天' : '待补' }}</span>
+          <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ (deal.fee?.protectionDays ?? deal.registration?.protectionDays) ? (deal.fee?.protectionDays ?? deal.registration?.protectionDays) + '天' : '待补' }}</span>
         </div>
       </div>
     </section>
@@ -339,7 +349,7 @@
             <div class="section-title"><h2>服务费收款 / 开票节点</h2><button v-if="canEdit" class="btn btn-sm" @click="addFeeNode">添加节点</button></div>
             <div class="table-wrap">
               <table class="table">
-                <thead><tr><th>节点</th><th>计划日期</th><th>金额（含税）</th><th>到账</th><th>开票</th></tr></thead>
+                <thead><tr><th>节点</th><th>计划日期</th><th>金额（含税）</th><th>到账</th><th>开票</th><th v-if="canEdit">操作</th></tr></thead>
                 <tbody>
                   <tr v-for="(node, index) in feeForm.nodes" :key="node.id || index">
                     <td><input v-model="node.name" class="input compact-input" :disabled="!canEdit" /></td>
@@ -347,8 +357,9 @@
                     <td><input v-model="node.amount" class="input compact-input" type="number" min="0" step="0.01" :disabled="!canEdit" /></td>
                     <td><select v-model="node.status" class="select compact-input" :disabled="!canEdit"><option>未到期</option><option>已到期</option><option>部分收付</option><option>已收付</option><option>逾期</option></select></td>
                     <td><select v-model="node.invoiceStatus" class="select compact-input" :disabled="!canEdit"><option>未开</option><option>已开</option><option>对方无需</option></select></td>
+                    <td v-if="canEdit"><button class="link-button red" type="button" @click="feeForm.nodes.splice(index, 1)">删除</button></td>
                   </tr>
-                  <tr v-if="!feeForm.nodes.length"><td colspan="5" class="empty">暂无收付节点</td></tr>
+                  <tr v-if="!feeForm.nodes.length"><td :colspan="canEdit ? 6 : 5" class="empty">暂无收付节点</td></tr>
                 </tbody>
               </table>
             </div>
@@ -362,24 +373,39 @@
             <div v-for="entry in deal.intermediaryFees || []" :key="entry.id" class="intermediary-row">
               <div>
                 <b>{{ intermediaryName(entry.intermediaryId) }}</b>
-                <small>{{ entry.role || '中介' }} · {{ entry.fee?.invoiceType || '发票待补' }} · {{ entry.fee?.status || entry.status || '未约定' }}</small>
+                <small>{{ entry.role || '中介' }} · {{ entry.fee?.method || '固定' }}<template v-if="(entry.fee?.method === '比例' || entry.fee?.method === '阶梯') && entry.fee?.value != null">（{{ entry.fee.value }}%）</template> · {{ entry.fee?.invoiceType || '发票待补' }} · {{ entry.fee?.status || entry.status || '未约定' }}<template v-if="entry.reportAt"> · 报备 {{ entry.reportAt }}</template><template v-if="entry.protectionDays != null"> · 保护 {{ entry.protectionDays }}天</template></small>
               </div>
-              <span>{{ money(entry.fee?.amount ?? entry.fee?.value) }} {{ entry.fee?.unit || '元' }}</span>
+              <span>{{ money(resolveIntermediaryAmount(entry, deal.fee?.amount)) }} {{ entry.fee?.unit || '元' }}</span>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <select class="select compact-input" style="width:auto" :value="entry.fee?.status || entry.status || '未约定'" :disabled="!canEdit" @change="updateIntermediaryStatus(entry, $event.target.value)"><option v-for="s in INTERMEDIARY_FEE_STATUSES" :key="s">{{ s }}</option></select>
                 <span class="tag" :class="entry.payer === '平台' ? 'purple' : 'gray'">付款方 {{ entry.payer || '待补' }}</span>
                 <button class="btn btn-sm" type="button" @click="copyIntermediarySettlement(entry)">复制同行核对单（脱敏）</button>
+                <button v-if="canEdit" class="btn btn-sm" type="button" @click="startEditIntermediary(entry)">编辑</button>
+                <template v-if="canEdit && deletingIntermediaryId !== entry.id">
+                  <button class="btn btn-sm btn-danger" type="button" @click="deletingIntermediaryId = entry.id">删除</button>
+                </template>
+                <template v-else-if="canEdit">
+                  <button class="btn btn-sm btn-danger" type="button" @click="removeIntermediaryFee(entry.id)">确认删</button>
+                  <button class="btn btn-sm" type="button" @click="deletingIntermediaryId = ''">取消</button>
+                </template>
               </div>
             </div>
             <div v-if="canEdit" class="add-intermediary form-grid">
-              <label class="field">中介<select v-model="intermediaryForm.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in state.intermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-              <label class="field">费用金额<input v-model="intermediaryForm.amount" class="input" type="number" min="0" step="0.01" /></label>
+              <label class="field">中介<select v-model="intermediaryForm.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+              <label class="field">角色<select v-model="intermediaryForm.role" class="select"><option>渠道</option><option>居间</option><option>介绍</option></select></label>
               <label class="field">费用类型<select v-model="intermediaryForm.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
+              <label class="field">{{ (intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯') ? '比例值（%）' : '费用金额' }}<input v-model="intermediaryForm.amount" class="input" type="number" min="0" step="0.01" /></label>
               <label class="field">票种<select v-model="intermediaryForm.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
               <label class="field">付款方<select v-model="intermediaryForm.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
               <label class="field">税点承担方<select v-model="intermediaryForm.taxBearer" class="select"><option>中介</option><option>平台</option></select></label>
+              <label v-if="canSeeNet" class="field">中介税点 %<input v-model="intermediaryForm.pointRate" class="input" type="number" min="0" step="0.01" /></label>
               <label class="field">费用单位<select v-model="intermediaryForm.unit" class="select"><option v-for="u in FEE_UNITS" :key="u">{{ u }}</option></select></label>
-              <div class="span-2"><button class="btn btn-sm" @click="addIntermediaryFee">添加中介费用</button></div>
+              <label class="field">报备日期<input v-model="intermediaryForm.reportAt" class="input" type="date" /></label>
+              <label class="field">保护期（天）<input v-model.number="intermediaryForm.protectionDays" class="input" type="number" min="0" /></label>
+              <div class="span-2" style="display:flex;gap:8px;align-items:center">
+                <button class="btn btn-sm btn-pri" type="button" @click="saveIntermediaryFeeEntry">{{ editingIntermediaryId ? '保存修改' : '添加中介费用' }}</button>
+                <button v-if="editingIntermediaryId" class="btn btn-sm" type="button" @click="resetIntermediaryForm">取消编辑</button>
+              </div>
             </div>
             <p class="small muted">专票按不含税口径判断可抵扣；普票与无票按规则计入成本。默认税率需财务确认。</p>
           </div>
@@ -461,12 +487,13 @@
   </div>
   <CustomerQuoteModal
     v-if="showCustomerQuote && deal"
-    :resource="resources[0] || {}"
+    :resource="selectedQuoteResource"
     :deal="deal"
     :demand="demand || {}"
     :initial-price="currentQuote('customer')?.amount ?? ''"
     :initial-unit="currentQuote('customer')?.unit || '元 / 台 / 月'"
     :initial-invoice="currentQuote('customer')?.invoiceType || '专票'"
+    :initial-price-mode="currentQuote('customer')?.priceMode || '含税'"
     :initial-valid-until="currentQuote('customer')?.validUntil || ''"
     @close="showCustomerQuote = false"
     @notify="$emit('notify', $event)"
@@ -494,13 +521,25 @@ watch(() => deal.value?.id, (id) => {
 const demand = computed(() => props.state.demands.find(item => item.id === deal.value?.demandId))
 const resources = computed(() => (deal.value?.candidateResourceIds || []).map(id => props.state.resources.find(item => item.id === id)).filter(Boolean))
 const resourceNames = computed(() => resources.value.map(item => item.supplierName).join('、'))
+const selectedQuoteResourceId = ref('')
+const selectedQuoteResource = computed(() => resources.value.find(r => r.id === selectedQuoteResourceId.value) || resources.value[0] || {})
+const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const canEdit = computed(() => true)
 const canSeeNet = computed(() => props.state.role === 'boss')
 const quoteSides = [{ key: 'upstream', label: '上游' }, { key: 'customer', label: '对客' }]
-const evidenceOptions = computed(() => props.state.evidence.filter(item => item.entityType === 'resource' || item.entityId === deal.value?.id))
+const evidenceOptions = computed(() => props.state.evidence.filter(item => (!props.state.settings?.hideDemo || !item.isDemo) && (item.entityType === 'resource' || item.entityId === deal.value?.id)))
 const timeline = computed(() => {
   const followups = props.state.followups.filter(item => item.entityType === 'deal' && item.entityId === deal.value?.id)
-  return [...followups, ...(deal.value?.logs || [])].sort((a, b) => new Date(b.at || b.d || 0) - new Date(a.at || a.d || 0))
+  const merged = [...followups, ...(deal.value?.logs || [])]
+  const seen = new Set()
+  const deduped = []
+  for (const item of merged) {
+    const key = item.id || `${item.at || item.d || ''}|${item.content || item.t || ''}|${item.channel || ''}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    deduped.push(item)
+  }
+  return deduped.sort((a, b) => new Date(b.at || b.d || 0) - new Date(a.at || a.d || 0))
 })
 const allIntentEvents = computed(() => [
   ...(deal.value?.intentEvents || []).map(ev => ({ ...ev, scope: 'deal', targetId: deal.value.id })),
@@ -539,7 +578,10 @@ const reverseResult = computed(() => {
 })
 const computedLeaseEnd = computed(() => props.api.computeLeaseEndDate?.(contract.leaseStartAt, contract.leaseMonths || contract.rentMonths) || contract.leaseEndAt || '')
 const feeForm = reactive({ amount: '', payer: '客户', priceMode: '含税', taxRate: '6', invoiceType: '待补', status: '未约定', protectionDays: '', trigger: '', nodes: [] })
-const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', unit: '元 / 单' })
+const intermediaryForm = reactive({ intermediaryId: '', role: '渠道', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', pointRate: 3, unit: '元 / 单', reportAt: '', protectionDays: 30 })
+const editingIntermediaryId = ref('')
+const deletingIntermediaryId = ref('')
+const confirmingDeleteDeal = ref(false)
 const intentForm = reactive({ type: '要报价', status: '提出', scheduledAt: '', note: '' })
 const showCloseModal = ref(false)
 const showCustomerQuote = ref(false)
@@ -560,30 +602,57 @@ function presetDate(key) {
 }
 const profit = computed(() => props.api.calculateProfit({ fee: deal.value?.fee || {}, intermediaryFees: deal.value?.intermediaryFees || [], taxConfig: deal.value?.taxConfigSnapshot || props.state.taxConfig, role: props.state.role, contract: deal.value?.contract || {} }))
 
+function resolveIntermediaryAmount(entry, serviceFeeAmt = 0) {
+  const method = entry?.fee?.method || entry?.method || '固定'
+  if (method === '比例' || method === '阶梯') {
+    const val = entry?.fee?.value ?? entry?.value
+    if (val !== undefined && val !== null && val !== '') {
+      const base = Number(serviceFeeAmt) || Number(entry?.fee?.base) || 0
+      return Math.round(base * (Number(val) / 100) * 100) / 100
+    }
+  }
+  return Number(entry?.fee?.amount ?? entry?.fee?.value ?? entry?.amount) || 0
+}
 const liveFeeAmount = computed(() => {
   const n = Number(feeForm.amount)
   return feeForm.amount !== '' && feeForm.amount != null && Number.isFinite(n) && n >= 0 ? n : (Number(deal.value?.fee?.amount) || 0)
 })
 const liveIntermediaryDrafts = computed(() => {
-  const base = [...(deal.value?.intermediaryFees || [])]
+  const baseList = (deal.value?.intermediaryFees || []).map(e => {
+    const resolved = resolveIntermediaryAmount(e, liveFeeAmount.value)
+    return { ...e, fee: { ...(e.fee || {}), amount: resolved } }
+  })
   if (intermediaryForm.intermediaryId && Number(intermediaryForm.amount) > 0) {
-    base.push({
+    const isRatio = intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯'
+    const inputVal = Number(intermediaryForm.amount)
+    const computedAmt = isRatio ? Math.round(liveFeeAmount.value * (inputVal / 100) * 100) / 100 : inputVal
+    const draftItem = {
+      id: editingIntermediaryId.value || 'draft-new',
       intermediaryId: intermediaryForm.intermediaryId,
+      role: intermediaryForm.role || '渠道',
       payer: intermediaryForm.payer,
+      reportAt: intermediaryForm.reportAt || '',
+      protectionDays: Number(intermediaryForm.protectionDays) || 0,
       fee: {
-        amount: Number(intermediaryForm.amount),
+        amount: computedAmt,
+        value: isRatio ? inputVal : undefined,
+        base: isRatio ? liveFeeAmount.value : undefined,
         method: intermediaryForm.method,
         invoiceType: intermediaryForm.invoiceType,
         taxBearer: intermediaryForm.taxBearer,
+        pointRate: Number(intermediaryForm.pointRate) || 0,
         unit: intermediaryForm.unit,
         priceMode: '含税',
         taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined
       }
-    })
+    }
+    const idx = editingIntermediaryId.value ? baseList.findIndex(e => e.id === editingIntermediaryId.value) : -1
+    if (idx >= 0) baseList.splice(idx, 1, draftItem)
+    else baseList.push(draftItem)
   }
-  return base
+  return baseList
 })
-const liveIntermediaryTotal = computed(() => liveIntermediaryDrafts.value.reduce((s, e) => s + (Number(e.fee?.amount ?? e.fee?.value) || 0), 0))
+const liveIntermediaryTotal = computed(() => liveIntermediaryDrafts.value.reduce((s, e) => s + resolveIntermediaryAmount(e, liveFeeAmount.value), 0))
 const liveProfit = computed(() => {
   const draftFee = {
     ...(deal.value?.fee || {}),
@@ -601,8 +670,20 @@ const liveProfit = computed(() => {
   })
 })
 const isFinanceDraftDirty = computed(() => {
-  const savedAmt = deal.value?.fee?.amount ?? ''
-  return String(feeForm.amount ?? '') !== String(savedAmt) || (Boolean(intermediaryForm.intermediaryId) && Number(intermediaryForm.amount) > 0)
+  const saved = deal.value?.fee || {}
+  const savedTax = String(saved.taxRate ?? props.state.taxConfig.defaults.brokerage ?? '')
+  const feeChanged = String(feeForm.amount ?? '') !== String(saved.amount ?? '')
+    || String(feeForm.payer || '客户') !== String(saved.payer || '客户')
+    || String(feeForm.priceMode || '含税') !== String(saved.priceMode || '含税')
+    || String(feeForm.taxRate ?? '') !== savedTax
+    || String(feeForm.invoiceType || '待补') !== String(saved.invoiceType || '待补')
+    || String(feeForm.status || '未约定') !== String(saved.status || '未约定')
+    || String(feeForm.protectionDays ?? '') !== String(saved.protectionDays ?? '')
+    || String(feeForm.trigger || '') !== String(saved.trigger || '')
+    || JSON.stringify(feeForm.nodes || []) !== JSON.stringify(saved.nodes || [])
+  const intChanged = Boolean(editingIntermediaryId.value)
+    || (Boolean(intermediaryForm.intermediaryId) && Number(intermediaryForm.amount) > 0)
+  return feeChanged || intChanged
 })
 const settledNodeSummary = computed(() => {
   const nodes = feeForm.nodes || []
@@ -654,10 +735,9 @@ const priceInverted = computed(() => {
   return Boolean(up && cu && up.unit && cu.unit && up.unit === cu.unit && Number(cu.amount) < Number(up.amount))
 })
 const intermediaryRatioPercent = computed(() => {
-  const feeAmt = Number(deal.value?.fee?.amount) || 0
+  const feeAmt = liveFeeAmount.value
   if (!feeAmt) return 0
-  const intAmt = (deal.value?.intermediaryFees || []).reduce((sum, e) => sum + (Number(e.fee?.amount ?? e.fee?.value) || 0), 0)
-  return Math.round((intAmt / feeAmt) * 100)
+  return Math.round((liveIntermediaryTotal.value / feeAmt) * 100)
 })
 const intermediaryOverLimit = computed(() => {
   const limit = Number(props.state.taxConfig?.intermediaryLimitRatio ?? 60)
@@ -677,15 +757,20 @@ const expiredWarnings = computed(() => {
 
 watch(deal, item => {
   if (!item) return
+  if (!selectedQuoteResourceId.value || !resources.value.some(r => r.id === selectedQuoteResourceId.value)) {
+    selectedQuoteResourceId.value = resources.value[0]?.id || ''
+  }
+  confirmingDeleteDeal.value = false
   Object.assign(contract, item.contract || {})
   if (!contract.leaseMonths && item.contract?.rentMonths) contract.leaseMonths = item.contract.rentMonths
   if (!contract.leaseMonths && demand.value?.rentMonths > 0) contract.leaseMonths = demand.value.rentMonths
   Object.assign(delivery, item.delivery || {})
   Object.assign(pocForm, { status: '未安排', startAt: '', endAt: '', opsContact: '', accountNote: '', resultNote: '', ...(item.poc || {}), checklist: { accountReady: false, gpuVramVerified: false, bandwidthMeasured: false, customerSigned: false, ...(item.poc?.checklist || {}) } })
-  Object.assign(regForm, { firstRecommendedAt: '', reportedTo: '', protectionDays: 90, note: '', ...(item.registration || {}) })
+  const syncedProtection = item.registration?.protectionDays ?? item.fee?.protectionDays ?? 90
+  Object.assign(regForm, { firstRecommendedAt: '', reportedTo: '', protectionDays: syncedProtection, note: '', ...(item.registration || {}) })
   reverseForm.targetCustomerPrice = Number(currentQuote('customer')?.amount) || 0
   reverseForm.minNetIncome = Number(item.profit?.netIncome) || 0
-  Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
+  Object.assign(feeForm, { amount: item.fee?.amount ?? '', payer: item.fee?.payer || '客户', priceMode: item.fee?.priceMode || '含税', taxRate: String(item.fee?.taxRate ?? props.state.taxConfig.defaults.brokerage), invoiceType: item.fee?.invoiceType || '待补', status: item.fee?.status || '未约定', protectionDays: item.fee?.protectionDays ?? item.registration?.protectionDays ?? '', trigger: item.fee?.trigger || '', nodes: JSON.parse(JSON.stringify(item.fee?.nodes || [])) })
   quoteForms.upstream.taxRate = defaultRateForDeal.value
   quoteForms.customer.taxRate = defaultRateForDeal.value
   if (!currentQuote('upstream') && resources.value[0]) {
@@ -745,7 +830,13 @@ function savePoc() {
 function saveRegistration() {
   try {
     props.api.saveDealRegistration(deal.value.id, { ...regForm })
-    emit('notify', '防跳单报备留痕已保存')
+    if (regForm.protectionDays !== '' && regForm.protectionDays != null) {
+      feeForm.protectionDays = Number(regForm.protectionDays)
+      if (deal.value?.fee) {
+        props.api.saveFee(deal.value.id, { ...deal.value.fee, protectionDays: Number(regForm.protectionDays) })
+      }
+    }
+    emit('notify', '防跳单报备留痕已保存（已同步保护期）')
   } catch (e) { emit('notify', e.message || '报备保存失败') }
 }
 function saveContract() {
@@ -777,6 +868,10 @@ function saveFee() {
       delete fee.taxRate
     }
     props.api.saveFee(deal.value.id, fee)
+    if (feeForm.protectionDays !== '' && feeForm.protectionDays != null) {
+      regForm.protectionDays = Number(feeForm.protectionDays)
+      props.api.saveDealRegistration(deal.value.id, { ...regForm, protectionDays: Number(feeForm.protectionDays) })
+    }
     emit('notify', '服务费与结算节点已保存')
   } catch (error) { emit('notify', error.message) }
 }
@@ -786,21 +881,73 @@ function updateIntermediaryStatus(entry, status) {
     emit('notify', '中介费用状态已更新：' + status)
   } catch (error) { emit('notify', error.message || '状态更新失败') }
 }
-function addIntermediaryFee() {
-  if (!intermediaryForm.intermediaryId) return emit('notify', '请选择中介档案')
-  if (intermediaryForm.amount === '' || intermediaryForm.amount == null) return emit('notify', '请填写中介费用金额')
-  const amount = Number(intermediaryForm.amount)
-  if (!Number.isFinite(amount) || amount < 0) return emit('notify', '中介费用金额不能为负数或非法数值')
+function resetIntermediaryForm() {
+  editingIntermediaryId.value = ''
+  Object.assign(intermediaryForm, { intermediaryId: '', role: '渠道', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', pointRate: 3, unit: '元 / 单', reportAt: '', protectionDays: 30 })
+}
+function startEditIntermediary(entry) {
+  editingIntermediaryId.value = entry.id
+  const method = entry.fee?.method || '固定'
+  const isRatio = method === '比例' || method === '阶梯'
+  Object.assign(intermediaryForm, {
+    intermediaryId: entry.intermediaryId || '',
+    role: entry.role || '渠道',
+    amount: isRatio && entry.fee?.value != null ? entry.fee.value : (entry.fee?.amount ?? ''),
+    method,
+    invoiceType: entry.fee?.invoiceType || '待补',
+    payer: entry.payer || '平台',
+    taxBearer: entry.fee?.taxBearer || '中介',
+    pointRate: entry.fee?.pointRate ?? 3,
+    unit: entry.fee?.unit || '元 / 单',
+    reportAt: entry.reportAt || '',
+    protectionDays: entry.protectionDays ?? 30
+  })
+}
+function removeIntermediaryFee(entryId) {
   try {
+    const nextList = (deal.value?.intermediaryFees || []).filter(e => e.id !== entryId)
+    props.api.saveDeal({ ...deal.value, intermediaryFees: nextList })
+    deletingIntermediaryId.value = ''
+    if (editingIntermediaryId.value === entryId) resetIntermediaryForm()
+    emit('notify', '已移除中介费用记录')
+  } catch (error) { emit('notify', error.message || '移除失败') }
+}
+function saveIntermediaryFeeEntry() {
+  if (!intermediaryForm.intermediaryId) return emit('notify', '请选择中介档案')
+  if (intermediaryForm.amount === '' || intermediaryForm.amount == null) return emit('notify', '请填写中介费用金额或比例')
+  const rawVal = Number(intermediaryForm.amount)
+  if (!Number.isFinite(rawVal) || rawVal < 0) return emit('notify', '中介费用不能为负数或非法数值')
+  const isRatio = intermediaryForm.method === '比例' || intermediaryForm.method === '阶梯'
+  const serviceFeeBase = liveFeeAmount.value
+  const computedAmt = isRatio ? Math.round(serviceFeeBase * (rawVal / 100) * 100) / 100 : rawVal
+  const existing = editingIntermediaryId.value ? (deal.value?.intermediaryFees || []).find(e => e.id === editingIntermediaryId.value) : null
+  try {
+    const pointRate = canSeeNet.value && intermediaryForm.pointRate !== '' && intermediaryForm.pointRate != null ? Number(intermediaryForm.pointRate) : (existing?.fee?.pointRate ?? 0)
     props.api.saveIntermediaryFee(deal.value.id, {
+      ...(existing ? JSON.parse(JSON.stringify(existing)) : {}),
+      id: editingIntermediaryId.value || undefined,
       intermediaryId: intermediaryForm.intermediaryId,
-      role: '渠道',
+      role: intermediaryForm.role || '渠道',
       payer: intermediaryForm.payer,
-      fee: { amount, method: intermediaryForm.method, invoiceType: intermediaryForm.invoiceType, taxBearer: intermediaryForm.taxBearer, unit: intermediaryForm.unit, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined },
+      reportAt: intermediaryForm.reportAt || existing?.reportAt || new Date().toISOString().slice(0, 10),
+      protectionDays: intermediaryForm.protectionDays === '' || intermediaryForm.protectionDays == null ? 30 : Math.max(0, Number(intermediaryForm.protectionDays) || 0),
+      fee: {
+        ...(existing?.fee || {}),
+        amount: computedAmt,
+        value: isRatio ? rawVal : undefined,
+        base: isRatio ? serviceFeeBase : undefined,
+        method: intermediaryForm.method,
+        invoiceType: intermediaryForm.invoiceType,
+        taxBearer: intermediaryForm.taxBearer,
+        pointRate,
+        unit: intermediaryForm.unit,
+        priceMode: '含税',
+        taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined
+      },
       isDemo: deal.value.isDemo
     })
-    intermediaryForm.amount = ''
-    emit('notify', '中介费用已加入撮合单')
+    emit('notify', editingIntermediaryId.value ? '中介费用已更新' : '中介费用已加入撮合单')
+    resetIntermediaryForm()
   } catch (error) { emit('notify', error.message) }
 }
 const quickPhrases = computed(() => props.state.settings?.quickPhrases?.length ? props.state.settings.quickPhrases : (props.api.DEFAULT_QUICK_PHRASES || []))
@@ -847,7 +994,7 @@ function reopenDeal() {
   } catch (error) { emit('notify', error.message) }
 }
 function removeDeal() {
-  if (!window.confirm(`确认删除商机「${deal.value.title}」？此操作不可撤销。`)) return
+  confirmingDeleteDeal.value = false
   props.api.deleteDeal(deal.value.id)
   emit('notify', '商机已删除')
   emit('navigate', 'deals')

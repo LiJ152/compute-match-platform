@@ -3,9 +3,9 @@
     <div class="page-toolbar-head">
       <span class="page-toolbar-hint">管理手里可调度的机房与同行货盘，15 秒建档，行内一键出脱敏报价图发微信。</span>
       <div class="page-head-actions">
-        <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
+        <button class="btn" type="button" @click="$emit('record')">微信粘贴录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
-        <button class="btn btn-orange" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
+        <button class="btn btn-orange" type="button" @click="showForm ? cancelForm() : (showForm = true)">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
       </div>
     </div>
 
@@ -46,8 +46,12 @@
             </select>
           </label>
           <label class="field">
-            <span>联系人 / 微信</span>
-            <input v-model="contactInput.wechat" class="input" placeholder="如：陈工 / klmy_chen" />
+            <span>联系人姓名</span>
+            <input v-model="contactInput.name" class="input" placeholder="如：陈工" />
+          </label>
+          <label class="field">
+            <span>联系人微信 / 手机</span>
+            <input v-model="contactInput.wechat" class="input" placeholder="如：klmy_chen" />
           </label>
 
           <label v-if="form.sourceTier === '同行转介'" class="field span-3">
@@ -170,7 +174,7 @@
         <input v-model="query" class="input" style="width:230px" placeholder="搜索供应方、型号、地域" />
         <select v-model="categoryFilter" class="select"><option value="">GPU / NPU 全部</option><option>GPU</option><option>NPU</option></select>
         <select v-model="stockFilter" class="select"><option value="">全部库存状态</option><option>可租</option><option>待确认</option><option>建议复核</option><option>已过期</option><option>暂不可用</option></select>
-        <select v-model="verifiedFilter" class="select"><option value="">全部核验状态</option><option>已书面核验</option><option>待书面材料</option><option>待核验</option></select>
+        <select v-model="verifiedFilter" class="select"><option value="">全部核验状态</option><option>已书面核验</option><option>待书面材料</option><option>待核验</option><option>过期·暂不可用</option></select>
         <span class="toolbar-spacer"></span>
         <span class="muted small">{{ filtered.length }} 批货源</span>
       </div>
@@ -215,7 +219,7 @@
       </table></div>
     </section>
 
-    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :state="state" :api="api" :is-boss="state.role === 'boss'" @close="detailResource = null" @edit="r => { detailResource = null; editResource(r) }" @deleted="detailResource = null" @notify="$emit('notify', $event)" />
+    <ResourceDetailDrawer v-if="detailResource" :resource="detailResource" :state="state" :api="api" :is-boss="state.role === 'boss'" @close="detailResource = null" @edit="r => { detailResource = null; editResource(r) }" @deleted="detailResource = null" @open-profile="$emit('open-profile', $event)" @notify="$emit('notify', $event)" />
 
     <CustomerQuoteModal
       v-if="quoteTarget"
@@ -232,6 +236,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
@@ -240,6 +245,7 @@ import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['notify', 'record', 'open-profile'])
 
+const route = useRoute()
 const MODEL_CHIPS = ['H200 SXM 8卡', 'H100 SXM 8卡', 'H800 SXM 8卡', 'A100 80G 8卡', 'RTX 4090 8卡', '昇腾 910B 64G']
 const showForm = ref(false), editingId = ref(''), detailResource = ref(null), quoteTarget = ref(null)
 const query = ref(''), categoryFilter = ref(''), stockFilter = ref(''), verifiedFilter = ref(''), quickView = ref('all')
@@ -254,8 +260,15 @@ function locateDuplicateResource(id) {
   if (found) detailResource.value = found
 }
 
-watch(() => props.selectedId, (id) => {
+watch([() => props.selectedId, () => route.query.edit], ([id, editQuery]) => {
+  const editId = editQuery ? String(editQuery) : (String(id || '').startsWith('edit:') ? String(id).slice(5) : '')
+  if (editId) {
+    const found = props.state.resources.find(r => r.id === editId)
+    if (found) editResource(found)
+    return
+  }
   if (id === '__new__') {
+    cancelForm()
     showForm.value = true
   } else if (id) {
     const found = props.state.resources.find(r => r.id === id)
@@ -345,8 +358,12 @@ async function saveResource() {
     val.rentableCards = autoCards.value
     if (!val.stock.qty && val.rentableMachines) val.stock.qty = val.rentableMachines
     val.quotes = cloneJson(props.state.resources.find(r => r.id === editingId.value)?.quotes || [])
-    const c = { name: contactInput.name.trim() || contactInput.wechat.trim(), phone: contactInput.phone.trim(), wechat: contactInput.wechat.trim() }
-    if (c.name || c.phone || c.wechat) { const rest = (val.contacts || []).slice(1); val.contacts = [c, ...rest] }
+    const c = { name: contactInput.name.trim(), phone: contactInput.phone.trim(), wechat: contactInput.wechat.trim() }
+    if (c.name || c.phone || c.wechat) {
+      if (!c.name) c.name = '对接人'
+      const rest = (val.contacts || []).slice(1)
+      val.contacts = [c, ...rest]
+    }
     if (props.state.role !== 'boss') delete val.taxRate
     const latest = [...val.quotes].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代')
     const quoteChanged = Number(quote.amount) > 0 && (!latest || Number(latest.amount) !== Number(quote.amount) || latest.unit !== quote.unit || latest.priceMode !== quote.priceMode || latest.invoiceType !== quote.invoiceType || (latest.validUntil || '') !== (quote.validUntil || '') || (latest.sourceType || '') !== (quote.sourceType || '') || (latest.taxRate ?? null) !== (quote.taxRate ?? null) || (latest.changeReason || '') !== (quote.changeReason || ''))
@@ -357,6 +374,7 @@ async function saveResource() {
       const savedQuote = { ...cloneJson(quote), id: props.api.makeId('quote_'), version: maxVer + 1, status: '草稿', createdAt: nowIso }
       if (props.state.role !== 'boss') delete savedQuote.taxRate
       val.quotes.push(savedQuote)
+      if (quote.invoiceType && quote.invoiceType !== '待补') val.invoiceType = quote.invoiceType
     }
     props.api.saveResource(editingId.value ? { ...val, id: editingId.value } : val)
     cancelForm()

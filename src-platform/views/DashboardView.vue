@@ -5,7 +5,7 @@
       <strong class="dash-greeting">{{ greetingSummary }}</strong>
       <div class="actions">
         <button class="btn btn-sm" type="button" @click="copyDailyBrief">复制今日战报</button>
-        <button class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
+        <button v-if="canSeeNetIncome" class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
       </div>
     </div>
 
@@ -103,7 +103,7 @@
           <div class="card-body" style="padding:6px 18px 14px">
             <div v-if="!actionList.length" class="empty">
               <strong>今天暂无待办事项</strong>
-              点击上方「来了新客户」或「贴一段微信自动记」即可开始跑单。
+              点击上方「来了新客户」或「微信粘贴录单」即可开始跑单。
             </div>
 
             <div
@@ -250,7 +250,7 @@ const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 const visibleDemands = computed(() => props.state.demands.filter(d => !hideDemo.value || !d.isDemo))
 const visibleResources = computed(() => props.state.resources.filter(r => !hideDemo.value || !r.isDemo))
 const visibleDeals = computed(() => props.state.deals.filter(d => !hideDemo.value || !d.isDemo))
-const activeDeals = computed(() => visibleDeals.value.filter(d => d.status !== '已关闭'))
+const activeDeals = computed(() => visibleDeals.value.filter(d => d.status !== '已关闭' && Number(d.stage) < 8))
 
 const pendingDemandCount = computed(() => visibleDemands.value.filter(d => ['待核验', '需求确认中'].includes(d.status)).length)
 const listedResourcesCount = computed(() => visibleResources.value.filter(r => (r.listingStatus || '上架') === '上架').length)

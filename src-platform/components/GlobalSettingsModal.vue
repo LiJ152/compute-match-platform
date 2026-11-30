@@ -4,7 +4,7 @@
       <div class="card-h">
         <div>
           <b>系统设置</b>
-          <span class="small muted" style="margin-left:10px">按大类归口管理界面习惯、微信话术、业务税率与备份安全</span>
+          <span class="small muted" style="margin-left:10px">按大类归口管理界面习惯、AI 助手、业务税率与备份安全</span>
         </div>
         <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="$emit('close')">×</button>
       </div>
@@ -90,7 +90,7 @@
               <span class="tag" :class="aiState.configured ? 'teal' : 'amber'">{{ aiState.configured ? `已配置 (${aiState.maskedKey})` : '未配置 Key' }}</span>
             </div>
             <p class="small muted" style="margin:0">
-              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「今天」首页用 AI 副驾驶生成微信回复与盘面建议。
+              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「今天」首页用 AI 副驾驶生成微信回复与盘面建议，并支持每日定时抓取与解析全网每日行情。
             </p>
             <div v-if="!cloudMode" class="banner amber" style="margin:4px 0">
               <span>当前处于纯浏览器离线模式，需通过平台服务端（如 `http://127.0.0.1:3080`）登录运行才可调用 AI 代理接口。</span>
@@ -214,7 +214,12 @@
                     <span class="tag" :class="b.type === 'daily' ? 'teal' : 'gray'" style="margin-left:6px">{{ b.type === 'daily' ? '每日快照' : '滚动快照' }}</span>
                     <div class="small muted">{{ formatBackupTime(b.mtime) }} · {{ Math.max(1, Math.round(b.size / 1024)) }} KB</div>
                   </div>
-                  <button class="btn btn-sm btn-danger" type="button" @click="restoreBackup(b.name)">恢复</button>
+                  <div v-if="confirmRestoreName === b.name" class="confirm-inline-row">
+                    <span class="small text-red">确认恢复？将先备份当前数据</span>
+                    <button class="btn btn-sm" type="button" :disabled="restoringBackup" @click="confirmRestoreName = ''">取消</button>
+                    <button class="btn btn-sm btn-danger" type="button" :disabled="restoringBackup" @click="restoreBackup(b.name)">{{ restoringBackup ? '恢复中…' : '确认恢复' }}</button>
+                  </div>
+                  <button v-else class="btn btn-sm btn-danger" type="button" @click="confirmRestoreName = b.name">恢复</button>
                 </div>
               </div>
               <div v-else class="small muted">暂无服务器快照（每次云端保存会自动生成）。</div>
@@ -256,6 +261,8 @@ const pwForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' 
 const serverBackups = ref([])
 const backupsLoading = ref(false)
 const cleaningUploads = ref(false)
+const confirmRestoreName = ref('')
+const restoringBackup = ref(false)
 async function cleanupOrphanUploads() {
   cleaningUploads.value = true
   try {
@@ -284,7 +291,7 @@ async function loadBackups() {
   }
 }
 async function restoreBackup(name) {
-  if (!window.confirm(`确认从服务器快照「${name}」恢复数据？当前云端数据会先自动备份。`)) return
+  restoringBackup.value = true
   try {
     const res = await fetch('/api/backups/restore', {
       method: 'POST',
@@ -299,6 +306,9 @@ async function restoreBackup(name) {
     emit('backup-restored', `已从服务器快照「${name}」恢复`)
   } catch {
     emit('notify', '网络错误，快照恢复失败')
+  } finally {
+    restoringBackup.value = false
+    confirmRestoreName.value = ''
   }
 }
 function formatBackupTime(iso) {
@@ -594,6 +604,7 @@ function saveBusiness() {
 .backup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .backup-upload { cursor: pointer; }
 .confirm-inline { grid-column: span 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 12px; border: 1px solid #FECACA; border-radius: 7px; background: var(--red-soft); }
+.confirm-inline-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; padding: 4px 8px; border: 1px solid #FECACA; border-radius: 7px; background: var(--red-soft); flex-shrink: 0; }
 .tax-config-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 12px; }
 .tax-config-grid .field { font-size: .86rem; }
 .input-suffix { display: flex; align-items: center; gap: 6px; margin-top: 4px; }

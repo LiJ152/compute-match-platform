@@ -280,6 +280,8 @@
                     <label class="field"><span>报价金额（元）</span><input v-model.number="draft.resource.quoteAmount" type="number" min="0" class="input" /></label>
                     <label class="field"><span>报价单位</span><input v-model="draft.resource.quoteUnit" class="input" /></label>
                     <label class="field"><span>交付状态</span><select v-model="draft.resource.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
+                    <label class="field"><span>联系人微信</span><input :value="resourceContact.wechat" class="input" placeholder="微信号" @input="setResourceContactField('wechat', $event.target.value)" /></label>
+                    <label class="field"><span>联系人手机</span><input :value="resourceContact.phone" class="input" placeholder="联系电话" @input="setResourceContactField('phone', $event.target.value)" /></label>
                   </div>
                   <div class="field" style="margin-top:8px"><span>地域</span><RegionPicker v-model="draft.resource.region" /></div>
                   <div class="extra-toggle-wrap">
@@ -542,6 +544,7 @@ async function smartParse() {
         vram: r.vram || resourceObj?.vram || '',
         cardsPerMachine: r.cardsPerMachine ?? resourceObj?.cardsPerMachine ?? 8,
         rentableMachines: r.rentableMachines ?? resourceObj?.rentableMachines ?? null,
+        stockQty: r.stockQty ?? r.rentableMachines ?? resourceObj?.stockQty ?? null,
         region: r.region || resourceObj?.region || '',
         quoteAmount: r.quoteAmount ?? resourceObj?.quoteAmount ?? null,
         quoteUnit: r.quoteUnit || resourceObj?.quoteUnit || '元 / 台 / 月',
@@ -635,6 +638,7 @@ function mergeIntoResource() {
       sourceType: '人工确认',
       validUntil: patch.validUntil || '',
       version: maxVer + 1,
+      status: '草稿',
       createdAt: nowIso
     })
   }
@@ -672,13 +676,19 @@ function save() {
       if (mergeIntoDemand()) emit('saved', '已将解析字段补充到所选老需求')
       return
     }
+    if (selected.value.demand && draft.value.demand && !String(draft.value.demand.customerName || '').trim()) {
+      emit('notify', '请填写需求客户名称')
+      return
+    }
+    if (selected.value.resource && draft.value.resource && !String(draft.value.resource.supplierName || '').trim()) {
+      emit('notify', '请填写供应方名称')
+      return
+    }
     if (selected.value.demand && draft.value.demand) {
-      if (!draft.value.demand.customerName.trim()) { emit('notify', '请填写需求客户名称'); return }
       props.api.saveDemand({ ...cloneJson(draft.value.demand), isDemo: false, status: '待核验' })
       changes.push('新需求')
     }
     if (selected.value.resource && draft.value.resource) {
-      if (!draft.value.resource.supplierName.trim()) { emit('notify', '请填写供应方名称'); return }
       const r = cloneJson(draft.value.resource)
       const quotes = r.quoteAmount ? [{ id: props.api.makeId('quote_'), amount: r.quoteAmount, unit: r.quoteUnit, priceMode: r.priceMode || '含税', taxRate: r.taxRate ?? (props.state.taxConfig.defaults.serverRental ?? 13), invoiceType: r.invoiceType || '待补', sourceType: '人工确认', validUntil: r.validUntil || '', version: 1, status: '草稿', createdAt: new Date().toISOString() }] : []
       const stockQty = r.stockQty
@@ -719,6 +729,14 @@ function setDemandContactField(key, val) {
     draft.value.demand.contacts = [{ name: draft.value.demand.customerName || '联系人', phone: '', wechat: '', preferredChannel: '微信' }]
   }
   draft.value.demand.contacts[0][key] = val
+}
+const resourceContact = computed(() => draft.value?.resource?.contacts?.[0] || { name: '', phone: '', wechat: '' })
+function setResourceContactField(key, val) {
+  if (!draft.value?.resource) return
+  if (!Array.isArray(draft.value.resource.contacts) || !draft.value.resource.contacts.length) {
+    draft.value.resource.contacts = [{ name: draft.value.resource.supplierName || '供应方联系人', phone: '', wechat: '' }]
+  }
+  draft.value.resource.contacts[0][key] = val
 }
 </script>
 

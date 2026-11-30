@@ -5,16 +5,11 @@
         <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
         <button :class="['qv-pill', { active: quickView === 'today' }]" type="button" @click="quickView = 'today'">今日待跟进 <span class="qv-count">{{ quickCounts.today }}</span></button>
         <button :class="['qv-pill', { active: quickView === 'overdue' }]" type="button" @click="quickView = 'overdue'">已超期 <span class="qv-count">{{ quickCounts.overdue }}</span></button>
+        <button :class="['qv-pill', { active: quickView === 'future' }]" type="button" @click="quickView = 'future'">未到期 <span class="qv-count">{{ quickCounts.future }}</span></button>
         <button :class="['qv-pill', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">沉睡预警（&gt;3天） <span class="qv-count">{{ quickCounts.stale }}</span></button>
       </div>
       <div class="page-head-actions">
         <input v-model="search" class="input" style="width:190px" placeholder="搜索客户、机型、货源" aria-label="搜索商机" />
-        <select v-model="deadlineFilter" class="select" style="width:115px" aria-label="按期限筛选">
-          <option value="">全部期限</option>
-          <option value="overdue">已超期</option>
-          <option value="today">今日到期</option>
-          <option value="future">未到期</option>
-        </select>
         <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" type="button" @click="view = 'kanban'">4 列看板</button>
         <button class="btn" :class="{ 'btn-pri': view === 'list' }" type="button" @click="view = 'list'">列表</button>
         <button class="btn btn-orange" type="button" @click="$emit('navigate', 'new-deal')">＋ 新建商机</button>
@@ -90,7 +85,7 @@
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr><th>商机 / 客户</th><th>配对货源 / 同行</th><th>精细阶段</th><th>预计净赚</th><th>下一步行动</th><th>期限</th></tr>
+            <tr><th>商机 / 客户</th><th>配对货源 / 同行</th><th>精细阶段</th><th>预计净赚</th><th>下一步行动</th><th>期限</th><th>操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="deal in filteredDeals" :key="deal.id" :class="{ demo: deal.isDemo }">
@@ -108,8 +103,9 @@
               <td class="num text-teal">{{ state.role === 'boss' ? money(dealNetProfit(deal)) : '已隐藏' }}</td>
               <td>{{ deal.nextStep || '待补下一步' }}</td>
               <td><span :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</span></td>
+              <td><button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button></td>
             </tr>
-            <tr v-if="!filteredDeals.length"><td colspan="6" class="empty">没有符合筛选条件的商机</td></tr>
+            <tr v-if="!filteredDeals.length"><td colspan="7" class="empty">没有符合筛选条件的商机</td></tr>
           </tbody>
         </table>
       </div>
@@ -131,6 +127,36 @@
         <div class="modal-actions">
           <button class="btn" type="button" @click="cancelCloseModal">取消</button>
           <button class="btn btn-danger" type="button" @click="confirmCloseFromBoard">确认关闭</button>
+        </div>
+      </section>
+    </div>
+    <!-- 跨列拖拽精细阶段确认弹窗 -->
+    <div v-if="pendingDrop" class="modal-backdrop" @click.self="pendingDrop = null">
+      <section class="modal-card" style="width:min(440px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="选择目标阶段">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>确认移动阶段 · {{ pendingDrop.col.label }}</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="pendingDrop = null">×</button>
+        </div>
+        <p style="margin:0 0 10px">
+          将「<strong>{{ pendingDrop.deal.title }}</strong>」从「{{ stageLabel(pendingDrop.deal.stage) }}」移动到：
+        </p>
+        <p v-if="pendingDrop.isJump" class="small text-amber" style="margin:0 0 10px">
+          提示：本次跨越多个漏斗列，请确认具体落位阶段，避免误跳级。
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button
+            v-for="sIdx in pendingDrop.col.stages"
+            :key="sIdx"
+            type="button"
+            class="btn"
+            :class="{ 'btn-pri': sIdx === pendingDrop.defaultStage }"
+            @click="confirmDropStage(sIdx)"
+          >
+            {{ stageLabel(sIdx) }}
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="pendingDrop = null">取消</button>
         </div>
       </section>
     </div>
@@ -194,11 +220,11 @@ const funnelColumns = [
 
 const view = ref('kanban')
 const search = ref('')
-const deadlineFilter = ref('')
 const quickView = ref('all')
 const showClosed = ref(false)
 const dragging = ref('')
 const dragOverCol = ref('')
+const pendingDrop = ref(null)
 const closingDeal = ref(null)
 const closeReasonInput = ref('')
 const closingSelectEl = ref(null)
@@ -232,9 +258,13 @@ function submitQuickFollowup() {
   } catch (e) { emit('notify', e.message || '保存失败') }
 }
 
+const activeDeals = computed(() => props.state.deals.filter(deal => {
+  if (props.state.settings?.hideDemo && deal.isDemo) return false
+  return deal.status !== '已关闭'
+}))
 const baseDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
-  if (!showClosed.value && deal.status === '已关闭') return false
+  if (!(view.value === 'list' && showClosed.value) && deal.status === '已关闭') return false
   return true
 }))
 const staleMap = computed(() => {
@@ -245,19 +275,18 @@ const staleMap = computed(() => {
 })
 function staleDaysOf(deal) { return staleMap.value.get(deal.id) || 0 }
 const quickCounts = computed(() => ({
-  all: baseDeals.value.length,
-  today: baseDeals.value.filter(d => dueLabel(d) === '今日').length,
-  overdue: baseDeals.value.filter(isOverdue).length,
-  stale: baseDeals.value.filter(d => staleDaysOf(d) >= 3).length
+  all: activeDeals.value.length,
+  today: activeDeals.value.filter(d => dueLabel(d) === '今日').length,
+  overdue: activeDeals.value.filter(isOverdue).length,
+  future: activeDeals.value.filter(d => !isOverdue(d) && dueLabel(d) !== '今日').length,
+  stale: activeDeals.value.filter(d => staleDaysOf(d) >= 3).length
 }))
 
 const filteredDeals = computed(() => baseDeals.value.filter(deal => {
   if (quickView.value === 'today' && dueLabel(deal) !== '今日') return false
   if (quickView.value === 'overdue' && !isOverdue(deal)) return false
+  if (quickView.value === 'future' && (isOverdue(deal) || dueLabel(deal) === '今日')) return false
   if (quickView.value === 'stale' && staleDaysOf(deal) < 3) return false
-  if (deadlineFilter.value === 'overdue' && !isOverdue(deal)) return false
-  if (deadlineFilter.value === 'today' && dueLabel(deal) !== '今日') return false
-  if (deadlineFilter.value === 'future' && (isOverdue(deal) || dueLabel(deal) === '今日')) return false
   if (search.value) {
     const text = [deal.title, demandName(deal.demandId), resourceNames(deal), deal.nextStep].join(' ').toLowerCase()
     if (!text.includes(search.value.trim().toLowerCase())) return false
@@ -338,6 +367,12 @@ function confirmCloseFromBoard() {
 }
 function onBoardKeydown(e) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (pendingDrop.value) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    pendingDrop.value = null
+    return
+  }
   if (quickFollowupDeal.value) {
     e.preventDefault()
     e.stopImmediatePropagation()
@@ -356,16 +391,34 @@ function onColDragLeave(event, colKey) {
     if (dragOverCol.value === colKey) dragOverCol.value = ''
   }
 }
+function confirmDropStage(targetStage) {
+  if (!pendingDrop.value) return
+  const { deal, col } = pendingDrop.value
+  pendingDrop.value = null
+  try {
+    props.api.updateDealStage(deal.id, targetStage)
+    emit('notify', `已移动至「${col.label} · ${stageLabel(targetStage)}」`)
+  } catch (error) { emit('notify', error.message) }
+}
 function dropOnColumn(col) {
   dragOverCol.value = ''
   if (!dragging.value) return
   const deal = props.state.deals.find(item => item.id === dragging.value)
-  if (!deal || col.stages.includes(Number(deal.stage))) { dragging.value = ''; return }
+  dragging.value = ''
+  if (!deal || col.stages.includes(Number(deal.stage))) return
+  const fromColIdx = funnelColumns.findIndex(c => c.stages.includes(Number(deal.stage)))
+  const toColIdx = funnelColumns.findIndex(c => c.key === col.key)
+  const isForward = toColIdx > fromColIdx
+  const isJump = fromColIdx >= 0 && Math.abs(toColIdx - fromColIdx) > 1
+  const defaultStage = isForward ? col.stages[0] : col.stages[col.stages.length - 1]
+  if (col.stages.length > 1 || isJump) {
+    pendingDrop.value = { deal, col, defaultStage, isJump }
+    return
+  }
   try {
-    props.api.updateDealStage(deal.id, col.dropStage)
+    props.api.updateDealStage(deal.id, defaultStage)
     emit('notify', `已推进到「${col.label}」`)
   } catch (error) { emit('notify', error.message) }
-  dragging.value = ''
 }
 </script>
 

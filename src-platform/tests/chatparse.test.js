@@ -97,3 +97,17 @@ test("本地规则兜底：提取行首说话人客户名、不含税口径、�
   assert.equal(r.demandDraft.contacts[0].wechat, "zhang_a100");
   assert.equal(r.demandDraft.contacts[0].phone, "13800139988");
 });
+
+test("回归：H20 与 L4 精确词边界匹配，不串台到 H200 / L40", () => {
+  const h20 = analyzeChat("客户需要 H20 8卡 2台，预算6万/月");
+  assert.ok(h20.demandDraft);
+  assert.match(h20.demandDraft.modelText, /\bH20\b/);
+  assert.doesNotMatch(h20.demandDraft.modelText, /H200/);
+  assert.ok(!String(h20.demandDraft.model || "").includes("H200"));
+
+  const l4 = analyzeChat("机房有 L4 单卡 10台现货，月租 4500 元/台/月");
+  assert.ok(l4.resourceDraft);
+  assert.match(l4.resourceDraft.modelText, /\bL4\b/);
+  assert.doesNotMatch(l4.resourceDraft.modelText, /L40/);
+  assert.ok(!String(l4.resourceDraft.model || "").includes("L40"));
+});

@@ -109,7 +109,7 @@
         <section class="card">
           <div class="card-h"><b>地域规则</b><span class="muted small">规则独立记录接受 / 有条件 / 拒绝 / 未询问</span></div>
           <div class="card-body">
-            <div class="region-row"><span class="tag blue">{{ demand.regionAcceptance?.mode==='nationwide'?'接受全国':'按规则' }}</span><span v-if="!rules.length" class="muted small">暂无具体地域规则</span></div>
+            <div class="region-row"><span class="tag blue">{{ ['nationwide', '接受全国'].includes(demand.regionAcceptance?.mode) ? '接受全国' : demand.regionAcceptance?.mode === 'rules' ? '按规则' : (demand.regionAcceptance?.mode || '未询问') }}</span><span v-if="!rules.length" class="muted small">暂无具体地域规则</span></div>
             <div v-for="rule in rules" :key="rule.region+rule.attitude" class="region-row">
               <strong>{{ rule.region }}</strong><span :class="['tag',attitudeClass(rule.attitude)]">{{ rule.attitude }}</span><span class="muted">{{ rule.reason || rule.originalText || '未备注原因' }}</span>
             </div>
@@ -190,7 +190,6 @@
     <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid var(--line-soft)">
       <button class="btn btn-sm btn-danger" type="button" @click="removeDemand">删除需求</button>
     </div>
-    <div v-if="showFollowup" class="modal-backdrop" @click.self="showFollowup=false"><section class="modal-card"><h2>添加跟进</h2><label class="field"><span>跟进内容</span><textarea v-model="followupText" class="textarea" placeholder="记录沟通内容和客户反馈"></textarea></label><div class="form-grid" style="margin-top:10px"><label class="field"><span>渠道</span><select v-model="followupChannel" class="select"><option>电话</option><option>微信</option><option>会议</option><option>邮件</option><option>其他</option></select></label><label class="field"><span>下次跟进日期</span><input v-model="nextFollowup" class="input" type="date"></label></div><div class="modal-actions"><button class="btn" @click="showFollowup=false">取消</button><button class="btn btn-pri" @click="saveFollowup">保存跟进</button></div></section></div>
     <div v-if="showContact" class="modal-backdrop" @click.self="showContact=false"><section class="modal-card"><h2>添加联系人</h2><div class="form-grid"><label class="field"><span>姓名</span><input v-model="contactForm.name" class="input"></label><label class="field"><span>职务</span><input v-model="contactForm.title" class="input"></label><label class="field"><span>电话</span><input v-model="contactForm.phone" class="input"></label><label class="field"><span>微信 / QQ</span><input v-model="contactForm.wechat" class="input"></label><label class="field span-2"><span>首选联系渠道</span><select v-model="contactForm.preferredChannel" class="select"><option>微信</option><option>电话</option><option>邮件</option><option>其他</option></select></label></div><div class="modal-actions"><button class="btn" @click="showContact=false">取消</button><button class="btn btn-pri" @click="addContact">保存联系人</button></div></section></div>
   </section>
   <section v-else class="page"><div class="empty"><strong>没有找到这条需求</strong><button class="btn" @click="$emit('navigate','demands')">返回需求库</button></div></section>
@@ -204,7 +203,7 @@ const props=defineProps({state:{type:Object,required:true},api:{type:Object,requ
 const emit=defineEmits(['navigate','notify','open-profile'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))
 const statuses=['待核验','需求确认中','已转撮合单','无效·暂停']
-const editing=ref(false),showFollowup=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
+const editing=ref(false),showContact=ref(false),followupText=ref(''),followupChannel=ref('微信'),nextFollowup=ref('')
 const intentType=ref('要报价'),intentNote=ref(''),showSourcingPreview=ref(false),hideBudget=ref(true),sourcingText=ref('')
 function refreshSourcingText(){
   sourcingText.value=props.api.buildGroupSourcingText(demand.value,{hideBudget:hideBudget.value})
@@ -224,8 +223,9 @@ const checklistLabels=['产品线与型号','数量和单位','租期与开始�
 const rules=computed(()=>demand.value?.regionAcceptance?.rules||[])
 const history=computed(()=>demand.value?.fieldChanges||[])
 const followups=computed(()=>{const combined=[...(demand.value?.logs||[]),...props.state.followups.filter(x=>x.entityType==='demand'&&x.entityId===props.selectedId)];const unique=new Map();for(const item of combined){const key=item.id||[item.at||item.createdAt,item.content||item.note||item.text].join('|');unique.set(key,item)}return [...unique.values()].sort((a,b)=>String(b.at||b.createdAt).localeCompare(String(a.at||a.createdAt)))})
-const relatedDeals=computed(()=>props.state.deals.filter(d=>d.demandId===props.selectedId))
-const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['totalCards','数量'],['rentMonths','租期'],['budget','预算'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label).concat(regionLabel(d.region)?[]:['地域要求']).concat((d.model||d.modelText||d.customerBrand)?[]:['品牌/型号'])})
+const hideDemo=computed(()=>Boolean(props.state.settings?.hideDemo))
+const relatedDeals=computed(()=>props.state.deals.filter(d=>d.demandId===props.selectedId&&(!hideDemo.value||!d.isDemo)))
+const missing=computed(()=>{if(!demand.value)return[];const d=demand.value;return [['customerName','客户名称'],['rentMonths','租期'],['budget','预算'],['invoiceRequirement','发票要求']].filter(([k])=>!d[k]&&d[k]!==0).map(([,label])=>label).concat((d.totalCards||d.machineCount)?[]:['数量']).concat(regionLabel(d.region)?[]:['地域要求']).concat((d.model||d.modelText||d.customerBrand)?[]:['品牌/型号'])})
 function demandSpec(d){return d?.modelText||(d?.model==='其他'?(d?.customModel||'其他型号'):d?.model)||'规格待补'}
 function demandBrand(d){const b=d?.customerBrand==='其他'?(d?.customerBrandCustom||'其他品牌'):d?.customerBrand;return b||d?.brand||''}
 const quantity=computed(()=>demand.value?.totalCards?demand.value.totalCards+' 卡':demand.value?.machineCount?demand.value.machineCount+' 台':'待补')
@@ -236,7 +236,7 @@ function toggleChecklist(index){const next={...(demand.value.checklist||{}),[ind
 function addDemandIntent(){try{props.api.saveIntentEvent('demand',demand.value.id,{type:intentType.value,status:'提出',note:intentNote.value});intentNote.value='';emit('notify','意向事件已留痕')}catch(e){emit('notify',e.message)}}
 function saveEdit(){try{props.api.saveDemand({...cloneJson(draft),id:demand.value.id,regionAcceptance:cloneJson(draft.regionAcceptance)});editing.value=false;emit('notify','需求信息已保存')}catch(error){emit('notify',error.message||'保存失败')}}
 function presetFollowDate(key){return props.api.computeQuickFollowUpDate?props.api.computeQuickFollowUpDate(key):''}
-function saveFollowup(){if(!followupText.value.trim()){emit('notify','请填写跟进内容');return}try{props.api.addFollowUp('demand',demand.value.id,{content:followupText.value,channel:followupChannel.value,nextFollowUpAt:nextFollowup.value,by:demand.value.owner,origin:'manual'});followupText.value='';showFollowup.value=false;emit('notify','跟进已保存')}catch(error){emit('notify',error.message||'保存失败')}}
+function saveFollowup(){if(!followupText.value.trim()){emit('notify','请填写跟进内容');return}try{props.api.addFollowUp('demand',demand.value.id,{content:followupText.value,channel:followupChannel.value,nextFollowUpAt:nextFollowup.value,by:demand.value.owner,origin:'manual'});followupText.value='';emit('notify','跟进已保存')}catch(error){emit('notify',error.message||'保存失败')}}
 function addContact(){if(!contactForm.name.trim()){emit('notify','请填写姓名');return}const contacts=[...(demand.value.contacts||[]),{...contactForm}];props.api.saveDemand({...cloneJson(demand.value),contacts});Object.assign(contactForm,{name:'',title:'',phone:'',wechat:'',preferredChannel:'微信'});showContact.value=false;emit('notify','联系人已添加')}
 function removeContact(index){const contacts=(demand.value.contacts||[]).filter((_,i)=>i!==index);props.api.saveDemand({...cloneJson(demand.value),contacts});emit('notify','联系人已移除')}
 function formatTime(at){return at?String(at).replace('T',' ').slice(0,16):'刚刚'}

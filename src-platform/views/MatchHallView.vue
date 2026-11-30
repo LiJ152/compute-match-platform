@@ -80,7 +80,7 @@
                   </span>
                 </div>
                 <div class="actions">
-                  <button class="link-button" type="button" @click="drawerDemand = item">详情</button>
+                  <button class="link-button" type="button" @click="drawerDemandId = item.id">详情</button>
                 </div>
               </div>
             </article>
@@ -129,9 +129,10 @@
                 </span>
               </div>
               <div class="hall-item-foot" @click.stop>
-                <button class="link-button" type="button" @click="drawerDemand = item.demand">需求详情</button>
+                <button class="link-button" type="button" @click="drawerDemandId = item.demand.id">需求详情</button>
                 <div class="actions">
                   <button class="btn btn-sm" type="button" @click="openQuoteModal(selectedResource, item.demand)">发报价图</button>
+                  <button v-if="existingDealsFor(item.demand.id).length" class="btn btn-sm" type="button" @click="attachToExistingDealReverse(item)">并入商机</button>
                   <button class="btn btn-sm btn-pri" type="button" @click="createDealReverse(item)">立项建单 →</button>
                 </div>
               </div>
@@ -214,7 +215,7 @@
                 <div class="actions">
                   <button class="link-button" type="button" @click="openQuoteModal(r)">报价图</button>
                   <button v-if="needsRenewQuick(r)" class="link-button" type="button" @click="renew7Days(r)">续期7天</button>
-                  <button class="link-button" type="button" @click="drawerResource = r">详情</button>
+                  <button class="link-button" type="button" @click="drawerResourceId = r.id">详情</button>
                 </div>
               </div>
             </article>
@@ -274,7 +275,7 @@
                 </span>
               </div>
               <div class="hall-item-foot" @click.stop>
-                <button class="link-button" type="button" @click="drawerResource = item.resource">货源详情</button>
+                <button class="link-button" type="button" @click="drawerResourceId = item.resource.id">货源详情</button>
                 <div class="actions">
                   <button class="btn btn-sm" type="button" @click="openQuoteModal(item.resource)">发报价图</button>
                   <button v-if="existingDealsForDemand.length" class="btn btn-sm" type="button" @click="attachToExistingDeal(item)">并入商机</button>
@@ -316,7 +317,10 @@
             <label class="field"><span>或总卡数</span><input v-model.number="demandForm.totalCards" type="number" min="0" class="input" /></label>
             <label class="field"><span>月预算（元）</span><input v-model.number="demandForm.budget" type="number" min="0" class="input" /></label>
           </div>
-          <label class="field"><span>联系人 / 微信</span><input v-model="demandContactInput" class="input" placeholder="如：张总 / wx_zhang" /></label>
+          <div class="form-grid">
+            <label class="field"><span>联系人姓名</span><input v-model="demandContactName" class="input" placeholder="如：张总" /></label>
+            <label class="field"><span>联系人微信 / 手机</span><input v-model="demandContactWechat" class="input" placeholder="如：wx_zhang" /></label>
+          </div>
 
           <button type="button" class="link-button" style="justify-self:start" @click="showDemandMore = !showDemandMore">
             {{ showDemandMore ? '收起选填细节 ▴' : '展开补充租期、地域、发票等选填项 ▾' }}
@@ -371,7 +375,10 @@
             <label class="field"><span>上游底价（元）</span><input v-model.number="resQuote.amount" type="number" min="0" class="input" /></label>
             <label class="field"><span>计价单位</span><select v-model="resQuote.unit" class="select"><option>元 / 台 / 月</option><option>元 / 卡 / 月</option><option>元 / 卡 / 小时</option><option>元 / 柜 / 月</option></select></label>
           </div>
-          <label class="field"><span>联系人 / 微信</span><input v-model="resContactWechat" class="input" placeholder="如：陈工 / klmy_chen" /></label>
+          <div class="form-grid">
+            <label class="field"><span>联系人姓名</span><input v-model="resContactName" class="input" placeholder="如：陈工" /></label>
+            <label class="field"><span>联系人微信 / 手机</span><input v-model="resContactWechat" class="input" placeholder="如：klmy_chen" /></label>
+          </div>
 
           <button type="button" class="link-button" style="justify-self:start" @click="showResourceMore = !showResourceMore">
             {{ showResourceMore ? '收起选填细节 ▴' : '展开补充货源层级、地域、配置等选填项 ▾' }}
@@ -404,11 +411,11 @@
       :demand="drawerDemand"
       :state="state"
       :api="api"
-      @close="drawerDemand = null"
+      @close="drawerDemandId = ''"
       @navigate="(r, id) => $emit('navigate', r, id)"
       @notify="$emit('notify', $event)"
       @open-profile="$emit('open-profile', $event)"
-      @deleted="id => { if (selectedDemandId === id) selectedDemandId = '' }"
+      @deleted="id => { if (selectedDemandId === id) selectedDemandId = ''; drawerDemandId = '' }"
     />
     <ResourceDetailDrawer
       v-if="drawerResource"
@@ -416,9 +423,10 @@
       :state="state"
       :api="api"
       :is-boss="state.role === 'boss'"
-      @close="drawerResource = null"
-      @edit="r => { drawerResource = null; $emit('navigate', 'resources', r.id) }"
-      @deleted="drawerResource = null"
+      @close="drawerResourceId = ''"
+      @edit="r => { drawerResourceId = ''; $emit('navigate', 'resources', 'edit:' + r.id) }"
+      @deleted="drawerResourceId = ''"
+      @open-profile="$emit('open-profile', $event)"
       @notify="$emit('notify', $event)"
     />
     <CustomerQuoteModal
@@ -483,7 +491,10 @@ const resQuick = ref('all'), resQuery = ref(''), resCategory = ref('')
 const resMinPrice = ref(''), resMaxPrice = ref(''), resSort = ref('default')
 const widened = ref(false)
 const hard = reactive({ model: true, quantity: true, region: true, invoice: true })
-const drawerDemand = ref(null), drawerResource = ref(null), quoteTarget = ref(null), quoteDemandTarget = ref(null)
+const drawerDemandId = ref(''), drawerResourceId = ref(''), quoteTarget = ref(null), quoteDemandTarget = ref(null)
+const drawerDemand = computed(() => drawerDemandId.value ? (props.state.demands.find(d => d.id === drawerDemandId.value) || null) : null)
+const drawerResource = computed(() => drawerResourceId.value ? (props.state.resources.find(r => r.id === drawerResourceId.value) || null) : null)
+const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 const showNewDemandDrawer = ref(false), showNewResourceDrawer = ref(false)
 const showDemandMore = ref(false), showResourceMore = ref(false)
 const selectedCompareIds = ref([]), showCompareModal = ref(false), comparePrices = reactive({})
@@ -494,16 +505,16 @@ watch(() => props.selectedId, (id) => {
   if (id === '__new_resource__') { showNewResourceDrawer.value = true; return }
   if (props.state.demands.some(d => d.id === id)) { selectedDemandId.value = id; return }
   const foundRes = props.state.resources.find(r => r.id === id)
-  if (foundRes) drawerResource.value = foundRes
+  if (foundRes) drawerResourceId.value = foundRes.id
 }, { immediate: true })
 
 watch(selectedDemandId, () => { selectedCompareIds.value = [] })
 
 // 左半屏：客户需求过滤
-const baseDemands = computed(() => props.state.demands.filter(d => !props.state.settings?.hideDemo || !d.isDemo))
+const baseDemands = computed(() => props.state.demands.filter(d => !hideDemo.value || !d.isDemo))
 function isPendingMatch(d) {
   if (d.status === '已转撮合单' || d.status === '无效·暂停') return false
-  return !props.state.deals.some(deal => deal.demandId === d.id && deal.status !== '已关闭')
+  return !props.state.deals.some(deal => deal.demandId === d.id && deal.status !== '已关闭' && (!hideDemo.value || !deal.isDemo))
 }
 function isUntouchedDemand(d) { return props.api.isDemandUntouched ? props.api.isDemandUntouched(d, 3, new Date(), props.state.followups) : false }
 const demandCounts = computed(() => ({
@@ -623,7 +634,10 @@ const evaluatedResources = computed(() => {
 const eligibleResources = computed(() => evaluatedResources.value.filter(i => !i.hardReasons.length))
 const excludedResources = computed(() => evaluatedResources.value.filter(i => i.hardReasons.length))
 const displayMatchResources = computed(() => widened.value ? evaluatedResources.value : eligibleResources.value)
-const existingDealsForDemand = computed(() => selectedDemand.value ? props.state.deals.filter(d => d.demandId === selectedDemand.value.id && d.status !== '已关闭') : [])
+function existingDealsFor(demandId) {
+  return demandId ? props.state.deals.filter(d => d.demandId === demandId && d.status !== '已关闭' && (!hideDemo.value || !d.isDemo)) : []
+}
+const existingDealsForDemand = computed(() => existingDealsFor(selectedDemand.value?.id))
 
 // 左半屏（反向匹配模式）：选中右侧机房后，按匹配度重排左侧客户需求
 const evaluatedDemands = computed(() => {
@@ -692,10 +706,27 @@ function attachToExistingDeal(item) {
     emit('notify', `已将 ${item.resource.supplierName} 并入商机单：${target.title}`)
   } catch (e) { emit('notify', e.message) }
 }
+function markDemandMatched(demandId) {
+  const dem = props.state.demands.find(d => d.id === demandId)
+  if (dem && dem.status !== '已转撮合单') {
+    props.api.saveDemand({ ...JSON.parse(JSON.stringify(dem)), status: '已转撮合单' })
+  }
+}
+function attachToExistingDealReverse(item) {
+  if (!selectedResource.value) return
+  const target = existingDealsFor(item.demand.id)[0]
+  if (!target) return createDealReverse(item)
+  try {
+    const match = props.api.saveMatch({ demandId: item.demand.id, resourceId: selectedResource.value.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(selectedResource.value.isDemo || item.demand.isDemo) })
+    props.api.attachResourceToDeal(target.id, selectedResource.value.id, match.id)
+    emit('notify', `已将 ${selectedResource.value.supplierName} 并入商机单：${target.title}`)
+  } catch (e) { emit('notify', e.message) }
+}
 function createDeal(item) {
   try {
     const match = props.api.saveMatch({ demandId: selectedDemand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(item.resource.isDemo || selectedDemand.value.isDemo) })
     const deal = props.api.createDealFromMatch(match.id, { title: selectedDemand.value.customerName + ' · ' + (selectedDemand.value.modelText || selectedDemand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: Boolean(match.isDemo) })
+    markDemandMatched(selectedDemand.value.id)
     emit('notify', '已立项建单，正在跳转商机详情')
     emit('navigate', 'deal-detail', deal.id)
   } catch (e) { emit('notify', e.message) }
@@ -705,6 +736,7 @@ function createDealReverse(item) {
   try {
     const match = props.api.saveMatch({ demandId: item.demand.id, resourceId: selectedResource.value.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(selectedResource.value.isDemo || item.demand.isDemo) })
     const deal = props.api.createDealFromMatch(match.id, { title: item.demand.customerName + ' · ' + (item.demand.modelText || item.demand.model || '算力需求'), primaryResourceId: selectedResource.value.id, candidateResourceIds: [selectedResource.value.id], isDemo: Boolean(match.isDemo) })
+    markDemandMatched(item.demand.id)
     emit('notify', '已立项建单，正在跳转商机详情')
     emit('navigate', 'deal-detail', deal.id)
   } catch (e) { emit('notify', e.message) }
@@ -712,15 +744,17 @@ function createDealReverse(item) {
 
 // 新建需求抽屉
 const initDemand = () => ({ customerName: '', source: '手动', modelText: '', machineCount: null, totalCards: null, rentMonths: null, budget: null, budgetPeriod: '月', invoiceRequirement: '不限', bidDeadline: '', networkNeed: '待确认', region: '', purpose: '', regionAcceptance: { mode: 'rules', rules: [] }, status: '待核验', isDemo: false })
-const demandForm = reactive(initDemand()), demandContactInput = ref('')
+const demandForm = reactive(initDemand()), demandContactName = ref(''), demandContactWechat = ref('')
 const duplicateDemands = computed(() => (showNewDemandDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('demand', demandForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
-function openNewDemand() { Object.assign(demandForm, initDemand()); demandContactInput.value = ''; showDemandMore.value = false; showNewDemandDrawer.value = true }
-function openDuplicateDemand(id) { showNewDemandDrawer.value = false; selectedDemandId.value = id; drawerDemand.value = props.state.demands.find(d => d.id === id) || null }
+function openNewDemand() { Object.assign(demandForm, initDemand()); demandContactName.value = ''; demandContactWechat.value = ''; showDemandMore.value = false; showNewDemandDrawer.value = true }
+function openDuplicateDemand(id) { showNewDemandDrawer.value = false; selectedDemandId.value = id; drawerDemandId.value = id }
 function saveNewDemand() {
   if (!demandForm.customerName.trim()) return emit('notify', '请填写客户名称')
   try {
     const payload = JSON.parse(JSON.stringify(demandForm))
-    if (demandContactInput.value.trim()) payload.contacts = [{ name: demandContactInput.value.trim(), wechat: demandContactInput.value.trim() }]
+    if (demandContactName.value.trim() || demandContactWechat.value.trim()) {
+      payload.contacts = [{ name: demandContactName.value.trim() || '对接人', wechat: demandContactWechat.value.trim() }]
+    }
     const saved = props.api.saveDemand(payload)
     showNewDemandDrawer.value = false
     selectedDemandId.value = saved.id
@@ -730,17 +764,20 @@ function saveNewDemand() {
 
 // 新建货源抽屉
 const initRes = () => ({ supplierName: '', sourceTier: '一手直签', modelText: '', cardsPerMachine: 8, rentableMachines: null, region: props.state.settings?.defaultRegion || '', deliveryMode: '待确认', clusterNetwork: '待确认', listingStatus: '上架', stock: { qty: 0, confirmedAt: '', validUntil: '', note: '' }, verifiedStatus: '待核验', isDemo: false })
-const resForm = reactive(initRes()), resContactWechat = ref(''), resQuote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' })
+const resForm = reactive(initRes()), resContactName = ref(''), resContactWechat = ref(''), resQuote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' })
 const duplicateResources = computed(() => (showNewResourceDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('resource', resForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
-function openNewResource() { Object.assign(resForm, initRes()); resContactWechat.value = ''; Object.assign(resQuote, { amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' }); showResourceMore.value = false; showNewResourceDrawer.value = true }
-function openDuplicateResource(id) { showNewResourceDrawer.value = false; drawerResource.value = props.state.resources.find(r => r.id === id) || null }
+function openNewResource() { Object.assign(resForm, initRes()); resContactName.value = ''; resContactWechat.value = ''; Object.assign(resQuote, { amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' }); showResourceMore.value = false; showNewResourceDrawer.value = true }
+function openDuplicateResource(id) { showNewResourceDrawer.value = false; drawerResourceId.value = id }
 function saveNewResource() {
   if (!resForm.supplierName.trim()) return emit('notify', '请填写机房 / 供应方名称')
   try {
     const val = JSON.parse(JSON.stringify(resForm))
     val.rentableCards = Math.max(0, (Number(val.rentableMachines) || 0) * (Number(val.cardsPerMachine) || 0))
     if (!val.stock.qty && val.rentableMachines) val.stock.qty = val.rentableMachines
-    if (resContactWechat.value.trim()) val.contacts = [{ name: resContactWechat.value.trim(), wechat: resContactWechat.value.trim() }]
+    if (resContactName.value.trim() || resContactWechat.value.trim()) {
+      val.contacts = [{ name: resContactName.value.trim() || '对接人', wechat: resContactWechat.value.trim() }]
+    }
+    if (resQuote.invoiceType && resQuote.invoiceType !== '待补') val.invoiceType = resQuote.invoiceType
     val.quotes = Number(resQuote.amount) > 0 ? [{ ...JSON.parse(JSON.stringify(resQuote)), id: props.api.makeId('quote_'), version: 1, status: '草稿', createdAt: new Date().toISOString() }] : []
     props.api.saveResource(val)
     showNewResourceDrawer.value = false
@@ -788,8 +825,8 @@ function onHallKeydown(e) {
   if (showCompareModal.value) { e.preventDefault(); e.stopImmediatePropagation(); showCompareModal.value = false; return }
   if (showNewDemandDrawer.value) { e.preventDefault(); e.stopImmediatePropagation(); showNewDemandDrawer.value = false; return }
   if (showNewResourceDrawer.value) { e.preventDefault(); e.stopImmediatePropagation(); showNewResourceDrawer.value = false; return }
-  if (drawerDemand.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerDemand.value = null; return }
-  if (drawerResource.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerResource.value = null }
+  if (drawerDemand.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerDemandId.value = ''; return }
+  if (drawerResource.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerResourceId.value = '' }
 }
 onMounted(() => window.addEventListener('keydown', onHallKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onHallKeydown))

@@ -472,3 +472,141 @@ test("每日全网算力行情引擎：鉴权拦截、配置保存与Key脱敏�
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("回归：改密响应下发新 Cookie 可直接使用且旧 Cookie 立即失效", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-pw-cookie-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  const server = createPlatformServer({ dataDir: tmpDir, distDir });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    assert.equal(loginRes.status, 200);
+    const oldCookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+    const chgRes = await fetch(`${base}/api/auth/password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: oldCookie },
+      body: JSON.stringify({ oldPassword: "Suanli@2026", newPassword: "NewPass@2026" })
+    });
+    assert.equal(chgRes.status, 200);
+    const newSetCookie = chgRes.headers.get("set-cookie");
+    assert.ok(newSetCookie && newSetCookie.includes("suanli_session="));
+    const newCookie = newSetCookie.split(";")[0];
+    assert.notEqual(newCookie, oldCookie);
+
+    const oldState = await fetch(`${base}/api/state`, { headers: { Cookie: oldCookie } });
+    assert.equal(oldState.status, 401);
+
+    const newState = await fetch(`${base}/api/state`, { headers: { Cookie: newCookie } });
+    assert.equal(newState.status, 200);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("回归：uploads/cleanup 扫描 backups 快照引用，保护历史备份中的图片不被误删", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-backup-ref-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  const server = createPlatformServer({ dataDir: tmpDir, distDir, uploadCleanupMinAgeMs: 5000 });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+    const png1px = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const upBackup = await (await fetch(`${base}/api/uploads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ dataUrl: png1px, fileName: "backup-only.png" })
+    })).json();
+
+    // 仅在历史快照 backups/ 中保留引用，当前 state.json 已移除引用
+    fs.mkdirSync(path.join(tmpDir, "backups"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "backups", "2026-11-29.json"),
+      JSON.stringify({ state: { evidence: [{ id: "ev_old", url: upBackup.url }] } }),
+      "utf8"
+    );
+    await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ state: { demands: [], resources: [], deals: [], evidence: [] } })
+    });
+
+    const oldTime = new Date(Date.now() - 3600 * 1000);
+    fs.utimesSync(path.join(tmpDir, "uploads", upBackup.id), oldTime, oldTime);
+
+    const cleanRes = await fetch(`${base}/api/uploads/cleanup`, { method: "POST", headers: { Cookie: cookie } });
+    assert.equal(cleanRes.status, 200);
+    const cleanData = await cleanRes.json();
+    assert.equal(cleanData.removed, 0);
+    assert.ok(fs.existsSync(path.join(tmpDir, "uploads", upBackup.id)));
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("回归：每日行情定时任务当日最多失败重试 3 次，达上限后锁定当日", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-market-retry-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  fs.writeFileSync(path.join(tmpDir, "ai-config.json"), JSON.stringify({ apiKey: "sk-test-retry", model: "deepseek-chat", baseUrl: "https://api.deepseek.com" }), "utf8");
+  fs.writeFileSync(
+    path.join(tmpDir, "market-prices.json"),
+    JSON.stringify({ autoSyncEnabled: true, syncHour: 9, lastRunDate: "", searchProvider: "tavily", searchApiKey: "tvly-mock-key" }),
+    "utf8"
+  );
+
+  // 固定北京时间 2026-11-30 10:00:00 (UTC 02:00:00)
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: new Date("2026-11-30T02:00:00.000Z").getTime() });
+  let aiCallCount = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("api.tavily.com")) {
+      return new Response(
+        JSON.stringify({ results: [{ title: "H200 报价", content: "H200 8卡 13.8万/台/月", url: "https://example.com/q" }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    if (u.includes("api.deepseek.com")) {
+      aiCallCount += 1;
+      return new Response(JSON.stringify({ error: { message: "mock upstream 500" } }), { status: 500, headers: { "Content-Type": "application/json" } });
+    }
+    return origFetch(url, init);
+  };
+
+  const server = createPlatformServer({ dataDir: tmpDir, distDir });
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      t.mock.timers.tick(30 * 60 * 1000);
+      for (let j = 0; j < 10; j += 1) {
+        await new Promise((r) => setImmediate(r));
+      }
+    }
+    assert.equal(aiCallCount, 3);
+  } finally {
+    globalThis.fetch = origFetch;
+    t.mock.timers.reset();
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

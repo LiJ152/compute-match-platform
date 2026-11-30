@@ -77,22 +77,41 @@ function addDays(n, baseDate = new Date()) {
 function matchCatalogModel(raw, models) {
   if (!models.length) return { category: "", brand: "", productLine: "", model: "", vram: "" };
   const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+  const tokenize = (s) => String(s || "").toLowerCase().split(/[^a-z0-9\u4e00-\u9fa5]+/).filter(Boolean);
   const rawNorm = norm(raw);
+  const normModels = models.map((m) => norm(m)).filter(Boolean);
+
+  let bestExact = null;
+  let bestWordMatch = null;
+
   for (const [category, brands] of Object.entries(DEFAULT_MODEL_CATALOG)) {
     for (const [brand, lines] of Object.entries(brands)) {
       if (brand === "其他") continue;
       for (const [productLine, items] of Object.entries(lines)) {
-        // 先尝试带容量的全称匹配，再按主型号前缀匹配
-        const exact = items.find((item) => rawNorm.includes(norm(item)));
-        const candidate = exact || items.find((item) => models.some((m) => norm(item).startsWith(norm(m))));
-        if (candidate) {
-          const vramMatch = candidate.match(/(\d+(?:\.\d+)?)\s*G\b/i);
-          return { category, brand, productLine, model: candidate, vram: vramMatch ? `${vramMatch[1]}G` : "" };
+        for (const item of items) {
+          const itemNorm = norm(item);
+          const vramMatch = item.match(/(\d+(?:\.\d+)?)\s*G\b/i);
+          const payload = { category, brand, productLine, model: item, vram: vramMatch ? `${vramMatch[1]}G` : "" };
+
+          if (rawNorm.includes(itemNorm)) {
+            if (!bestExact || itemNorm.length > bestExact.len) {
+              bestExact = { len: itemNorm.length, payload };
+            }
+            continue;
+          }
+
+          const itemTokens = tokenize(item);
+          const matchedModel = normModels.find((m) => itemTokens.includes(m) || itemTokens[0] === m);
+          if (matchedModel) {
+            if (!bestWordMatch || matchedModel.length > bestWordMatch.len) {
+              bestWordMatch = { len: matchedModel.length, payload };
+            }
+          }
         }
       }
     }
   }
-  return { category: "", brand: "", productLine: "", model: "", vram: "" };
+  return bestExact?.payload || bestWordMatch?.payload || { category: "", brand: "", productLine: "", model: "", vram: "" };
 }
 
 function extractLineValue(raw, keyRe) {
@@ -180,7 +199,7 @@ function parseBusinessConditions(raw) {
 }
 
 function extractContacts(raw) {
-  const skipSpeaker = /^(我|本人|需求|报价|预算|配置|CPU|内存|存储|网络|机房|可租|费用|GPU|整机|型号|地域|付款|备注)$/i;
+  const skipSpeaker = /^(我|本人|对方|客户|需求|报价|预算|配置|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|可租|可租数量|可供数量|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|wx|vx)$/i;
   let speaker = "";
   for (const line of String(raw || "").split(/\r?\n/)) {
     const m = line.trim().match(/^([^\s:：]{1,12})\s*[:：]\s*(.+)$/);
@@ -199,12 +218,57 @@ function extractContacts(raw) {
   return { speaker, contacts };
 }
 
-export function analyzeChat(text, options = {}) {
+const FORBIDDEN_PROMISE_RE = /锁货|锁库存|锁量|锁定|保证现货/g;
+
+function sanitizeForbiddenPromises(text) {
   const raw = String(text || "");
+  const matched = raw.match(FORBIDDEN_PROMISE_RE) || [];
+  const sanitized = raw.replace(FORBIDDEN_PROMISE_RE, "排期确认");
+  return {
+    sanitized,
+    hasForbidden: matched.length > 0
+  };
+}
+
+function extractQuoteAndBudgetByLines(lines) {
+  let priceValue = null;
+  let quoteUnit = "待补单位";
+  let budget = null;
+  const quoteRe = /(?:报价|价格|单价|出价|还是|月租|租金)\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/;
+  const budgetRe = /预算\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/;
+  const unitRe = /(万|元)?\s*\/\s*(台|卡|柜)\s*\/\s*(月|小时|时|年)/;
+
+  for (const line of lines) {
+    const isDemandLine = /预算|求购|想租|想买|需要|客户|这边要/.test(line) && !/(?:报价|单价|出价|机房|供应|现货|可供|剩)/.test(line);
+    if (budget === null) {
+      const bm = line.match(budgetRe);
+      if (bm) budget = Number(bm[1]) * (bm[2] === "万" ? 10000 : 1);
+    }
+    if (priceValue === null && !isDemandLine) {
+      const pm = line.match(quoteRe);
+      if (pm) {
+        priceValue = Number(pm[1]) * (pm[2] === "万" ? 10000 : 1);
+        const um = line.match(unitRe);
+        if (um) quoteUnit = `元 / ${um[2]} / ${um[3] === "时" ? "小时" : um[3]}`;
+      }
+    }
+  }
+
+  if (quoteUnit === "待补单位") {
+    const allText = lines.join("\n");
+    const um = allText.match(unitRe);
+    if (um) quoteUnit = `元 / ${um[2]} / ${um[3] === "时" ? "小时" : um[3]}`;
+  }
+  return { priceValue, quoteUnit, budget };
+}
+
+export function analyzeChat(text, options = {}) {
+  const { sanitized: raw, hasForbidden } = sanitizeForbiddenPromises(text);
   const baseDate = options.now || new Date();
   const lines = raw.split(/\n+/).map((s) => s.trim()).filter(Boolean);
   const body = lines.filter((s) => !/^(\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*)?([上下]午\s*)?\d{1,2}:\d{2}(:\d{2})?$/.test(s));
-  const summary = body.join("；").slice(0, 300);
+  const summaryPrefix = hasForbidden ? "【已过滤承诺词，按排期确认】" : "";
+  const summary = (summaryPrefix + body.join("；")).slice(0, 300);
 
   let due = "";
   if (/后天/.test(raw)) due = addDays(2, baseDate);
@@ -229,12 +293,7 @@ export function analyzeChat(text, options = {}) {
 
   const stockMatch = raw.match(/(?:剩|余|库存)\s*([0-9一二两三四五六七八九十]+)\s*(台|卡)/);
   const stockQty = stockMatch ? toNum(stockMatch[1]) : null;
-  const priceMatch = raw.match(/(?:报价|价格|单价|还是|预算)\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/);
-  const priceValue = priceMatch ? Number(priceMatch[1]) * (priceMatch[2] === "万" ? 10000 : 1) : null;
-  const unitMatch = raw.match(/(万|元)?\s*\/\s*(台|卡|柜)\s*\/\s*(月|小时|时|年)/);
-  const quoteUnit = unitMatch ? `元 / ${unitMatch[2]} / ${unitMatch[3] === "时" ? "小时" : unitMatch[3]}` : "待补单位";
-  const budgetMatch = raw.match(/预算\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/);
-  const budget = budgetMatch ? Number(budgetMatch[1]) * (budgetMatch[2] === "万" ? 10000 : 1) : null;
+  const { priceValue, quoteUnit, budget } = extractQuoteAndBudgetByLines(lines);
 
   const machineSpec = parseHardwareSpec(raw);
   const biz = parseBusinessConditions(raw);
@@ -324,6 +383,8 @@ export function analyzeChat(text, options = {}) {
     machineSpec,
     businessConditions: biz,
     catalogMatch,
+    hasForbiddenWords: hasForbidden,
+    complianceWarning: hasForbidden ? "原文包含高风险承诺词，已自动脱敏为「排期确认」" : "",
     demandDraft,
     resourceDraft
   };

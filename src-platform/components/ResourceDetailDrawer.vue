@@ -33,9 +33,12 @@
                 <template v-if="latestQuote?.validUntil"> · 有效至 {{ latestQuote.validUntil }}</template>
               </div>
             </div>
-            <div style="text-align:right">
-              <div class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</div>
-              <div class="small muted" style="margin-top:6px">{{ resource.listingStatus || '上架' }}</div>
+            <div style="text-align:right;display:grid;gap:6px;justify-items:end">
+              <div style="display:flex;align-items:center;gap:6px">
+                <button v-if="resource.supplierName" class="btn btn-sm" type="button" @click="$emit('open-profile', { company: resource.supplierName })">供应方全貌</button>
+                <div class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</div>
+              </div>
+              <div class="small muted">{{ resource.listingStatus || '上架' }}</div>
             </div>
           </div>
 
@@ -50,9 +53,14 @@
           <div v-if="(resource.contacts || []).length" class="hero-contact-bar">
             <span class="small muted">联系人：</span>
             <div v-for="(c, idx) in resource.contacts" :key="idx" class="actions" style="gap:6px">
-              <span class="small" style="font-weight:600;color:var(--ink)">{{ c.name || '对接人' }}</span>
-              <button v-if="c.phone" class="btn btn-sm" type="button" @click="copyVal(c.phone, '电话')">{{ c.phone }}</button>
-              <button v-if="c.wechat" class="btn btn-sm" type="button" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
+              <template v-if="typeof c === 'string'">
+                <button class="btn btn-sm" type="button" @click="copyVal(c, '联系方式')">{{ c }}</button>
+              </template>
+              <template v-else>
+                <span class="small" style="font-weight:600;color:var(--ink)">{{ c.name || '对接人' }}</span>
+                <button v-if="c.phone" class="btn btn-sm" type="button" @click="copyVal(c.phone, '电话')">{{ c.phone }}</button>
+                <button v-if="c.wechat" class="btn btn-sm" type="button" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
+              </template>
             </div>
           </div>
 
@@ -101,7 +109,14 @@
               </div>
               <div class="actions" style="justify-content:flex-end;margin-top:12px;padding-top:10px;border-top:1px solid var(--line-soft)">
                 <button v-if="api.setResourceListingStatus" class="btn btn-sm" @click="toggleListing">{{ resource.listingStatus === '下架' ? '重新上架' : '下架货源' }}</button>
-                <button v-if="api.deleteResource" class="btn btn-sm btn-danger" @click="removeResource">删除货源</button>
+                <template v-if="api.deleteResource">
+                  <template v-if="confirmDelete">
+                    <span class="small muted">确认删除「{{ resource.supplierName || '未命名' }}」？不可撤销</span>
+                    <button class="btn btn-sm btn-danger" type="button" @click="removeResource">确认删除</button>
+                    <button class="btn btn-sm" type="button" @click="confirmDelete = false">取消</button>
+                  </template>
+                  <button v-else class="btn btn-sm btn-danger" type="button" @click="confirmDelete = true">删除货源</button>
+                </template>
               </div>
             </div>
           </section>
@@ -182,13 +197,14 @@ const props = defineProps({
   api: { type: Object, default: () => ({}) },
   isBoss: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'edit', 'deleted', 'notify'])
+const emit = defineEmits(['close', 'edit', 'deleted', 'notify', 'open-profile'])
 const showCustomerQuote = ref(false)
+const confirmDelete = ref(false)
 const latestQuote = computed(() => [...(props.resource.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代'))
 const missingFields = computed(() => getResourceMissingFields(props.resource))
 const activeTab = ref('specs')
 const evidenceCount = computed(() => {
-  const ev = (props.state?.evidences || []).filter(e => e.entityType === 'resource' && e.entityId === props.resource.id).length
+  const ev = (props.state?.evidence || []).filter(e => e.entityType === 'resource' && e.entityId === props.resource.id).length
   const logs = (props.resource.changeLog || []).length
   return ev + logs
 })
@@ -211,7 +227,6 @@ function toggleListing() {
   emit('notify', `货源已${next}`)
 }
 function removeResource() {
-  if (!window.confirm(`确认删除货源「${props.resource.supplierName}」？此操作不可撤销。`)) return
   try {
     props.api.deleteResource(props.resource.id)
     emit('notify', '货源已删除')
@@ -221,7 +236,7 @@ function removeResource() {
 const contactSummary = computed(() => {
   const list = props.resource.contacts || []
   if (!list.length) return '待补'
-  return list.map(c => [c.name, c.phone, c.wechat ? '微信 ' + c.wechat : ''].filter(Boolean).join(' · ')).join('；')
+  return list.map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat ? '微信 ' + c.wechat : ''].filter(Boolean).join(' · ')).join('；')
 })
 function regionText(region) {
   return formatRegionDisplay(region, ' / ')

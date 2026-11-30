@@ -29,12 +29,27 @@
                 <small class="muted">{{ [c.company, c.roleTitle || c.title].filter(Boolean).join(' · ') || '对接联系人' }}</small>
               </div>
               <div class="actions">
-                <button v-if="c.phone" class="btn btn-sm" type="button" @click="copyVal(c.phone, '电话')">{{ c.phone }}</button>
-                <button v-if="c.wechat" class="btn btn-sm" type="button" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
+                <button v-if="c.phone" class="btn btn-sm" type="button" title="点击复制手机号" @click="copyVal(c.phone, '电话')">手机 {{ c.phone }}</button>
+                <button v-if="c.wechat" class="btn btn-sm" type="button" title="点击复制微信号" @click="copyVal(c.wechat, '微信')">微信 {{ c.wechat }}</button>
+                <button v-if="c.qq" class="btn btn-sm" type="button" title="点击复制QQ号" @click="copyVal(c.qq, 'QQ')">QQ {{ c.qq }}</button>
               </div>
             </div>
           </div>
           <div v-else class="small muted">暂未登记电话或微信号</div>
+        </section>
+
+        <!-- 快捷记跟进入口 -->
+        <section v-if="quickFollowupTargets.length" class="card" style="padding:10px 12px;display:grid;gap:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <b style="font-size:.84rem">快捷记跟进</b>
+            <select v-model="quickTargetKey" class="select compact-input" style="width:auto;max-width:220px" aria-label="选择跟进对象">
+              <option v-for="t in quickFollowupTargets" :key="t.key" :value="t.key">{{ t.label }}</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px">
+            <input v-model="quickFollowupText" class="input" placeholder="输入沟通纪要，按 Enter 快速保存…" @keydown.enter.prevent="submitQuickFollowup" />
+            <button class="btn btn-pri btn-sm" type="button" @click="submitQuickFollowup">保存</button>
+          </div>
         </section>
 
         <!-- 业务往来页签（默认定位到有数据的板块，告别 0 条空框铺屏） -->
@@ -117,7 +132,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { STAGES } from '../data.js'
 
 const props = defineProps({
@@ -133,6 +148,11 @@ const profile = computed(() => props.api.getEntityProfile(props.query, {
 }))
 
 const primaryIdentity = computed(() => {
+  const role = String(profile.value.intermediaryRole || '').trim()
+  if (role === '上游找货同行') return { label: '上游找货同行', cls: 'role-upstream' }
+  if (role === '下游带客同行') return { label: '下游带客同行', cls: 'role-downstream' }
+  if (role === '双向合作同行') return { label: '双向合作同行', cls: 'role-both' }
+  if (role) return { label: role, cls: 'role-both' }
   const sub = String(profile.value.subtitle || '')
   const channels = profile.value.contacts.map(c => c.channelType).filter(Boolean)
   if (sub.includes('上游找货')) return { label: '上游找货同行', cls: 'role-upstream' }
@@ -145,6 +165,41 @@ const primaryIdentity = computed(() => {
   if (channels.includes('调货同行')) return { label: '调货同行', cls: 'role-both' }
   return { label: '关联联系人', cls: 'role-neutral' }
 })
+
+const quickFollowupTargets = computed(() => {
+  const list = []
+  profile.value.deals.forEach(d => list.push({ key: `deal:${d.id}`, type: 'deal', id: d.id, label: `商机：${d.title}` }))
+  profile.value.demands.forEach(dem => list.push({ key: `demand:${dem.id}`, type: 'demand', id: dem.id, label: `需求：${dem.customerName || dem.modelText || dem.id}` }))
+  profile.value.resources.forEach(res => list.push({ key: `resource:${res.id}`, type: 'resource', id: res.id, label: `货源：${res.supplierName || res.modelText || res.id}` }))
+  return list
+})
+const quickTargetKey = ref('')
+const quickFollowupText = ref('')
+watch(quickFollowupTargets, (list) => {
+  if (!list.some(t => t.key === quickTargetKey.value)) {
+    quickTargetKey.value = list[0]?.key || ''
+  }
+}, { immediate: true })
+function submitQuickFollowup() {
+  const content = quickFollowupText.value.trim()
+  if (!content) return emit('notify', '请输入跟进内容')
+  const target = quickFollowupTargets.value.find(t => t.key === quickTargetKey.value) || quickFollowupTargets.value[0]
+  if (!target) return emit('notify', '暂无可关联的业务单据')
+  try {
+    props.api.addFollowUp(target.type, target.id, { content, channel: '手动' })
+    quickFollowupText.value = ''
+    emit('notify', '跟进记录已保存')
+  } catch (e) { emit('notify', e.message || '保存失败') }
+}
+
+function onDrawerKeydown(e) {
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    e.preventDefault()
+    emit('close')
+  }
+}
+onMounted(() => window.addEventListener('keydown', onDrawerKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onDrawerKeydown))
 
 const availableTabs = computed(() => {
   const s = profile.value.stats

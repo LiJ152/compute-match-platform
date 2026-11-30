@@ -3,7 +3,7 @@
     <div class="page-toolbar-head">
       <span class="page-toolbar-hint">15 秒登记客户要租什么，支持一键去配货或打开详情抽屉发群寻卡。</span>
       <div class="page-head-actions">
-        <button class="btn" type="button" @click="$emit('record')">粘贴解析录单</button>
+        <button class="btn" type="button" @click="$emit('record')">微信粘贴录单</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
         <button class="btn btn-orange" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建需求' }}</button>
       </div>
@@ -31,8 +31,12 @@
             <input v-model="form.customerName" class="input" placeholder="公司或机构名称" />
           </label>
           <label class="field">
-            <span class="field-label">联系人 / 微信</span>
-            <input v-model="contactInput" class="input" placeholder="如：张总 / wx_zhang" />
+            <span class="field-label">联系人姓名</span>
+            <input v-model="contactName" class="input" placeholder="如：张总" />
+          </label>
+          <label class="field">
+            <span class="field-label">联系人微信 / 手机</span>
+            <input v-model="contactWechat" class="input" placeholder="如：wx_zhang" />
           </label>
           <label class="field">
             <span class="field-label">2. 客户来源</span>
@@ -49,7 +53,7 @@
             <span class="field-label">关联带客同行（用于防撞单与返佣归属）</span>
             <select v-model="form.intermediaryId" class="select">
               <option value="">选择同行 / 渠道</option>
-              <option v-for="item in state.intermediaries" :key="item.id" :value="item.id">{{ item.name }}（{{ item.channelRole || item.type }}）</option>
+              <option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}（{{ item.channelRole || item.type }}）</option>
             </select>
           </label>
 
@@ -148,7 +152,7 @@
         <span class="muted small">{{ filtered.length }} 条需求</span>
       </div>
       <div class="table-wrap"><table class="table demand-table">
-        <thead><tr><th style="width:18%">客户 / 来源</th><th style="width:20%">需求规格</th><th style="width:13%">数量 / 租期</th><th style="width:14%">地域 / 发票</th><th style="width:13%">预算 / 截止</th><th style="width:10%">状态</th><th style="width:12%">微信快捷操作</th></tr></thead>
+        <thead><tr><th style="width:18%">客户 / 来源</th><th style="width:20%">需求规格</th><th style="width:13%">数量 / 租期</th><th style="width:14%">地域 / 发票</th><th style="width:13%">预算 / 截止</th><th style="width:10%">状态</th><th style="width:14%">快捷操作</th></tr></thead>
         <tbody>
           <tr v-for="item in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
             <td>
@@ -169,6 +173,7 @@
             <td @click.stop>
               <div class="actions">
                 <button class="btn btn-sm" type="button" @click="$emit('navigate','match',item.id)">配货</button>
+                <button class="btn btn-sm" type="button" @click="copySourcing(item)">寻卡</button>
                 <button class="link-button danger" type="button" @click="removeDemand(item)">删除</button>
               </div>
             </td>
@@ -190,7 +195,7 @@ const props = defineProps({ state: { type: Object, required: true }, api: { type
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
-const query = ref(''), statusFilter = ref(''), invoiceFilter = ref(''), quickView = ref('all'), showForm = ref(false), contactInput = ref('')
+const query = ref(''), statusFilter = ref(''), invoiceFilter = ref(''), quickView = ref('all'), showForm = ref(false), contactName = ref(''), contactWechat = ref('')
 watch(() => props.selectedId, (id) => {
   if (id === '__new__') showForm.value = true
 }, { immediate: true })
@@ -212,10 +217,12 @@ const modelPick = computed({
   get: () => ({ category: form.category, brand: form.brand, productLine: form.productLine, model: form.model, customModel: form.customModel || '' }),
   set: v => { form.category = v.category; form.brand = v.brand; form.productLine = v.productLine; form.model = v.model; form.customModel = v.customModel }
 })
-const baseDemands = computed(() => props.state.demands.filter(d => !props.state.settings?.hideDemo || !d.isDemo))
+const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
+const baseDemands = computed(() => props.state.demands.filter(d => !hideDemo.value || !d.isDemo))
+const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(i => !hideDemo.value || !i.isDemo))
 function isPendingMatch(d) {
   if (d.status === '已转撮合单' || d.status === '无效·暂停') return false
-  return !props.state.deals.some(deal => deal.demandId === d.id && deal.status !== '已关闭')
+  return !props.state.deals.some(deal => deal.demandId === d.id && deal.status !== '已关闭' && (!hideDemo.value || !deal.isDemo))
 }
 function isUntouchedDemand(d) {
   return props.api.isDemandUntouched ? props.api.isDemandUntouched(d, 3, new Date(), props.state.followups) : false
@@ -249,14 +256,27 @@ function createDemand() {
   if (!form.customerName.trim()) { emit('notify', '请填写客户名称'); return }
   try {
     const payload = cloneJson(form)
-    if (contactInput.value.trim()) payload.contacts = [{ name: contactInput.value.trim(), wechat: contactInput.value.trim() }]
+    if (contactName.value.trim() || contactWechat.value.trim()) {
+      payload.contacts = [{ name: contactName.value.trim() || '对接人', wechat: contactWechat.value.trim() }]
+    }
     const saved = props.api.saveDemand({ ...payload, regionAcceptance: cloneJson(form.regionAcceptance), status: missing(payload).length ? '待核验' : '需求确认中' })
     showForm.value = false
-    contactInput.value = ''
+    contactName.value = ''
+    contactWechat.value = ''
     Object.assign(form, initial())
     emit('notify', '需求已保存：' + saved.customerName)
   } catch (error) {
     emit('notify', error.message || '保存失败，请重试')
+  }
+}
+async function copySourcing(item) {
+  try {
+    const text = props.api.buildGroupSourcingText ? props.api.buildGroupSourcingText(item, { hideBudget: true }) : ''
+    if (!text) return emit('notify', '暂无法生成寻卡文案')
+    await navigator.clipboard?.writeText(text)
+    emit('notify', `已复制「${item.customerName || '客户'}」脱敏寻卡文案`)
+  } catch {
+    emit('notify', '复制失败，请进入详情页手动复制')
   }
 }
 function removeDemand(item) {

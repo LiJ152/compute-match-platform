@@ -2,7 +2,12 @@
   <main class="login-gate">
     <section class="card gate-card" role="main" aria-label="系统登录">
       <div class="gate-head">
-        <div class="brand-mark" aria-hidden="true">算</div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg class="brand-glyph" viewBox="0 0 24 24" width="24" height="24" fill="none">
+            <path d="M5 18L11.5 6H14.5L8 18H5Z" fill="#FFFFFF"/>
+            <path d="M11 18L17.5 6H20L13.5 18H11Z" fill="#5EEAD4"/>
+          </svg>
+        </div>
         <div>
           <h1>算力整合平台</h1>
           <p>{{ cloudMode ? '云端私有工作台 · 请输入单人管理账号登录' : '本地预览模式 · 点击即可进入工作台' }}</p>
@@ -76,6 +81,17 @@ async function submitLogin() {
 .login-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .gate-card { width: min(420px, 100%); padding: 28px 28px 22px; display: grid; gap: 20px; }
 .gate-head { display: flex; align-items: center; gap: 14px; }
+.brand-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #13303A 0%, #0D222A 100%);
+  border: 1px solid rgba(27, 77, 92, 0.25);
+  box-shadow: 0 6px 16px rgba(13, 34, 42, 0.18);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
 .gate-head h1 { margin: 0; font-size: 1.32rem; font-weight: 700; color: var(--ink); }
 .gate-head p { margin: 4px 0 0; font-size: .82rem; color: var(--ink-3); }
 .gate-form { display: grid; gap: 13px; }

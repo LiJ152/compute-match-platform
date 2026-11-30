@@ -10,7 +10,8 @@
         </button>
         <button :class="['v-pill', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
           返佣与撞单
-          <span v-if="conflicts.length || unsettledCount" class="num" style="margin-left:2px">({{ conflicts.length || unsettledCount }})</span>
+          <span v-if="unsettledCount" class="tag amber" style="margin-left:4px;min-height:18px;padding:0 6px;font-size:11px">待付 {{ unsettledCount }}</span>
+          <span v-if="conflicts.length" class="tag red" style="margin-left:4px;min-height:18px;padding:0 6px;font-size:11px">冲突 {{ conflicts.length }}</span>
         </button>
       </div>
       <div class="page-head-actions">
@@ -181,7 +182,13 @@
                     <button v-else-if="c.sourceKind === 'resource'" class="link-button" type="button" @click="$emit('navigate', 'resources', c.sourceId)">去货源</button>
                     <template v-if="c.isStandalone">
                       <button class="link-button" type="button" @click="startEditContact(c)">编辑</button>
-                      <button class="link-button danger" type="button" @click="removeContact(c)">删除</button>
+                      <template v-if="confirmDeleteContactId !== c.id">
+                        <button class="link-button danger" type="button" @click="confirmDeleteContactId = c.id">删除</button>
+                      </template>
+                      <template v-else>
+                        <button class="link-button danger" type="button" @click="removeContact(c)">确认删</button>
+                        <button class="link-button" type="button" @click="confirmDeleteContactId = ''">取消</button>
+                      </template>
                     </template>
                   </div>
                 </td>
@@ -229,9 +236,11 @@
                 <b>{{ conflict.demandName }}</b>
                 <p>
                   <span v-for="(entry, index) in conflict.entries" :key="entry.id">
-                    <template v-if="index">、</template>{{ intermediaryName(entry.intermediaryId) }}（{{ entry.reportAt || '日期待补' }}）
+                    <template v-if="index">、</template>{{ intermediaryName(entry.intermediaryId) }}（{{ entry.reportAt || '日期待补' }} ·
+                    <span :class="entry._protection.expired ? 'muted' : 'text-red'">{{ entry._protection.label }}</span>）
                   </span>
-                  在同一需求登记了报备，请核对保护期。
+                  <span v-if="conflict.allExpired" class="muted"> — 保护期均已过期，可重新确认归属。</span>
+                  <span v-else> — 仍在保护期内，请核对归属避免撞单。</span>
                 </p>
               </div>
               <button class="btn btn-sm" type="button" @click="openDeal(conflict.deal)">查看商机</button>
@@ -241,21 +250,40 @@
         </section>
 
         <section class="card">
-          <div class="card-h"><b>返佣与开票台账</b><span>来自商机结算节点</span></div>
+          <div class="card-h">
+            <b>返佣与开票台账</b>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <select v-model="settlementPayerFilter" class="select compact-input" style="width:auto" aria-label="按付款方筛选">
+                <option value="">全部付款方</option>
+                <option value="平台">平台</option>
+                <option value="上游">上游</option>
+                <option value="客户">客户</option>
+              </select>
+              <select v-model="settlementStatusFilter" class="select compact-input" style="width:auto" aria-label="按状态筛选">
+                <option value="">全部状态</option>
+                <option value="unpaid">待付</option>
+                <option value="paid">已付清</option>
+                <option value="dispute">异常·争议</option>
+              </select>
+            </div>
+          </div>
           <div class="card-body settlements">
-            <article v-for="row in settlementRows" :key="row.key" class="settlement-row">
+            <article v-for="row in filteredSettlementRows" :key="row.key" class="settlement-row">
               <div class="settlement-main">
                 <b>{{ row.intermediaryName }} · {{ row.dealTitle }}</b>
-                <span class="row-sub">{{ row.nodeName }}<template v-if="row.plannedAt"> · {{ row.plannedAt }}</template></span>
+                <span class="row-sub">{{ row.nodeName }} · 付款方 {{ row.payer }}<template v-if="row.plannedAt"> · {{ row.plannedAt }}</template></span>
               </div>
               <div class="settlement-amount">
                 <strong class="num">{{ money(row.amount) }}</strong>
                 <span class="row-sub">{{ row.invoiceStatus }}</span>
               </div>
               <span class="tag" :class="settlementTone(row.status)">{{ row.status }}</span>
-              <button class="inline-link" type="button" @click="openDeal(row.deal)">查看</button>
+              <div class="actions" style="gap:6px">
+                <button v-if="!isPaidStatus(row.status)" class="btn btn-sm btn-pri" type="button" @click="markRowPaid(row)">标记已付清</button>
+                <button class="inline-link" type="button" @click="openDeal(row.deal)">查看</button>
+              </div>
             </article>
-            <div v-if="!settlementRows.length" class="empty compact-empty">尚无同行返佣结算记录。</div>
+            <div v-if="!filteredSettlementRows.length" class="empty compact-empty">尚无符合条件的同行返佣结算记录。</div>
           </div>
         </section>
       </div>
@@ -307,7 +335,14 @@
           <div v-if="!dealsForIntermediary(detailItem.id).length" class="muted small">暂无关联商机</div>
 
           <div class="modal-actions">
-            <button class="btn btn-danger" type="button" @click="removePartner(detailItem)">删除同行</button>
+            <template v-if="!confirmDeletePartner">
+              <button class="btn btn-danger" type="button" @click="confirmDeletePartner = true">删除同行</button>
+            </template>
+            <template v-else>
+              <span class="small muted">确认删除该同行？</span>
+              <button class="btn btn-danger" type="button" @click="removePartner(detailItem)">确认删除</button>
+              <button class="btn" type="button" @click="confirmDeletePartner = false">取消</button>
+            </template>
             <button class="btn" type="button" @click="startEdit(detailItem)">编辑档案</button>
             <button class="btn btn-pri" type="button" @click="closePanel">完成</button>
           </div>
@@ -341,7 +376,7 @@
             </label>
             <label class="field">
               <span>主体类型</span>
-              <select v-model="form.type" class="select">
+              <select v-model="form.type" class="select" @change="onTypeChange">
                 <option>公司</option><option>个体工商户</option><option>个人</option>
               </select>
             </label>
@@ -413,7 +448,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -429,15 +464,19 @@ const roleFilter = ref('')
 const editing = ref(false)
 const detailItem = ref(null)
 const form = reactive(emptyForm())
+const confirmDeleteContactId = ref('')
+const confirmDeletePartner = ref(false)
+const settlementPayerFilter = ref('')
+const settlementStatusFilter = ref('')
 
 const contactSearch = ref('')
 const contactChannelFilter = ref('')
 const contactModalOpen = ref(false)
 const contactForm = reactive({ id: '', name: '', company: '', channelType: '技术运维', roleTitle: '', wechat: '', qq: '', phone: '', tags: '', notes: '' })
 
-watch(() => form.type, (type) => {
-  form.defaultTaxRate = type === '公司' ? String(props.state.taxConfig.defaults.companyIntermediary ?? '') : ''
-})
+function onTypeChange() {
+  form.defaultTaxRate = form.type === '公司' ? String(props.state.taxConfig.defaults.companyIntermediary ?? '') : ''
+}
 
 const canSeeTax = computed(() => props.state.role === 'boss')
 const visibleIntermediaries = computed(() => props.state.intermediaries.filter(item => !props.state.settings.hideDemo || !item.isDemo))
@@ -480,6 +519,18 @@ const filteredIntermediaries = computed(() => visibleIntermediaries.value.filter
   return matchesQuery && matchesRole && (!typeFilter.value || item.type === typeFilter.value)
 }))
 
+function protectionStatus(entry) {
+  const days = Number(entry.protectionDays) > 0 ? Number(entry.protectionDays) : 30
+  if (!entry.reportAt) return { expired: false, label: `保护期 ${days}天` }
+  const start = new Date(entry.reportAt + 'T00:00:00')
+  if (Number.isNaN(start.getTime())) return { expired: false, label: `保护期 ${days}天` }
+  const end = new Date(start.getTime() + days * 86400000)
+  const today = new Date(new Date().toDateString())
+  const diffDays = Math.ceil((end.getTime() - today.getTime()) / 86400000)
+  if (diffDays < 0) return { expired: true, label: `保护期已过 ${Math.abs(diffDays)}天` }
+  return { expired: false, label: `保护期剩 ${diffDays}天` }
+}
+
 const conflicts = computed(() => {
   const groups = new Map()
   for (const entry of allEntries.value) {
@@ -493,9 +544,13 @@ const conflicts = computed(() => {
     const distinct = new Set(entries.map(entry => entry.intermediaryId))
     if (distinct.size < 2) continue
     const first = entries[0]
+    const enriched = [...entries]
+      .sort((a, b) => String(a.reportAt).localeCompare(String(b.reportAt)))
+      .map(e => ({ ...e, _protection: protectionStatus(e) }))
     output.push({
       key, deal: first.deal, demandName: relatedDemandName(first.deal),
-      entries: [...entries].sort((a, b) => String(a.reportAt).localeCompare(String(b.reportAt)))
+      entries: enriched,
+      allExpired: enriched.every(e => e._protection.expired)
     })
   }
   return output
@@ -503,23 +558,39 @@ const conflicts = computed(() => {
 
 const settlementRows = computed(() => allEntries.value.flatMap(entry => {
   const fee = entry.fee || entry
-  const nodes = Array.isArray(entry.nodes) && entry.nodes.length
+  const resolvedAmt = feeAmount(entry)
+  const hasNodes = Array.isArray(entry.nodes) && entry.nodes.length
+  const hasFeeNodes = Array.isArray(fee.nodes) && fee.nodes.length
+  const nodes = hasNodes
     ? entry.nodes
-    : Array.isArray(fee.nodes) && fee.nodes.length
+    : hasFeeNodes
       ? fee.nodes
-      : [{ name: '返佣费用', amount: fee.amount ?? fee.value, status: entry.status || '未约定', invoiceStatus: entry.invoiceStatus || '未开' }]
+      : [{ name: '返佣费用', amount: resolvedAmt, status: entry.status || fee.status || '未约定', invoiceStatus: entry.invoiceStatus || fee.invoiceStatus || '未开' }]
   return nodes.map((node, index) => ({
     key: entry.id + '-' + index,
+    entryId: entry.id,
+    entry,
+    nodeIndex: (hasNodes || hasFeeNodes) ? index : -1,
+    hasFeeNodes: !hasNodes && hasFeeNodes,
+    payer: entry.payer || '平台',
     intermediaryName: intermediaryName(entry.intermediaryId),
     dealTitle: entry.deal.title,
     deal: entry.deal,
     nodeName: node.name || '返佣费用',
-    amount: node.amount ?? node.ratioOrAmount ?? fee.amount ?? fee.value,
+    amount: node.amount ?? node.ratioOrAmount ?? resolvedAmt,
     status: node.status || entry.status || '未约定',
     invoiceStatus: node.invoiceStatus || fee.invoiceStatus || fee.invoiceType || '待补',
     plannedAt: node.plannedAt || ''
   }))
 }).sort((a, b) => String(a.plannedAt || '').localeCompare(String(b.plannedAt || ''))))
+
+const filteredSettlementRows = computed(() => settlementRows.value.filter(row => {
+  if (settlementPayerFilter.value && row.payer !== settlementPayerFilter.value) return false
+  if (settlementStatusFilter.value === 'paid' && !isPaidStatus(row.status)) return false
+  if (settlementStatusFilter.value === 'unpaid' && (isPaidStatus(row.status) || ['逾期', '争议', '异常·争议'].includes(row.status))) return false
+  if (settlementStatusFilter.value === 'dispute' && !['逾期', '争议', '异常·争议'].includes(row.status)) return false
+  return true
+}))
 
 function emptyForm(intermediaryType = '公司') {
   const defaultTaxRate = intermediaryType === '公司' ? props.state.taxConfig.defaults.companyIntermediary : ''
@@ -538,10 +609,25 @@ function resetForm(item = null) {
     settlementAccount: item.settlementAccount || '', notes: item.notes || '', isDemo: Boolean(item.isDemo)
   } : {})
 }
-function startCreate() { detailItem.value = null; resetForm(); editing.value = true }
-function startEdit(item) { detailItem.value = null; resetForm(item); editing.value = true }
-function viewDetails(item) { editing.value = false; detailItem.value = item }
-function closePanel() { editing.value = false; detailItem.value = null }
+function startCreate() { confirmDeletePartner.value = false; detailItem.value = null; resetForm(); editing.value = true }
+function startEdit(item) { confirmDeletePartner.value = false; detailItem.value = null; resetForm(item); editing.value = true }
+function viewDetails(item) { confirmDeletePartner.value = false; editing.value = false; detailItem.value = item }
+function closePanel() { confirmDeletePartner.value = false; editing.value = false; detailItem.value = null }
+
+function onKeydown(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (contactModalOpen.value) {
+    e.preventDefault()
+    contactModalOpen.value = false
+    return
+  }
+  if (editing.value || detailItem.value) {
+    e.preventDefault()
+    closePanel()
+  }
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
 function startCreateContact() {
   Object.assign(contactForm, { id: '', name: '', company: '', channelType: '技术运维', roleTitle: '', wechat: '', qq: '', phone: '', tags: '', notes: '' })
@@ -559,7 +645,7 @@ function saveStandaloneContact() {
   } catch (e) { emit('notify', e.message || '保存失败') }
 }
 function removeContact(c) {
-  if (!window.confirm(`确认删除联系人「${c.name}」？`)) return
+  confirmDeleteContactId.value = ''
   props.api.deleteContact(c.id)
   emit('notify', '联系人已删除')
 }
@@ -571,7 +657,7 @@ async function copyText(val, label) {
 }
 
 function removePartner(item) {
-  if (!window.confirm(`确认删除同行「${item.name}」？此操作不可撤销。`)) return
+  confirmDeletePartner.value = false
   try {
     props.api.deleteIntermediary(item.id)
     closePanel()
@@ -597,7 +683,7 @@ function openDeal(deal) { if (!deal) return; closePanel(); emit('navigate', 'dea
 function intermediaryName(id) { return props.state.intermediaries.find(item => item.id === id)?.name || '同行待补' }
 function resourcesFor(id) { return props.state.resources.filter(r => (!props.state.settings.hideDemo || !r.isDemo) && r.intermediaryId === id) }
 function demandsFor(id) { return props.state.demands.filter(d => (!props.state.settings.hideDemo || !d.isDemo) && d.intermediaryId === id) }
-function dealsForIntermediary(id) { return props.state.deals.filter(deal => (deal.intermediaryFees || []).some(entry => entry.intermediaryId === id)) }
+function dealsForIntermediary(id) { return props.state.deals.filter(deal => (!props.state.settings.hideDemo || !deal.isDemo) && (deal.intermediaryFees || []).some(entry => entry.intermediaryId === id)) }
 function relatedDemandName(deal) { return props.state.demands.find(item => item.id === deal.demandId)?.customerName || '关联需求待补' }
 function intermediaryInTransit(id) { return outstandingEntries.value.filter(entry => entry.intermediaryId === id && isPlatformPayer(entry.payer)).reduce((sum, entry) => sum + feeAmount(entry), 0) }
 function protectionSummary(id) {
@@ -630,17 +716,51 @@ function settlementTone(status) {
   if (['已约定·待支付', '已到期', '部分支付', '部分收款'].includes(status)) return 'amber'
   return 'gray'
 }
+function isPaidStatus(status) {
+  return ['已付清', '已支付', '已收付', '已收款', '已结清'].includes(status)
+}
 function isPaid(entry) {
-  if (['已付清', '已支付', '已收付', '已收款'].includes(entry.status)) return true
+  if (isPaidStatus(entry.status) || isPaidStatus(entry.fee?.status)) return true
   const fee = entry.fee || entry
   const nodes = [...(entry.nodes || []), ...(fee.nodes || [])]
-  return nodes.length > 0 && nodes.every(node => ['已付清', '已支付', '已收付', '已收款'].includes(node.status))
+  return nodes.length > 0 && nodes.every(node => isPaidStatus(node.status))
+}
+function markRowPaid(row) {
+  try {
+    const entryCopy = JSON.parse(JSON.stringify(row.entry))
+    delete entryCopy.deal
+    if (row.nodeIndex >= 0) {
+      if (row.hasFeeNodes && Array.isArray(entryCopy.fee?.nodes)) {
+        entryCopy.fee.nodes[row.nodeIndex].status = '已付清'
+      } else if (Array.isArray(entryCopy.nodes)) {
+        entryCopy.nodes[row.nodeIndex].status = '已付清'
+      }
+      const allNodes = [...(entryCopy.nodes || []), ...(entryCopy.fee?.nodes || [])]
+      if (allNodes.length && allNodes.every(n => isPaidStatus(n.status))) {
+        entryCopy.status = '已付清'
+        if (entryCopy.fee) entryCopy.fee.status = '已付清'
+      }
+    } else {
+      entryCopy.status = '已付清'
+      if (entryCopy.fee) entryCopy.fee.status = '已付清'
+    }
+    props.api.saveIntermediaryFee(row.deal.id, entryCopy)
+    emit('notify', `已将「${row.intermediaryName} · ${row.nodeName}」标记为已付清`)
+  } catch (e) { emit('notify', e.message || '结款更新失败') }
 }
 function isPlatformPayer(payer) { return payer === '平台' || payer === 'platform' || !payer }
 function feeAmount(entry) {
   const fee = entry.fee || entry
+  if (fee.method === '比例' || fee.method === '比例计费' || fee.method === '阶梯') {
+    if (fee.amount !== undefined && fee.amount !== null && fee.amount !== '' && Number(fee.amount) > 0) {
+      return Number(fee.amount)
+    }
+    const base = Number(fee.base ?? entry.deal?.fee?.amount ?? 0)
+    const pct = Number(fee.value ?? 0)
+    const calc = Math.round(base * (pct / 100) * 100) / 100
+    return Number.isFinite(calc) ? calc : 0
+  }
   const value = Number(fee.amount ?? fee.value ?? 0)
-  if (fee.method === '比例' || fee.method === '比例计费' || fee.method === '阶梯') return 0
   return Number.isFinite(value) ? value : 0
 }
 function money(value) {

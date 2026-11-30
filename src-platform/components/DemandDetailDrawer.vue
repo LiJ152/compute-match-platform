@@ -118,10 +118,17 @@
               </div>
             </div>
             <div v-if="followups.length" class="timeline">
-              <div v-for="log in followups.slice(0, 8)" :key="log.id || log.at" class="timeline-item">
+              <div v-for="log in visibleFollowups" :key="log.id || log.at" class="timeline-item">
                 <span class="timeline-date">{{ formatTime(log.at || log.createdAt) }}</span>
                 <span class="timeline-content">{{ log.content || log.note || log.text }} <span class="muted">· {{ log.by || demand.owner || '当前用户' }}</span></span>
               </div>
+              <button
+                v-if="followups.length > 8"
+                class="link-button"
+                type="button"
+                style="justify-self:start;margin-top:4px"
+                @click="showAllFollowups = !showAllFollowups"
+              >{{ showAllFollowups ? '收起部分跟进' : `展开全部 ${followups.length} 条跟进` }}</button>
             </div>
             <div v-else class="small muted">暂无跟进记录</div>
           </div>
@@ -158,7 +165,12 @@
             </div>
             <div v-else class="empty compact-empty">暂无关联商机</div>
             <div class="actions" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line-soft)">
-              <button class="btn btn-sm btn-danger" type="button" @click="removeDemand">删除需求</button>
+              <template v-if="confirmDelete">
+                <span class="small muted">确认删除「{{ demand.customerName || '未命名' }}」？不可撤销</span>
+                <button class="btn btn-sm btn-danger" type="button" @click="removeDemand">确认删除</button>
+                <button class="btn btn-sm" type="button" @click="confirmDelete = false">取消</button>
+              </template>
+              <button v-else class="btn btn-sm btn-danger" type="button" @click="confirmDelete = true">删除需求</button>
             </div>
           </div>
         </section>
@@ -185,6 +197,9 @@ const showSourcingPreview = ref(false)
 const hideBudget = ref(true)
 const sourcingText = ref('')
 const activeTab = ref('followups')
+const showAllFollowups = ref(false)
+const confirmDelete = ref(false)
+const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 const checklistLabels = ['型号', '数量', '租期', '预算', '地域', '截止日', '发票']
 const missingFields = computed(() => props.api.getDemandMissingFields ? props.api.getDemandMissingFields(props.demand) : [])
 async function copyVal(val, label) {
@@ -203,7 +218,8 @@ const followups = computed(() => {
   }
   return [...unique.values()].sort((a, b) => String(b.at || b.createdAt).localeCompare(String(a.at || a.createdAt)))
 })
-const relatedDeals = computed(() => props.state.deals.filter(d => d.demandId === props.demand.id))
+const visibleFollowups = computed(() => showAllFollowups.value ? followups.value : followups.value.slice(0, 8))
+const relatedDeals = computed(() => props.state.deals.filter(d => d.demandId === props.demand.id && (!hideDemo.value || !d.isDemo)))
 
 function presetDate(key) { return props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate(key) : '' }
 function saveFollowup() {
@@ -234,7 +250,6 @@ async function copySourcingText() {
 function openFullDetail() { emit('navigate', 'demand-detail', props.demand.id); emit('close') }
 function openDeal(id) { emit('navigate', 'deal-detail', id); emit('close') }
 function removeDemand() {
-  if (!window.confirm(`确认删除需求「${props.demand.customerName || '未命名'}」？此操作不可撤销。`)) return
   try {
     props.api.deleteDemand(props.demand.id)
     emit('notify', '需求已删除')

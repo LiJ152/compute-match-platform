@@ -93,13 +93,14 @@
                 <input v-model="marketConfig.autoEnabled" type="checkbox" @change="saveMarketConfig" />
                 <span>开启每日定时检索</span>
               </label>
-              <input
+              <select
                 v-model="marketConfig.autoTime"
-                class="input num"
-                type="time"
+                class="select num"
                 style="width:112px"
                 @change="saveMarketConfig"
-              />
+              >
+                <option v-for="h in HOUR_OPTIONS" :key="h" :value="h">{{ h }}</option>
+              </select>
             </div>
           </div>
 
@@ -339,7 +340,7 @@
               <span>单台卡数</span>
               <div class="pill-row">
                 <button
-                  v-for="cnt in [1, 2, 4, 8]"
+                  v-for="cnt in cardCountOptions"
                   :key="cnt"
                   type="button"
                   :class="['qv-pill', { active: form.cardsPerMachine === cnt }]"
@@ -616,44 +617,7 @@
               <span>{{ notice }}</span>
             </div>
 
-            <!-- 行家级硬核参数与同档竞品平替 -->
-            <div v-if="expertSpecRows.length || alternativeItems.length" class="expert-spec-box">
-              <div class="sub-label">行家硬核参数</div>
-              <div v-if="expertSpecRows.length" class="expert-grid">
-                <div v-for="row in expertSpecRows" :key="row.label" class="expert-cell">
-                  <span class="expert-k">{{ row.label }}</span>
-                  <strong class="expert-v">{{ row.value }}</strong>
-                </div>
-              </div>
-              <div v-if="alternativeItems.length" class="alt-block">
-                <span class="expert-k">同档竞品 / 缺货平替</span>
-                <div class="pill-row">
-                  <button
-                    v-for="alt in alternativeItems"
-                    :key="alt.key"
-                    type="button"
-                    class="qv-pill alt-pill"
-                    :title="alt.reason || `点击切换对比 ${alt.label}`"
-                    @click="switchToAlternative(alt)"
-                  >
-                    平替 → {{ alt.label }}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- 整机硬件配置清单 -->
-            <div class="spec-box">
-              <div class="sub-label">整机硬件配置清单</div>
-              <div class="spec-list">
-                <div v-for="(item, idx) in result.specItems" :key="idx" class="spec-row">
-                  <span class="spec-k">{{ item.label }}</span>
-                  <span class="spec-v">{{ item.value }}</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 暗墨 LCD 核心价格区 -->
+            <!-- 暗墨 LCD 核心价格区（一屏直达） -->
             <div class="lcd-screen price-lcd">
               <div class="lcd-top">
                 <span class="lcd-caption">市场参考月租（{{ result.taxLabel }} · {{ form.hostingMode === 'bare_metal' ? '裸机托管' : '机房全包' }}）</span>
@@ -679,18 +643,13 @@
               </div>
             </div>
 
-            <!-- 透明租金核算明细 -->
-            <div v-if="priceBreakdownRows.length" class="breakdown-box">
-              <div class="sub-label">租金核算明细（每一块钱怎么来的）</div>
-              <div class="breakdown-list">
-                <div v-for="(row, idx) in priceBreakdownRows" :key="idx" class="breakdown-row">
-                  <div class="breakdown-main">
-                    <span class="breakdown-name">{{ row.label }}</span>
-                    <span v-if="row.note" class="breakdown-note">{{ row.note }}</span>
-                  </div>
-                  <strong :class="['breakdown-amt', 'num', row.toneClass]">{{ row.amountText }}</strong>
-                </div>
-              </div>
+            <!-- 5 个核心动作按钮（一屏直达） -->
+            <div class="action-grid">
+              <button class="btn" type="button" @click="copyShareText">复制配置单发微信</button>
+              <button class="btn btn-orange" type="button" @click="openQuoteModal">生成高清报价图</button>
+              <button class="btn" type="button" @click="addToCompareBasket">加入对比篮 ({{ compareBasket.length }}/3)</button>
+              <button class="btn btn-pri" type="button" @click="openDemandModal">一键建客户需求</button>
+              <button class="btn" type="button" @click="openResourceModal">一键建机房货源</button>
             </div>
 
             <!-- 裸机模式下醒目电费块 -->
@@ -701,6 +660,65 @@
                   <strong class="num">{{ money(result.estimatedPowerCostTotal) }}/月</strong>
                 </div>
                 <div class="small">{{ result.powerNote }}（单台约 {{ money(result.estimatedPowerCostPerMachine) }}/月）</div>
+              </div>
+            </div>
+
+            <!-- 整机硬件配置清单 -->
+            <div class="spec-box">
+              <div class="sub-label">整机硬件配置清单</div>
+              <div class="spec-list">
+                <div v-for="(item, idx) in result.specItems" :key="idx" class="spec-row">
+                  <span class="spec-k">{{ item.label }}</span>
+                  <span class="spec-v">{{ item.value }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 可折叠：行家级硬核参数与同档竞品平替 -->
+            <div v-if="expertSpecRows.length || alternativeItems.length" class="expert-spec-box">
+              <button type="button" class="collapse-head" @click="expertSpecOpen = !expertSpecOpen">
+                <span class="sub-label" style="margin:0">行家硬核参数与同档平替</span>
+                <span class="collapse-toggle">{{ expertSpecOpen ? '收起 ▲' : '展开 ▼' }}</span>
+              </button>
+              <template v-if="expertSpecOpen">
+                <div v-if="expertSpecRows.length" class="expert-grid">
+                  <div v-for="row in expertSpecRows" :key="row.label" class="expert-cell">
+                    <span class="expert-k">{{ row.label }}</span>
+                    <strong class="expert-v">{{ row.value }}</strong>
+                  </div>
+                </div>
+                <div v-if="alternativeItems.length" class="alt-block">
+                  <span class="expert-k">同档竞品 / 缺货平替</span>
+                  <div class="pill-row">
+                    <button
+                      v-for="alt in alternativeItems"
+                      :key="alt.key"
+                      type="button"
+                      class="qv-pill alt-pill"
+                      :title="alt.reason || `点击切换对比 ${alt.label}`"
+                      @click="switchToAlternative(alt)"
+                    >
+                      平替 → {{ alt.label }}
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <!-- 可折叠：透明租金核算明细 -->
+            <div v-if="priceBreakdownRows.length" class="breakdown-box">
+              <button type="button" class="collapse-head" @click="breakdownOpen = !breakdownOpen">
+                <span class="sub-label" style="margin:0">租金核算明细（每一块钱怎么来的）</span>
+                <span class="collapse-toggle">{{ breakdownOpen ? '收起 ▲' : '展开 ▼' }}</span>
+              </button>
+              <div v-if="breakdownOpen" class="breakdown-list">
+                <div v-for="(row, idx) in priceBreakdownRows" :key="idx" class="breakdown-row">
+                  <div class="breakdown-main">
+                    <span class="breakdown-name">{{ row.label }}</span>
+                    <span v-if="row.note" class="breakdown-note">{{ row.note }}</span>
+                  </div>
+                  <strong :class="['breakdown-amt', 'num', row.toneClass]">{{ row.amountText }}</strong>
+                </div>
               </div>
             </div>
 
@@ -757,17 +775,8 @@
                 </div>
               </div>
               <div v-else class="small muted">
-                当前货源库暂无同型号有效上架机房，可直接点击下方「一键建机房货源」录入。
+                当前货源库暂无同型号有效上架机房，可直接点击上方「一键建机房货源」录入。
               </div>
-            </div>
-
-            <!-- 底部 5 个动作按钮 -->
-            <div class="action-grid">
-              <button class="btn" type="button" @click="copyShareText">复制配置单发微信</button>
-              <button class="btn btn-orange" type="button" @click="openQuoteModal">生成高清报价图</button>
-              <button class="btn" type="button" @click="addToCompareBasket">加入对比篮 ({{ compareBasket.length }}/3)</button>
-              <button class="btn btn-pri" type="button" @click="openDemandModal">一键建客户需求</button>
-              <button class="btn" type="button" @click="openResourceModal">一键建机房货源</button>
             </div>
           </div>
         </section>
@@ -970,6 +979,7 @@ const MARKET_SEARCH_PROVIDERS = [
   { value: 'tavily', label: 'Tavily' },
   { value: 'bocha', label: '博查 Bocha' }
 ]
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
 
 const NETWORK_OPTIONS = [
   { value: 'ib', label: 'IB 高速组网（多机互联）' },
@@ -1004,6 +1014,8 @@ const modelSearchQuery = ref('')
 const activePresetId = ref('')
 const showQuoteModal = ref(false)
 const compareBasket = ref([])
+const expertSpecOpen = ref(false)
+const breakdownOpen = ref(false)
 
 // 合并内置基准 + 老板在线维护行情
 const customBenchmarksMap = computed(() => props.state?.settings?.specBenchmarks || props.state?.specBenchmarks || {})
@@ -1067,6 +1079,16 @@ const form = reactive({
   hostingMode: 'all_in',
   powerRegion: 'west',
   taxMode: 'vat6'
+})
+
+const cardCountOptions = computed(() => {
+  const def = Number(selectedBenchmark.value?.defaultCards) || 8
+  const base = [1, 2, 4, 8]
+  if (def > 8) {
+    const extras = def === 72 ? [18, 36, 72] : [def]
+    return Array.from(new Set([...base, ...extras])).sort((a, b) => a - b)
+  }
+  return base
 })
 
 watch(() => props.selectedId, (id) => {
@@ -1236,8 +1258,9 @@ function normalizeSuggestions(items = []) {
 
 function applyMarketPayload(data = {}) {
   if (data.autoSyncEnabled !== undefined) marketConfig.autoEnabled = Boolean(data.autoSyncEnabled)
-  if (data.syncHour !== undefined) {
-    const h = Math.max(0, Math.min(23, Number(data.syncHour) || 9))
+  if (data.syncHour !== undefined && data.syncHour !== null && data.syncHour !== '') {
+    const rawH = Number(data.syncHour)
+    const h = Number.isFinite(rawH) ? Math.max(0, Math.min(23, Math.floor(rawH))) : 9
     marketConfig.autoTime = `${String(h).padStart(2, '0')}:00`
   }
   if (data.searchProvider) marketConfig.provider = data.searchProvider
@@ -1249,7 +1272,8 @@ function applyMarketPayload(data = {}) {
   if (data.lastStatus === 'ok') marketSyncMeta.status = '同步成功'
   else if (data.lastStatus === 'error') marketSyncMeta.status = '同步异常'
   else if (data.status) marketSyncMeta.status = data.status
-  marketSyncMeta.message = data.lastError || data.message || (data.fetchedSnippets ? `已检索 ${data.fetchedSnippets} 条全网素材` : '')
+  const snippetsCount = data.lastSnippetsCount ?? data.fetchedSnippets
+  marketSyncMeta.message = data.lastError || data.message || (snippetsCount ? `已检索 ${snippetsCount} 条全网素材` : '')
   const rawList = data.pendingSuggestions ?? data.suggestions ?? data.items
   if (Array.isArray(rawList)) marketPending.value = normalizeSuggestions(rawList)
 }
@@ -1277,7 +1301,8 @@ onMounted(() => {
 async function saveMarketConfig(extraPayload = {}, silent = true) {
   marketConfigSaving.value = true
   try {
-    const syncHour = Math.max(0, Math.min(23, parseInt(String(marketConfig.autoTime || '09:00').split(':')[0], 10) || 9))
+    const parsedH = parseInt(String(marketConfig.autoTime || '09:00').split(':')[0], 10)
+    const syncHour = Number.isFinite(parsedH) ? Math.max(0, Math.min(23, parsedH)) : 9
     const res = await fetch('/api/market/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1447,17 +1472,23 @@ function adjustCustomerPrice(mode, val) {
   else customerUnitPrice.value = Math.round(base + val)
 }
 
-// 本库真实现货对照（严格遵循 hideDemo）
+// 本库真实现货对照（严格遵循 hideDemo，复用 spec-kb.js 精确匹配防串台）
 const matchingSpotStats = computed(() => {
   const hideDemo = Boolean(props.state?.settings?.hideDemo)
-  const targetModel = (selectedBenchmark.value?.model || '').toLowerCase()
-  const keyword = targetModel.split(/\s+/)[0] || ''
+  const targetKey = form.modelKey
+  const list = benchmarkList.value
 
   const matched = (props.state?.resources || []).filter((r) => {
     if (hideDemo && r.isDemo) return false
-    if (r.listingStatus === '下架' || r.stockStatus === '已过期' || r.stockStatus === '暂不可用') return false
+    if (r.listingStatus === '下架' || r.listingStatus === '已下架' || r.listingStatus === '停用' || r.stockStatus === '已过期' || r.stockStatus === '暂不可用') return false
+    if (typeof specKb.computeInternalInventoryBenchmarks === 'function') {
+      const probe = { ...r, quotes: [{ amount: 1, unit: '元 / 台 / 月' }] }
+      const resMap = specKb.computeInternalInventoryBenchmarks([probe], list)
+      return Boolean(resMap && resMap[targetKey])
+    }
+    const targetModel = (selectedBenchmark.value?.model || '').toLowerCase()
     const modelText = `${r.modelText || ''} ${r.model || ''} ${r.customModel || ''}`.toLowerCase()
-    return keyword && modelText.includes(keyword)
+    return Boolean(targetModel && modelText === targetModel)
   })
 
   let minPrice = 0
@@ -1596,12 +1627,12 @@ const assembledResource = computed(() => ({
   cardsPerMachine: result.value.effectiveCardsPerMachine,
   rentableMachines: form.machineCount,
   region: { province: '待匹配', city: '按需就近' },
-  deliveryMode: '3天内交付',
-  paymentMethod: '押一付一',
+  deliveryMode: '待确认',
+  paymentMethod: '待确认',
   minRentalUnit: '1 台',
   rentTerm: `${form.rentMonths} 个月`,
-  trialSupported: true,
-  siteVisitAllowed: true,
+  trialSupported: false,
+  siteVisitAllowed: false,
   clusterNetwork: NETWORK_OPTIONS.find(n => n.value === form.networkMode)?.label || '待确认',
   machineSpec: specMapByLabel.value,
   quotes: []
@@ -1731,8 +1762,8 @@ function submitDemandFromSpec(goMatch = true) {
       rentMonths: form.rentMonths,
       budget: Number(demandDraft.budget) > 0 ? Math.round(Number(demandDraft.budget)) : effectiveCustomerPrice.value * form.machineCount,
       budgetPeriod: '月',
-      budgetTaxIncluded: form.taxMode === 'untaxed' ? '未税' : '含税',
-      invoiceRequirement: form.taxMode === 'untaxed' ? '无需发票' : '专票',
+      budgetTaxIncluded: form.taxMode !== 'untaxed',
+      invoiceRequirement: form.taxMode === 'untaxed' ? '不限' : '专票',
       networkNeed: form.networkMode === 'eth' ? '单机独立即可' : '需多机高速互联（IB / RoCE）',
       region: demandDraft.region || '',
       contacts: parseSimpleContact(demandDraft.contactText, '客户联系人'),
@@ -1952,6 +1983,26 @@ function money(n) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
+  max-height: 330px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.collapse-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.collapse-toggle {
+  font-size: 0.78rem;
+  color: var(--brand);
+  font-weight: 600;
 }
 .model-card {
   display: grid;

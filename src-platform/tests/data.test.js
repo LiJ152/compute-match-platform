@@ -280,3 +280,38 @@ test("D4 & D6: 防跳单报备留痕、节点脱敏报价、试机验收清单�
   assert.ok(!quoteTxt.includes("秘密上游机房A"));
   assert.ok(!quoteTxt.includes("10000"));
 });
+
+test("回归：按卡建单 totalCards 折算与 scale 持久化", () => {
+  assert.equal(data.deriveContractQuantity({ totalCards: 32, cardsPerMachine: 8 }), 4);
+  assert.equal(data.deriveContractQuantity({ totalCards: 16 }), 16);
+
+  const deal = data.saveDeal({
+    title: "按卡建单持久化测试",
+    scale: "4 台 × 12 个月",
+    contract: { quantity: 4, leaseMonths: 12 },
+    fee: { amount: 10600, taxRate: 6 }
+  });
+  assert.equal(deal.scale, "4 台 × 12 个月");
+  const updated = data.saveDeal({ id: deal.id, title: "按卡建单持久化测试-更新" });
+  assert.equal(updated.scale, "4 台 × 12 个月");
+});
+
+test("回归：updateDealStage 不双写冗余日志，合并时间线按 id 去重无重复", () => {
+  const deal = data.saveDeal({ title: "时间线去重测试单", stage: 1 });
+  const beforeFollowups = data.state.followups.filter((f) => f.entityId === deal.id).length;
+  data.updateDealStage(deal.id, 3);
+  const dealFollowups = data.state.followups.filter((f) => f.entityType === "deal" && f.entityId === deal.id);
+  assert.equal(dealFollowups.length, beforeFollowups + 1);
+
+  const merged = [...dealFollowups, ...(deal.logs || [])];
+  const seen = new Set();
+  const deduped = [];
+  for (const item of merged) {
+    const key = item.id || `${item.at || item.d || ""}|${item.content || item.t || ""}|${item.channel || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(item);
+  }
+  const stageHits = deduped.filter((item) => String(item.content || "").includes("推进至"));
+  assert.equal(stageHits.length, 1);
+});

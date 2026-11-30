@@ -3,8 +3,8 @@
     <section class="modal-card quote-modal" role="dialog" aria-modal="true" aria-label="生成脱敏对客报价单">
       <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
         <div style="display:flex;align-items:center;gap:8px">
-          <b>脱敏对客报价方案卡</b>
-          <span class="tag teal">已隐藏上游名称与底价</span>
+          <b>对客报价方案卡</b>
+          <span class="tag teal">防串价留痕</span>
         </div>
         <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="$emit('close')">×</button>
       </div>
@@ -12,7 +12,7 @@
       <div v-if="recentQuotes.length" class="banner blue" style="margin-bottom:12px">
         <div>
           <b>防串价提醒</b>：曾向「{{ form.customerName }}」发出过 {{ recentQuotes.length }} 次报价，最近一次为
-          <b class="num">{{ String(recentQuotes[0].sentAt).slice(0, 10) }}</b> 报
+          <b class="num">{{ formatQuoteDate(recentQuotes[0].sentAt) }}</b> 报
           <b class="num">¥{{ Number(recentQuotes[0].price || 0).toLocaleString('zh-CN') }} {{ recentQuotes[0].unit }}</b>（{{ recentQuotes[0].channel }}）。
         </div>
       </div>
@@ -20,12 +20,15 @@
       <div v-if="upstreamBasePrice > 0" class="markup-box">
         <div class="markup-head">
           <span>内部加价测算 <small class="muted">（仅本窗口可见，绝不会出现在对客文案与报价图中）</small></span>
-          <strong class="num">上游参考底价：¥{{ upstreamBasePrice.toLocaleString('zh-CN') }}</strong>
+          <strong class="num">上游参考底价：¥{{ upstreamBasePrice.toLocaleString('zh-CN') }} {{ upstreamBaseUnit }}</strong>
+        </div>
+        <div v-if="!isUnitMatched" class="unit-mismatch-warn">
+          单位不一致：上游底价为「{{ upstreamBaseUnit }}」，当前对客计价为「{{ form.customerUnit }}」，已暂停自动加价与毛利测算，请统一单位或手动核对单价。
         </div>
         <div class="markup-controls">
           <div class="markup-mode">
-            <button :class="['qv-pill', { active: markupMode === 'amount' }]" type="button" @click="setMarkupMode('amount')">+ 元</button>
-            <button :class="['qv-pill', { active: markupMode === 'percent' }]" type="button" @click="setMarkupMode('percent')">+ %</button>
+            <button :class="['qv-pill', { active: markupMode === 'amount' }]" type="button" :disabled="!isUnitMatched" @click="setMarkupMode('amount')">+ 元</button>
+            <button :class="['qv-pill', { active: markupMode === 'percent' }]" type="button" :disabled="!isUnitMatched" @click="setMarkupMode('percent')">+ %</button>
           </div>
           <input
             v-model.number="markupValue"
@@ -33,10 +36,11 @@
             min="0"
             step="any"
             class="input markup-input"
+            :disabled="!isUnitMatched"
             :placeholder="markupMode === 'percent' ? '加价比例 %' : '加价金额 元'"
             @input="applyMarkup"
           />
-          <button v-for="p in markupPresets" :key="p.label" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="pickMarkupPreset(p)">
+          <button v-for="p in markupPresets" :key="p.label" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" :disabled="!isUnitMatched" @click="pickMarkupPreset(p)">
             {{ p.label }}
           </button>
           <span v-if="estimatedSpread !== null" class="tag teal num" style="margin-left:auto">
@@ -60,7 +64,7 @@
           <select v-model="form.invoiceType" class="select"><option>专票</option><option>普票</option><option>待补</option></select>
         </label>
         <label class="field">报价有效至<input v-model="form.validUntil" class="input" type="date" /></label>
-        <label class="field">脱敏节点代号
+        <label class="field">方案节点代号
           <select v-model="form.nodeLabel" class="select">
             <option>节点 A</option><option>节点 B</option><option>节点 C</option>
           </select>
@@ -68,11 +72,18 @@
         <label class="field span-2">补充说明<input v-model="form.note" class="input" placeholder="如：含远程测试窗口" /></label>
       </div>
       <label class="field">
-        <span>对外报价文本预览（可直接发微信或生成 B+C 高清报价图）</span>
-        <textarea :value="quoteText" class="textarea" style="min-height:175px;font-family:var(--font-mono)" readonly></textarea>
+        <span>对外报价文本预览（可直接发微信或生成高清报价图）</span>
+        <textarea :value="quoteText" class="textarea" style="min-height:160px;font-family:var(--font-mono)" readonly></textarea>
       </label>
+      <div v-if="previewImageUrl" class="quote-preview-box">
+        <div class="quote-preview-head">
+          <span>高清报价卡片实时预览</span>
+          <small class="muted">打印、下载与复制微信图均采用此卡片样式</small>
+        </div>
+        <img :src="previewImageUrl" alt="对客报价方案卡片预览" class="quote-preview-img" />
+      </div>
       <div class="modal-actions quote-actions">
-        <button class="btn" type="button" @click="printPdf">打印 / 另存 PDF</button>
+        <button class="btn" type="button" @click="printPdf">打印卡片 / 另存 PDF</button>
         <button class="btn" type="button" @click="downloadQuoteImage">下载报价图</button>
         <button class="btn" type="button" @click="copyQuote">复制微信文字版</button>
         <button class="btn btn-orange" type="button" @click="copyQuoteImage">复制高清报价图（发微信）</button>
@@ -82,8 +93,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { QUOTE_UNITS, buildCustomerQuoteText, getRecentQuotesForCustomer, recordQuoteDispatch } from '../data.js'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { QUOTE_UNITS, buildCustomerQuoteText, formatFieldValue, formatLocalDate, getRecentQuotesForCustomer, recordQuoteDispatch, state } from '../data.js'
 
 const props = defineProps({
   resource: { type: Object, default: () => ({}) },
@@ -108,13 +119,33 @@ const form = reactive({
   note: ''
 })
 
-const recentQuotes = computed(() => getRecentQuotesForCustomer(form.customerName, 5))
+function formatQuoteDate(sentAt) {
+  if (!sentAt) return formatLocalDate()
+  const d = new Date(sentAt)
+  return Number.isNaN(d.getTime()) ? String(sentAt).slice(0, 10) : formatLocalDate(d)
+}
 
-const upstreamBasePrice = computed(() => {
-  const quotes = [...(props.resource?.quotes || [])].reverse()
-  const latest = quotes.find(q => !q.supersededAt && q.status !== '已被新版本取代' && Number(q.amount) > 0) || quotes.find(q => Number(q.amount) > 0)
-  return latest ? Number(latest.amount) : 0
+const recentQuotes = computed(() => {
+  const hideDemo = Boolean(state.settings?.hideDemo)
+  return getRecentQuotesForCustomer(form.customerName, 20)
+    .filter(q => !hideDemo || !q.isDemo)
+    .slice(0, 5)
 })
+
+const upstreamBaseQuote = computed(() => {
+  const quotes = [...(props.resource?.quotes || [])].reverse()
+  return quotes.find(q => !q.supersededAt && q.status !== '已被新版本取代' && Number(q.amount) > 0) || quotes.find(q => Number(q.amount) > 0) || null
+})
+const upstreamBasePrice = computed(() => upstreamBaseQuote.value ? Number(upstreamBaseQuote.value.amount) : 0)
+const upstreamBaseUnit = computed(() => String(upstreamBaseQuote.value?.unit || '').trim())
+function normalizeUnitText(u) {
+  return String(u || '').replace(/\s+/g, '')
+}
+const isUnitMatched = computed(() => {
+  if (!upstreamBaseUnit.value) return true
+  return normalizeUnitText(upstreamBaseUnit.value) === normalizeUnitText(form.customerUnit)
+})
+
 const markupMode = ref('amount')
 const markupValue = ref('')
 const markupPresets = [
@@ -124,7 +155,7 @@ const markupPresets = [
   { mode: 'amount', value: 5000, label: '+5000' }
 ]
 const estimatedSpread = computed(() => {
-  if (!(upstreamBasePrice.value > 0) || form.customerPrice == null || form.customerPrice === '') return null
+  if (!isUnitMatched.value || !(upstreamBasePrice.value > 0) || form.customerPrice == null || form.customerPrice === '') return null
   const diff = Number(form.customerPrice) - upstreamBasePrice.value
   return Number.isFinite(diff) ? Math.round(diff * 100) / 100 : null
 })
@@ -133,7 +164,7 @@ function setMarkupMode(mode) {
   applyMarkup()
 }
 function applyMarkup() {
-  if (!(upstreamBasePrice.value > 0)) return
+  if (!isUnitMatched.value || !(upstreamBasePrice.value > 0)) return
   const val = Number(markupValue.value)
   if (!Number.isFinite(val) || val < 0 || markupValue.value === '') return
   const next = markupMode.value === 'percent'
@@ -142,15 +173,50 @@ function applyMarkup() {
   form.customerPrice = Math.round(next * 100) / 100
 }
 function pickMarkupPreset(p) {
+  if (!isUnitMatched.value) return
   markupMode.value = p.mode
   markupValue.value = p.value
   applyMarkup()
 }
 
+let lastDispatchSig = ''
+let lastDispatchAt = 0
 function logDispatch(channel) {
-  if (!form.customerName.trim() && !(form.customerPrice > 0)) return
+  if (!form.customerName.trim() && !(form.customerPrice > 0)) return false
+  const customerName = form.customerName.trim() || '未指定客户'
+  const sig = [
+    customerName.toLowerCase(),
+    form.customerPrice ?? '',
+    normalizeUnitText(form.customerUnit),
+    form.priceMode,
+    form.invoiceType,
+    channel
+  ].join('|')
+  const nowTs = Date.now()
+  if (sig === lastDispatchSig && nowTs - lastDispatchAt < 15000) {
+    return false
+  }
+  const latest = recentQuotes.value[0]
+  if (latest) {
+    const latestSig = [
+      String(latest.customerName || '').trim().toLowerCase(),
+      latest.price ?? '',
+      normalizeUnitText(latest.unit),
+      latest.priceMode,
+      latest.invoiceType,
+      latest.channel
+    ].join('|')
+    const latestTs = new Date(latest.sentAt || 0).getTime()
+    if (latestSig === sig && Number.isFinite(latestTs) && nowTs - latestTs < 15000) {
+      lastDispatchSig = sig
+      lastDispatchAt = nowTs
+      return false
+    }
+  }
+  lastDispatchSig = sig
+  lastDispatchAt = nowTs
   recordQuoteDispatch({
-    customerName: form.customerName.trim() || '未指定客户',
+    customerName,
     resourceName: props.resource?.supplierName || '',
     spec: props.resource?.modelText || props.resource?.model || '',
     price: form.customerPrice,
@@ -160,26 +226,34 @@ function logDispatch(channel) {
     channel,
     isDemo: Boolean(props.resource?.isDemo || props.demand?.isDemo)
   })
+  return true
 }
 
-const quoteText = computed(() => buildCustomerQuoteText({
-  resource: props.resource,
-  deal: props.deal,
-  demand: { ...(props.demand || {}), customerName: form.customerName || props.demand?.customerName },
-  customerPrice: form.customerPrice,
-  customerUnit: form.customerUnit,
-  priceMode: form.priceMode,
-  invoiceType: form.invoiceType,
-  validUntil: form.validUntil,
-  nodeLabel: form.nodeLabel,
-  note: form.note
-}))
+const quoteText = computed(() => {
+  let text = buildCustomerQuoteText({
+    resource: props.resource,
+    deal: props.deal,
+    demand: { ...(props.demand || {}), customerName: form.customerName || props.demand?.customerName },
+    customerPrice: form.customerPrice,
+    customerUnit: form.customerUnit,
+    priceMode: form.priceMode,
+    invoiceType: form.invoiceType,
+    validUntil: form.validUntil,
+    nodeLabel: form.nodeLabel,
+    note: form.note
+  })
+  text = text.replace(/（已脱敏）|（已隐藏上游主体）/g, '')
+  if (!props.resource?.minRentalUnit && /卡/.test(String(form.customerUnit || ''))) {
+    text = text.replace(/起租\s*1\s*台/g, '按实际卡时计费')
+  }
+  return text
+})
 
 async function copyQuote() {
-  logDispatch('微信文字版')
+  const logged = logDispatch('微信文字版')
   try {
     await navigator.clipboard?.writeText(quoteText.value)
-    emit('notify', '脱敏对客报价文本已复制并记入防串价日志')
+    emit('notify', logged ? '对客报价文本已复制并记入防串价日志' : '对客报价文本已复制（短时内已记入日志，未重复写入）')
   } catch {
     emit('notify', '请手动全选文本框内容复制')
   }
@@ -195,9 +269,33 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath()
 }
 
+function wrapCanvasText(ctx, text, maxWidth) {
+  const paragraphs = String(text || '').split(/\r?\n/)
+  const lines = []
+  for (const para of paragraphs) {
+    if (!para) {
+      lines.push('')
+      continue
+    }
+    let current = ''
+    for (const ch of para) {
+      const next = current + ch
+      if (ctx.measureText(next).width > maxWidth && current) {
+        lines.push(current)
+        current = ch
+      } else {
+        current = next
+      }
+    }
+    if (current) lines.push(current)
+  }
+  return lines.length ? lines : ['']
+}
+
 function renderQuoteCardCanvas() {
   const r = props.resource || {}
   const d = props.demand || {}
+  const customerTitle = String(form.customerName || d.customerName || '').trim()
   const regionText = typeof r.region === 'string'
     ? r.region
     : [r.region?.province, r.region?.city].filter(Boolean).join(' ') || '待确认'
@@ -209,13 +307,17 @@ function renderQuoteCardCanvas() {
     r.cardsPerMachine ? `单机 ${r.cardsPerMachine} 卡` : '',
     r.rentableMachines ? `可供 ${r.rentableMachines} 台` : ''
   ].filter(Boolean).join(' / ') || '待确认'
+  const isCardUnit = /卡/.test(String(form.customerUnit || ''))
+  const rentalText = r.minRentalUnit
+    ? `起租 ${r.minRentalUnit}`
+    : (isCardUnit ? '按实际卡时计费' : '起租 1 台')
 
   const rows = [
-    ['方案节点', `${form.nodeLabel || '节点 A'}（已隐藏上游主体）`],
+    ['方案节点', `${form.nodeLabel || '节点 A'}`],
     ['核心配置', `${brandModel}${r.vram ? `（显存 ${r.vram}）` : ''}`],
     ['规模与地域', `${scale} · ${regionText}`],
     ['交付与付款', `${r.deliveryMode || '待确认'} · ${r.paymentMethod || '待确认'}`],
-    ['起租与租期', `起租 ${r.minRentalUnit || '1 台'} / 租期 ${r.rentTerm || '待确认'}`],
+    ['起租与租期', `${rentalText} / 租期 ${r.rentTerm || '待确认'}`],
     ['验证条件', `${r.trialSupported ? '支持远程试机' : '试机待协商'} / ${r.siteVisitAllowed ? '可预约看机房' : '看机房待协商'}`]
   ]
   if (r.clusterNetwork && r.clusterNetwork !== '待确认') rows.push(['集群组网', r.clusterNetwork])
@@ -223,9 +325,14 @@ function renderQuoteCardCanvas() {
     r.machineSpec?.cpu ? `CPU ${r.machineSpec.cpu}` : '',
     r.machineSpec?.memory ? `内存 ${r.machineSpec.memory}` : '',
     r.machineSpec?.storage ? `存储 ${r.machineSpec.storage}` : '',
+    r.machineSpec?.interconnect ? `节点内互联 ${r.machineSpec.interconnect}` : '',
     r.machineSpec?.bandwidth ? `带宽 ${r.machineSpec.bandwidth}` : ''
   ].filter(Boolean)
   if (hw.length) rows.push(['硬件细节', hw.join(' · ')])
+  const inclusions = formatFieldValue(r.feeInclusions || {})
+  if (inclusions && inclusions !== '待确认' && inclusions !== '—') {
+    rows.push(['费用包含', inclusions])
+  }
   if (form.note) rows.push(['补充说明', form.note])
 
   const width = 760
@@ -233,11 +340,23 @@ function renderQuoteCardCanvas() {
   const cardX = pad
   const cardY = pad
   const cardW = width - pad * 2
-  const rowHeight = 42
   const headerH = 82
   const priceH = 92
   const footerH = 54
-  const cardH = headerH + priceH + rows.length * rowHeight + footerH + 20
+  const valueX = cardX + 142
+  const valueMaxW = cardX + cardW - 28 - valueX
+  const lineH = 20
+
+  const measureCanvas = document.createElement('canvas')
+  const mCtx = measureCanvas.getContext('2d')
+  mCtx.font = '500 14px Inter, "PingFang SC", "Microsoft YaHei", sans-serif'
+  const measuredRows = rows.map(([label, val]) => {
+    const lines = wrapCanvasText(mCtx, val, valueMaxW)
+    const rowH = Math.max(40, lines.length * lineH + 20)
+    return { label, lines, rowH }
+  })
+  const rowsTotalH = measuredRows.reduce((sum, item) => sum + item.rowH, 0)
+  const cardH = headerH + priceH + rowsTotalH + footerH + 20
   const height = cardH + pad * 2
 
   const dpr = 2
@@ -279,7 +398,7 @@ function renderQuoteCardCanvas() {
   ctx.fillText('算力资源配置与报价方案', cardX + 74, cardY + 40)
   ctx.fillStyle = '#7A8B94'
   ctx.font = '400 12px Inter, "PingFang SC", "Microsoft YaHei", sans-serif'
-  ctx.fillText(`${d.customerName ? `致 ${d.customerName} · ` : ''}生成日期 ${new Date().toISOString().slice(0, 10)}`, cardX + 74, cardY + 59)
+  ctx.fillText(`${customerTitle ? `致 ${customerTitle} · ` : ''}生成日期 ${formatLocalDate()}`, cardX + 74, cardY + 59)
 
   // 暗墨 LCD 价格块
   const priceTop = cardY + headerH
@@ -296,9 +415,9 @@ function renderQuoteCardCanvas() {
     : '待报价确认'
   ctx.fillText(priceText, cardX + 46, priceTop + 66)
 
-  // 虚线参数行
-  let y = priceTop + priceH + 24
-  rows.forEach(([label, val], idx) => {
+  // 虚线参数行（支持自动换行）
+  let y = priceTop + priceH + 22
+  measuredRows.forEach(({ label, lines, rowH }, idx) => {
     if (idx > 0) {
       ctx.save()
       ctx.setLineDash([4, 4])
@@ -314,9 +433,10 @@ function renderQuoteCardCanvas() {
     ctx.fillText(label, cardX + 30, y + 12)
     ctx.fillStyle = '#141C21'
     ctx.font = '500 14px Inter, "PingFang SC", "Microsoft YaHei", sans-serif'
-    const clipped = String(val).length > 42 ? String(val).slice(0, 41) + '…' : String(val)
-    ctx.fillText(clipped, cardX + 142, y + 12)
-    y += rowHeight
+    lines.forEach((line, lineIdx) => {
+      ctx.fillText(line, valueX, y + 12 + lineIdx * lineH)
+    })
+    y += rowH
   })
 
   // 底部有效期
@@ -327,29 +447,43 @@ function renderQuoteCardCanvas() {
   return canvas
 }
 
+const previewImageUrl = ref('')
+function refreshPreview() {
+  try {
+    previewImageUrl.value = renderQuoteCardCanvas().toDataURL('image/png')
+  } catch {
+    previewImageUrl.value = ''
+  }
+}
+watch(
+  [() => ({ ...form }), () => props.resource, () => props.demand],
+  refreshPreview,
+  { deep: true }
+)
+
 function triggerDownloadCanvas(canvas) {
   const url = canvas.toDataURL('image/png')
   const a = document.createElement('a')
   a.href = url
-  a.download = `算力报价方案-${new Date().toISOString().slice(0, 10)}.png`
+  a.download = `算力报价方案-${formatLocalDate()}.png`
   a.click()
 }
 
 function downloadQuoteImage() {
-  logDispatch('下载报价图')
+  const logged = logDispatch('下载报价图')
   const canvas = renderQuoteCardCanvas()
   triggerDownloadCanvas(canvas)
-  emit('notify', '脱敏报价方案图已下载并记入防串价日志')
+  emit('notify', logged ? '报价方案图已下载并记入防串价日志' : '报价方案图已下载（短时内已记入日志，未重复写入）')
 }
 
 async function copyQuoteImage() {
-  logDispatch('微信报价图')
+  const logged = logDispatch('微信报价图')
   const canvas = renderQuoteCardCanvas()
   try {
     const blob = await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/png'))
     if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      emit('notify', '高清报价图已复制到剪贴板，可在微信/QQ 直接 Ctrl+V 发送')
+      emit('notify', logged ? '高清报价图已复制到剪贴板，可在微信/QQ 直接 Ctrl+V 发送' : '高清报价图已复制到剪贴板（短时内已记入日志）')
       return
     }
   } catch {}
@@ -359,10 +493,13 @@ async function copyQuoteImage() {
 
 function printPdf() {
   logDispatch('PDF打印')
-  const win = window.open('', '_blank', 'width=760,height=820')
+  const win = window.open('', '_blank', 'width=820,height=900')
   if (!win) { emit('notify', '浏览器拦截了弹窗，请允许弹窗后重试'); return }
-  const escaped = quoteText.value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>')
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>算力方案报价单</title><style>body{font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;padding:42px;color:#141C21;line-height:1.8;font-size:14px}h1{font-size:20px;border-bottom:1px solid #DCE4E7;padding-bottom:10px;margin-bottom:20px}.box{background:#F4F7F8;border:1px solid #DCE4E7;border-radius:10px;padding:20px}</style></head><body><h1>算力资源配置与报价方案</h1><div class="box">${escaped}</div><script>window.print()<\/script></body></html>`)
+  const cardDataUrl = renderQuoteCardCanvas().toDataURL('image/png')
+  const customerTitle = String(form.customerName || props.demand?.customerName || '').trim()
+  const titleText = customerTitle ? `算力方案报价单 - ${customerTitle}` : '算力方案报价单'
+  const escapedTitle = titleText.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapedTitle}</title><style>@page{margin:12mm;size:auto}body{margin:0;padding:24px;background:#F4F7F8;font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;display:flex;justify-content:center;align-items:flex-start}img{max-width:760px;width:100%;height:auto;display:block;border-radius:14px;box-shadow:0 8px 24px rgba(20,28,33,.08)}@media print{body{background:#fff;padding:0}img{box-shadow:none;max-width:100%}}</style></head><body><img src="${cardDataUrl}" alt="算力方案报价单" onload="window.focus();window.print();" /></body></html>`)
   win.document.close()
 }
 function onModalEsc(e) {
@@ -371,12 +508,15 @@ function onModalEsc(e) {
   e.stopImmediatePropagation()
   emit('close')
 }
-onMounted(() => window.addEventListener('keydown', onModalEsc, true))
+onMounted(() => {
+  refreshPreview()
+  window.addEventListener('keydown', onModalEsc, true)
+})
 onUnmounted(() => window.removeEventListener('keydown', onModalEsc, true))
 </script>
 
 <style scoped>
-.quote-modal { width: min(680px, calc(100% - 32px)); max-height: 88vh; overflow: auto; }
+.quote-modal { width: min(720px, calc(100% - 32px)); max-height: 90vh; overflow: auto; }
 .quote-actions { flex-wrap: wrap; }
 .markup-box {
   margin-bottom: 12px; padding: 10px 12px; border-radius: var(--r-sm);
@@ -387,4 +527,38 @@ onUnmounted(() => window.removeEventListener('keydown', onModalEsc, true))
 .markup-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .markup-mode { display: inline-flex; gap: 4px; }
 .markup-input { width: 124px; min-height: 30px; padding: 4px 8px; font-size: 0.85rem; }
+.unit-mismatch-warn {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: rgba(214, 69, 58, 0.08);
+  border: 1px solid rgba(214, 69, 58, 0.25);
+  color: #b42318;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.quote-preview-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: #f4f7f8;
+  border: 1px solid var(--line-soft);
+  display: grid;
+  gap: 8px;
+}
+.quote-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.quote-preview-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid #dce4e7;
+}
 </style>

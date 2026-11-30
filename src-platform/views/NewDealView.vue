@@ -13,7 +13,7 @@
         </div>
 
         <section v-if="currentStep === 0" class="card">
-          <div class="card-h"><b>1. 选择需求</b><span>{{ state.demands.length }} 条需求记录</span></div>
+          <div class="card-h"><b>1. 选择需求</b><span>{{ visibleDemands.length }} 条需求记录</span></div>
           <div class="card-body">
             <input v-model="demandSearch" class="input search-input" placeholder="搜索客户或型号" />
             <div class="choice-list">
@@ -30,9 +30,10 @@
         </section>
 
         <section v-else-if="currentStep === 1" class="card">
-          <div class="card-h"><b>2. 选择候选资源</b><span>允许多选，不表示库存已确认</span></div>
+          <div class="card-h"><b>2. 选择候选资源</b><span>允许多选，不表示库存已确认（{{ sortedResources.length }} 条可选）</span></div>
           <div class="card-body">
-            <div v-for="resource in visibleResources" :key="resource.id" class="choice-card resource-choice">
+            <input v-model="resourceSearch" class="input search-input" style="margin-bottom:10px" placeholder="搜索供应商、型号、地域或服务类型" />
+            <div v-for="resource in sortedResources" :key="resource.id" class="choice-card resource-choice">
               <label class="choice-check">
                 <input v-model="draft.candidateResourceIds" type="checkbox" :value="resource.id" />
                 <span class="choice-main"><b>{{ resource.supplierName || '供应方待补' }} · {{ modelText(resource) }}</b><small>{{ resource.serviceType }} · {{ regionLabel(resource.region) || '地域待补' }}</small></span>
@@ -75,7 +76,7 @@
               <h3>对客报价</h3>
               <QuoteFormFields v-model="draft.customer" :can-see-tax="state.role === 'boss'" />
             </div>
-            <div v-if="Number(draft.customer.amount) && Number(draft.upstream.amount) && Number(draft.customer.amount) < Number(draft.upstream.amount)" class="banner red">对客报价低于上游报价，请重新核对金额或计价单位。</div>
+            <div v-if="isPriceInverted" class="banner red">对客报价低于上游报价，请重新核对金额或计价单位。</div>
           </div>
         </section>
 
@@ -111,7 +112,7 @@
               <div v-for="(entry, index) in draft.intermediaryFees" :key="entry.key" class="intermediary-edit">
                 <div class="between"><b>中介 {{ index + 1 }}</b><button class="link-button red" @click="draft.intermediaryFees.splice(index,1)">移除</button></div>
                 <div class="form-grid cols-3">
-                  <label class="field">中介档案<select v-model="entry.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in state.intermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+                  <label class="field">中介档案<select v-model="entry.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
                   <label class="field">角色<select v-model="entry.role" class="select"><option>渠道</option><option>居间</option><option>介绍</option></select></label>
                   <label class="field">金额<input v-model="entry.amount" class="input" type="number" min="0" step="0.01" /></label>
                   <label class="field">计费方式<select v-model="entry.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
@@ -136,6 +137,8 @@
           <span class="small muted">保存后会创建建单跟进和下一步待办。演示数据将保持醒目标记。</span>
           <div class="actions">
             <button class="btn" @click="$emit('navigate', 'deals')">取消</button>
+            <button v-if="currentStep > 0" class="btn" @click="currentStep--">上一步</button>
+            <button v-if="currentStep < steps.length - 1" class="btn btn-pri" @click="currentStep++">下一步</button>
             <button class="btn" @click="save(false)">保存草稿</button>
             <button class="btn btn-pri" @click="save(true)">保存并进入详情</button>
           </div>
@@ -151,8 +154,8 @@
           <div class="calc-row"><span>中介净成本</span><b>{{ money(profit.intermediaryCostsAmount) }}</b></div>
           <div v-if="state.role === 'boss'" class="calc-row"><span>预计税后净收入</span><b class="text-teal">{{ money(profit.netIncome) }}</b></div>
           <div class="small muted">金额按定点数计算，报价与服务费税率随单据留存快照。</div>
-          <div v-if="draft.intermediaryFees.length && feeRatio > 0.6" class="banner red">中介费用占服务费比例超过 60% 默认阈值，请复核。</div>
-          <div v-if="Number(draft.customer.amount) && Number(draft.upstream.amount) && Number(draft.customer.amount) < Number(draft.upstream.amount)" class="banner red">对客报价低于上游报价</div>
+          <div v-if="draft.intermediaryFees.length && (feeRatio * 100) > intermediaryLimitPercent" class="banner red">中介费用占服务费比例超过 {{ intermediaryLimitPercent }}% 默认阈值，请复核。</div>
+          <div v-if="isPriceInverted" class="banner red">对客报价低于上游报价</div>
           <div v-if="state.role === 'boss'" class="divider"></div>
           <div v-if="state.role === 'boss'" style="display:grid;gap:6px">
             <b style="font-size:.82rem">谈单利润反推</b>
@@ -171,6 +174,7 @@
 
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { deriveContractQuantity, FEE_UNITS } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
@@ -178,10 +182,12 @@ function modelText(item){const brand=item?.customerBrand==='其他'?(item?.custo
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
+const route = useRoute()
 const steps = ['需求', '候选资源', '基本信息', '报价', '服务费', '中介费用']
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
 const currentStep = ref(0)
 const demandSearch = ref('')
+const resourceSearch = ref('')
 const savedAt = ref('')
 const demandTaxRate = computed(() => {
   if (/卡时|卡月|智算/.test(selectedDemand.value?.serviceType || '')) return props.state.taxConfig.defaults.computeService
@@ -198,8 +204,27 @@ const draft = reactive({
   intermediaryFees: []
 })
 const selectedDemand = computed(() => props.state.demands.find(item => item.id === draft.demandId))
+const visibleDemands = computed(() => props.state.demands.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
+const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const visibleResources = computed(() => props.state.resources.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
-const filteredDemands = computed(() => props.state.demands.filter(item => (!props.state.settings?.hideDemo || !item.isDemo) && (!demandSearch.value || [item.customerName, item.modelText, item.model, item.region?.city].join(' ').toLowerCase().includes(demandSearch.value.trim().toLowerCase()))))
+const sortedResources = computed(() => {
+  const kw = resourceSearch.value.trim().toLowerCase()
+  const list = visibleResources.value.filter(r => !kw || [r.supplierName, modelText(r), regionLabel(r.region), r.serviceType].join(' ').toLowerCase().includes(kw))
+  const dem = selectedDemand.value
+  const evalFn = props.api.evaluateMatch
+  return list.slice().sort((a, b) => {
+    const aSel = draft.candidateResourceIds.includes(a.id) ? 1 : 0
+    const bSel = draft.candidateResourceIds.includes(b.id) ? 1 : 0
+    if (aSel !== bSel) return bSel - aSel
+    if (dem && typeof evalFn === 'function') {
+      const sa = Number(evalFn(dem, a)?.score || 0)
+      const sb = Number(evalFn(dem, b)?.score || 0)
+      if (sa !== sb) return sb - sa
+    }
+    return 0
+  })
+})
+const filteredDemands = computed(() => visibleDemands.value.filter(item => !demandSearch.value || [item.customerName, item.modelText, item.model, item.region?.city].join(' ').toLowerCase().includes(demandSearch.value.trim().toLowerCase())))
 const missing = computed(() => [
   ['需求', Boolean(draft.demandId)], ['标题', Boolean(draft.title.trim())], ['资源规模', Boolean(draft.scale.trim())],
   ['下一步期限', Boolean(draft.nextStepDue)], ['下一步行动', Boolean(draft.nextStep.trim())]
@@ -244,6 +269,19 @@ const profit = computed(() => {
     contract: { unitPrice: Math.max(0, Number(draft.customer.amount) || 0), quantity: resolvedQuantity.value, rentMonths: selectedDemand.value?.rentMonths || 1 }
   })
 })
+const intermediaryLimitPercent = computed(() => {
+  const raw = Number(props.state.taxConfig?.intermediaryLimitRatio ?? 60)
+  return raw > 1 ? raw : raw * 100
+})
+const isPriceInverted = computed(() => {
+  const custAmt = Number(draft.customer.amount)
+  const upAmt = Number(draft.upstream.amount)
+  if (!custAmt || !upAmt) return false
+  const custUnit = draft.customer.unit || ''
+  const upUnit = draft.upstream.unit || ''
+  if (custUnit && upUnit && custUnit !== upUnit) return false
+  return custAmt < upAmt
+})
 const feeRatio = computed(() => Number(draft.fee.amount) ? draft.intermediaryFees.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) / Number(draft.fee.amount) : 0)
 const checklist = computed(() => [
   { label: '选择需求', ok: Boolean(draft.demandId) },
@@ -269,6 +307,13 @@ try {
   const saved = JSON.parse(localStorage.getItem('算力整合平台-v2.2:new-deal-draft') || 'null')
   if (saved && typeof saved === 'object') Object.assign(draft, saved)
 } catch {}
+
+watch(() => String(route?.query?.demandId || props.selectedId || '').trim(), (incomingId) => {
+  if (!incomingId) return
+  if (props.state.demands.some(item => item.id === incomingId)) {
+    draft.demandId = incomingId
+  }
+}, { immediate: true })
 
 function formatBudget(amount, period) { return amount == null ? '待补' : Number(amount).toLocaleString('zh-CN') + ' / ' + (period || '期') }
 function money(amount) { return amount == null ? '—' : '¥' + Number(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
@@ -329,6 +374,7 @@ function save(goToDetail) {
       id: draft.dealId || undefined,
       title: draft.title || '待补撮合单',
       demandId: draft.demandId,
+      scale: draft.scale,
       candidateResourceIds: draft.candidateResourceIds.slice(),
       primaryResourceId: draft.candidateResourceIds[0] || '',
       owner: draft.owner,

@@ -857,10 +857,11 @@ export function deriveContractQuantity(demand, manualQuantity) {
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   if (Number(demand?.machineCount) > 0) return Number(demand.machineCount);
-  if (Number(demand?.cardCount) > 0 && Number(demand?.cardsPerMachine) > 0) {
-    return Math.ceil(Number(demand.cardCount) / Number(demand.cardsPerMachine));
+  const totalCards = Number(demand?.totalCards || demand?.cardCount);
+  if (totalCards > 0 && Number(demand?.cardsPerMachine) > 0) {
+    return Math.ceil(totalCards / Number(demand.cardsPerMachine));
   }
-  if (Number(demand?.cardCount) > 0) return Number(demand.cardCount);
+  if (totalCards > 0) return totalCards;
   return 1;
 }
 
@@ -934,7 +935,6 @@ export function updateDealStage(id, stage, reason = "") {
     deal.closedReason = "";
     deal.closedAt = "";
     deal.updatedAt = now();
-    log(deal, "撮合单已重新打开");
     addFollowUp("deal", id, { channel: "系统", content: "撮合单已重新打开", origin: "状态变更" });
     return deal;
   }
@@ -962,7 +962,6 @@ export function updateDealStage(id, stage, reason = "") {
   };
   state.fieldHistory.unshift(change);
   deal.fieldChanges = [...(deal.fieldChanges || []), change];
-  log(deal, "撮合阶段推进至" + STAGES[next]);
   addFollowUp("deal", id, { channel: "系统", content: "撮合阶段推进至" + STAGES[next], origin: "阶段推进" });
   return deal;
 }
@@ -1276,18 +1275,23 @@ export function getEntityProfile(query = {}, { hideDemo = false, dataState = sta
   const matchText = (val) => {
     const n = normStr(val);
     if (!n) return false;
-    if (qCompany && (n.includes(qCompany) || qCompany.includes(n))) return true;
-    if (qName && (n.includes(qName) || qName.includes(n))) return true;
-    if (qKeyword && n.includes(qKeyword)) return true;
+    if (qCompany && (n === qCompany || (qCompany.length >= 2 && n.length >= 2 && (n.includes(qCompany) || qCompany.includes(n))))) return true;
+    if (qName && (n === qName || (qName.length >= 2 && n.length >= 2 && (n.includes(qName) || qName.includes(n))))) return true;
+    if (qKeyword && (n === qKeyword || (qKeyword.length >= 2 && n.includes(qKeyword)))) return true;
     return false;
   };
   const matchContactObj = (c) => {
     if (!c) return false;
     if (typeof c === "string") return matchText(c);
-    if (qName && normStr(c.name) && (normStr(c.name).includes(qName) || qName.includes(normStr(c.name)))) return true;
-    if (qPhone && c.phone && (String(c.phone).includes(qPhone) || (qPhone.length >= 4 && String(c.phone).endsWith(qPhone)))) return true;
-    if (qWechat && normStr(c.wechat) && normStr(c.wechat).includes(qWechat)) return true;
-    if (qKeyword && [c.name, c.phone, c.wechat, c.company].some((v) => normStr(v).includes(qKeyword))) return true;
+    const cName = normStr(c.name);
+    if (qName && cName && (cName === qName || (qName.length >= 2 && cName.length >= 2 && (cName.includes(qName) || qName.includes(cName))))) return true;
+    if (qPhone && c.phone && (String(c.phone) === qPhone || (qPhone.length >= 4 && (String(c.phone).includes(qPhone) || String(c.phone).endsWith(qPhone))))) return true;
+    const cWechat = normStr(c.wechat);
+    if (qWechat && cWechat && (cWechat === qWechat || (qWechat.length >= 2 && cWechat.includes(qWechat)))) return true;
+    if (qKeyword && [c.name, c.phone, c.wechat, c.company].some((v) => {
+      const nv = normStr(v);
+      return nv && (nv === qKeyword || (qKeyword.length >= 2 && nv.includes(qKeyword)));
+    })) return true;
     return false;
   };
 
@@ -1347,9 +1351,20 @@ export function getEntityProfile(query = {}, { hideDemo = false, dataState = sta
   });
   demands.forEach((d) => (d.contacts || []).forEach((c) => pushContact({ ...(typeof c === "string" ? { name: c } : c), company: d.customerName, channelType: "下游客户" })));
   resources.forEach((r) => (r.contacts || []).forEach((c) => pushContact({ ...(typeof c === "string" ? { name: c } : c), company: r.supplierName, channelType: "上游机房" })));
-  if (qIntId) {
-    const partner = (dataState.intermediaries || []).find((i) => i.id === qIntId);
-    if (partner) pushContact({ name: partner.contact || partner.name, company: partner.name, channelType: partner.channelRole || "同行渠道" });
+  const visibleIntermediaries = (dataState.intermediaries || []).filter((i) => !hideDemo || !i.isDemo);
+  let partner = qIntId ? (visibleIntermediaries.find((i) => i.id === qIntId) || null) : null;
+  if (!partner && (qCompany || qName || qPhone || qWechat || qKeyword)) {
+    partner = visibleIntermediaries.find((i) => matchText(i.name) || matchContactObj({ name: i.contact, phone: i.phone, wechat: i.wechat, company: i.name })) || null;
+  }
+  if (partner) {
+    pushContact({
+      name: partner.contact || partner.name,
+      phone: partner.phone || "",
+      wechat: partner.wechat || "",
+      qq: partner.qq || "",
+      company: partner.name,
+      channelType: partner.channelRole || "同行渠道"
+    });
   }
 
   const matchedCustomerNames = new Set(demands.map((d) => normStr(d.customerName)).filter(Boolean));
@@ -1362,7 +1377,7 @@ export function getEntityProfile(query = {}, { hideDemo = false, dataState = sta
       || matchedSupplierNames.has(normStr(q.resourceName));
   }).slice(0, 10);
 
-  const title = query.company || query.name || query.keyword || query.phone || query.wechat || "关联实体全貌";
+  const title = query.company || query.name || query.keyword || query.phone || query.wechat || partner?.name || "关联实体全貌";
   const subtitleParts = [];
   if (demands.length) subtitleParts.push(`需求 ${demands.length}`);
   if (resources.length) subtitleParts.push(`货源 ${resources.length}`);
@@ -1371,6 +1386,7 @@ export function getEntityProfile(query = {}, { hideDemo = false, dataState = sta
   return {
     title,
     subtitle: subtitleParts.join(" · ") || "暂无直接业务记录",
+    intermediaryRole: partner ? (partner.channelRole || "双向合作同行") : "",
     contacts: allContacts,
     demands,
     resources,
@@ -2079,7 +2095,8 @@ export function computeLeaseEndDate(startDate, months) {
   return `${String(targetYear).padStart(4, "0")}-${String(targetMonth + 1).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
 }
 
-export function buildFinancialCsv({ includeDemo = false } = {}) {
+export function buildFinancialCsv({ includeDemo = false, role } = {}) {
+  const canSeeNet = !role || role === "boss";
   const SETTLED = new Set(["已收付", "已收款", "已付清", "已支付", "已结清"]);
   const esc = (v) => {
     let s = String(v ?? "");
@@ -2124,7 +2141,7 @@ export function buildFinancialCsv({ includeDemo = false } = {}) {
     rows.push([
       d.title, customer, resNames, STAGES[d.stage] || d.stage, d.status || "进行中",
       leaseStart, leaseMonths,
-      feeGross, feeTaxRate, feeReceivable, intermediaryNames, intGross, intPayable, net, leaseEnd, String(d.createdAt || "").slice(0, 10)
+      feeGross, feeTaxRate, feeReceivable, intermediaryNames, intGross, intPayable, canSeeNet ? net : "***", leaseEnd, String(d.createdAt || "").slice(0, 10)
     ].map(esc).join(","));
   });
   return "\uFEFF" + rows.join("\r\n");

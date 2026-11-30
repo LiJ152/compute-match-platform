@@ -27,12 +27,12 @@
             </span>
           </button>
 
-          <button :class="['rail-item', { active: page === 'match' }]" type="button" title="撮合大厅" @click="go('match')">
+          <button :class="['rail-item', { active: page === 'match' }]" type="button" :title="reviewCount ? `撮合大厅 · ${reviewCount} 批货源待书面核验` : '撮合大厅'" @click="go('match')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/></svg>
               <span class="rail-label">撮合大厅</span>
             </span>
-            <span v-if="reviewCount" class="rail-badge" :title="`有 ${reviewCount} 批货源待核验`">{{ reviewCount }}</span>
+            <span v-if="reviewCount" class="rail-badge" :title="`有 ${reviewCount} 批货源待书面核验，建议优先核验再推单`">{{ reviewCount }}</span>
           </button>
 
           <button :class="['rail-item', { active: ['deals', 'deal-detail', 'new-deal'].includes(page) }]" type="button" title="在谈单子" @click="go('deals')">
@@ -92,7 +92,7 @@
             <span>预计净利</span>
             <b class="num rail-summary-profit">{{ sidebarNetIncomeText }}</b>
           </div>
-          <button class="rail-quick-btn" type="button" @click="openRecord('')">+ 快速录单</button>
+          <button class="rail-quick-btn" type="button" title="打开空白表单手动录入需求或货源" @click="openRecord('')">+ 手动录单</button>
         </div>
       </div>
 
@@ -149,7 +149,7 @@
             <kbd>Ctrl K</kbd>
           </button>
 
-          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板解析" @click="openRecordFromClipboard">
+          <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板文本并 AI 拆单" @click="openRecordFromClipboard">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             粘贴录单
           </button>
@@ -332,7 +332,8 @@ const api = {
   createDealFromMatch, addEvidence,
   deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus,
   saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch,
-  getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv,
+  getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate,
+  buildFinancialCsv: (opts = {}) => buildFinancialCsv({ role: state.role, ...opts }),
   calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData,
   computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched,
   findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES

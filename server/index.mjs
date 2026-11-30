@@ -86,6 +86,23 @@ function normalizeAiPhone(phone) {
   return String(phone || "").trim().replace(/[\s-]+/g, "");
 }
 
+const VALID_DELIVERY_MODES = new Set(["待确认", "现货即时开机", "3天内交付", "1周内交付", "期货排期"]);
+function normalizeAiDeliveryMode(mode) {
+  const s = String(mode || "").trim();
+  if (!s) return "";
+  if (VALID_DELIVERY_MODES.has(s)) return s;
+  if (/(现货|即时开机|立即可用)/.test(s)) return "现货即时开机";
+  if (/3\s*天内/.test(s)) return "3天内交付";
+  if (/(1\s*周|7\s*天)/.test(s)) return "1周内交付";
+  if (/(期货|排期|排产)/.test(s)) return "期货排期";
+  return "待确认";
+}
+
+const FORBIDDEN_AI_TERMS_RE = /(锁货|锁库存|锁量|锁定|保证现货|100%现货|保底现货)/g;
+function sanitizeForbiddenText(text) {
+  return String(text || "").replace(FORBIDDEN_AI_TERMS_RE, "").replace(/\s{2,}/g, " ").trim();
+}
+
 export function normalizeAiParseResult(data) {
   if (!data || typeof data !== "object") return { demand: null, resource: null };
   const out = { demand: null, resource: null };
@@ -113,6 +130,7 @@ export function normalizeAiParseResult(data) {
     }
     if (r.contactPhone) r.contactPhone = normalizeAiPhone(r.contactPhone);
     if (r.contactWechat) r.contactWechat = normalizeAiWechat(r.contactWechat);
+    if (r.deliveryMode) r.deliveryMode = normalizeAiDeliveryMode(r.deliveryMode);
     out.resource = r;
   }
   return out;
@@ -179,16 +197,64 @@ function parseBingRssItems(xml) {
   return items;
 }
 
+const MAX_PAGE_EXCERPT_BYTES = 512 * 1024;
+
 async function fetchPagePriceExcerpt(url) {
   if (!url || !/^https?:\/\//i.test(url)) return "";
   try {
-    const parsed = new URL(url);
-    if (isPrivateOrMetadataHost(parsed.hostname)) return "";
-    const resp = await fetchWithTimeout(url, {
-      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" }
-    }, 6000);
-    if (!resp.ok) return "";
-    const html = await resp.text();
+    let currentUrl = url;
+    let resp = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const parsed = new URL(currentUrl);
+      if (!/^https?:$/i.test(parsed.protocol) || isPrivateOrMetadataHost(parsed.hostname)) return "";
+      resp = await fetchWithTimeout(currentUrl, {
+        redirect: "manual",
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" }
+      }, 6000);
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get("location");
+        await resp.body?.cancel?.().catch(() => {});
+        if (!loc || hop === 3) return "";
+        const nextUrl = new URL(loc, currentUrl);
+        if (!/^https?:$/i.test(nextUrl.protocol) || isPrivateOrMetadataHost(nextUrl.hostname)) return "";
+        currentUrl = nextUrl.toString();
+        continue;
+      }
+      break;
+    }
+    if (!resp || !resp.ok) return "";
+    const contentType = String(resp.headers.get("content-type") || "").toLowerCase();
+    if (contentType && !/(text\/html|text\/plain|application\/xhtml\+xml)/.test(contentType)) {
+      await resp.body?.cancel?.().catch(() => {});
+      return "";
+    }
+    const contentLength = Number(resp.headers.get("content-length") || 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_PAGE_EXCERPT_BYTES) {
+      await resp.body?.cancel?.().catch(() => {});
+      return "";
+    }
+    let html = "";
+    if (resp.body && typeof resp.body.getReader === "function") {
+      const reader = resp.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        const remain = MAX_PAGE_EXCERPT_BYTES - totalBytes;
+        if (value.byteLength > remain) {
+          if (remain > 0) chunks.push(Buffer.from(value.subarray(0, remain)));
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(Buffer.from(value));
+        totalBytes += value.byteLength;
+      }
+      html = Buffer.concat(chunks).toString("utf8");
+    } else {
+      html = (await resp.text()).slice(0, MAX_PAGE_EXCERPT_BYTES);
+    }
     const body = html
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
@@ -216,7 +282,6 @@ async function fetchWithTimeout(url, init = {}, timeoutMs = 12000) {
 
 function sanitizeMarketSuggestions(list) {
   if (!Array.isArray(list)) return [];
-  const forbiddenRe = /(锁货|锁库存|锁量|锁定|保证现货)/g;
   const out = [];
   const seen = new Set();
   for (const item of list) {
@@ -232,7 +297,7 @@ function sanitizeMarketSuggestions(list) {
     const rawTrend = String(item.trend || "").trim();
     const trend = ["微涨", "持平", "微跌"].includes(rawTrend) ? rawTrend : "持平";
     const modelMeta = MARKET_MODEL_CATALOG.find((m) => m.key === key);
-    const sourceNote = String(item.sourceNote || "").replace(forbiddenRe, "").replace(/\s+/g, " ").trim().slice(0, 30);
+    const sourceNote = sanitizeForbiddenText(item.sourceNote).slice(0, 30);
     seen.add(key);
     out.push({
       key,
@@ -370,7 +435,11 @@ function getClientIp(req) {
 function isPrivateOrMetadataHost(hostname) {
   const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (!h) return true;
-  if (h === "0.0.0.0" || h === "::" || h === "metadata.google.internal" || h.endsWith(".internal") || h.endsWith(".local")) return true;
+  if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0:0:0:0:0:0:0:1" || h === "0.0.0.0" || h === "::" || h === "metadata.google.internal" || h.endsWith(".internal") || h.endsWith(".local")) return true;
+  if (h.startsWith("::ffff:")) {
+    const mapped = h.slice("::ffff:".length);
+    if (isPrivateOrMetadataHost(mapped)) return true;
+  }
   if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
   const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!ipv4) return false;
@@ -379,6 +448,7 @@ function isPrivateOrMetadataHost(hostname) {
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
   return false;
 }
 
@@ -743,11 +813,41 @@ export function createPlatformServer(options = {}) {
     return false;
   }
 
+  // 轻量滑动窗口速率限制器（按 IP 隔离）
+  function createRateLimiter(limit, windowMs = 60_000) {
+    const buckets = new Map();
+    return (key) => {
+      if (!(limit > 0)) return false;
+      const nowMs = Date.now();
+      for (const [k, arr] of buckets.entries()) {
+        const fresh = arr.filter((t) => nowMs - t <= windowMs);
+        if (fresh.length) buckets.set(k, fresh);
+        else buckets.delete(k);
+      }
+      const list = buckets.get(key) || [];
+      if (list.length >= limit) return true;
+      list.push(nowMs);
+      buckets.set(key, list);
+      return false;
+    };
+  }
+  const checkPasswordRateLimit = createRateLimiter(Number(options.passwordRateLimitPerMinute ?? 10));
+  const checkMarketSyncRateLimit = createRateLimiter(Number(options.marketSyncRateLimitPerMinute ?? 6));
+  const checkUploadRateLimit = createRateLimiter(Number(options.uploadRateLimitPerMinute ?? 30));
+
   // state.json 串行写入队列，防止并发请求覆盖/损坏
   let stateWriteChain = Promise.resolve();
   function withStateWriteLock(fn) {
     const next = stateWriteChain.then(fn, fn);
     stateWriteChain = next.catch(() => {});
+    return next;
+  }
+
+  // uploads/cleanup 串行锁，防止并发清理竞争
+  let uploadCleanupChain = Promise.resolve();
+  function withUploadCleanupLock(fn) {
+    const next = uploadCleanupChain.then(fn, fn);
+    uploadCleanupChain = next.catch(() => {});
     return next;
   }
 
@@ -845,6 +945,9 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/auth/password" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "请先登录" });
+        if (checkPasswordRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "修改密码过于频繁，请 1 分钟后再试" });
+        }
         const body = await readJsonBody(req);
         const oldPass = String(body.oldPassword || "");
         const newPass = String(body.newPassword || "");
@@ -864,7 +967,8 @@ export function createPlatformServer(options = {}) {
           updatedAt: new Date().toISOString()
         };
         atomicWriteJson(authFile, auth, 0o600);
-        return sendJson(res, 200, { ok: true });
+        const newToken = signSession({ username: auth.username, exp: Date.now() + 7 * 86400 * 1000, ver: auth.tokenVersion }, auth.sessionSecret);
+        return sendJson(res, 200, { ok: true }, { "Set-Cookie": makeCookieHeader(newToken, 7 * 86400) });
       }
 
       if (pathname === "/api/state/rev" && req.method === "GET") {
@@ -1002,7 +1106,7 @@ export function createPlatformServer(options = {}) {
               "请从用户粘贴的微信聊天或设备配置表中，提取客户需求（demand）或机房货源（resource），严格返回合法 JSON 对象，格式：",
               "{",
               '  "demand": null 或 { "customerName": "", "customerBrand": "NVIDIA|华为昇腾|AMD|其他|", "modelText": "", "model": "", "machineCount": 数字或null, "totalCards": 数字或null, "rentMonths": 数字或null, "budget": 数字或null, "budgetPeriod": "月|年|总额", "budgetTaxIncluded": true/false, "region": "", "networkNeed": "需多机高速互联（IB / RoCE）|单机即可|待确认", "invoiceRequirement": "专票|普票|不限", "paymentPreference": "押一付三|月结|预付|待确认", "purpose": "", "contactName": "", "contactPhone": "", "contactWechat": "" },',
-              '  "resource": null 或 { "supplierName": "", "machineBrand": "", "modelText": "", "model": "", "vram": "", "cardsPerMachine": 数字或null, "rentableMachines": 数字或null, "region": "", "quoteAmount": 数字或null, "quoteUnit": "元 / 台 / 月|元 / 卡 / 月|元 / 卡 / 小时|元 / 柜 / 月", "priceMode": "含税|未税", "taxRate": 数字或null, "invoiceType": "专票|普票|无票|待补", "deliveryMode": "现货即时开机|需排期交付|待确认", "clusterNetwork": "IB 组网（多机互联）|RoCE 组网|普通以太网|待确认", "paymentMethod": "", "rentTerm": "", "trialSupported": true/false, "electricityIncluded": true/false, "bandwidthIncluded": true/false, "cpu": "", "memory": "", "storage": "", "bandwidth": "", "contactName": "", "contactPhone": "", "contactWechat": "" }',
+              '  "resource": null 或 { "supplierName": "", "machineBrand": "", "modelText": "", "model": "", "vram": "", "cardsPerMachine": 数字或null, "rentableMachines": 数字或null, "region": "", "quoteAmount": 数字或null, "quoteUnit": "元 / 台 / 月|元 / 卡 / 月|元 / 卡 / 小时|元 / 柜 / 月", "priceMode": "含税|未税", "taxRate": 数字或null, "invoiceType": "专票|普票|无票|待补", "deliveryMode": "现货即时开机|3天内交付|1周内交付|期货排期|待确认", "clusterNetwork": "IB 组网（多机互联）|RoCE 组网|普通以太网|待确认", "paymentMethod": "", "rentTerm": "", "trialSupported": true/false, "electricityIncluded": true/false, "bandwidthIncluded": true/false, "cpu": "", "memory": "", "storage": "", "bandwidth": "", "contactName": "", "contactPhone": "", "contactWechat": "" }',
               "}",
               "关键提取规则（必须严格遵守）：",
               "1. 含税/未税区分：出现“不含税、未税、裸价、净价、税前”时 priceMode 必须填“未税”（demand 的 budgetTaxIncluded 填 false）；出现“含税”时填“含税”（budgetTaxIncluded 填 true）。",
@@ -1036,7 +1140,11 @@ export function createPlatformServer(options = {}) {
               messages: [{ role: "system", content: sys }, { role: "user", content: userMsg }]
             });
             const data = JSON.parse(rawText);
-            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, replies: Array.isArray(data.replies) ? data.replies : [] });
+            const replies = (Array.isArray(data.replies) ? data.replies : [])
+              .filter((r) => r && typeof r === "object")
+              .map((r) => ({ style: String(r.style || "").trim(), text: sanitizeForbiddenText(r.text) }))
+              .filter((r) => r.text);
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, replies });
           }
           if (task === "brief") {
             const sys = [
@@ -1051,7 +1159,10 @@ export function createPlatformServer(options = {}) {
               messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify(context) }]
             });
             const data = JSON.parse(rawText);
-            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, points: Array.isArray(data.points) ? data.points : [] });
+            const points = (Array.isArray(data.points) ? data.points : [])
+              .map((p) => sanitizeForbiddenText(p))
+              .filter(Boolean);
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, points });
           }
           return sendJson(res, 400, { error: "不支持的 AI 任务类型" });
         } catch (err) {
@@ -1105,6 +1216,9 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/market/sync" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
+        if (checkMarketSyncRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "行情同步触发过于频繁，请 1 分钟后再试" });
+        }
         try {
           const result = await runMarketPriceSync();
           return sendJson(res, 200, { ok: true, ...result });
@@ -1169,42 +1283,65 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/uploads/cleanup" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        const minAgeMs = Number(options.uploadCleanupMinAgeMs ?? 24 * 3600 * 1000);
-        const stateRaw = fs.existsSync(stateFile) ? fs.readFileSync(stateFile, "utf8") : "";
-        const files = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
-        let scanned = 0;
-        let removed = 0;
-        let freedBytes = 0;
-        let keptRecent = 0;
-        const nowMs = Date.now();
-        for (const name of files) {
-          if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.endsWith(".tmp")) continue;
-          const full = path.join(uploadsDir, name);
-          let st;
-          try {
-            st = fs.statSync(full);
-          } catch {
-            continue;
+        const result = await withUploadCleanupLock(() => {
+          const minAgeMs = Number(options.uploadCleanupMinAgeMs ?? 24 * 3600 * 1000);
+          const referenced = new Set();
+          const collectRefs = (raw) => {
+            if (!raw) return;
+            const re = /\/api\/uploads\/([a-zA-Z0-9._-]+)/g;
+            let m;
+            while ((m = re.exec(raw)) !== null) {
+              referenced.add(m[1]);
+            }
+          };
+          if (fs.existsSync(stateFile)) {
+            try { collectRefs(fs.readFileSync(stateFile, "utf8")); } catch {}
           }
-          if (!st.isFile()) continue;
-          scanned += 1;
-          if (stateRaw.includes(`/api/uploads/${name}`)) continue;
-          if (minAgeMs > 0 && nowMs - st.mtimeMs < minAgeMs) {
-            keptRecent += 1;
-            continue;
+          if (fs.existsSync(backupDir)) {
+            for (const bName of fs.readdirSync(backupDir)) {
+              if (!bName.endsWith(".json")) continue;
+              try { collectRefs(fs.readFileSync(path.join(backupDir, bName), "utf8")); } catch {}
+            }
           }
-          try {
-            fs.unlinkSync(full);
-            removed += 1;
-            freedBytes += st.size;
-          } catch {}
-        }
-        return sendJson(res, 200, { ok: true, scanned, removed, freedBytes, keptRecent });
+          const files = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
+          let scanned = 0;
+          let removed = 0;
+          let freedBytes = 0;
+          let keptRecent = 0;
+          const nowMs = Date.now();
+          for (const name of files) {
+            if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.endsWith(".tmp")) continue;
+            const full = path.join(uploadsDir, name);
+            let st;
+            try {
+              st = fs.statSync(full);
+            } catch {
+              continue;
+            }
+            if (!st.isFile()) continue;
+            scanned += 1;
+            if (referenced.has(name)) continue;
+            if (minAgeMs > 0 && nowMs - st.mtimeMs < minAgeMs) {
+              keptRecent += 1;
+              continue;
+            }
+            try {
+              fs.unlinkSync(full);
+              removed += 1;
+              freedBytes += st.size;
+            } catch {}
+          }
+          return { ok: true, scanned, removed, freedBytes, keptRecent };
+        });
+        return sendJson(res, 200, result);
       }
 
       if (pathname === "/api/uploads" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
+        if (checkUploadRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "图片上传过于频繁，请 1 分钟后再试" });
+        }
         const body = await readJsonBody(req);
         const rawDataUrl = String(body.dataUrl || "");
         const match = rawDataUrl.match(/^data:([a-zA-Z0-9/+.-]+);base64,([A-Za-z0-9+/=\r\n]+)$/);
@@ -1312,20 +1449,28 @@ export function createPlatformServer(options = {}) {
     }
   });
 
-  let lastAutoAttemptDate = "";
+  let autoSyncAttempt = { date: "", failures: 0, locked: false };
   const marketTimer = setInterval(() => {
     const st = readMarketState();
     if (!st.autoSyncEnabled) return;
     const nowBj = new Date(Date.now() + 8 * 3600 * 1000);
     const today = nowBj.toISOString().slice(0, 10);
     const hour = nowBj.getUTCHours();
-    if (hour < st.syncHour || st.lastRunDate === today || lastAutoAttemptDate === today) return;
+    if (autoSyncAttempt.date !== today) {
+      autoSyncAttempt = { date: today, failures: 0, locked: false };
+    }
+    if (hour < st.syncHour || st.lastRunDate === today || autoSyncAttempt.locked || autoSyncAttempt.failures >= 3 || marketSyncPromise) return;
     const aiCfg = readAiConfig();
     if (!aiCfg.apiKey) return;
-    lastAutoAttemptDate = today;
-    runMarketPriceSync().catch((err) => {
-      console.error("[suanli-platform] auto market sync failed:", err?.message || err);
-    });
+    runMarketPriceSync()
+      .then(() => {
+        autoSyncAttempt.locked = true;
+      })
+      .catch((err) => {
+        autoSyncAttempt.failures += 1;
+        if (autoSyncAttempt.failures >= 3) autoSyncAttempt.locked = true;
+        console.error("[suanli-platform] auto market sync failed:", err?.message || err);
+      });
   }, 30 * 60 * 1000);
   marketTimer.unref?.();
   server.on("close", () => clearInterval(marketTimer));
