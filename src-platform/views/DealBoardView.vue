@@ -64,6 +64,7 @@
               <span v-if="state.role === 'boss'" class="tag teal num">预计净赚 {{ money(dealNetProfit(deal)) }}</span>
               <span v-else class="tag blue">{{ stageLabel(deal.stage) }}</span>
               <span v-if="staleDaysOf(deal) >= 3" class="tag amber">沉睡 {{ staleDaysOf(deal) }} 天</span>
+              <button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button>
             </div>
             <div class="deal-due">
               <strong :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</strong>
@@ -73,7 +74,43 @@
         </button>
 
         <div v-if="!dealsInColumn(col).length" class="empty stage-empty">拖动商机卡到此列</div>
+        <!-- 极速记跟进浮窗 -->
+    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
+      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
+        </div>
+        <div style="display:grid;gap:10px">
+          <div class="form-grid" style="grid-template-columns:1fr 110px">
+            <label class="field">
+              <span>沟通结果（按回车立即保存）</span>
+              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
+            </label>
+            <label class="field">
+              <span>渠道</span>
+              <select v-model="qfForm.channel" class="select">
+                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>下一步行动（可选）</span>
+            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="small muted">下次跟进：</span>
+            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
+            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
+          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
+        </div>
       </section>
+    </div>
+  </section>
     </div>
 
     <!-- 列表模式：可精细切换 9 个阶段 -->
@@ -109,7 +146,43 @@
           </tbody>
         </table>
       </div>
-    </section>
+      <!-- 极速记跟进浮窗 -->
+    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
+      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
+        </div>
+        <div style="display:grid;gap:10px">
+          <div class="form-grid" style="grid-template-columns:1fr 110px">
+            <label class="field">
+              <span>沟通结果（按回车立即保存）</span>
+              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
+            </label>
+            <label class="field">
+              <span>渠道</span>
+              <select v-model="qfForm.channel" class="select">
+                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>下一步行动（可选）</span>
+            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="small muted">下次跟进：</span>
+            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
+            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
+          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
+        </div>
+      </section>
+    </div>
+  </section>
     <!-- 关闭商机原因弹窗（替代原生 prompt） -->
     <div v-if="closingDeal" class="modal-backdrop" @click.self="cancelCloseModal">
       <section class="modal-card" role="dialog" aria-modal="true" aria-label="填写关闭原因">
@@ -127,6 +200,78 @@
         <div class="modal-actions">
           <button class="btn" type="button" @click="cancelCloseModal">取消</button>
           <button class="btn btn-danger" type="button" @click="confirmCloseFromBoard">确认关闭</button>
+        </div>
+        <!-- 极速记跟进浮窗 -->
+    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
+      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
+        </div>
+        <div style="display:grid;gap:10px">
+          <div class="form-grid" style="grid-template-columns:1fr 110px">
+            <label class="field">
+              <span>沟通结果（按回车立即保存）</span>
+              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
+            </label>
+            <label class="field">
+              <span>渠道</span>
+              <select v-model="qfForm.channel" class="select">
+                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>下一步行动（可选）</span>
+            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="small muted">下次跟进：</span>
+            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
+            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
+          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
+        </div>
+      </section>
+    </div>
+  </section>
+    </div>
+    <!-- 极速记跟进浮窗 -->
+    <div v-if="quickFollowupDeal" class="modal-backdrop" @click.self="closeQuickFollowup">
+      <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="极速记跟进">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <b>记一笔跟进 · {{ quickFollowupDeal.title }}</b>
+          <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
+        </div>
+        <div style="display:grid;gap:10px">
+          <div class="form-grid" style="grid-template-columns:1fr 110px">
+            <label class="field">
+              <span>沟通结果（按回车立即保存）</span>
+              <input v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
+            </label>
+            <label class="field">
+              <span>渠道</span>
+              <select v-model="qfForm.channel" class="select">
+                <option>微信</option><option>电话</option><option>会议</option><option>手动</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>下一步行动（可选）</span>
+            <input v-model="qfForm.nextNote" class="input" placeholder="如：跟进客户确认试机时间" />
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span class="small muted">下次跟进：</span>
+            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
+            <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="closeQuickFollowup">取消</button>
+          <button class="btn btn-pri" type="button" @click="submitQuickFollowup">保存跟进</button>
         </div>
       </section>
     </div>
@@ -162,6 +307,35 @@ const dragOverCol = ref('')
 const closingDeal = ref(null)
 const closeReasonInput = ref('')
 const closingSelectEl = ref(null)
+const quickFollowupDeal = ref(null)
+const qfForm = ref({ content: '', channel: '微信', nextDate: '', nextNote: '' })
+const quickDatePresets = [
+  { key: 'tomorrow', label: '明天' },
+  { key: 'plus3', label: '3天后' },
+  { key: 'nextMonday', label: '下周一' }
+]
+function presetDate(key) {
+  return props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate(key) : ''
+}
+function openQuickFollowup(deal) {
+  quickFollowupDeal.value = deal
+  qfForm.value = { content: '', channel: '微信', nextDate: deal.nextStepDue || '', nextNote: deal.nextStep || '' }
+}
+function closeQuickFollowup() { quickFollowupDeal.value = null }
+function submitQuickFollowup() {
+  if (!quickFollowupDeal.value) return
+  if (!qfForm.value.content.trim()) return emit('notify', '请填写沟通结果')
+  try {
+    props.api.addFollowUp('deal', quickFollowupDeal.value.id, {
+      content: qfForm.value.content.trim(),
+      channel: qfForm.value.channel || '微信',
+      nextFollowUpAt: qfForm.value.nextDate,
+      nextFollowUpNote: qfForm.value.nextNote
+    })
+    emit('notify', '跟进记录与下次提醒已保存')
+    quickFollowupDeal.value = null
+  } catch (e) { emit('notify', e.message || '保存失败') }
+}
 
 const baseDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
@@ -268,7 +442,14 @@ function confirmCloseFromBoard() {
   }
 }
 function onBoardKeydown(e) {
-  if (e.key !== 'Escape' || e.defaultPrevented || !closingDeal.value) return
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (quickFollowupDeal.value) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    closeQuickFollowup()
+    return
+  }
+  if (!closingDeal.value) return
   e.preventDefault()
   e.stopImmediatePropagation()
   cancelCloseModal()
@@ -336,6 +517,11 @@ function dropOnColumn(col) {
 .table-link { padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size: .86rem; font-weight: 600; }
 .table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: .86rem; }
 .stage-select { width: 140px; min-height: 30px; padding: 3px 6px; font-size: .86rem; }
+.chip-followup-btn {
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface-soft); color: var(--brand); font-size: 11px; font-weight: 600;
+}
+.chip-followup-btn:hover { border-color: var(--brand); background: var(--surface-tint); }
 @media (max-width: 1060px) { .kanban-4col { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .kanban-4col { grid-template-columns: 1fr; } }
 </style>

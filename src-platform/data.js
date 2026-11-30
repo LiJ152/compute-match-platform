@@ -36,6 +36,8 @@ import {
   buildCustomerQuoteText,
   buildGroupSourcingText,
   buildMultiNodeCompareText,
+  buildInternalSettlementText,
+  buildIntermediarySettlementText,
   computeQuickFollowUpDate,
   convertComputeUnitPrices
 } from "./store/templates.js";
@@ -53,6 +55,7 @@ export {
   getResourceMissingFields, getDemandMissingFields,
   buildResourceFollowUpText, buildDemandFollowUpText, buildCustomerQuoteText,
   buildGroupSourcingText, buildMultiNodeCompareText,
+  buildInternalSettlementText, buildIntermediarySettlementText,
   computeQuickFollowUpDate, convertComputeUnitPrices
 };
 
@@ -2102,6 +2105,8 @@ export const platformData = {
   buildDemandFollowUpText,
   buildGroupSourcingText,
   buildMultiNodeCompareText,
+  buildInternalSettlementText,
+  buildIntermediarySettlementText,
   buildCustomerQuoteText,
   computeQuickFollowUpDate,
   getDealLastActivityAt,

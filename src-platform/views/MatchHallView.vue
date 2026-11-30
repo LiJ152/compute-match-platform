@@ -1,7 +1,7 @@
 <template>
   <section class="page hall-page">
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">左蓝买方找卡，右绿卖方出货；点中左侧客户需求，右侧自动按匹配度与毛利重排。</span>
+      <span class="page-toolbar-hint">左蓝买方找卡，右绿卖方出货；点中任意一侧，另一侧自动按匹配度与价差重排。</span>
       <div class="page-head-actions">
         <div class="actions" style="margin-right:6px;gap:10px">
           <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
@@ -17,61 +17,127 @@
       <!-- ==================== 左半屏：买方 · 客户找卡 ==================== -->
       <section class="card hall-pane buyer-pane">
         <div class="card-h">
-          <div style="display:flex;align-items:center;gap:8px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <span class="role-solid-badge role-downstream">买方</span>
-            <b>客户找卡 <span class="num">({{ filteredDemands.length }})</span></b>
+            <b>{{ selectedResource ? `为「${selectedResource.supplierName}」找客户` : `客户找卡 (${filteredDemands.length})` }}</b>
+            <span v-if="selectedResource" class="tag teal">{{ eligibleDemands.length }} 位可配</span>
           </div>
-          <button v-if="selectedDemandId" class="link-button" type="button" @click="selectedDemandId = ''">取消选中</button>
-        </div>
-        <div class="quick-view-bar" role="tablist" aria-label="需求快捷视图">
-          <button :class="['qv-pill', { active: demandQuick === 'all' }]" type="button" @click="demandQuick = 'all'">全部 <span class="qv-count">{{ demandCounts.all }}</span></button>
-          <button :class="['qv-pill', { active: demandQuick === 'pending' }]" type="button" @click="demandQuick = 'pending'">待配货 <span class="qv-count">{{ demandCounts.pending }}</span></button>
-          <button :class="['qv-pill', { active: demandQuick === 'untouched' }]" type="button" @click="demandQuick = 'untouched'">3天未跟进 <span class="qv-count">{{ demandCounts.untouched }}</span></button>
-        </div>
-        <div class="toolbar">
-          <input v-model="demandQuery" class="input" style="flex:1;min-width:140px" placeholder="搜客户、型号、地域" />
-          <select v-model="demandStatus" class="select" style="width:120px">
-            <option value="">全部状态</option>
-            <option>待核验</option><option>需求确认中</option><option>已转撮合单</option><option>无效·暂停</option>
-          </select>
+          <button v-if="selectedDemandId || selectedResourceId" class="link-button" type="button" @click="selectedDemandId = ''; selectedResourceId = ''">取消选中</button>
         </div>
 
-        <div class="hall-list">
-          <div v-if="!filteredDemands.length" class="empty"><strong>暂无匹配的需求</strong>点右上角「+ 新客户」快速登记。</div>
-          <article
-            v-for="item in filteredDemands"
-            :key="item.id"
-            class="hall-item buyer-item"
-            :class="{ selected: selectedDemandId === item.id }"
-            @click="toggleSelectDemand(item.id)"
-          >
-            <div class="hall-item-top">
-              <div style="min-width:0">
-                <strong class="hall-primary-spec">{{ demandSpec(item) }} · {{ quantity(item) }}</strong>
+        <div v-if="selectedResource" class="hall-context-bar seller-context">
+          <span>正在以货找客：<b>{{ selectedResource.supplierName }}</b> · {{ displayModel(selectedResource) }}（可租 {{ selectedResource.rentableMachines || 0 }} 台）</span>
+          <button class="link-button" type="button" @click="selectedResourceId = ''">返回看全部需求</button>
+        </div>
+
+        <!-- 左侧模式 A：未选中右侧货源，独立浏览全部需求 -->
+        <template v-if="!selectedResource">
+          <div class="quick-view-bar" role="tablist" aria-label="需求快捷视图">
+            <button :class="['qv-pill', { active: demandQuick === 'all' }]" type="button" @click="demandQuick = 'all'">全部 <span class="qv-count">{{ demandCounts.all }}</span></button>
+            <button :class="['qv-pill', { active: demandQuick === 'pending' }]" type="button" @click="demandQuick = 'pending'">待配货 <span class="qv-count">{{ demandCounts.pending }}</span></button>
+            <button :class="['qv-pill', { active: demandQuick === 'untouched' }]" type="button" @click="demandQuick = 'untouched'">3天未跟进 <span class="qv-count">{{ demandCounts.untouched }}</span></button>
+          </div>
+          <div class="toolbar hall-filter-bar">
+            <input v-model="demandQuery" class="input" style="flex:1;min-width:130px" placeholder="搜客户、型号、地域" />
+            <select v-model="demandStatus" class="select" style="width:105px">
+              <option value="">全部状态</option>
+              <option>待核验</option><option>需求确认中</option><option>已转撮合单</option><option>无效·暂停</option>
+            </select>
+            <input v-model.number="demandMinBudget" type="number" min="0" class="input price-mini" placeholder="最低预算" />
+            <input v-model.number="demandMaxBudget" type="number" min="0" class="input price-mini" placeholder="最高预算" />
+            <select v-model="demandSort" class="select" style="width:105px">
+              <option value="default">默认排序</option>
+              <option value="budget_desc">预算从高到低</option>
+              <option value="budget_asc">预算从低到高</option>
+            </select>
+          </div>
+
+          <div class="hall-list">
+            <div v-if="!filteredDemands.length" class="empty"><strong>暂无匹配的需求</strong>点右上角「+ 新客户」快速登记。</div>
+            <article
+              v-for="item in filteredDemands"
+              :key="item.id"
+              class="hall-item buyer-item"
+              :class="{ selected: selectedDemandId === item.id }"
+              @click="toggleSelectDemand(item.id)"
+            >
+              <div class="hall-item-top">
+                <div style="min-width:0">
+                  <strong class="hall-primary-spec">{{ demandSpec(item) }} · {{ quantity(item) }}</strong>
+                </div>
+                <strong class="hall-primary-price num">{{ item.budget ? money(item.budget) + '/' + (item.budgetPeriod || '月') : '预算待补' }}</strong>
               </div>
-              <strong class="hall-primary-price num">{{ item.budget ? money(item.budget) + '/' + (item.budgetPeriod || '月') : '预算待补' }}</strong>
+              <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>{{ item.customerName || '客户待补' }}</span>
+                <span class="muted">·</span>
+                <span>{{ regionLabel(item.region) || '不限地域' }}</span>
+              </div>
+              <div class="hall-item-foot" @click.stop>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span>
+                  <span class="small" :style="selectedDemandId === item.id ? 'color:#1D6FD6;font-weight:600' : 'color:var(--ink-3)'">
+                    {{ selectedDemandId === item.id ? '正在右侧配货 →' : '点击配货' }}
+                  </span>
+                </div>
+                <div class="actions">
+                  <button class="link-button" type="button" @click="drawerDemand = item">详情</button>
+                </div>
+              </div>
+            </article>
+          </div>
+        </template>
+
+        <!-- 左侧模式 B：已选中右侧机房，反向按匹配度重排客户 -->
+        <template v-else>
+          <div class="match-bar-inline">
+            <label class="checkline"><input v-model="hard.model" type="checkbox" />型号</label>
+            <label class="checkline"><input v-model="hard.quantity" type="checkbox" />数量</label>
+            <label class="checkline"><input v-model="hard.region" type="checkbox" />地域</label>
+            <label class="checkline"><input v-model="hard.invoice" type="checkbox" />发票</label>
+            <label class="checkline"><input v-model="widened" type="checkbox" />含已排除 ({{ excludedDemands.length }})</label>
+          </div>
+
+          <div class="hall-list">
+            <div v-if="!displayMatchDemands.length" class="empty">
+              <strong>暂无符合当前筛选条件的客户需求</strong>
+              <button class="btn btn-sm" type="button" @click="widened = true">显示全部需求</button>
             </div>
-            <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span>{{ item.customerName || '客户待补' }}</span>
-              <span class="muted">·</span>
-              <span>{{ item.rentMonths ? item.rentMonths + '个月' : '租期待补' }}</span>
-              <span class="muted">·</span>
-              <span>{{ regionLabel(item.region) || '不限地域' }}</span>
-            </div>
-            <div class="hall-item-foot" @click.stop>
-              <div style="display:flex;align-items:center;gap:6px">
-                <span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span>
-                <span class="small" :style="selectedDemandId === item.id ? 'color:#1D6FD6;font-weight:600' : 'color:var(--ink-3)'">
-                  {{ selectedDemandId === item.id ? '正在右侧配货 →' : '点击配货' }}
+            <article
+              v-for="item in displayMatchDemands"
+              :key="item.demand.id"
+              class="hall-item buyer-item"
+              :class="{ excluded: item.hardReasons.length }"
+            >
+              <div class="hall-item-top">
+                <div style="display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap">
+                  <strong class="hall-primary-spec">{{ demandSpec(item.demand) }} · {{ quantity(item.demand) }}</strong>
+                  <span class="tag" :class="tone(item.conclusion)">{{ item.conclusion }}</span>
+                </div>
+                <strong class="hall-primary-price num">{{ item.demand.budget ? money(item.demand.budget) + '/' + (item.demand.budgetPeriod || '月') : '预算待补' }}</strong>
+              </div>
+              <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span>{{ item.demand.customerName || '客户待补' }}</span>
+                <span class="muted">·</span>
+                <span>{{ regionLabel(item.demand.region) || '不限地域' }}</span>
+              </div>
+              <div v-if="item.hardReasons.length" class="small text-red" style="margin-top:4px">
+                已排除：{{ item.hardReasons.join('、') }}
+              </div>
+              <div class="dim-chips" style="margin-top:6px">
+                <span v-for="d in keyDimensions(item.dimensions)" :key="d.dimension" class="dim-chip" :class="d.conclusion === '符合' ? 'ok' : d.conclusion === '不符合' ? 'bad' : 'warn'">
+                  {{ d.dimension }}：{{ d.conclusion }}
                 </span>
               </div>
-              <div class="actions">
-                <button v-if="item.customerName" class="link-button" type="button" @click="$emit('open-profile', { company: item.customerName })">全貌</button>
-                <button class="link-button" type="button" @click="drawerDemand = item">详情</button>
+              <div class="hall-item-foot" @click.stop>
+                <button class="link-button" type="button" @click="drawerDemand = item.demand">需求详情</button>
+                <div class="actions">
+                  <button class="btn btn-sm" type="button" @click="openQuoteModal(selectedResource, item.demand)">发报价图</button>
+                  <button class="btn btn-sm btn-pri" type="button" @click="createDealReverse(item)">立项建单 →</button>
+                </div>
               </div>
-            </div>
-          </article>
-        </div>
+            </article>
+          </div>
+        </template>
       </section>
 
       <!-- ==================== 右半屏：卖方 · 机房出货 ==================== -->
@@ -101,14 +167,27 @@
             <button :class="['qv-pill', { active: resQuick === 'valid_quote' }]" type="button" @click="resQuick = 'valid_quote'">有效报价 <span class="qv-count">{{ resCounts.valid_quote }}</span></button>
             <button :class="['qv-pill', { active: resQuick === 'high_credit' }]" type="button" @click="resQuick = 'high_credit'">高信用 <span class="qv-count">{{ resCounts.high_credit }}</span></button>
           </div>
-          <div class="toolbar">
-            <input v-model="resQuery" class="input" style="flex:1;min-width:160px" placeholder="搜机房、型号、地域" />
-            <select v-model="resCategory" class="select" style="width:120px"><option value="">GPU/NPU 全部</option><option>GPU</option><option>NPU</option></select>
+          <div class="toolbar hall-filter-bar">
+            <input v-model="resQuery" class="input" style="flex:1;min-width:130px" placeholder="搜机房、型号、地域" />
+            <select v-model="resCategory" class="select" style="width:100px"><option value="">全部</option><option>GPU</option><option>NPU</option></select>
+            <input v-model.number="resMinPrice" type="number" min="0" class="input price-mini" placeholder="最低单价" />
+            <input v-model.number="resMaxPrice" type="number" min="0" class="input price-mini" placeholder="最高单价" />
+            <select v-model="resSort" class="select" style="width:105px">
+              <option value="default">默认排序</option>
+              <option value="price_asc">单价从低到高</option>
+              <option value="price_desc">单价从高到低</option>
+            </select>
           </div>
 
           <div class="hall-list">
             <div v-if="!filteredResourcesOnly.length" class="empty"><strong>暂无匹配的机房货源</strong>点右上角「+ 新机房」补充货盘。</div>
-            <article v-for="r in filteredResourcesOnly" :key="r.id" class="hall-item seller-item" @click="drawerResource = r">
+            <article
+              v-for="r in filteredResourcesOnly"
+              :key="r.id"
+              class="hall-item seller-item"
+              :class="{ 'selected-seller': selectedResourceId === r.id }"
+              @click="toggleSelectResource(r.id)"
+            >
               <div class="hall-item-top">
                 <div style="min-width:0">
                   <strong class="hall-primary-spec">{{ displayModel(r) }} · 可租 {{ r.rentableMachines || 0 }} 台</strong>
@@ -124,18 +203,17 @@
                 <span>{{ r.supplierName || '未命名机房' }}</span>
                 <span class="muted">·</span>
                 <span>{{ regionText(r.region) || '地域待补' }}</span>
-                <span class="muted">·</span>
-                <span>{{ r.cardsPerMachine || 8 }}卡/台</span>
               </div>
               <div class="hall-item-foot" @click.stop>
                 <div style="display:flex;align-items:center;gap:6px">
                   <span :class="['tag', stockClass(r.stockStatus)]">{{ r.stockStatus || '待确认' }}</span>
-                  <span class="small muted">{{ r.deliveryMode || '交付待补' }}</span>
+                  <span class="small" :style="selectedResourceId === r.id ? 'color:#15805B;font-weight:600' : 'color:var(--ink-3)'">
+                    {{ selectedResourceId === r.id ? '← 正在左侧找客' : '点击找客' }}
+                  </span>
                 </div>
                 <div class="actions">
-                  <button v-if="r.supplierName" class="link-button" type="button" @click="$emit('open-profile', { company: r.supplierName })">全貌</button>
                   <button class="link-button" type="button" @click="openQuoteModal(r)">报价图</button>
-                  <button class="link-button" type="button" @click="renew7Days(r)">续期7天</button>
+                  <button v-if="needsRenewQuick(r)" class="link-button" type="button" @click="renew7Days(r)">续期7天</button>
                   <button class="link-button" type="button" @click="drawerResource = r">详情</button>
                 </div>
               </div>
@@ -226,10 +304,6 @@
             </div>
           </div>
           <label class="field required"><span>客户名称</span><input v-model="demandForm.customerName" class="input" placeholder="公司或机构名称" /></label>
-          <div class="form-grid">
-            <label class="field"><span>联系人 / 微信</span><input v-model="demandContactInput" class="input" placeholder="如：张总 / wx_zhang" /></label>
-            <label class="field"><span>客户来源</span><select v-model="demandForm.source" class="select"><option value="手动">直客对接</option><option value="公开采购">公开采购</option><option value="中介介绍">同行转介</option><option value="转介绍">老客转介绍</option><option value="聊天文本">聊天整理</option></select></label>
-          </div>
           <div class="field">
             <span>显卡型号 / 规格</span>
             <input v-model="demandForm.modelText" class="input" placeholder="如：H200 8卡 / 4090 八卡" />
@@ -240,16 +314,26 @@
           <div class="form-grid cols-3">
             <label class="field"><span>台数</span><input v-model.number="demandForm.machineCount" type="number" min="0" class="input" /></label>
             <label class="field"><span>或总卡数</span><input v-model.number="demandForm.totalCards" type="number" min="0" class="input" /></label>
-            <label class="field"><span>租期（月）</span><input v-model.number="demandForm.rentMonths" type="number" min="0" class="input" /></label>
-          </div>
-          <div class="form-grid cols-3">
             <label class="field"><span>月预算（元）</span><input v-model.number="demandForm.budget" type="number" min="0" class="input" /></label>
-            <label class="field"><span>要求发票</span><select v-model="demandForm.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
-            <label class="field"><span>响应截止</span><input v-model="demandForm.bidDeadline" type="date" class="input" /></label>
           </div>
-          <label class="field"><span>组网硬性要求</span><select v-model="demandForm.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
-          <label class="field"><span>要求机房地区</span><RegionPicker v-model="demandForm.region" /></label>
-          <label class="field"><span>用途 / 备注</span><input v-model="demandForm.purpose" class="input" placeholder="如：大模型微调 / 需先远程试机" /></label>
+          <label class="field"><span>联系人 / 微信</span><input v-model="demandContactInput" class="input" placeholder="如：张总 / wx_zhang" /></label>
+
+          <button type="button" class="link-button" style="justify-self:start" @click="showDemandMore = !showDemandMore">
+            {{ showDemandMore ? '收起选填细节 ▴' : '展开补充租期、地域、发票等选填项 ▾' }}
+          </button>
+          <div v-if="showDemandMore" style="display:grid;gap:10px;padding-top:4px;border-top:1px dashed var(--line-soft)">
+            <div class="form-grid cols-3">
+              <label class="field"><span>租期（月）</span><input v-model.number="demandForm.rentMonths" type="number" min="0" class="input" /></label>
+              <label class="field"><span>要求发票</span><select v-model="demandForm.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
+              <label class="field"><span>响应截止</span><input v-model="demandForm.bidDeadline" type="date" class="input" /></label>
+            </div>
+            <div class="form-grid">
+              <label class="field"><span>客户来源</span><select v-model="demandForm.source" class="select"><option value="手动">直客对接</option><option value="公开采购">公开采购</option><option value="中介介绍">同行转介</option><option value="转介绍">老客转介绍</option><option value="聊天文本">聊天整理</option></select></label>
+              <label class="field"><span>组网硬性要求</span><select v-model="demandForm.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
+            </div>
+            <label class="field"><span>要求机房地区</span><RegionPicker v-model="demandForm.region" /></label>
+            <label class="field"><span>用途 / 备注</span><input v-model="demandForm.purpose" class="input" placeholder="如：大模型微调 / 需先远程试机" /></label>
+          </div>
           <div class="form-actions">
             <button class="btn" type="button" @click="showNewDemandDrawer = false">取消</button>
             <button class="btn btn-pri" type="button" @click="saveNewDemand">保存并开始配货</button>
@@ -275,10 +359,6 @@
             </div>
           </div>
           <label class="field required"><span>机房 / 供应方名称</span><input v-model="resForm.supplierName" class="input" placeholder="机房公司或上游名称" /></label>
-          <div class="form-grid">
-            <label class="field"><span>货源层级</span><select v-model="resForm.sourceTier" class="select"><option>一手直签</option><option>同行转介</option></select></label>
-            <label class="field"><span>联系人 / 微信</span><input v-model="resContactWechat" class="input" placeholder="如：陈工 / klmy_chen" /></label>
-          </div>
           <div class="field">
             <span>显卡型号 / 规格</span>
             <input v-model="resForm.modelText" class="input" placeholder="如：H200 SXM 8卡整机" />
@@ -287,21 +367,29 @@
             </div>
           </div>
           <div class="form-grid cols-3">
-            <label class="field"><span>单机卡数</span><input v-model.number="resForm.cardsPerMachine" type="number" min="0" class="input" /></label>
             <label class="field"><span>可租台数</span><input v-model.number="resForm.rentableMachines" type="number" min="0" class="input" /></label>
             <label class="field"><span>上游底价（元）</span><input v-model.number="resQuote.amount" type="number" min="0" class="input" /></label>
-          </div>
-          <div class="form-grid cols-3">
             <label class="field"><span>计价单位</span><select v-model="resQuote.unit" class="select"><option>元 / 台 / 月</option><option>元 / 卡 / 月</option><option>元 / 卡 / 小时</option><option>元 / 柜 / 月</option></select></label>
-            <label class="field"><span>发票类型</span><select v-model="resQuote.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-            <label class="field"><span>报价有效期</span><input v-model="resQuote.validUntil" type="date" class="input" /></label>
           </div>
-          <div class="form-grid">
-            <label class="field"><span>交付状态</span><select v-model="resForm.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
-            <label class="field"><span>跨节点组网</span><select v-model="resForm.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
+          <label class="field"><span>联系人 / 微信</span><input v-model="resContactWechat" class="input" placeholder="如：陈工 / klmy_chen" /></label>
+
+          <button type="button" class="link-button" style="justify-self:start" @click="showResourceMore = !showResourceMore">
+            {{ showResourceMore ? '收起选填细节 ▴' : '展开补充货源层级、地域、配置等选填项 ▾' }}
+          </button>
+          <div v-if="showResourceMore" style="display:grid;gap:10px;padding-top:4px;border-top:1px dashed var(--line-soft)">
+            <div class="form-grid cols-3">
+              <label class="field"><span>货源层级</span><select v-model="resForm.sourceTier" class="select"><option>一手直签</option><option>同行转介</option></select></label>
+              <label class="field"><span>单机卡数</span><input v-model.number="resForm.cardsPerMachine" type="number" min="0" class="input" /></label>
+              <label class="field"><span>发票类型</span><select v-model="resQuote.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
+            </div>
+            <div class="form-grid cols-3">
+              <label class="field"><span>报价有效期</span><input v-model="resQuote.validUntil" type="date" class="input" /></label>
+              <label class="field"><span>交付状态</span><select v-model="resForm.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
+              <label class="field"><span>跨节点组网</span><select v-model="resForm.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
+            </div>
+            <label class="field"><span>机房所在地</span><RegionPicker v-model="resForm.region" /></label>
+            <label class="field"><span>配置 / 货源备注</span><input v-model="resForm.stock.note" class="input" placeholder="如：双路 8468 / 含基础带宽" /></label>
           </div>
-          <label class="field"><span>机房所在地</span><RegionPicker v-model="resForm.region" /></label>
-          <label class="field"><span>配置 / 货源备注</span><input v-model="resForm.stock.note" class="input" placeholder="如：双路 8468 / 含基础带宽" /></label>
           <div class="form-actions">
             <button class="btn" type="button" @click="showNewResourceDrawer = false">取消</button>
             <button class="btn btn-pri" type="button" @click="saveNewResource">保存货源</button>
@@ -336,12 +424,12 @@
     <CustomerQuoteModal
       v-if="quoteTarget"
       :resource="quoteTarget"
-      :demand="selectedDemand || {}"
-      :initial-price="suggestedCustomerPrice(quoteTarget)"
+      :demand="quoteDemandTarget || selectedDemand || {}"
+      :initial-price="suggestedCustomerPrice(quoteTarget, quoteDemandTarget)"
       :initial-unit="currentQuote(quoteTarget)?.unit || '元 / 台 / 月'"
       :initial-invoice="currentQuote(quoteTarget)?.invoiceType || quoteTarget.invoiceType || '专票'"
       :initial-valid-until="currentQuote(quoteTarget)?.validUntil || ''"
-      @close="quoteTarget = null"
+      @close="quoteTarget = null; quoteDemandTarget = null"
       @notify="$emit('notify', $event)"
     />
     <div v-if="showCompareModal" class="modal-backdrop" @click.self="showCompareModal = false">
@@ -388,12 +476,16 @@ const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 const selectedDemandId = ref('')
+const selectedResourceId = ref('')
 const demandQuick = ref('all'), demandQuery = ref(''), demandStatus = ref('')
+const demandMinBudget = ref(''), demandMaxBudget = ref(''), demandSort = ref('default')
 const resQuick = ref('all'), resQuery = ref(''), resCategory = ref('')
+const resMinPrice = ref(''), resMaxPrice = ref(''), resSort = ref('default')
 const widened = ref(false)
 const hard = reactive({ model: true, quantity: true, region: true, invoice: true })
-const drawerDemand = ref(null), drawerResource = ref(null), quoteTarget = ref(null)
+const drawerDemand = ref(null), drawerResource = ref(null), quoteTarget = ref(null), quoteDemandTarget = ref(null)
 const showNewDemandDrawer = ref(false), showNewResourceDrawer = ref(false)
+const showDemandMore = ref(false), showResourceMore = ref(false)
 const selectedCompareIds = ref([]), showCompareModal = ref(false), comparePrices = reactive({})
 
 watch(() => props.selectedId, (id) => {
@@ -419,17 +511,34 @@ const demandCounts = computed(() => ({
   pending: baseDemands.value.filter(isPendingMatch).length,
   untouched: baseDemands.value.filter(isUntouchedDemand).length
 }))
-const filteredDemands = computed(() => baseDemands.value.filter(d => {
-  if (demandQuick.value === 'pending' && !isPendingMatch(d)) return false
-  if (demandQuick.value === 'untouched' && !isUntouchedDemand(d)) return false
-  if (demandStatus.value && d.status !== demandStatus.value) return false
-  const q = demandQuery.value.trim().toLowerCase()
-  if (!q) return true
-  return [d.customerName, d.model, d.modelText, regionLabel(d.region)].join(' ').toLowerCase().includes(q)
-}))
+const filteredDemands = computed(() => {
+  const list = baseDemands.value.filter(d => {
+    if (demandQuick.value === 'pending' && !isPendingMatch(d)) return false
+    if (demandQuick.value === 'untouched' && !isUntouchedDemand(d)) return false
+    if (demandStatus.value && d.status !== demandStatus.value) return false
+    const minB = Number(demandMinBudget.value)
+    const maxB = Number(demandMaxBudget.value)
+    if (demandMinBudget.value !== '' && Number.isFinite(minB) && (Number(d.budget) || 0) < minB) return false
+    if (demandMaxBudget.value !== '' && Number.isFinite(maxB) && (!(Number(d.budget) > 0) || Number(d.budget) > maxB)) return false
+    const q = demandQuery.value.trim().toLowerCase()
+    if (!q) return true
+    return [d.customerName, d.model, d.modelText, regionLabel(d.region)].join(' ').toLowerCase().includes(q)
+  })
+  if (demandSort.value === 'budget_desc') return [...list].sort((a, b) => (Number(b.budget) || -1) - (Number(a.budget) || -1))
+  if (demandSort.value === 'budget_asc') return [...list].sort((a, b) => (Number(a.budget) || Infinity) - (Number(b.budget) || Infinity))
+  return list
+})
 
 const selectedDemand = computed(() => props.state.demands.find(d => d.id === selectedDemandId.value) || null)
-function toggleSelectDemand(id) { selectedDemandId.value = selectedDemandId.value === id ? '' : id }
+const selectedResource = computed(() => props.state.resources.find(r => r.id === selectedResourceId.value) || null)
+function toggleSelectDemand(id) {
+  selectedResourceId.value = ''
+  selectedDemandId.value = selectedDemandId.value === id ? '' : id
+}
+function toggleSelectResource(id) {
+  selectedDemandId.value = ''
+  selectedResourceId.value = selectedResourceId.value === id ? '' : id
+}
 
 // 右半屏（独立浏览）：机房货源过滤
 const baseResources = computed(() => props.state.resources.filter(r => !props.state.settings?.hideDemo || !r.isDemo))
@@ -442,15 +551,26 @@ const resCounts = computed(() => ({
   valid_quote: baseResources.value.filter(hasValidQuote).length,
   high_credit: baseResources.value.filter(isHighCredit).length
 }))
-const filteredResourcesOnly = computed(() => baseResources.value.filter(r => {
-  if (resQuick.value === 'spot' && !isSpotAvailable(r)) return false
-  if (resQuick.value === 'valid_quote' && !hasValidQuote(r)) return false
-  if (resQuick.value === 'high_credit' && !isHighCredit(r)) return false
-  if (resCategory.value && r.category !== resCategory.value) return false
-  const q = resQuery.value.trim().toLowerCase()
-  if (!q) return true
-  return [r.supplierName, r.model, r.modelText, regionText(r.region)].join(' ').toLowerCase().includes(q)
-}))
+const filteredResourcesOnly = computed(() => {
+  const list = baseResources.value.filter(r => {
+    if (resQuick.value === 'spot' && !isSpotAvailable(r)) return false
+    if (resQuick.value === 'valid_quote' && !hasValidQuote(r)) return false
+    if (resQuick.value === 'high_credit' && !isHighCredit(r)) return false
+    if (resCategory.value && r.category !== resCategory.value) return false
+    const price = Number(currentQuote(r)?.amount) || 0
+    const minP = Number(resMinPrice.value)
+    const maxP = Number(resMaxPrice.value)
+    if (resMinPrice.value !== '' && Number.isFinite(minP) && price < minP) return false
+    if (resMaxPrice.value !== '' && Number.isFinite(maxP) && (price <= 0 || price > maxP)) return false
+    const q = resQuery.value.trim().toLowerCase()
+    if (!q) return true
+    return [r.supplierName, r.model, r.modelText, regionText(r.region)].join(' ').toLowerCase().includes(q)
+  })
+  const priceOf = (r) => Number(currentQuote(r)?.amount)
+  if (resSort.value === 'price_asc') return [...list].sort((a, b) => (priceOf(a) > 0 ? priceOf(a) : Infinity) - (priceOf(b) > 0 ? priceOf(b) : Infinity))
+  if (resSort.value === 'price_desc') return [...list].sort((a, b) => (priceOf(b) > 0 ? priceOf(b) : -1) - (priceOf(a) > 0 ? priceOf(a) : -1))
+  return list
+})
 
 function resourceSpreadRank(demandItem, resource) {
   const quotes = [...(resource?.quotes || [])].reverse()
@@ -495,6 +615,26 @@ const eligibleResources = computed(() => evaluatedResources.value.filter(i => !i
 const excludedResources = computed(() => evaluatedResources.value.filter(i => i.hardReasons.length))
 const displayMatchResources = computed(() => widened.value ? evaluatedResources.value : eligibleResources.value)
 const existingDealsForDemand = computed(() => selectedDemand.value ? props.state.deals.filter(d => d.demandId === selectedDemand.value.id && d.status !== '已关闭') : [])
+
+// 左半屏（反向匹配模式）：选中右侧机房后，按匹配度重排左侧客户需求
+const evaluatedDemands = computed(() => {
+  if (!selectedResource.value) return []
+  const rank = { '符合': 0, '部分符合': 1, '待补资料': 2, '不符合': 3 }
+  return baseDemands.value
+    .map(demand => props.api.evaluateMatch(demand, selectedResource.value, hard, props.state.role))
+    .sort((a, b) => {
+      const hardDiff = a.hardReasons.length - b.hardReasons.length
+      if (hardDiff) return hardDiff
+      const tierDiff = (rank[a.conclusion] ?? 9) - (rank[b.conclusion] ?? 9)
+      if (tierDiff) return tierDiff
+      const sa = resourceSpreadRank(a.demand, selectedResource.value)
+      const sb = resourceSpreadRank(b.demand, selectedResource.value)
+      return (sb.hasSpread - sa.hasSpread) || (sb.hasSpread && sa.hasSpread ? sb.spread - sa.spread : 0)
+    })
+})
+const eligibleDemands = computed(() => evaluatedDemands.value.filter(i => !i.hardReasons.length))
+const excludedDemands = computed(() => evaluatedDemands.value.filter(i => i.hardReasons.length))
+const displayMatchDemands = computed(() => widened.value ? evaluatedDemands.value : eligibleDemands.value)
 
 // 多节点对比发客文案
 const compareResources = computed(() => selectedCompareIds.value.map(id => props.state.resources.find(r => r.id === id)).filter(Boolean))
@@ -543,10 +683,11 @@ function attachToExistingDeal(item) {
     emit('notify', `已将 ${item.resource.supplierName} 并入商机单：${target.title}`)
   } catch (e) { emit('notify', e.message) }
 }
-function createDeal(item) {
+function createDealReverse(item) {
+  if (!selectedResource.value) return
   try {
-    const match = props.api.saveMatch({ demandId: selectedDemand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(item.resource.isDemo || selectedDemand.value.isDemo) })
-    const deal = props.api.createDealFromMatch(match.id, { title: selectedDemand.value.customerName + ' · ' + (selectedDemand.value.modelText || selectedDemand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: Boolean(match.isDemo) })
+    const match = props.api.saveMatch({ demandId: item.demand.id, resourceId: selectedResource.value.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(selectedResource.value.isDemo || item.demand.isDemo) })
+    const deal = props.api.createDealFromMatch(match.id, { title: item.demand.customerName + ' · ' + (item.demand.modelText || item.demand.model || '算力需求'), primaryResourceId: selectedResource.value.id, candidateResourceIds: [selectedResource.value.id], isDemo: Boolean(match.isDemo) })
     emit('notify', '已立项建单，正在跳转商机详情')
     emit('navigate', 'deal-detail', deal.id)
   } catch (e) { emit('notify', e.message) }
@@ -556,7 +697,7 @@ function createDeal(item) {
 const initDemand = () => ({ customerName: '', source: '手动', modelText: '', machineCount: null, totalCards: null, rentMonths: null, budget: null, budgetPeriod: '月', invoiceRequirement: '不限', bidDeadline: '', networkNeed: '待确认', region: '', purpose: '', regionAcceptance: { mode: 'rules', rules: [] }, status: '待核验', isDemo: false })
 const demandForm = reactive(initDemand()), demandContactInput = ref('')
 const duplicateDemands = computed(() => (showNewDemandDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('demand', demandForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
-function openNewDemand() { Object.assign(demandForm, initDemand()); demandContactInput.value = ''; showNewDemandDrawer.value = true }
+function openNewDemand() { Object.assign(demandForm, initDemand()); demandContactInput.value = ''; showDemandMore.value = false; showNewDemandDrawer.value = true }
 function openDuplicateDemand(id) { showNewDemandDrawer.value = false; selectedDemandId.value = id; drawerDemand.value = props.state.demands.find(d => d.id === id) || null }
 function saveNewDemand() {
   if (!demandForm.customerName.trim()) return emit('notify', '请填写客户名称')
@@ -574,7 +715,7 @@ function saveNewDemand() {
 const initRes = () => ({ supplierName: '', sourceTier: '一手直签', modelText: '', cardsPerMachine: 8, rentableMachines: 0, region: props.state.settings?.defaultRegion || '', deliveryMode: '待确认', clusterNetwork: '待确认', listingStatus: '上架', stock: { qty: 0, confirmedAt: '', validUntil: '', note: '' }, verifiedStatus: '待核验', isDemo: false })
 const resForm = reactive(initRes()), resContactWechat = ref(''), resQuote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' })
 const duplicateResources = computed(() => (showNewResourceDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('resource', resForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
-function openNewResource() { Object.assign(resForm, initRes()); resContactWechat.value = ''; Object.assign(resQuote, { amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' }); showNewResourceDrawer.value = true }
+function openNewResource() { Object.assign(resForm, initRes()); resContactWechat.value = ''; Object.assign(resQuote, { amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' }); showResourceMore.value = false; showNewResourceDrawer.value = true }
 function openDuplicateResource(id) { showNewResourceDrawer.value = false; drawerResource.value = props.state.resources.find(r => r.id === id) || null }
 function saveNewResource() {
   if (!resForm.supplierName.trim()) return emit('notify', '请填写机房 / 供应方名称')
@@ -592,11 +733,20 @@ function saveNewResource() {
 
 // 快捷操作与工具函数
 function renew7Days(r) { try { props.api.renewResourceValidity(r.id, 7); emit('notify', `已顺延「${r.supplierName}」有效期 7 天`) } catch (e) { emit('notify', e.message) } }
-function openQuoteModal(r) { quoteTarget.value = r }
-function suggestedCustomerPrice(r) {
+function needsRenewQuick(r) {
+  const q = currentQuote(r)
+  if (!q) return false
+  if (q.status === '已过期' || r.stockStatus === '已过期') return true
+  if (!q.validUntil) return false
+  const diff = Math.floor((new Date(q.validUntil).getTime() - Date.now()) / 86_400_000)
+  return diff <= 7
+}
+function openQuoteModal(r, demand = null) { quoteDemandTarget.value = demand; quoteTarget.value = r }
+function suggestedCustomerPrice(r, demandOverride = null) {
+  const targetDemand = demandOverride || selectedDemand.value
   const q = currentQuote(r); if (!q?.amount) return ''
-  if (selectedDemand.value?.budget && selectedDemand.value?.machineCount && String(q.unit || '').replace(/\s+/g, '').includes('台/月')) {
-    return Math.round(Number(selectedDemand.value.budget) / Math.max(1, Number(selectedDemand.value.machineCount)))
+  if (targetDemand?.budget && targetDemand?.machineCount && String(q.unit || '').replace(/\s+/g, '').includes('台/月')) {
+    return Math.round(Number(targetDemand.budget) / Math.max(1, Number(targetDemand.machineCount)))
   }
   return q.amount
 }
@@ -675,6 +825,18 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   background: #EFF6FF;
   box-shadow: 0 0 0 2px rgba(29, 111, 214, 0.16), 0 4px 14px rgba(29, 111, 214, 0.12);
 }
+.hall-item.selected-seller {
+  border-color: #15805B;
+  background: #ECFDF5;
+  box-shadow: 0 0 0 2px rgba(21, 128, 91, 0.16), 0 4px 14px rgba(21, 128, 91, 0.12);
+}
+.hall-context-bar.seller-context {
+  background: linear-gradient(180deg, rgba(236, 253, 245, 0.94) 0%, rgba(220, 247, 236, 0.84) 100%);
+  border-bottom-color: #A7E3CA;
+  color: #115E43;
+}
+.hall-filter-bar { flex-wrap: wrap; gap: 6px; }
+.price-mini { width: 84px; min-height: 32px; padding: 4px 7px; font-size: 0.82rem; }
 .hall-item.excluded { opacity: 0.72; }
 .hall-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .hall-primary-spec { font-size: 0.98rem; font-weight: 700; color: var(--ink); }

@@ -38,6 +38,85 @@ const UPLOAD_EXT_MIME = {
   ".gif": "image/gif",
   ".pdf": "application/pdf"
 };
+
+function normalizeAiAmount(val) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val !== "string") return null;
+  const s = val.trim().replace(/,/g, "");
+  if (!s) return null;
+  const wanMatch = s.match(/^(\d+(?:\.\d+)?)\s*[万wW]$/);
+  if (wanMatch) return Math.round(Number(wanMatch[1]) * 10000);
+  const numMatch = s.match(/(\d+(?:\.\d+)?)/);
+  if (!numMatch) return null;
+  const n = Number(numMatch[1]);
+  return Number.isFinite(n) ? (/万/.test(s) ? Math.round(n * 10000) : n) : null;
+}
+
+function normalizeAiQuoteUnit(unit) {
+  const raw = String(unit || "").replace(/\s+/g, "");
+  if (!raw) return "元 / 台 / 月";
+  if (/卡/.test(raw) && /(时|小时|h|H)/.test(raw)) return "元 / 卡 / 小时";
+  if (/卡/.test(raw) && /月/.test(raw)) return "元 / 卡 / 月";
+  if (/柜/.test(raw)) return "元 / 柜 / 月";
+  return "元 / 台 / 月";
+}
+
+function normalizeAiPriceMode(mode) {
+  const s = String(mode || "").trim();
+  if (!s) return "";
+  if (/(未税|不含税|裸价|净价|税前)/.test(s)) return "未税";
+  if (/含税/.test(s)) return "含税";
+  return s;
+}
+
+function normalizeAiInvoice(inv) {
+  const s = String(inv || "").trim();
+  if (!s) return "";
+  if (/(专票|增值税专用)/.test(s)) return "专票";
+  if (/(普票|普通发票)/.test(s)) return "普票";
+  if (/(无票|不开票)/.test(s)) return "无票";
+  return s;
+}
+
+function normalizeAiWechat(wx) {
+  return String(wx || "").trim().replace(/^(?:vx|wx|wechat|微信号|微信)\s*[:：]?\s*/i, "").trim();
+}
+
+function normalizeAiPhone(phone) {
+  return String(phone || "").trim().replace(/[\s-]+/g, "");
+}
+
+export function normalizeAiParseResult(data) {
+  if (!data || typeof data !== "object") return { demand: null, resource: null };
+  const out = { demand: null, resource: null };
+  if (data.demand && typeof data.demand === "object") {
+    const d = { ...data.demand };
+    if (d.budget !== undefined && d.budget !== null) d.budget = normalizeAiAmount(d.budget);
+    if (typeof d.budgetTaxIncluded === "string") {
+      if (/(未税|不含税|裸价|税前)/.test(d.budgetTaxIncluded)) d.budgetTaxIncluded = false;
+      else if (/含税/.test(d.budgetTaxIncluded)) d.budgetTaxIncluded = true;
+    }
+    if (d.invoiceRequirement) d.invoiceRequirement = normalizeAiInvoice(d.invoiceRequirement) || "不限";
+    if (d.contactPhone) d.contactPhone = normalizeAiPhone(d.contactPhone);
+    if (d.contactWechat) d.contactWechat = normalizeAiWechat(d.contactWechat);
+    out.demand = d;
+  }
+  if (data.resource && typeof data.resource === "object") {
+    const r = { ...data.resource };
+    if (r.quoteAmount !== undefined && r.quoteAmount !== null) r.quoteAmount = normalizeAiAmount(r.quoteAmount);
+    if (r.quoteUnit) r.quoteUnit = normalizeAiQuoteUnit(r.quoteUnit);
+    if (r.priceMode) r.priceMode = normalizeAiPriceMode(r.priceMode);
+    if (r.invoiceType) r.invoiceType = normalizeAiInvoice(r.invoiceType) || "待补";
+    if (r.taxRate !== undefined && r.taxRate !== null && r.taxRate !== "") {
+      const rate = Number(String(r.taxRate).replace(/%/g, "").trim());
+      r.taxRate = Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null;
+    }
+    if (r.contactPhone) r.contactPhone = normalizeAiPhone(r.contactPhone);
+    if (r.contactWechat) r.contactWechat = normalizeAiWechat(r.contactWechat);
+    out.resource = r;
+  }
+  return out;
+}
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 function hashPassword(password, salt) {
@@ -575,8 +654,13 @@ export function createPlatformServer(options = {}) {
               "请从用户粘贴的微信聊天或设备配置表中，提取客户需求（demand）或机房货源（resource），严格返回合法 JSON 对象，格式：",
               "{",
               '  "demand": null 或 { "customerName": "", "customerBrand": "NVIDIA|华为昇腾|AMD|其他|", "modelText": "", "model": "", "machineCount": 数字或null, "totalCards": 数字或null, "rentMonths": 数字或null, "budget": 数字或null, "budgetPeriod": "月|年|总额", "budgetTaxIncluded": true/false, "region": "", "networkNeed": "需多机高速互联（IB / RoCE）|单机即可|待确认", "invoiceRequirement": "专票|普票|不限", "paymentPreference": "押一付三|月结|预付|待确认", "purpose": "", "contactName": "", "contactPhone": "", "contactWechat": "" },',
-              '  "resource": null 或 { "supplierName": "", "machineBrand": "", "modelText": "", "model": "", "vram": "", "cardsPerMachine": 数字或null, "rentableMachines": 数字或null, "region": "", "quoteAmount": 数字或null, "quoteUnit": "元 / 台 / 月|元 / 卡 / 月|元 / 卡 / 小时|元 / 柜 / 月", "priceMode": "含税|未税", "invoiceType": "专票|普票|无票|待补", "deliveryMode": "现货即时开机|需排期交付|待确认", "clusterNetwork": "IB 组网（多机互联）|RoCE 组网|普通以太网|待确认", "paymentMethod": "", "rentTerm": "", "trialSupported": true/false, "electricityIncluded": true/false, "bandwidthIncluded": true/false, "cpu": "", "memory": "", "storage": "", "bandwidth": "", "contactName": "", "contactPhone": "", "contactWechat": "" }',
+              '  "resource": null 或 { "supplierName": "", "machineBrand": "", "modelText": "", "model": "", "vram": "", "cardsPerMachine": 数字或null, "rentableMachines": 数字或null, "region": "", "quoteAmount": 数字或null, "quoteUnit": "元 / 台 / 月|元 / 卡 / 月|元 / 卡 / 小时|元 / 柜 / 月", "priceMode": "含税|未税", "taxRate": 数字或null, "invoiceType": "专票|普票|无票|待补", "deliveryMode": "现货即时开机|需排期交付|待确认", "clusterNetwork": "IB 组网（多机互联）|RoCE 组网|普通以太网|待确认", "paymentMethod": "", "rentTerm": "", "trialSupported": true/false, "electricityIncluded": true/false, "bandwidthIncluded": true/false, "cpu": "", "memory": "", "storage": "", "bandwidth": "", "contactName": "", "contactPhone": "", "contactWechat": "" }',
               "}",
+              "关键提取规则（必须严格遵守）：",
+              "1. 含税/未税区分：出现“不含税、未税、裸价、净价、税前”时 priceMode 必须填“未税”（demand 的 budgetTaxIncluded 填 false）；出现“含税”时填“含税”（budgetTaxIncluded 填 true）。",
+              "2. 票种与税率：识别“专票/普票/无票”以及具体税点（如“6个点/13%”对应 taxRate: 6 或 13）。",
+              "3. 报价单位与金额：quoteUnit 必须严格归一化为“元 / 台 / 月”、“元 / 卡 / 月”、“元 / 卡 / 小时”或“元 / 柜 / 月”；遇到“4.2万”“4.2w”须折算为纯数字 42000。",
+              "4. 联系人识别：微信聊天行首昵称/人名（如“张总：”）提取到 contactName，11位手机号提取到 contactPhone，vx/wx/微信后的账号提取到 contactWechat。",
               "只提取文本中明确出现的信息，没有的字段留空字符串或 null，绝不编造。"
             ].join("\n");
             const rawText = await callDeepSeek({
@@ -585,7 +669,7 @@ export function createPlatformServer(options = {}) {
               jsonMode: true,
               messages: [{ role: "system", content: sys }, { role: "user", content: input }]
             });
-            const data = JSON.parse(rawText);
+            const data = normalizeAiParseResult(JSON.parse(rawText));
             return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, data });
           }
           if (task === "reply") {

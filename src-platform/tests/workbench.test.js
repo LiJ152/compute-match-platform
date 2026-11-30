@@ -14,7 +14,9 @@ import {
   buildDailyBriefText,
   convertComputeUnitPrices,
   getDemandMissingFields,
-  getResourceMissingFields
+  getResourceMissingFields,
+  buildInternalSettlementText,
+  buildIntermediarySettlementText
 } from "../data.js";
 
 test("DEFAULT_QUICK_PHRASES 含 4 条默认话术且不含违禁词", () => {
@@ -202,4 +204,34 @@ test("buildGroupSourcingText 支持 hideBudget 隐藏预算，且 getDemandMissi
   const rMissing = getResourceMissingFields({ supplierName: "华东算力", modelText: "H100" });
   assert.ok(rMissing.includes("付款方式"));
   assert.ok(rMissing.includes("书面报价单"));
+});
+
+test("双版结款对账单：内部财务版完整清晰，合作同行核对单严格脱敏不泄密", () => {
+  const deal = {
+    title: "星辰科技 H200 撮合单",
+    contract: { number: "HT-2026-01", leaseMonths: 6, leaseStartAt: "2026-12-01", leaseEndAt: "2027-05-31" },
+    delivery: { status: "已验收" },
+    fee: { amount: 24000, payer: "客户", priceMode: "含税", invoiceType: "专票", status: "已约定·待结算", nodes: [{ name: "首期", amount: 24000, plannedAt: "2026-12-10", status: "未到期", invoiceStatus: "未开" }] },
+    intermediaryFees: [{ id: "if1", intermediaryId: "int1", role: "渠道", payer: "平台", fee: { amount: 6000, method: "固定", priceMode: "含税", invoiceType: "专票", taxBearer: "中介", unit: "元 / 单", status: "已约定" } }]
+  };
+  const demand = { customerName: "星辰科技", modelText: "H200 8卡", rentMonths: 6 };
+  const resources = [{ id: "r1", supplierName: "保密上游机房" }];
+  const intermediaries = [{ id: "int1", name: "老王算力渠道" }, { id: "int2", name: "另一家渠道" }];
+  const profit = { serviceFeeNetAmount: 22641.51, vatPayableAmount: 1018.87, surchargeAmount: 122.26, incomeTaxAmount: 420.38, netIncome: 14500, netProfitMargin: 0.604 };
+
+  const internalText = buildInternalSettlementText({ deal, demand, resources, intermediaries, profit, canSeeNet: true });
+  assert.ok(internalText.includes("内部财务结算对账单"));
+  assert.ok(internalText.includes("24,000.00"));
+  assert.ok(internalText.includes("14,500.00"));
+  assert.ok(internalText.includes("老王算力渠道"));
+
+  const partnerText = buildIntermediarySettlementText({ deal, demand, entry: deal.intermediaryFees[0], intermediary: intermediaries[0] });
+  assert.ok(partnerText.includes("合作渠道结算核对单"));
+  assert.ok(partnerText.includes("老王算力渠道"));
+  assert.ok(partnerText.includes("6,000.00"));
+  assert.ok(!partnerText.includes("24,000"));
+  assert.ok(!partnerText.includes("14,500"));
+  assert.ok(!partnerText.includes("保密上游机房"));
+  assert.ok(!partnerText.includes("另一家渠道"));
+  assert.ok(!partnerText.includes("星辰科技"));
 });

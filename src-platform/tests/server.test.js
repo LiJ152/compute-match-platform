@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createPlatformServer } from "../../server/index.mjs";
+import { createPlatformServer, normalizeAiParseResult } from "../../server/index.mjs";
 
 test("云端服务端：鉴权门禁、原子持久化、每日快照与密码修改全链路", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-srv-"));
@@ -318,4 +318,40 @@ test("静态资源托管：/assets/* 强缓存、入口文件 no-cache 与反斜
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("AI 拆单结果归一化：含税/未税、万转元、单位、票种与联系方式清洗", () => {
+  const normalized = normalizeAiParseResult({
+    demand: {
+      customerName: "星辰科技",
+      budget: "15万",
+      budgetTaxIncluded: "不含税",
+      invoiceRequirement: "增值税专用发票",
+      contactPhone: "138 0013-8000",
+      contactWechat: "vx: xingchen_888"
+    },
+    resource: {
+      supplierName: "西部机房",
+      quoteAmount: "4.2万",
+      quoteUnit: "卡时",
+      priceMode: "裸价",
+      taxRate: "13%",
+      invoiceType: "普通发票",
+      contactPhone: "139-1234-5678",
+      contactWechat: "微信：xibu_ops"
+    }
+  });
+  assert.equal(normalized.demand.budget, 150000);
+  assert.equal(normalized.demand.budgetTaxIncluded, false);
+  assert.equal(normalized.demand.invoiceRequirement, "专票");
+  assert.equal(normalized.demand.contactPhone, "13800138000");
+  assert.equal(normalized.demand.contactWechat, "xingchen_888");
+
+  assert.equal(normalized.resource.quoteAmount, 42000);
+  assert.equal(normalized.resource.quoteUnit, "元 / 卡 / 小时");
+  assert.equal(normalized.resource.priceMode, "未税");
+  assert.equal(normalized.resource.taxRate, 13);
+  assert.equal(normalized.resource.invoiceType, "普票");
+  assert.equal(normalized.resource.contactPhone, "13912345678");
+  assert.equal(normalized.resource.contactWechat, "xibu_ops");
 });

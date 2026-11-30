@@ -17,6 +17,34 @@
         </div>
       </div>
 
+      <div v-if="upstreamBasePrice > 0" class="markup-box">
+        <div class="markup-head">
+          <span>内部加价测算 <small class="muted">（仅本窗口可见，绝不会出现在对客文案与报价图中）</small></span>
+          <strong class="num">上游参考底价：¥{{ upstreamBasePrice.toLocaleString('zh-CN') }}</strong>
+        </div>
+        <div class="markup-controls">
+          <div class="markup-mode">
+            <button :class="['qv-pill', { active: markupMode === 'amount' }]" type="button" @click="setMarkupMode('amount')">+ 元</button>
+            <button :class="['qv-pill', { active: markupMode === 'percent' }]" type="button" @click="setMarkupMode('percent')">+ %</button>
+          </div>
+          <input
+            v-model.number="markupValue"
+            type="number"
+            min="0"
+            step="any"
+            class="input markup-input"
+            :placeholder="markupMode === 'percent' ? '加价比例 %' : '加价金额 元'"
+            @input="applyMarkup"
+          />
+          <button v-for="p in markupPresets" :key="p.label" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="pickMarkupPreset(p)">
+            {{ p.label }}
+          </button>
+          <span v-if="estimatedSpread !== null" class="tag teal num" style="margin-left:auto">
+            每单位毛利 {{ estimatedSpread >= 0 ? '+' : '' }}¥{{ estimatedSpread.toLocaleString('zh-CN') }}
+          </span>
+        </div>
+      </div>
+
       <div class="form-grid cols-3" style="margin-bottom:12px">
         <label class="field">目标客户（用于防串价留痕）<input v-model="form.customerName" class="input" placeholder="如：深圳智语大模型科技" /></label>
         <label class="field">对客单价（元）<input v-model.number="form.customerPrice" class="input" type="number" min="0" step="0.01" /></label>
@@ -54,7 +82,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { QUOTE_UNITS, buildCustomerQuoteText, getRecentQuotesForCustomer, recordQuoteDispatch } from '../data.js'
 
 const props = defineProps({
@@ -80,6 +108,43 @@ const form = reactive({
 })
 
 const recentQuotes = computed(() => getRecentQuotesForCustomer(form.customerName, 5))
+
+const upstreamBasePrice = computed(() => {
+  const quotes = [...(props.resource?.quotes || [])].reverse()
+  const latest = quotes.find(q => !q.supersededAt && q.status !== '已被新版本取代' && Number(q.amount) > 0) || quotes.find(q => Number(q.amount) > 0)
+  return latest ? Number(latest.amount) : 0
+})
+const markupMode = ref('amount')
+const markupValue = ref('')
+const markupPresets = [
+  { mode: 'percent', value: 5, label: '+5%' },
+  { mode: 'percent', value: 10, label: '+10%' },
+  { mode: 'amount', value: 2000, label: '+2000' },
+  { mode: 'amount', value: 5000, label: '+5000' }
+]
+const estimatedSpread = computed(() => {
+  if (!(upstreamBasePrice.value > 0) || form.customerPrice == null || form.customerPrice === '') return null
+  const diff = Number(form.customerPrice) - upstreamBasePrice.value
+  return Number.isFinite(diff) ? Math.round(diff * 100) / 100 : null
+})
+function setMarkupMode(mode) {
+  markupMode.value = mode
+  applyMarkup()
+}
+function applyMarkup() {
+  if (!(upstreamBasePrice.value > 0)) return
+  const val = Number(markupValue.value)
+  if (!Number.isFinite(val) || val < 0 || markupValue.value === '') return
+  const next = markupMode.value === 'percent'
+    ? upstreamBasePrice.value * (1 + val / 100)
+    : upstreamBasePrice.value + val
+  form.customerPrice = Math.round(next * 100) / 100
+}
+function pickMarkupPreset(p) {
+  markupMode.value = p.mode
+  markupValue.value = p.value
+  applyMarkup()
+}
 
 function logDispatch(channel) {
   if (!form.customerName.trim() && !(form.customerPrice > 0)) return
@@ -312,4 +377,13 @@ onUnmounted(() => window.removeEventListener('keydown', onModalEsc, true))
 <style scoped>
 .quote-modal { width: min(680px, calc(100% - 32px)); max-height: 88vh; overflow: auto; }
 .quote-actions { flex-wrap: wrap; }
+.markup-box {
+  margin-bottom: 12px; padding: 10px 12px; border-radius: var(--r-sm);
+  background: var(--surface-soft); border: 1px solid var(--line-soft);
+  display: grid; gap: 8px;
+}
+.markup-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.84rem; color: var(--ink-2); }
+.markup-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.markup-mode { display: inline-flex; gap: 4px; }
+.markup-input { width: 124px; min-height: 30px; padding: 4px 8px; font-size: 0.85rem; }
 </style>

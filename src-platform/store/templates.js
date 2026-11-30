@@ -323,3 +323,77 @@ export function convertComputeUnitPrices({ value, fromUnit = "machine_month", ca
     machineYear: round2(machineMonth * 12)
   };
 }
+
+function fmtCurrency(n) {
+  if (n === null || n === undefined || n === "" || !Number.isFinite(Number(n))) return "待定";
+  return `¥${Number(n).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function buildInternalSettlementText({
+  deal = {},
+  demand = {},
+  resources = [],
+  intermediaries = [],
+  profit = {},
+  canSeeNet = true
+} = {}) {
+  const fee = deal.fee || {};
+  const contract = deal.contract || {};
+  const delivery = deal.delivery || {};
+  const supplierNames = (resources || []).map((r) => r?.supplierName).filter(Boolean).join("、") || "待补";
+  const customerName = demand?.customerName || contract.customerEntity || "待补";
+  const spec = demand?.modelText || demand?.model || "算力资源";
+  const nodes = Array.isArray(fee.nodes) ? fee.nodes : [];
+  const intFees = Array.isArray(deal.intermediaryFees) ? deal.intermediaryFees : [];
+  const findIntName = (id) => (intermediaries || []).find((i) => i.id === id)?.name || "合作同行";
+
+  const lines = [
+    `【内部财务结算对账单】${deal.title || spec}`,
+    `1. 项目主体：需求方「${customerName}」 ⇄ 供给方「${supplierNames}」（型号：${spec}）`,
+    `2. 合同与交付：合同号 ${contract.number || "待签约"} · 租期 ${contract.leaseMonths || contract.rentMonths || "待定"} 个月（${contract.leaseStartAt || "起租待定"} ~ ${contract.leaseEndAt || "到期待定"}）· 交付状态：${delivery.status || "待补"}`,
+    `3. 应收居间服务费：${fmtCurrency(fee.amount)}（付款方：${fee.payer || "客户"} · ${fee.priceMode || "含税"} · ${fee.invoiceType || "待补"} · 状态：${fee.status || "未约定"}）`
+  ];
+  if (nodes.length) {
+    lines.push("   收款节点明细：");
+    nodes.forEach((n, idx) => {
+      lines.push(`   - 节点${idx + 1} ${n.name || "收付节点"}：${fmtCurrency(n.amount)} · 计划 ${n.plannedAt || "待定"} · 到账 ${n.status || "未到期"} · 开票 ${n.invoiceStatus || "未开"}`);
+    });
+  }
+  if (intFees.length) {
+    lines.push("4. 应付合作同行明细：");
+    intFees.forEach((entry, idx) => {
+      const f = entry.fee || {};
+      lines.push(`   - ${idx + 1}. ${findIntName(entry.intermediaryId)}（${entry.role || "渠道"}）：${fmtCurrency(f.amount ?? f.value)} ${f.unit || "元"} · 付款方 ${entry.payer || "平台"} · ${f.invoiceType || "待补"} · 状态 ${f.status || entry.status || "未约定"}`);
+    });
+  } else {
+    lines.push("4. 应付合作同行明细：无");
+  }
+  if (canSeeNet) {
+    const margin = Number.isFinite(Number(profit.netProfitMargin)) ? `${(Number(profit.netProfitMargin) * 100).toFixed(2)}%` : "—";
+    lines.push(`5. 税费与净利测算：不含税服务费 ${fmtCurrency(profit.serviceFeeNetAmount)} · 增值税 ${fmtCurrency(profit.vatPayableAmount)} · 附加税 ${fmtCurrency(profit.surchargeAmount)} · 所得税 ${fmtCurrency(profit.incomeTaxAmount)} · 预计税后净收入 ${fmtCurrency(profit.netIncome)}（净利率 ${margin}）`);
+  }
+  return lines.join("\n");
+}
+
+export function buildIntermediarySettlementText({
+  deal = {},
+  demand = {},
+  entry = {},
+  intermediary = {}
+} = {}) {
+  const f = entry?.fee || {};
+  const contract = deal?.contract || {};
+  const partnerName = intermediary?.name || "合作伙伴";
+  const spec = demand?.modelText || demand?.model || "算力服务";
+  const months = contract.leaseMonths || contract.rentMonths || demand?.rentMonths || "";
+  const lines = [
+    `【合作渠道结算核对单】致 ${partnerName}`,
+    `1. 合作项目：${spec}${months ? ` · 租期 ${months} 个月` : ""}`,
+    `2. 合作角色：${entry?.role || "渠道"} · 付款方：${entry?.payer || "平台"}`,
+    `3. 结算金额：${fmtCurrency(f.amount ?? f.value)} ${f.unit || "元"}（${f.method || "固定"} · ${f.priceMode || "含税"}）`,
+    `4. 票据与税点：票种 ${f.invoiceType || "待补"} · 税点承担方：${f.taxBearer || "中介"}`,
+    `5. 当前结算状态：${f.status || entry?.status || "未约定"}`,
+    `请核对以上金额与开票要求，确认无误后回复即可安排对账打款。`
+  ];
+  return lines.join("\n");
+}

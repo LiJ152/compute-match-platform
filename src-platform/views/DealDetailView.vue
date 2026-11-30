@@ -39,9 +39,18 @@
     </div>
 
     <div class="stage-line card" aria-label="撮合阶段">
-      <div v-for="stage in stages" :key="stage" class="stage-node" :class="{ done: stages.indexOf(stage) < Number(deal.stage), current: stages.indexOf(stage) === Number(deal.stage) }">
+      <button
+        v-for="(stage, idx) in stages"
+        :key="stage"
+        type="button"
+        class="stage-node stage-btn"
+        :class="{ done: idx < Number(deal.stage), current: idx === Number(deal.stage) }"
+        :disabled="deal.status === '已关闭'"
+        :title="deal.status === '已关闭' ? '已关闭商机不可切换阶段' : `点击切换到「${stage}」`"
+        @click="jumpToStage(idx)"
+      >
         <i class="stage-dot"></i><span>{{ stage }}</span>
-      </div>
+      </button>
     </div>
 
     <!-- 顶部固定精简摘要条 -->
@@ -229,25 +238,57 @@
       <!-- 页签 3：签约算账 -->
       <div v-show="activeTab === 'finance'" class="stack">
         <section class="card">
-          <div class="card-h"><b>收益测算明细</b><span v-if="!canSeeNet" class="tag gray">已隐藏</span></div>
+          <div class="card-h">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <b>收益实时算账</b>
+              <span v-if="isFinanceDraftDirty" class="tag amber">实时试算中（记得点保存）</span>
+              <span v-else class="tag teal">已保存</span>
+            </div>
+            <button class="btn btn-sm" type="button" @click="copyInternalSettlement">复制财务对账单（完整版）</button>
+          </div>
           <div class="card-body">
+            <div class="finance-hero-grid">
+              <div class="finance-hero-cell">
+                <span>应收居间服务费</span>
+                <strong class="num">{{ money(liveFeeAmount) }}</strong>
+              </div>
+              <div class="finance-hero-cell">
+                <span>应付合作同行合计</span>
+                <strong class="num">{{ money(liveIntermediaryTotal) }}</strong>
+              </div>
+              <div class="finance-hero-cell highlight">
+                <span>预计税后净赚</span>
+                <strong class="num text-teal">{{ canSeeNet ? money(liveProfit.netIncome) : '已隐藏' }}</strong>
+              </div>
+              <div class="finance-hero-cell">
+                <span>已到账节点</span>
+                <strong class="num">{{ settledNodeSummary }}</strong>
+              </div>
+            </div>
             <template v-if="canSeeNet">
-              <div class="form-grid cols-3">
-                <div class="calc-row"><span>预计税后净收入</span><strong class="num text-teal">{{ money(profit.netIncome) }}</strong></div>
-                <div class="calc-row"><span>净利率</span><strong class="num">{{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}%</strong></div>
-                <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(profit.serviceFeeNetAmount) }}</strong></div>
-                <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(profit.vatPayableAmount) }}</strong></div>
-                <div class="calc-row"><span>附加税</span><strong class="num">{{ money(profit.surchargeAmount) }}</strong></div>
-                <div class="calc-row"><span>同行净成本 / 所得税</span><strong class="num">{{ money(profit.intermediaryCostsAmount) }} / {{ money(profit.incomeTaxAmount) }}</strong></div>
+              <div class="form-grid cols-3" style="margin-top:10px">
+                <div class="calc-row"><span>净利率</span><strong class="num">{{ (Number(liveProfit.netProfitMargin || 0) * 100).toFixed(1) }}%</strong></div>
+                <div class="calc-row"><span>服务费不含税</span><strong class="num">{{ money(liveProfit.serviceFeeNetAmount) }}</strong></div>
+                <div class="calc-row"><span>应纳增值税</span><strong class="num">{{ money(liveProfit.vatPayableAmount) }}</strong></div>
+                <div class="calc-row"><span>附加税</span><strong class="num">{{ money(liveProfit.surchargeAmount) }}</strong></div>
+                <div class="calc-row"><span>同行净成本 / 所得税</span><strong class="num">{{ money(liveProfit.intermediaryCostsAmount) }} / {{ money(liveProfit.incomeTaxAmount) }}</strong></div>
               </div>
             </template>
-            <div v-else class="callout">隐私演示模式已隐藏净收入与税率参数。</div>
+            <div v-else class="callout" style="margin-top:10px">隐私演示模式已隐藏净收入与税率参数。</div>
           </div>
         </section>
 
         <section class="card">
-          <div class="card-h"><b>签约与交付</b><span>供需双方直签 · 平台另签居间服务合同</span></div>
-          <div class="card-body">
+          <div class="card-h">
+            <div>
+              <b>签约与交付</b>
+              <span class="small muted" style="margin-left:8px">{{ contractSummaryLine }}</span>
+            </div>
+            <button class="link-button" type="button" @click="showContractDetails = !showContractDetails">
+              {{ showContractDetails ? '收起合同与交付 ▴' : '展开编辑合同与交付 ▾' }}
+            </button>
+          </div>
+          <div v-if="showContractDetails" class="card-body">
             <div class="form-grid">
               <label class="field">需求方签约主体<input v-model="contract.customerEntity" class="input" :disabled="!canEdit" placeholder="待补" /></label>
               <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="待补" /></label>
@@ -265,15 +306,33 @@
         </section>
 
         <section class="card">
-          <div class="card-h"><b>服务费结算</b><span>{{ deal.fee?.status || '未约定' }}</span></div>
+          <div class="card-h">
+            <b>服务费结算</b>
+            <div class="actions">
+              <span class="tag gray">{{ deal.fee?.status || '未约定' }}</span>
+              <button class="link-button" type="button" @click="showFeeAdvanced = !showFeeAdvanced">
+                {{ showFeeAdvanced ? '收起高级税务选项 ▴' : '展开税率/发票/保护期 ▾' }}
+              </button>
+            </div>
+          </div>
           <div class="card-body">
             <div class="form-grid cols-3">
-              <label class="field">含税金额<input v-model="feeForm.amount" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
+              <label class="field">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                  <span>含税金额（元）</span>
+                  <button v-if="spreadSuggestedFee" type="button" class="link-button" style="font-size:12px" @click="applySpreadFee">
+                    按差价填入 ¥{{ spreadSuggestedFee.amount.toLocaleString('zh-CN') }}
+                  </button>
+                </div>
+                <input v-model="feeForm.amount" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" />
+              </label>
               <label class="field">付款方<select v-model="feeForm.payer" class="select" :disabled="!canEdit"><option>客户</option><option>上游</option><option>双方</option></select></label>
+              <label class="field">结算状态<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
+            </div>
+            <div v-if="showFeeAdvanced" class="form-grid cols-3" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line-soft)">
               <label class="field">计价方式<select v-model="feeForm.priceMode" class="select" :disabled="!canEdit"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
               <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
               <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
-              <label class="field">结算状态<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
               <label class="field">客户保护期（天）<input v-model.number="feeForm.protectionDays" class="input" type="number" min="0" placeholder="如 90" :disabled="!canEdit" /></label>
               <label class="field span-2">服务费触发条件<input v-model="feeForm.trigger" class="input" placeholder="如 供需直签主合同且首付款到账后 5 个工作日" :disabled="!canEdit" /></label>
             </div>
@@ -306,8 +365,11 @@
                 <small>{{ entry.role || '中介' }} · {{ entry.fee?.invoiceType || '发票待补' }} · {{ entry.fee?.status || entry.status || '未约定' }}</small>
               </div>
               <span>{{ money(entry.fee?.amount ?? entry.fee?.value) }} {{ entry.fee?.unit || '元' }}</span>
-              <label class="field inline-field">费用状态<select class="select compact-input" :value="entry.fee?.status || entry.status || '未约定'" :disabled="!canEdit" @change="updateIntermediaryStatus(entry, $event.target.value)"><option v-for="s in INTERMEDIARY_FEE_STATUSES" :key="s">{{ s }}</option></select></label>
-              <span class="tag" :class="entry.payer === '平台' ? 'purple' : 'gray'">付款方 {{ entry.payer || '待补' }}</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <select class="select compact-input" style="width:auto" :value="entry.fee?.status || entry.status || '未约定'" :disabled="!canEdit" @change="updateIntermediaryStatus(entry, $event.target.value)"><option v-for="s in INTERMEDIARY_FEE_STATUSES" :key="s">{{ s }}</option></select>
+                <span class="tag" :class="entry.payer === '平台' ? 'purple' : 'gray'">付款方 {{ entry.payer || '待补' }}</span>
+                <button class="btn btn-sm" type="button" @click="copyIntermediarySettlement(entry)">复制同行核对单（脱敏）</button>
+              </div>
             </div>
             <div v-if="canEdit" class="add-intermediary form-grid">
               <label class="field">中介<select v-model="intermediaryForm.intermediaryId" class="select"><option value="">选择中介</option><option v-for="item in state.intermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
@@ -412,7 +474,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
@@ -481,6 +543,8 @@ const intermediaryForm = reactive({ intermediaryId: '', amount: '', method: '固
 const intentForm = reactive({ type: '要报价', status: '提出', scheduledAt: '', note: '' })
 const showCloseModal = ref(false)
 const showCustomerQuote = ref(false)
+const showContractDetails = ref(false)
+const showFeeAdvanced = ref(false)
 const closeReason = ref('')
 const followupText = ref('')
 const followupChannel = ref('微信')
@@ -495,6 +559,95 @@ function presetDate(key) {
   return props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate(key) : ''
 }
 const profit = computed(() => props.api.calculateProfit({ fee: deal.value?.fee || {}, intermediaryFees: deal.value?.intermediaryFees || [], taxConfig: deal.value?.taxConfigSnapshot || props.state.taxConfig, role: props.state.role, contract: deal.value?.contract || {} }))
+
+const liveFeeAmount = computed(() => {
+  const n = Number(feeForm.amount)
+  return feeForm.amount !== '' && feeForm.amount != null && Number.isFinite(n) && n >= 0 ? n : (Number(deal.value?.fee?.amount) || 0)
+})
+const liveIntermediaryDrafts = computed(() => {
+  const base = [...(deal.value?.intermediaryFees || [])]
+  if (intermediaryForm.intermediaryId && Number(intermediaryForm.amount) > 0) {
+    base.push({
+      intermediaryId: intermediaryForm.intermediaryId,
+      payer: intermediaryForm.payer,
+      fee: {
+        amount: Number(intermediaryForm.amount),
+        method: intermediaryForm.method,
+        invoiceType: intermediaryForm.invoiceType,
+        taxBearer: intermediaryForm.taxBearer,
+        unit: intermediaryForm.unit,
+        priceMode: '含税',
+        taxRate: props.state.intermediaries.find(item => item.id === intermediaryForm.intermediaryId)?.defaultTaxRate ?? undefined
+      }
+    })
+  }
+  return base
+})
+const liveIntermediaryTotal = computed(() => liveIntermediaryDrafts.value.reduce((s, e) => s + (Number(e.fee?.amount ?? e.fee?.value) || 0), 0))
+const liveProfit = computed(() => {
+  const draftFee = {
+    ...(deal.value?.fee || {}),
+    amount: liveFeeAmount.value,
+    payer: feeForm.payer,
+    priceMode: feeForm.priceMode,
+    taxRate: feeForm.taxRate === '' || feeForm.taxRate == null ? deal.value?.fee?.taxRate : Number(feeForm.taxRate)
+  }
+  return props.api.calculateProfit({
+    fee: draftFee,
+    intermediaryFees: liveIntermediaryDrafts.value,
+    taxConfig: deal.value?.taxConfigSnapshot || props.state.taxConfig,
+    role: props.state.role,
+    contract: { ...(deal.value?.contract || {}), ...contract }
+  })
+})
+const isFinanceDraftDirty = computed(() => {
+  const savedAmt = deal.value?.fee?.amount ?? ''
+  return String(feeForm.amount ?? '') !== String(savedAmt) || (Boolean(intermediaryForm.intermediaryId) && Number(intermediaryForm.amount) > 0)
+})
+const settledNodeSummary = computed(() => {
+  const nodes = feeForm.nodes || []
+  if (!nodes.length) return '未设节点'
+  const paid = nodes.filter(n => n.status === '已收付').reduce((s, n) => s + (Number(n.amount) || 0), 0)
+  return `${nodes.filter(n => n.status === '已收付').length}/${nodes.length} 期（¥${paid.toLocaleString('zh-CN')}）`
+})
+const contractSummaryLine = computed(() => {
+  const parts = [
+    contract.customerEntity || demand.value?.customerName || '签约主体待补',
+    contract.leaseEndAt ? `到期 ${contract.leaseEndAt}` : (contract.leaseMonths ? `租期 ${contract.leaseMonths} 月` : '租期待补'),
+    `交付：${delivery.status || '待补'}`
+  ]
+  return parts.join(' · ')
+})
+const spreadSuggestedFee = computed(() => {
+  const up = currentQuote('upstream')
+  const cu = currentQuote('customer')
+  if (!up || !cu || !(Number(cu.amount) > Number(up.amount))) return null
+  if (up.unit && cu.unit && up.unit !== cu.unit) return null
+  const diff = Number(cu.amount) - Number(up.amount)
+  const unit = cu.unit || up.unit || ''
+  const normU = unit.replace(/\s+/g, '')
+  const months = Math.max(1, Number(contract.leaseMonths || demand.value?.rentMonths) || 1)
+  const machines = Math.max(1, Number(demand.value?.machineCount) || (Number(demand.value?.totalCards) && resources.value[0]?.cardsPerMachine ? Math.ceil(Number(demand.value.totalCards) / Number(resources.value[0].cardsPerMachine)) : 1))
+  const cards = Math.max(1, Number(demand.value?.totalCards) || machines * (Number(resources.value[0]?.cardsPerMachine) || 8))
+  let total = diff
+  let desc = '按单笔差价'
+  if (normU.includes('台/月')) {
+    total = diff * machines * months
+    desc = `${machines} 台 × ${months} 月`
+  } else if (normU.includes('卡/月')) {
+    total = diff * cards * months
+    desc = `${cards} 卡 × ${months} 月`
+  } else if (normU.includes('柜/月')) {
+    total = diff * months
+    desc = `${months} 月`
+  }
+  return { amount: Math.round(total * 100) / 100, desc }
+})
+function applySpreadFee() {
+  if (!spreadSuggestedFee.value) return
+  feeForm.amount = spreadSuggestedFee.value.amount
+  emit('notify', `已按对客与底价差价（${spreadSuggestedFee.value.desc}）试算填入服务费，记得点保存`)
+}
 const priceInverted = computed(() => {
   const up = currentQuote('upstream')
   const cu = currentQuote('customer')
@@ -691,11 +844,56 @@ function moneyQuote(n) {
   if (n == null || n === '' || !Number.isFinite(Number(n))) return '待报价'
   return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 }
+function jumpToStage(targetIndex) {
+  if (!deal.value || deal.value.status === '已关闭') return
+  if (Number(deal.value.stage) === targetIndex) return
+  try {
+    props.api.updateDealStage(deal.value.id, targetIndex)
+    emit('notify', `已切换到「${stages[targetIndex]}」阶段并留痕`)
+  } catch (error) { emit('notify', error.message) }
+}
 function advanceStage() {
   if (Number(deal.value.stage) >= 8) return emit('notify', '当前已到服务费结算阶段')
   try { props.api.updateDealStage(deal.value.id, Number(deal.value.stage) + 1); emit('notify', '阶段已推进并写入跟进记录') }
   catch (error) { emit('notify', error.message) }
 }
+async function copyInternalSettlement() {
+  const text = props.api.buildInternalSettlementText({
+    deal: { ...deal.value, contract: { ...contract, leaseEndAt: computedLeaseEnd.value }, delivery: { ...delivery }, fee: { ...deal.value?.fee, amount: liveFeeAmount.value, payer: feeForm.payer, priceMode: feeForm.priceMode, invoiceType: feeForm.invoiceType, status: feeForm.status, nodes: feeForm.nodes } },
+    demand: demand.value || {},
+    resources: resources.value,
+    intermediaries: props.state.intermediaries || [],
+    profit: liveProfit.value,
+    canSeeNet: canSeeNet.value
+  })
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', '已复制财务完整版对账单到剪贴板')
+  } catch { emit('notify', '复制失败，请检查浏览器剪贴板权限') }
+}
+async function copyIntermediarySettlement(entry) {
+  const partner = (props.state.intermediaries || []).find(i => i.id === entry.intermediaryId) || {}
+  const text = props.api.buildIntermediarySettlementText({
+    deal: deal.value,
+    demand: demand.value || {},
+    entry,
+    intermediary: partner
+  })
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', `已复制「${partner.name || '合作同行'}」核对单（已隐藏底价与净利）`)
+  } catch { emit('notify', '复制失败，请检查浏览器剪贴板权限') }
+}
+function onDetailEsc(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (showCloseModal.value) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    showCloseModal.value = false
+  }
+}
+onMounted(() => window.addEventListener('keydown', onDetailEsc, true))
+onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 </script>
 
 <style scoped>
@@ -749,6 +947,15 @@ function advanceStage() {
 .detail-layout { margin-top: 12px; grid-template-columns: minmax(0,1fr) 310px; }
 .stage-line { grid-template-columns: repeat(9,minmax(0,1fr)); padding: 15px 12px 10px; }
 .stage-node { font-size:.86rem; }
+.stage-btn { border: 0; background: transparent; cursor: pointer; padding: 2px 4px; border-radius: 6px; transition: background 0.12s; }
+.stage-btn:hover:not(:disabled) { background: var(--surface-soft); }
+.stage-btn:disabled { cursor: default; opacity: 0.7; }
+.finance-hero-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.finance-hero-cell { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line-soft); }
+.finance-hero-cell.highlight { background: linear-gradient(155deg, rgba(233, 247, 241, 0.85) 0%, rgba(255, 255, 255, 0.96) 65%); border-color: rgba(31, 122, 97, 0.24); }
+.finance-hero-cell span { font-size: 0.8rem; color: var(--ink-3); }
+.finance-hero-cell strong { font-size: 1.12rem; color: var(--ink); }
+@media (max-width: 900px) { .finance-hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-top: 13px; }
 .quote-pane { padding: 12px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
 .quote-pane h3 { margin: 0 0 9px; color: var(--ink-2); font-size:.86rem; }
