@@ -179,27 +179,9 @@
                     class="act-more-btn"
                     type="button"
                     aria-label="更多操作"
-                    :aria-expanded="openMenuId === item.id"
-                    @click.stop="toggleRowMenu(item.id)"
+                    :aria-expanded="openMenuItem?.id === item.id"
+                    @click.stop="toggleRowMenu(item, $event)"
                   >···</button>
-                  <div
-                    v-if="openMenuId === item.id"
-                    :class="['row-more-menu', { up: dIdx >= filtered.length - 1 && filtered.length > 1 }]"
-                    @click.stop
-                  >
-                    <button class="menu-item" type="button" @click="$emit('navigate','demand-detail',item.id); closeRowMenu()">查看详情</button>
-                    <div class="menu-divider"></div>
-                    <template v-if="confirmDeleteId !== item.id">
-                      <button class="menu-item danger" type="button" @click="confirmDeleteId = item.id">删除需求</button>
-                    </template>
-                    <div v-else class="menu-confirm">
-                      <span class="menu-confirm-tip">确认永久删除？</span>
-                      <div class="menu-confirm-btns">
-                        <button class="btn btn-sm" type="button" @click="confirmDeleteId = ''">取消</button>
-                        <button class="btn btn-sm btn-danger" type="button" @click="confirmRemoveDemand(item)">确认</button>
-                      </div>
-                    </div>
-                  </div>
                 </div>
               </div>
             </td>
@@ -214,6 +196,23 @@
         </tbody>
       </table></div>
     </section>
+
+    <Teleport to="body">
+      <div v-if="openMenuItem" class="row-more-menu" :style="menuStyle" @click.stop>
+        <button class="menu-item" type="button" @click="$emit('navigate','demand-detail',openMenuItem.id); closeRowMenu()">查看详情</button>
+        <div class="menu-divider"></div>
+        <template v-if="confirmDeleteId !== openMenuItem.id">
+          <button class="menu-item danger" type="button" @click="confirmDeleteId = openMenuItem.id">删除需求</button>
+        </template>
+        <div v-else class="menu-confirm">
+          <span class="menu-confirm-tip">确认永久删除？</span>
+          <div class="menu-confirm-btns">
+            <button class="btn btn-sm" type="button" @click="confirmDeleteId = ''">取消</button>
+            <button class="btn btn-sm btn-danger" type="button" @click="confirmRemoveDemand(openMenuItem)">确认</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -311,33 +310,46 @@ async function copySourcing(item) {
     emit('notify', '复制失败，请进入详情页手动复制')
   }
 }
-const openMenuId = ref('')
+const openMenuItem = ref(null)
 const confirmDeleteId = ref('')
-function toggleRowMenu(id) {
-  if (openMenuId.value === id) {
+const menuStyle = ref({})
+function toggleRowMenu(item, event) {
+  if (openMenuItem.value?.id === item.id) {
     closeRowMenu()
-  } else {
-    openMenuId.value = id
-    confirmDeleteId.value = ''
+    return
   }
+  const rect = event?.currentTarget?.getBoundingClientRect()
+  if (rect) {
+    const right = Math.max(12, window.innerWidth - rect.right)
+    const openUp = window.innerHeight - rect.bottom < 160
+    menuStyle.value = openUp
+      ? { position: 'fixed', zIndex: 110, right: `${right}px`, bottom: `${window.innerHeight - rect.top + 4}px` }
+      : { position: 'fixed', zIndex: 110, right: `${right}px`, top: `${rect.bottom + 4}px` }
+  }
+  openMenuItem.value = item
+  confirmDeleteId.value = ''
 }
 function closeRowMenu() {
-  openMenuId.value = ''
+  openMenuItem.value = null
   confirmDeleteId.value = ''
 }
 function onDocClick() {
-  if (openMenuId.value) closeRowMenu()
+  if (openMenuItem.value) closeRowMenu()
 }
 function onKeydown(e) {
-  if (e.key === 'Escape' && openMenuId.value) closeRowMenu()
+  if (e.key === 'Escape' && openMenuItem.value) closeRowMenu()
 }
 onMounted(() => {
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', closeRowMenu, true)
+  window.addEventListener('resize', closeRowMenu)
 })
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', closeRowMenu, true)
+  window.removeEventListener('resize', closeRowMenu)
 })
 
 function confirmRemoveDemand(item) {

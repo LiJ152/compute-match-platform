@@ -294,17 +294,41 @@ import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DealBoardView from './views/DealBoardView.vue'
 import MatchHallView from './views/MatchHallView.vue'
-const DemandListView = defineAsyncComponent(() => import('./views/DemandListView.vue'))
-const DemandDetailView = defineAsyncComponent(() => import('./views/DemandDetailView.vue'))
-const ResourceListView = defineAsyncComponent(() => import('./views/ResourceListView.vue'))
-const DealDetailView = defineAsyncComponent(() => import('./views/DealDetailView.vue'))
-const NewDealView = defineAsyncComponent(() => import('./views/NewDealView.vue'))
-const IntermediaryView = defineAsyncComponent(() => import('./views/IntermediaryView.vue'))
-const SpecBuilderView = defineAsyncComponent(() => import('./views/SpecBuilderView.vue'))
-const RecordDrawer = defineAsyncComponent(() => import('./components/RecordDrawer.vue'))
-const GlobalSettingsModal = defineAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
-const EntityProfileDrawer = defineAsyncComponent(() => import('./components/EntityProfileDrawer.vue'))
-const PriceUnitConverter = defineAsyncComponent(() => import('./components/PriceUnitConverter.vue'))
+function reloadOnceForChunkError() {
+  try {
+    const key = 'suanli_chunk_reload_at'
+    const last = Number(sessionStorage.getItem(key) || 0)
+    if (Date.now() - last > 15000) {
+      sessionStorage.setItem(key, String(Date.now()))
+      window.location.reload()
+    }
+  } catch {
+    window.location.reload()
+  }
+}
+function safeAsyncComponent(loader) {
+  return defineAsyncComponent({
+    loader: () => loader().catch((err) => {
+      reloadOnceForChunkError()
+      throw err
+    }),
+    onError(_err, _retry, fail) {
+      reloadOnceForChunkError()
+      fail()
+    }
+  })
+}
+const DemandListView = safeAsyncComponent(() => import('./views/DemandListView.vue'))
+const DemandDetailView = safeAsyncComponent(() => import('./views/DemandDetailView.vue'))
+const ResourceListView = safeAsyncComponent(() => import('./views/ResourceListView.vue'))
+const DealDetailView = safeAsyncComponent(() => import('./views/DealDetailView.vue'))
+const NewDealView = safeAsyncComponent(() => import('./views/NewDealView.vue'))
+const IntermediaryView = safeAsyncComponent(() => import('./views/IntermediaryView.vue'))
+const SpecBuilderView = safeAsyncComponent(() => import('./views/SpecBuilderView.vue'))
+const RecordDrawer = safeAsyncComponent(() => import('./components/RecordDrawer.vue'))
+const GlobalSettingsModal = safeAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
+const EntityProfileDrawer = safeAsyncComponent(() => import('./components/EntityProfileDrawer.vue'))
+const PriceUnitConverter = safeAsyncComponent(() => import('./components/PriceUnitConverter.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -722,6 +746,7 @@ onMounted(async () => {
   window.addEventListener('pagehide', onUnloadSync)
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('platform:error', onPlatformError)
+  window.addEventListener('vite:preloadError', reloadOnceForChunkError)
   revPollTimer = setInterval(pollCloudRev, 30000)
   try {
     const res = await fetch('/api/auth/me')
@@ -748,6 +773,7 @@ onUnmounted(() => {
   window.removeEventListener('pagehide', onUnloadSync)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('platform:error', onPlatformError)
+  window.removeEventListener('vite:preloadError', reloadOnceForChunkError)
   clearTimeout(toastTimer)
   clearInterval(revPollTimer)
 })

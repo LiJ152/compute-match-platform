@@ -214,27 +214,9 @@
                     class="act-more-btn"
                     type="button"
                     aria-label="更多操作"
-                    :aria-expanded="openMenuId === resource.id"
-                    @click.stop="toggleRowMenu(resource.id)"
+                    :aria-expanded="openMenuResource?.id === resource.id"
+                    @click.stop="toggleRowMenu(resource, $event)"
                   >···</button>
-                  <div
-                    v-if="openMenuId === resource.id"
-                    :class="['row-more-menu', { up: rIdx >= filtered.length - 1 && filtered.length > 1 }]"
-                    @click.stop
-                  >
-                    <button class="menu-item" type="button" @click="renew7Days(resource); closeRowMenu()">续期 7 天</button>
-                    <div class="menu-divider"></div>
-                    <template v-if="confirmDeleteId !== resource.id">
-                      <button class="menu-item danger" type="button" @click="confirmDeleteId = resource.id">删除货源</button>
-                    </template>
-                    <div v-else class="menu-confirm">
-                      <span class="menu-confirm-tip">确认永久删除？</span>
-                      <div class="menu-confirm-btns">
-                        <button class="btn btn-sm" type="button" @click="confirmDeleteId = ''">取消</button>
-                        <button class="btn btn-sm btn-danger" type="button" @click="confirmRemoveResource(resource)">确认</button>
-                      </div>
-                    </div>
-                  </div>
                 </div>
               </div>
             </td>
@@ -262,6 +244,23 @@
       @close="quoteTarget = null"
       @notify="$emit('notify', $event)"
     />
+
+    <Teleport to="body">
+      <div v-if="openMenuResource" class="row-more-menu" :style="menuStyle" @click.stop>
+        <button class="menu-item" type="button" @click="renew7Days(openMenuResource); closeRowMenu()">续期 7 天</button>
+        <div class="menu-divider"></div>
+        <template v-if="confirmDeleteId !== openMenuResource.id">
+          <button class="menu-item danger" type="button" @click="confirmDeleteId = openMenuResource.id">删除货源</button>
+        </template>
+        <div v-else class="menu-confirm">
+          <span class="menu-confirm-tip">确认永久删除？</span>
+          <div class="menu-confirm-btns">
+            <button class="btn btn-sm" type="button" @click="confirmDeleteId = ''">取消</button>
+            <button class="btn btn-sm btn-danger" type="button" @click="confirmRemoveResource(openMenuResource)">确认</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -414,33 +413,46 @@ async function saveResource() {
     emit('notify', error.message || '保存失败，请重试')
   }
 }
-const openMenuId = ref('')
+const openMenuResource = ref(null)
 const confirmDeleteId = ref('')
-function toggleRowMenu(id) {
-  if (openMenuId.value === id) {
+const menuStyle = ref({})
+function toggleRowMenu(resource, event) {
+  if (openMenuResource.value?.id === resource.id) {
     closeRowMenu()
-  } else {
-    openMenuId.value = id
-    confirmDeleteId.value = ''
+    return
   }
+  const rect = event?.currentTarget?.getBoundingClientRect()
+  if (rect) {
+    const right = Math.max(12, window.innerWidth - rect.right)
+    const openUp = window.innerHeight - rect.bottom < 160
+    menuStyle.value = openUp
+      ? { position: 'fixed', zIndex: 110, right: `${right}px`, bottom: `${window.innerHeight - rect.top + 4}px` }
+      : { position: 'fixed', zIndex: 110, right: `${right}px`, top: `${rect.bottom + 4}px` }
+  }
+  openMenuResource.value = resource
+  confirmDeleteId.value = ''
 }
 function closeRowMenu() {
-  openMenuId.value = ''
+  openMenuResource.value = null
   confirmDeleteId.value = ''
 }
 function onDocClick() {
-  if (openMenuId.value) closeRowMenu()
+  if (openMenuResource.value) closeRowMenu()
 }
 function onKeydown(e) {
-  if (e.key === 'Escape' && openMenuId.value) closeRowMenu()
+  if (e.key === 'Escape' && openMenuResource.value) closeRowMenu()
 }
 onMounted(() => {
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', closeRowMenu, true)
+  window.addEventListener('resize', closeRowMenu)
 })
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', closeRowMenu, true)
+  window.removeEventListener('resize', closeRowMenu)
 })
 
 function openQuoteFor(resource) { quoteTarget.value = resource }
