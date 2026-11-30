@@ -29,7 +29,7 @@
       <button
         type="button"
         :class="['btn', 'btn-sm', marketCenterOpen ? 'btn-pri' : '']"
-        @click="marketCenterOpen = !marketCenterOpen"
+        @click="toggleMarketCenter"
       >
         <span>全网行情更新 / 自家货源校准</span>
         <span v-if="marketPending.length" class="tag amber market-badge num">{{ marketPending.length }}</span>
@@ -118,16 +118,27 @@
             </div>
           </div>
 
-          <label v-if="marketConfig.provider !== 'builtin'" class="field">
-            <span>{{ marketConfig.provider === 'tavily' ? 'Tavily API Key（可选）' : '博查 Bocha API Key（可选）' }}</span>
-            <input
-              v-model="marketConfig.apiKey"
-              class="input"
-              type="password"
-              autocomplete="off"
-              placeholder="填入对应服务商 Key，留空则回退内置检索"
-            />
-          </label>
+          <div v-if="marketConfig.provider !== 'builtin'" class="field">
+            <span>
+              {{ marketConfig.provider === 'tavily' ? 'Tavily API Key（可选）' : '博查 Bocha API Key（可选）' }}
+              <small v-if="marketSearchConfigured" class="text-teal" style="margin-left:6px">已保存：{{ marketMaskedKey }}</small>
+            </span>
+            <div class="market-key-row">
+              <input
+                v-model="marketConfig.apiKey"
+                class="input"
+                type="password"
+                autocomplete="off"
+                :placeholder="marketSearchConfigured ? '留空保持已保存 Key，填新值可覆盖' : '填入对应服务商 Key，留空则回退内置检索'"
+              />
+              <button class="btn btn-sm" type="button" :disabled="marketConfigSaving" @click="saveMarketKey">
+                {{ marketConfigSaving ? '保存中…' : '保存 Key' }}
+              </button>
+              <button v-if="marketSearchConfigured" class="btn btn-sm" type="button" :disabled="marketConfigSaving" @click="clearMarketKey">
+                清除
+              </button>
+            </div>
+          </div>
         </div>
 
         <div v-if="marketPending.length" class="stack-sm">
@@ -723,13 +734,27 @@
                   <button class="link-button" type="button" @click="$emit('navigate', 'match')">去撮合</button>
                 </div>
               </div>
-              <div v-if="matchingSpotStats.count > 0" class="spot-compare-body">
-                <span>
-                  库内同型有效货源 <b class="num">{{ matchingSpotStats.count }}</b> 批（共 <b class="num">{{ matchingSpotStats.totalMachines }}</b> 台）
-                </span>
-                <span class="num">
-                  市场参考 <b>{{ money(result.unitMonthly) }}</b> vs 库内最低 <b class="text-teal">{{ matchingSpotStats.minPrice ? money(matchingSpotStats.minPrice) : '待报价' }}</b>
-                </span>
+              <div v-if="matchingSpotStats.count > 0" class="spot-compare-stack">
+                <div class="spot-compare-body">
+                  <span>
+                    库内同型有效货源 <b class="num">{{ matchingSpotStats.count }}</b> 批（共 <b class="num">{{ matchingSpotStats.totalMachines }}</b> 台）
+                  </span>
+                  <span class="num">
+                    市场参考 <b>{{ money(result.unitMonthly) }}</b> vs 库内最低 <b class="text-teal">{{ matchingSpotStats.minPrice ? money(matchingSpotStats.minPrice) : '待报价' }}</b>
+                  </span>
+                </div>
+                <div v-if="matchingSpotStats.topResources.length" class="spot-mini-list">
+                  <button
+                    v-for="res in matchingSpotStats.topResources"
+                    :key="res.id"
+                    type="button"
+                    class="spot-mini-item"
+                    @click="$emit('navigate', 'match', res.id)"
+                  >
+                    <span class="spot-mini-name">{{ res.supplierName }}<small v-if="res.regionText" class="muted"> · {{ res.regionText }}</small></span>
+                    <span class="spot-mini-meta num">{{ res.price ? money(res.price) + '/台' : '待报价' }} · {{ res.machines || 0 }}台 →</span>
+                  </button>
+                </div>
               </div>
               <div v-else class="small muted">
                 当前货源库暂无同型号有效上架机房，可直接点击下方「一键建机房货源」录入。
@@ -741,8 +766,8 @@
               <button class="btn" type="button" @click="copyShareText">复制配置单发微信</button>
               <button class="btn btn-orange" type="button" @click="openQuoteModal">生成高清报价图</button>
               <button class="btn" type="button" @click="addToCompareBasket">加入对比篮 ({{ compareBasket.length }}/3)</button>
-              <button class="btn btn-pri" type="button" @click="createDemandFromSpec">一键建客户需求</button>
-              <button class="btn" type="button" @click="createResourceFromSpec">一键建机房货源</button>
+              <button class="btn btn-pri" type="button" @click="openDemandModal">一键建客户需求</button>
+              <button class="btn" type="button" @click="openResourceModal">一键建机房货源</button>
             </div>
           </div>
         </section>
@@ -806,11 +831,107 @@
       @close="showQuoteModal = false"
       @notify="(msg) => $emit('notify', msg)"
     />
+
+    <!-- 轻量弹窗：由当前选配一键建客户需求并直达撮合 -->
+    <div v-if="showDemandModal" class="spec-modal-backdrop" @click.self="showDemandModal = false">
+      <div class="spec-modal" role="dialog" aria-modal="true" aria-labelledby="spec-demand-title">
+        <div class="spec-modal-head">
+          <div>
+            <h3 id="spec-demand-title">一键建客户需求</h3>
+            <span class="small muted">自动带入当前配置与预算，保存后可直接进入撮合大厅配货</span>
+          </div>
+          <button class="drawer-close" type="button" aria-label="关闭" @click="showDemandModal = false">×</button>
+        </div>
+        <div class="spec-modal-body">
+          <div class="spec-summary-strip">
+            <b>{{ selectedBenchmark?.model || form.modelKey }}</b>
+            <span>{{ form.machineCount }} 台 × {{ result.effectiveCardsPerMachine }} 卡（共 {{ result.totalCards }} 卡） · {{ form.rentMonths }} 个月 · {{ result.taxLabel }}</span>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>客户名称（必填）</span>
+              <input v-model="demandDraft.customerName" class="input" placeholder="如：深圳智语大模型科技" />
+            </label>
+            <label class="field">
+              <span>月预算（元 / 月）</span>
+              <input v-model.number="demandDraft.budget" class="input num" type="number" min="0" step="1000" />
+            </label>
+            <label class="field">
+              <span>联系人 / 电话或微信（可选）</span>
+              <input v-model="demandDraft.contactText" class="input" placeholder="如：刘总 13600136001 / 微信 sz_liuvp" />
+            </label>
+            <label class="field">
+              <span>业务用途 / 备注</span>
+              <input v-model="demandDraft.purpose" class="input" placeholder="如：大模型微调与推理" />
+            </label>
+          </div>
+          <div class="field">
+            <span>期望地域（可选）</span>
+            <RegionPicker v-model="demandDraft.region" />
+          </div>
+          <label v-if="compareBasket.length" class="checkline">
+            <input v-model="demandDraft.includeBasket" type="checkbox" />
+            <span>将对比篮里的 {{ compareBasket.length }} 套备选方案一并附在需求说明中</span>
+          </label>
+        </div>
+        <div class="spec-modal-foot">
+          <button class="btn" type="button" @click="showDemandModal = false">取消</button>
+          <button class="btn" type="button" @click="submitDemandFromSpec(false)">仅保存留在本页</button>
+          <button class="btn btn-pri" type="button" @click="submitDemandFromSpec(true)">保存并立即去撮合配货</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 轻量弹窗：由当前选配一键建机房货源 -->
+    <div v-if="showResourceModal" class="spec-modal-backdrop" @click.self="showResourceModal = false">
+      <div class="spec-modal" role="dialog" aria-modal="true" aria-labelledby="spec-res-title">
+        <div class="spec-modal-head">
+          <div>
+            <h3 id="spec-res-title">一键建机房货源</h3>
+            <span class="small muted">自动带入整机硬件配置与规格，库存默认按「待确认」入库</span>
+          </div>
+          <button class="drawer-close" type="button" aria-label="关闭" @click="showResourceModal = false">×</button>
+        </div>
+        <div class="spec-modal-body">
+          <div class="spec-summary-strip green">
+            <b>{{ form.serverBrand || '一线整机' }} · {{ selectedBenchmark?.model || form.modelKey }}</b>
+            <span>{{ result.effectiveCardsPerMachine }} 卡/台 · {{ result.taxLabel }} · {{ form.hostingMode === 'bare_metal' ? '裸机托管' : '机房全包' }}</span>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>供应方 / 机房名称（必填）</span>
+              <input v-model="resourceDraft.supplierName" class="input" placeholder="如：克拉玛依智算运营中心" />
+            </label>
+            <label class="field">
+              <span>单台月租底价（元 / 台 / 月）</span>
+              <input v-model.number="resourceDraft.unitPrice" class="input num" type="number" min="0" step="500" />
+            </label>
+            <label class="field">
+              <span>可租台数</span>
+              <input v-model.number="resourceDraft.machines" class="input num" type="number" min="1" />
+            </label>
+            <label class="field">
+              <span>联系人 / 电话或微信（可选）</span>
+              <input v-model="resourceDraft.contactText" class="input" placeholder="如：陈工 13909901001" />
+            </label>
+          </div>
+          <div class="field">
+            <span>机房所在地域（可选）</span>
+            <RegionPicker v-model="resourceDraft.region" />
+          </div>
+        </div>
+        <div class="spec-modal-foot">
+          <button class="btn" type="button" @click="showResourceModal = false">取消</button>
+          <button class="btn" type="button" @click="submitResourceFromSpec(false)">仅保存留在本页</button>
+          <button class="btn btn-pri" type="button" @click="submitResourceFromSpec(true)">保存并查看货源库</button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import * as specKb from '../store/spec-kb.js'
 import {
   RIG_SCENARIO_PRESETS,
@@ -820,7 +941,9 @@ import {
   buildRigCompareText
 } from '../store/spec-kb.js'
 import { SERVER_BRANDS } from '../store/catalog.js'
+import { formatRegionDisplay } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import RegionPicker from '../components/RegionPicker.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -1059,6 +1182,9 @@ const priceBreakdownRows = computed(() => {
 const marketCenterOpen = ref(false)
 const marketTab = ref('web')
 const marketSyncLoading = ref(false)
+const marketConfigSaving = ref(false)
+const marketSearchConfigured = ref(false)
+const marketMaskedKey = ref('')
 const marketPending = ref([])
 const marketSyncMeta = reactive({
   lastSyncAt: '',
@@ -1066,33 +1192,36 @@ const marketSyncMeta = reactive({
   message: ''
 })
 const marketConfig = reactive({
-  autoEnabled: false,
+  autoEnabled: true,
   autoTime: '09:00',
   provider: 'builtin',
   apiKey: ''
 })
 
-watch(() => props.state?.settings?.marketSync, (saved) => {
-  if (!saved || typeof saved !== 'object') return
-  if (saved.lastSyncAt) marketSyncMeta.lastSyncAt = saved.lastSyncAt
-  if (saved.status) marketSyncMeta.status = saved.status
-  if (saved.message) marketSyncMeta.message = saved.message
-  if (saved.autoEnabled !== undefined) marketConfig.autoEnabled = Boolean(saved.autoEnabled)
-  if (saved.autoTime) marketConfig.autoTime = saved.autoTime
-  if (saved.provider) marketConfig.provider = saved.provider
-  if (Array.isArray(saved.pending)) marketPending.value = normalizeSuggestions(saved.pending)
-}, { immediate: true })
+function formatSyncTime(iso) {
+  if (!iso) return ''
+  try {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return String(iso)
+    return d.toLocaleString('zh-CN', { hour12: false })
+  } catch {
+    return String(iso)
+  }
+}
 
 function normalizeSuggestions(items = []) {
   if (!Array.isArray(items)) return []
   return items.map((item) => {
-    const matched = benchmarkList.value.find(b => b.key === item.modelKey || b.model === item.model)
-    const modelKey = item.modelKey || matched?.key || item.model
+    const rawKey = item.key || item.modelKey || ''
+    const matched = benchmarkList.value.find(b => b.key === rawKey || b.model === item.model)
+    const modelKey = rawKey || matched?.key || item.model
     const model = item.model || matched?.model || modelKey
     const currentPrice = Number(item.currentPrice ?? matched?.baseMonthly8Card ?? 0)
-    const suggestedPrice = Math.round(Number(item.suggestedPrice ?? item.price ?? 0))
+    const suggestedPrice = Math.round(Number(item.monthlyRef ?? item.suggestedPrice ?? item.price ?? 0))
     const delta = suggestedPrice - currentPrice
     const deltaPct = currentPrice > 0 ? Math.round((delta / currentPrice) * 1000) / 10 : null
+    const rangeHint = (item.low && item.high) ? `区间 ¥${Math.round(item.low).toLocaleString('zh-CN')}~¥${Math.round(item.high).toLocaleString('zh-CN')}` : ''
+    const sourceText = [item.trend, item.sourceNote || item.source || item.basis || item.note, rangeHint].filter(Boolean).join(' · ')
     return {
       modelKey,
       model,
@@ -1100,55 +1229,110 @@ function normalizeSuggestions(items = []) {
       suggestedPrice,
       delta,
       deltaPct,
-      source: item.source || item.basis || item.note || '全网公开报价综合'
+      source: sourceText || '全网公开报价综合'
     }
   }).filter(item => item.modelKey && item.suggestedPrice > 0)
 }
 
-function saveMarketConfig() {
-  if (typeof props.api?.updateSettings === 'function') {
-    try {
-      props.api.updateSettings({
-        marketSync: {
-          ...(props.state?.settings?.marketSync || {}),
-          autoEnabled: marketConfig.autoEnabled,
-          autoTime: marketConfig.autoTime || '09:00',
-          provider: marketConfig.provider
-        }
+function applyMarketPayload(data = {}) {
+  if (data.autoSyncEnabled !== undefined) marketConfig.autoEnabled = Boolean(data.autoSyncEnabled)
+  if (data.syncHour !== undefined) {
+    const h = Math.max(0, Math.min(23, Number(data.syncHour) || 9))
+    marketConfig.autoTime = `${String(h).padStart(2, '0')}:00`
+  }
+  if (data.searchProvider) marketConfig.provider = data.searchProvider
+  if (data.searchConfigured !== undefined) marketSearchConfigured.value = Boolean(data.searchConfigured)
+  if (data.maskedSearchKey !== undefined) marketMaskedKey.value = data.maskedSearchKey || ''
+  if (data.lastRunAt || data.syncedAt || data.lastSyncAt) {
+    marketSyncMeta.lastSyncAt = formatSyncTime(data.lastRunAt || data.syncedAt || data.lastSyncAt)
+  }
+  if (data.lastStatus === 'ok') marketSyncMeta.status = '同步成功'
+  else if (data.lastStatus === 'error') marketSyncMeta.status = '同步异常'
+  else if (data.status) marketSyncMeta.status = data.status
+  marketSyncMeta.message = data.lastError || data.message || (data.fetchedSnippets ? `已检索 ${data.fetchedSnippets} 条全网素材` : '')
+  const rawList = data.pendingSuggestions ?? data.suggestions ?? data.items
+  if (Array.isArray(rawList)) marketPending.value = normalizeSuggestions(rawList)
+}
+
+async function loadMarketState() {
+  try {
+    const res = await fetch('/api/market/prices')
+    if (!res.ok) return
+    const data = await res.json().catch(() => ({}))
+    applyMarketPayload(data)
+  } catch {
+    // 本地离线模式忽略
+  }
+}
+
+function toggleMarketCenter() {
+  marketCenterOpen.value = !marketCenterOpen.value
+  if (marketCenterOpen.value) loadMarketState()
+}
+
+onMounted(() => {
+  loadMarketState()
+})
+
+async function saveMarketConfig(extraPayload = {}, silent = true) {
+  marketConfigSaving.value = true
+  try {
+    const syncHour = Math.max(0, Math.min(23, parseInt(String(marketConfig.autoTime || '09:00').split(':')[0], 10) || 9))
+    const res = await fetch('/api/market/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        autoSyncEnabled: marketConfig.autoEnabled,
+        syncHour,
+        searchProvider: marketConfig.provider,
+        ...extraPayload
       })
-    } catch {
-      // 忽略不支持的设置字段
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      if (!silent) emit('notify', data?.error || '保存行情配置失败')
+      return false
     }
+    applyMarketPayload(data)
+    if (extraPayload.searchApiKey || extraPayload.clearSearchKey) marketConfig.apiKey = ''
+    if (!silent) emit('notify', extraPayload.clearSearchKey ? '已清除搜索 API Key' : '已保存行情定时与搜索源配置')
+    return true
+  } catch {
+    if (!silent) emit('notify', '网络异常，保存行情配置失败')
+    return false
+  } finally {
+    marketConfigSaving.value = false
   }
 }
 
 function selectMarketProvider(provider) {
   marketConfig.provider = provider
-  saveMarketConfig()
+  saveMarketConfig({}, true)
+}
+
+async function saveMarketKey() {
+  const key = marketConfig.apiKey.trim()
+  if (!key) return emit('notify', '请先填入搜索 API Key')
+  await saveMarketConfig({ searchApiKey: key }, false)
+}
+
+async function clearMarketKey() {
+  await saveMarketConfig({ clearSearchKey: true }, false)
 }
 
 async function runMarketSync() {
   if (marketSyncLoading.value) return
   marketSyncLoading.value = true
   try {
-    const res = await fetch('/api/market/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        provider: marketConfig.provider,
-        apiKey: marketConfig.apiKey ? marketConfig.apiKey.trim() : undefined,
-        autoEnabled: marketConfig.autoEnabled,
-        autoTime: marketConfig.autoTime || '09:00'
-      })
-    })
+    if (marketConfig.provider !== 'builtin' && marketConfig.apiKey.trim()) {
+      await saveMarketConfig({ searchApiKey: marketConfig.apiKey.trim() }, true)
+    }
+    const res = await fetch('/api/market/sync', { method: 'POST' })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       throw new Error(data?.error || data?.message || `行情同步请求失败（${res.status}）`)
     }
-    marketSyncMeta.lastSyncAt = data.syncedAt || data.lastSyncAt || new Date().toLocaleString('zh-CN')
-    marketSyncMeta.status = data.status || '同步成功'
-    marketSyncMeta.message = data.message || ''
-    marketPending.value = normalizeSuggestions(data.suggestions || data.items || [])
+    applyMarketPayload(data)
     emit('notify', marketPending.value.length
       ? `已获取 ${marketPending.value.length} 条全网行情建议，请核对后采纳`
       : '全网行情已检查，当前装机库基准均处于合理区间')
@@ -1170,10 +1354,15 @@ function applyBenchmarkPrice(modelKey, price, label) {
   return true
 }
 
-function adoptMarketSuggestion(item) {
+async function adoptMarketSuggestion(item) {
   try {
     if (!applyBenchmarkPrice(item.modelKey, item.suggestedPrice, item.model)) return
     marketPending.value = marketPending.value.filter(entry => entry.modelKey !== item.modelKey)
+    await fetch('/api/market/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys: [item.modelKey] })
+    }).catch(() => {})
     emit('notify', `已采纳「${item.model}」新基准 ${money(item.suggestedPrice)}`)
   } catch (e) {
     emit('notify', e?.message || '采纳行情失败')
@@ -1183,6 +1372,7 @@ function adoptMarketSuggestion(item) {
 async function adoptAllMarketSuggestions() {
   if (!marketPending.value.length) return
   try {
+    const keys = marketPending.value.map(i => i.modelKey)
     let count = 0
     for (const item of marketPending.value) {
       if (applyBenchmarkPrice(item.modelKey, item.suggestedPrice, item.model)) count += 1
@@ -1190,7 +1380,7 @@ async function adoptAllMarketSuggestions() {
     await fetch('/api/market/clear', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ keys: marketPending.value.map(i => i.modelKey) })
+      body: JSON.stringify({ keys })
     }).catch(() => {})
     marketPending.value = []
     emit('notify', `已一键采纳全部 ${count} 条全网行情基准`)
@@ -1272,16 +1462,23 @@ const matchingSpotStats = computed(() => {
 
   let minPrice = 0
   let totalMachines = 0
+  const topResources = []
   matched.forEach((r) => {
     totalMachines += Number(r.rentableMachines || 0)
     const quotes = [...(r.quotes || [])].reverse()
     const validQ = quotes.find(q => !q.supersededAt && q.status !== '已被新版本取代' && q.status !== '已过期' && Number(q.amount) > 0)
-    if (validQ) {
-      const amt = Number(validQ.amount)
-      if (!minPrice || amt < minPrice) minPrice = amt
-    }
+    const amt = validQ ? Number(validQ.amount) : 0
+    if (amt > 0 && (!minPrice || amt < minPrice)) minPrice = amt
+    topResources.push({
+      id: r.id,
+      supplierName: r.supplierName || '未命名机房',
+      regionText: formatRegionDisplay(r.region),
+      price: amt,
+      machines: Number(r.rentableMachines || 0)
+    })
   })
-  return { count: matched.length, totalMachines, minPrice }
+  topResources.sort((a, b) => (a.price || Infinity) - (b.price || Infinity))
+  return { count: matched.length, totalMachines, minPrice, topResources: topResources.slice(0, 3) }
 })
 
 // 老板在线维护行情
@@ -1476,74 +1673,152 @@ async function copyCompareText() {
   }
 }
 
-function createDemandFromSpec() {
+function parseSimpleContact(rawText, fallbackName) {
+  const s = String(rawText || '').trim()
+  if (!s) return []
+  const phoneMatch = s.match(/1[3-9]\d{9}/)
+  const phone = phoneMatch ? phoneMatch[0] : ''
+  const wxMatch = s.match(/(?:微信|vx|wx)[:：\s]*([A-Za-z0-9_-]{4,32})/i)
+  const wechat = wxMatch ? wxMatch[1] : ''
+  const nameClean = s
+    .replace(/1[3-9]\d{9}/g, '')
+    .replace(/(?:微信|vx|wx)[:：\s]*[A-Za-z0-9_-]{4,32}/ig, '')
+    .replace(/[/|，,·]+/g, ' ')
+    .trim()
+  return [{ name: nameClean || fallbackName, phone, wechat, preferredChannel: wechat ? '微信' : '电话' }]
+}
+
+const showDemandModal = ref(false)
+const demandDraft = reactive({
+  customerName: '',
+  region: '',
+  contactText: '',
+  budget: 0,
+  purpose: '',
+  includeBasket: false
+})
+
+function openDemandModal() {
+  demandDraft.customerName = ''
+  demandDraft.region = ''
+  demandDraft.contactText = ''
+  demandDraft.budget = effectiveCustomerPrice.value * form.machineCount
+  demandDraft.purpose = selectedBenchmark.value?.sceneHint || ''
+  demandDraft.includeBasket = compareBasket.value.length > 0
+  showDemandModal.value = true
+}
+
+function submitDemandFromSpec(goMatch = true) {
   if (!props.api?.saveDemand) return emit('notify', '缺少保存需求接口')
+  if (!demandDraft.customerName.trim()) return emit('notify', '请填写客户名称')
   try {
     const modelName = selectedBenchmark.value?.model || form.modelKey
+    const specSummary = (result.value.specItems || []).map(i => `${i.label}:${i.value}`).join('；')
+    const basketNote = demandDraft.includeBasket && compareBasket.value.length
+      ? `\n【备选对比方案】\n${compareBasket.value.map((p, idx) => `${idx + 1}. ${p.title}（${p.subtitle}）参考合计 ${money(p.result.totalMonthly)}/月`).join('\n')}`
+      : ''
     const saved = props.api.saveDemand({
-      customerName: `选配客户 · ${modelName}`,
-      source: '手动',
+      customerName: demandDraft.customerName.trim(),
+      source: '装机选配台',
       serviceType: form.hostingMode === 'bare_metal' ? '裸金属整机' : '服务器租赁',
       category: selectedBenchmark.value?.category || 'GPU',
+      model: modelName,
       modelText: modelName,
       vram: `${selectedBenchmark.value?.vramGb || ''}G`,
       machineCount: form.machineCount,
       cardsPerMachine: result.value.effectiveCardsPerMachine,
       totalCards: result.value.totalCards,
       rentMonths: form.rentMonths,
-      budget: effectiveCustomerPrice.value * form.machineCount,
+      budget: Number(demandDraft.budget) > 0 ? Math.round(Number(demandDraft.budget)) : effectiveCustomerPrice.value * form.machineCount,
       budgetPeriod: '月',
       budgetTaxIncluded: form.taxMode === 'untaxed' ? '未税' : '含税',
       invoiceRequirement: form.taxMode === 'untaxed' ? '无需发票' : '专票',
       networkNeed: form.networkMode === 'eth' ? '单机独立即可' : '需多机高速互联（IB / RoCE）',
-      purpose: selectedBenchmark.value?.sceneHint || '由装机选配台一键生成',
+      region: demandDraft.region || '',
+      contacts: parseSimpleContact(demandDraft.contactText, '客户联系人'),
+      purpose: [demandDraft.purpose.trim() || '由装机选配台生成', specSummary ? `【选配规格】${specSummary}` : '', basketNote].filter(Boolean).join('\n'),
       status: '需求确认中',
       isDemo: false
     })
-    emit('notify', '已一键创建客户需求，正在跳转详情')
-    emit('navigate', 'demand-detail', saved.id)
+    showDemandModal.value = false
+    if (goMatch) {
+      emit('notify', `已保存需求「${saved.customerName}」，正在进入撮合大厅匹配机房`)
+      emit('navigate', 'match', saved.id)
+    } else {
+      emit('notify', `已保存客户需求「${saved.customerName}」`)
+    }
   } catch (e) {
     emit('notify', e?.message || '创建需求失败')
   }
 }
 
-function createResourceFromSpec() {
+const showResourceModal = ref(false)
+const resourceDraft = reactive({
+  supplierName: '',
+  region: '',
+  contactText: '',
+  unitPrice: 0,
+  machines: 1
+})
+
+function openResourceModal() {
+  resourceDraft.supplierName = ''
+  resourceDraft.region = ''
+  resourceDraft.contactText = ''
+  resourceDraft.unitPrice = Math.round(result.value.unitMonthly || 0)
+  resourceDraft.machines = form.machineCount
+  showResourceModal.value = true
+}
+
+function submitResourceFromSpec(goResources = true) {
   if (!props.api?.saveResource) return emit('notify', '缺少保存货源接口')
+  if (!resourceDraft.supplierName.trim()) return emit('notify', '请填写供应方 / 机房名称')
   try {
     const modelName = selectedBenchmark.value?.model || form.modelKey
-    const today = new Date().toISOString().slice(0, 10)
     const validUntil = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10)
-    props.api.saveResource({
-      supplierName: `${form.serverBrand || '合作'}机房 · ${modelName}`,
+    const machines = Math.max(1, Math.round(Number(resourceDraft.machines) || form.machineCount || 1))
+    const unitPrice = Math.round(Number(resourceDraft.unitPrice) || 0)
+    const saved = props.api.saveResource({
+      supplierName: resourceDraft.supplierName.trim(),
       sourceTier: '一手直签',
       serviceType: form.hostingMode === 'bare_metal' ? '裸金属整机' : '服务器租赁',
       category: selectedBenchmark.value?.category || 'GPU',
       machineBrand: form.serverBrand || '其他',
+      model: modelName,
       modelText: modelName,
       vram: `${selectedBenchmark.value?.vramGb || ''}G`,
       cardsPerMachine: result.value.effectiveCardsPerMachine,
-      rentableMachines: form.machineCount,
-      rentableCards: result.value.totalCards,
+      rentableMachines: machines,
+      rentableCards: machines * result.value.effectiveCardsPerMachine,
       minRentalUnit: '1 台',
       rentTerm: `${form.rentMonths} 个月起`,
+      region: resourceDraft.region || '',
+      contacts: parseSimpleContact(resourceDraft.contactText, '机房联系人'),
       clusterNetwork: NETWORK_OPTIONS.find(n => n.value === form.networkMode)?.label || '待确认',
       machineSpec: specMapByLabel.value,
       listingStatus: '上架',
-      stock: { qty: form.machineCount, confirmedAt: today, validUntil, note: '由装机选配台一键建档' },
-      quotes: [{
+      stockConfirmMethod: '待确认',
+      stock: { qty: machines, confirmedAt: '', validUntil, note: '由装机选配台建档，待书面确认' },
+      quotes: unitPrice > 0 ? [{
         id: props.api.makeId ? props.api.makeId('quote_') : `quote_${Date.now()}`,
         version: 1,
-        amount: Math.round(result.value.unitMonthly || 0),
+        amount: unitPrice,
         unit: '元 / 台 / 月',
         priceMode: form.taxMode === 'untaxed' ? '未税' : '含税',
         invoiceType: form.taxMode === 'untaxed' ? '待补' : '专票',
+        sourceType: '人工确认',
         validUntil,
         createdAt: new Date().toISOString()
-      }],
+      }] : [],
       isDemo: false
     })
-    emit('notify', '已一键创建机房货源，正在跳转货源全表')
-    emit('navigate', 'resources')
+    showResourceModal.value = false
+    if (goResources) {
+      emit('notify', `已建档机房货源「${saved.supplierName}」，正在跳转货源库`)
+      emit('navigate', 'resources')
+    } else {
+      emit('notify', `已建档机房货源「${saved.supplierName}」`)
+    }
   } catch (e) {
     emit('notify', e?.message || '创建货源失败')
   }
@@ -2000,6 +2275,127 @@ function money(n) {
 .compare-table th,
 .compare-table td {
   white-space: normal;
+}
+
+.market-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.market-key-row .input {
+  flex: 1;
+}
+.spot-compare-stack {
+  display: grid;
+  gap: 8px;
+}
+.spot-mini-list {
+  display: grid;
+  gap: 5px;
+}
+.spot-mini-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-soft);
+  background: #FFFFFF;
+  font-size: 0.8rem;
+  color: var(--ink);
+  text-align: left;
+  transition: border-color 0.14s, background 0.14s;
+}
+.spot-mini-item:hover {
+  border-color: var(--brand);
+  background: #F4F9FA;
+}
+.spot-mini-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.spot-mini-meta {
+  flex-shrink: 0;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.spec-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(15, 31, 38, 0.46);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.spec-modal {
+  width: min(620px, 95vw);
+  max-height: 88vh;
+  background: #FFFFFF;
+  border-radius: 14px;
+  border: 1px solid #DCE4E8;
+  box-shadow: 0 22px 56px rgba(10, 28, 36, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.spec-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.spec-modal-head h3 {
+  margin: 0 0 2px;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.spec-modal-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+}
+.spec-summary-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #F4F8FF;
+  border: 1px solid #D5E4FA;
+  border-left: 3px solid #2563EB;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+.spec-summary-strip.green {
+  background: #F2FBF6;
+  border-color: #C7EBD6;
+  border-left-color: #059669;
+}
+.spec-summary-strip b {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.spec-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: #FAFBFB;
 }
 
 @media (max-width: 1120px) {
