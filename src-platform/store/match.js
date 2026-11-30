@@ -1,0 +1,237 @@
+import { normalizeRegionName } from "../regions.js";
+
+export function evaluateMatch(demandItem, resource, hard = { model: true, quantity: true, region: true, invoice: true }, role = "me") {
+  const hardReasons = [];
+  const dimensionsResult = [];
+  const diffReasons = [];
+  const add = (dimension, conclusion, note) => {
+    dimensionsResult.push({ dimension, conclusion, note });
+    if (conclusion === "部分符合" || conclusion === "待补") diffReasons.push(dimension + "：" + note);
+  };
+  const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, "");
+  const normalizedRegion = (value) => typeof value === "string"
+    ? value
+    : [value?.province, value?.city, value?.county, value?.customTag, value?.label].filter(Boolean).join(" ");
+
+  const resourceModel = resource.model === "其他" ? (resource.customModel || "") : (resource.model || "");
+  const demandBrandName = demandItem.customerBrand === "其他" ? (demandItem.customerBrandCustom || "") : (demandItem.customerBrand || demandItem.brand || "");
+  const brandMatches = !demandBrandName
+    || demandBrandName === resource.brand
+    || demandBrandName === resource.machineBrand
+    || norm(resource.machineBrandCustom).includes(norm(demandBrandName))
+    || norm(resource.brand).includes(norm(demandBrandName));
+  const exactMatches = Boolean(demandItem.model) && (demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model));
+  const specText = demandItem.modelText || (demandItem.model === "其他" ? demandItem.customModel : "") || "";
+  const resourceSpecText = [resource.modelText, resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(" ");
+  const tokens = norm(specText).match(/[a-z0-9]+/g) || [];
+  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || (Boolean(norm(resourceModel)) && norm(specText).includes(norm(resourceModel))) || (tokens.length > 0 && tokens.every((t) => norm(resourceSpecText).includes(t))));
+  const hasSpec = Boolean(demandItem.model || specText);
+  const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches);
+  if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? "品牌不匹配" : "型号不匹配");
+  const demandLabel = [demandBrandName, specText || demandItem.model].filter(Boolean).join(" ");
+  const resourceLabel = [resource.modelText || resourceModel || "待补", resource.machineBrand].filter(Boolean).join(" · ");
+  add("型号", !hasSpec && !demandBrandName ? "待补资料" : modelMatches ? "符合" : "不符合", !hasSpec && !demandBrandName ? "需求品牌/型号待补" : modelMatches ? resourceLabel : "需求 " + demandLabel + "，资源 " + resourceLabel);
+
+  // 数量单位双向折算：非机柜场景优先统一折算为总卡数对比
+  const isCabinet = /机柜/.test(demandItem.serviceType || "") || /机柜/.test(resource.serviceType || "");
+  const resCpm = Number(resource.cardsPerMachine) || 0;
+  const demCpm = Number(demandItem.cardsPerMachine) || resCpm;
+  const reqCards = !isCabinet
+    ? (Number(demandItem.totalCards) > 0
+      ? Number(demandItem.totalCards)
+      : (Number(demandItem.machineCount) > 0 && demCpm > 0 ? Number(demandItem.machineCount) * demCpm : 0))
+    : 0;
+  const availCards = !isCabinet
+    ? (Number(resource.rentableCards) > 0
+      ? Number(resource.rentableCards)
+      : (Number(resource.rentableMachines) > 0 && resCpm > 0
+        ? Number(resource.rentableMachines) * resCpm
+        : (Number(resource.stock?.qty) > 0 && resCpm > 0 ? Number(resource.stock.qty) * resCpm : 0)))
+    : 0;
+  const demandCardOnly = !isCabinet && !(Number(demandItem.machineCount) > 0) && Number(demandItem.totalCards) > 0;
+  const resourceMachineOnly = !isCabinet && !(Number(resource.rentableCards) > 0) && (Number(resource.rentableMachines) > 0 || Number(resource.stock?.qty) > 0) && resCpm <= 0;
+  const demandMachineOnly = !isCabinet && Number(demandItem.machineCount) > 0 && !(Number(demandItem.totalCards) > 0) && demCpm <= 0;
+  const resourceCardOnly = !isCabinet && Number(resource.rentableCards) > 0 && !(Number(resource.rentableMachines) > 0) && resCpm <= 0;
+  const unitUnconvertible = (demandCardOnly && resourceMachineOnly) || (demandMachineOnly && resourceCardOnly);
+  const useCards = reqCards > 0 && availCards > 0;
+  const requiredQty = unitUnconvertible ? 0 : (useCards ? reqCards : Number(demandItem.machineCount || demandItem.totalCards || 0));
+  const availableQty = unitUnconvertible ? 0 : (useCards ? availCards : Number(resource.rentableMachines || resource.rentableCards || resource.stock?.qty || 0));
+  const quantityMatches = !requiredQty || !availableQty || availableQty >= requiredQty;
+  if (requiredQty && availableQty && availableQty < requiredQty && hard.quantity) hardReasons.push("数量不足");
+  const qtyNote = unitUnconvertible
+    ? "单位无法折算，请补充资源单机卡数"
+    : !requiredQty
+      ? "需求数量待补"
+      : !availableQty
+        ? "资源数量或库存待确认"
+        : useCards
+          ? `需求 ${reqCards} 卡，资源可租 ${availCards} 卡${Number(resource.rentableMachines) > 0 && resCpm > 0 ? `（${resource.rentableMachines} 台×${resCpm} 卡）` : ""}`
+          : `需求 ${requiredQty}，资源 ${availableQty}`;
+  add("数量", unitUnconvertible || !requiredQty || !availableQty ? "待补" : quantityMatches ? "符合" : "不符合", qtyNote);
+
+  const demCpmMissing = demandItem.cardsPerMachine === null || demandItem.cardsPerMachine === undefined || String(demandItem.cardsPerMachine).trim() === "";
+  const resCpmMissing = resource.cardsPerMachine === null || resource.cardsPerMachine === undefined || String(resource.cardsPerMachine).trim() === "";
+  const cardMatch = demCpmMissing || resCpmMissing || Number(demandItem.cardsPerMachine) === Number(resource.cardsPerMachine);
+  add("单机卡数", demCpmMissing || resCpmMissing ? "待补" : cardMatch ? "符合" : "部分符合", demCpmMissing || resCpmMissing ? "资料待补" : cardMatch ? String(resource.cardsPerMachine) + " 卡/台" : "需求 " + demandItem.cardsPerMachine + "，资源 " + resource.cardsPerMachine);
+
+  // 租期解析：兼容区间 "3-6个月"、"1年半"、"6 个月起" 与纯数字
+  const reqMonths = Number(demandItem.rentMonths) || 0;
+  const rawTerm = String(resource.rentTerm || "").trim();
+  const parseTermSpec = (text) => {
+    if (!text) return null;
+    const rangeMatch = text.match(/(\d+(?:\.\d+)?)\s*[-~至到]\s*(\d+(?:\.\d+)?)\s*(年|个月|月)?/);
+    if (rangeMatch) {
+      const mul = rangeMatch[3] === "年" ? 12 : 1;
+      return { type: "range", min: Number(rangeMatch[1]) * mul, max: Number(rangeMatch[2]) * mul };
+    }
+    const halfYear = text.match(/(\d+(?:\.\d+)?)?\s*年半/);
+    if (halfYear) {
+      const years = Number(halfYear[1] || 0);
+      return { type: /起|最短|至少/.test(text) ? "min" : "max", months: years * 12 + 6 };
+    }
+    if (/半年/.test(text) && !/\d/.test(text)) {
+      return { type: /起|最短|至少/.test(text) ? "min" : "max", months: 6 };
+    }
+    const singleMatch = text.match(/(\d+(?:\.\d+)?)/);
+    if (!singleMatch) return null;
+    const months = Number(singleMatch[1]) * (/年/.test(text) ? 12 : 1);
+    return { type: /起|最短|至少/.test(text) ? "min" : "max", months };
+  };
+  const termSpec = parseTermSpec(rawTerm);
+  let termConclusion = "待补";
+  let termNote = "租期范围待补";
+  if (reqMonths && termSpec) {
+    if (termSpec.type === "range") {
+      const ok = reqMonths >= termSpec.min && reqMonths <= termSpec.max;
+      termConclusion = ok ? "符合" : "部分符合";
+      termNote = ok
+        ? `需求 ${reqMonths} 个月满足资源「${rawTerm}」`
+        : `资源租期范围 ${termSpec.min}-${termSpec.max} 个月，需求 ${reqMonths} 个月`;
+    } else if (termSpec.type === "min") {
+      const ok = reqMonths >= termSpec.months;
+      termConclusion = ok ? "符合" : "部分符合";
+      termNote = ok
+        ? `需求 ${reqMonths} 个月满足资源「${rawTerm}」`
+        : `资源要求最短 ${termSpec.months} 个月，需求 ${reqMonths} 个月`;
+    } else {
+      const ok = reqMonths <= termSpec.months;
+      termConclusion = ok ? "符合" : "部分符合";
+      termNote = ok
+        ? `需求 ${reqMonths} 个月满足资源「${rawTerm}」`
+        : `租期范围需要确认（资源：${rawTerm}）`;
+    }
+  }
+  add("租期", termConclusion, termNote);
+
+  const resourceRegion = normalizedRegion(resource.region);
+  const resourceRegionParts = (typeof resource.region === "string"
+    ? [resource.region]
+    : [resource.region?.province, resource.region?.city, resource.region?.county, resource.region?.customTag, resource.region?.label]
+  ).map(normalizeRegionName).filter(Boolean);
+  const rules = demandItem.regionAcceptance?.rules || [];
+  const attitudeRank = { 拒绝: 3, 有条件: 2, 接受: 1 };
+  const matchedRules = rules.map((rule) => {
+    const place = normalizeRegionName(rule.region || rule.city || rule.province || "");
+    if (!place || !resourceRegionParts.some((p) => p === place || p.includes(place) || place.includes(p))) return null;
+    const specificity = rule.city || rule.level === "city" ? 3 : (rule.province || rule.level === "province" ? 2 : 1);
+    return { rule, specificity, rank: attitudeRank[rule.attitude] || 0 };
+  }).filter(Boolean);
+  matchedRules.sort((a, b) => (b.specificity - a.specificity) || (b.rank - a.rank));
+  const matchingRule = matchedRules[0]?.rule;
+  const regionRejected = Boolean(matchingRule?.attitude === "拒绝");
+  if (regionRejected && hard.region) hardReasons.push("客户拒绝该地域");
+  add("地域", regionRejected ? "不符合" : matchingRule?.attitude === "有条件" ? "部分符合" : !resourceRegion ? "待补" : "符合", regionRejected ? (matchingRule.reason || matchingRule.quote || "客户规则为拒绝") : matchingRule?.attitude === "有条件" ? (matchingRule.reason || matchingRule.quote || "需满足地域条件") : resourceRegion || "地域待补");
+
+  const delivery = resource.availableFrom || resource.stock?.confirmedAt || "";
+  const wantStart = demandItem.startDate || "";
+  let deliveryConclusion = "待补";
+  let deliveryNote = "交付时间待确认";
+  if (delivery && wantStart) {
+    const ok = delivery <= wantStart;
+    deliveryConclusion = ok ? "符合" : "部分符合";
+    deliveryNote = ok ? `可供 ${delivery}，不晚于期望起租 ${wantStart}` : `资源可供 ${delivery} 晚于期望起租 ${wantStart}`;
+  } else if (delivery) {
+    deliveryConclusion = "部分符合";
+    deliveryNote = `资源可供 ${delivery} · 客户期望起租待补`;
+  } else if (wantStart) {
+    deliveryNote = `客户期望 ${wantStart} 起租 · 资源交付时间待确认`;
+  }
+  add("交付", deliveryConclusion, deliveryNote);
+
+  const activeQuotes = (resource.quotes || []).filter((item) => !item.supersededAt && item.status !== "已被新版本取代");
+  const quote = activeQuotes.find((item) => ["有效", "临近到期"].includes(item.status)) || activeQuotes[activeQuotes.length - 1];
+  const budget = Number(demandItem.budget) || 0;
+  let priceConclusion = "待补";
+  let priceNote = "报价待补";
+  if (quote?.amount != null) {
+    const qUnit = quote.unit || "";
+    const sameMonthlyBasis = /月/.test(qUnit) && (demandItem.budgetPeriod || "月") === "月";
+    if (budget && sameMonthlyBasis) {
+      const within = Number(quote.amount) <= budget;
+      priceConclusion = within ? "符合" : "部分符合";
+      priceNote = `${quote.amount} ${qUnit} · 客户预算 ${budget} 元/月${within ? "" : "（超预算，需议价）"}`;
+    } else {
+      priceConclusion = "部分符合";
+      priceNote = `${quote.amount} ${qUnit} · ${budget ? "客户预算 " + budget + " 元/" + (demandItem.budgetPeriod || "月") + "，计费口径需人工核对" : "客户预算待补"}`;
+    }
+  }
+  add("价格", priceConclusion, priceNote);
+
+  const invoiceType = resource.contractAndInvoice?.invoiceType || quote?.invoiceType || resource.invoiceType;
+  const invoiceMismatch = demandItem.invoiceRequirement === "专票" && invoiceType && invoiceType !== "专票" && invoiceType !== "待补";
+  if (invoiceMismatch && hard.invoice) hardReasons.push("发票能力不符");
+  add("发票税率", !invoiceType || invoiceType === "待补" ? "待补" : invoiceMismatch ? "不符合" : "符合", !invoiceType || invoiceType === "待补" ? "发票能力待补" : invoiceMismatch ? "需求专票，资源为" + invoiceType : invoiceType + (role === "boss" && quote?.taxRate != null ? ` · 税率 ${quote.taxRate}%` : ""));
+
+  const stock = resource.stockStatus || resource.stock?.status || "待确认";
+  const listing = resource.listingStatus || "";
+  const offShelf = ["已下架", "下架", "已租出", "已售出"].includes(listing) || ["已下架", "下架", "已租出", "已售出"].includes(stock);
+  if (offShelf && hard.stock !== false) hardReasons.push(listing || stock);
+  add("库存", offShelf ? "不符合" : stock === "可租" ? "符合" : "待补", (offShelf ? (listing || stock) : stock) + " · 最近确认 " + (resource.stock?.confirmedAt || "待补"));
+  const proof = resource.verifiedStatus || "待核验";
+  add("证据", proof === "已书面核验" ? "符合" : "待补", proof + " · 库存与报价凭据分别确认");
+
+  if (demandItem.networkNeed === "需多机高速互联（IB / RoCE）" && (resource.clusterNetwork === "普通以太网（单机独立）" || resource.clusterNetwork === "不支持多机互联")) {
+    add("组网", "不符合", `需求需多机 IB/RoCE 互联，资源为「${resource.clusterNetwork}」`);
+  }
+
+  let conclusion = hardReasons.length
+    ? "不符合"
+    : diffReasons.some((item) => item.includes("不符合"))
+      ? "部分符合"
+      : dimensionsResult.some((item) => item.conclusion === "待补" || item.conclusion === "待补资料")
+        ? "待补资料"
+        : dimensionsResult.some((item) => item.conclusion === "部分符合")
+          ? "部分符合"
+          : "符合";
+  if (hardReasons.length) conclusion = "不符合";
+  return { resource, hardReasons, dimensions: dimensionsResult, diffReasons, conclusion };
+}
+
+export function computeSpreadHint(demandItem, resource) {
+  if (!demandItem?.budget || !resource) return "";
+  const quotes = [...(resource.quotes || [])].reverse();
+  const q = quotes.find((item) => !item.supersededAt && item.status !== "已被新版本取代");
+  if (!q?.amount) return "";
+  const unitNorm = String(q.unit || "").replace(/\s+/g, "");
+  const isMachineMonth = unitNorm.includes("台/月");
+  const isCardMonth = unitNorm.includes("卡/月");
+  if (!isMachineMonth && !isCardMonth) return "";
+  const machines = Number(demandItem.machineCount) || (Number(demandItem.totalCards) && resource.cardsPerMachine ? Math.ceil(Number(demandItem.totalCards) / Number(resource.cardsPerMachine)) : 1);
+  const cards = Number(demandItem.totalCards) || (Number(demandItem.machineCount) && resource.cardsPerMachine ? Number(demandItem.machineCount) * Number(resource.cardsPerMachine) : 1);
+  const scale = isMachineMonth ? Math.max(1, machines) : Math.max(1, cards);
+  const period = demandItem.budgetPeriod || "月";
+  if (period === "总额") {
+    const months = Math.max(1, Number(demandItem.rentMonths) || 1);
+    const upTotal = Number(q.amount) * scale * months;
+    const diff = Number(demandItem.budget) - upTotal;
+    if (diff > 0) return `参考总毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（按客户总额预算粗算）`;
+    if (diff < 0) return `超出客户总额预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}`;
+    return "";
+  }
+  const upMonthly = period.startsWith("单") ? Number(q.amount) : Number(q.amount) * scale;
+  const diff = Number(demandItem.budget) - upMonthly;
+  const label = period.startsWith("单") ? "单价" : "月";
+  if (diff > 0) return `参考${label}毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（按客户预算粗算）`;
+  if (diff < 0) return `超出客户${label}预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}`;
+  return "";
+}
