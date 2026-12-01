@@ -3,9 +3,14 @@
     <TopbarPortal>
       <template #left>
         <button class="link-button" type="button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
-        <span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span>
       </template>
     </TopbarPortal>
+
+    <PageHeader title="新建商机" subtitle="左选买方客户、右选机房货源，一屏立项开谈">
+      <template #badge>
+        <span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span>
+      </template>
+    </PageHeader>
 
     <!-- 防串单草稿恢复提示条（默认不污染新单） -->
     <div v-if="pendingResumeDraft" class="banner blue" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -230,6 +235,7 @@ import { useRoute } from 'vue-router'
 import { QUOTE_UNITS, deriveContractQuantity } from '../data.js'
 import RecordDrawer from '../components/RecordDrawer.vue'
 import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import DatePicker from '../components/DatePicker.vue'
 
 const DRAFT_KEY = '算力整合平台-v2.3:quick-deal-draft'

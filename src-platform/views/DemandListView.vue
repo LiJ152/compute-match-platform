@@ -1,14 +1,14 @@
 ﻿<template>
   <section class="page">
-    <TopbarPortal>
-      <template #left>
-        <span class="topbar-stat-text">共 <b>{{ state.demands.length }}</b> 条需求</span>
+    <PageHeader title="需求全表">
+      <template #subtitle>
+        共 <b>{{ state.demands.length }}</b> 条客户需求档案
       </template>
       <template #actions>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
         <button class="btn btn-pri" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">+ 新建需求</button>
       </template>
-    </TopbarPortal>
+    </PageHeader>
 
     <div v-if="showForm" class="card new-demand">
       <div class="card-h">
@@ -224,7 +224,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 

@@ -1,14 +1,11 @@
 <template>
   <section class="page spec-builder-page">
-    <TopbarPortal>
-      <template #left>
-        <div class="topbar-links">
-          <button class="link-button" type="button" @click="$emit('navigate', 'match')">撮合大厅</button>
-          <span class="muted" aria-hidden="true">·</span>
-          <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
-        </div>
+    <PageHeader title="算力装机库" subtitle="38 款主流算力标配 · 大模型显存推演与租金测算">
+      <template #actions>
+        <button class="btn" type="button" @click="$emit('navigate', 'match')">撮合大厅</button>
+        <button class="btn" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
       </template>
-    </TopbarPortal>
+    </PageHeader>
 
     <!-- 1. 顶部「谈单场景一键配单」预设条 + 行情更新中心入口 -->
     <div class="preset-strip card">
@@ -956,7 +953,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import * as specKb from '../store/spec-kb.js'
 import {
   RIG_SCENARIO_PRESETS,
@@ -1987,7 +1984,7 @@ function money(n) {
 }
 .builder-right {
   position: sticky;
-  top: 68px;
+  top: 74px;
 }
 .stack-sm {
   display: grid;

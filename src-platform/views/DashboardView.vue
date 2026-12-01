@@ -1,15 +1,16 @@
 ﻿<template>
   <section class="page">
-    <TopbarPortal>
-      <template #left>
-        <span class="topbar-stat-text"><b>{{ activeDeals.length }}</b> 笔在谈 · <b>{{ actionList.length }}</b> 项待办</span>
+    <PageHeader title="今天">
+      <template #badge>
+        <span class="ph-date-pill">{{ todayDateLabel }}</span>
       </template>
+      <template #subtitle>{{ greetingSummary }}</template>
       <template #actions>
         <button class="btn ai-jump-btn" type="button" @click="jumpToAiCopilot">AI 微信回话</button>
-        <button class="btn" type="button" @click="copyDailyBrief">复制战报</button>
-        <button v-if="canSeeNetIncome" class="btn" type="button" @click="exportCsv">导出对账单</button>
+        <button class="btn" type="button" @click="copyDailyBrief">复制今日战报</button>
+        <button v-if="canSeeNetIncome" class="btn" type="button" @click="exportCsv">导出对账单 (.csv)</button>
       </template>
-    </TopbarPortal>
+    </PageHeader>
 
     <!-- 1. 4 张等宽 KPI 数据卡 -->
     <div class="dash-kpi-grid">
@@ -324,7 +325,7 @@ import { computed, nextTick, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
 import { buildCopilotCandidates, buildReplyDealContext, mergeAiBriefCards, toAiCandidatePayload } from '../copilot.js'
 import DatePicker from '../components/DatePicker.vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
@@ -387,6 +388,11 @@ const aiReplyPresets = [
   { label: '嫌贵引导', prompt: '客户嫌上海/北京 H200 预算太高，帮我高情商引导他考虑新疆/内蒙高性价比节点或 4090/910B 替代方案' },
   { label: '温和报备', prompt: '要给机房发一条客源报备确认，语气自然客气但把 90 天保护期和客户特征立住' }
 ]
+const todayDateLabel = computed(() => {
+  const now = new Date()
+  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+  return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`
+})
 const greetingSummary = computed(() => {
   const hr = new Date().getHours()
   const greet = hr < 12 ? '早上好' : hr < 18 ? '下午好' : '晚上好'

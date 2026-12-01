@@ -1,14 +1,14 @@
 ﻿<template>
   <section class="page">
-    <TopbarPortal>
-      <template #left>
-        <span class="topbar-stat-text">共 <b>{{ state.resources.length }}</b> 批货源</span>
+    <PageHeader title="货源全表">
+      <template #subtitle>
+        共 <b>{{ state.resources.length }}</b> 批可调度机房与同行货源
       </template>
       <template #actions>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
         <button :class="showForm ? 'btn' : 'btn btn-pri'" type="button" @click="showForm ? cancelForm() : $emit('record', { mode: 'manual', manualTab: 'resource' })">{{ showForm ? '收起编辑' : '+ 新建货源' }}</button>
       </template>
-    </TopbarPortal>
+    </PageHeader>
 
     <section v-if="showCatalogEditor" class="card catalog-editor">
       <div class="card-h"><b>GPU / NPU 型号字典</b><span class="tag amber">本地配置</span></div>
@@ -273,7 +273,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import DatePicker from '../components/DatePicker.vue'

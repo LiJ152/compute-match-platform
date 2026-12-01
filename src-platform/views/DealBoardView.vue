@@ -1,28 +1,37 @@
 ﻿<template>
   <section class="page">
-    <TopbarPortal>
-      <template #left>
-        <div class="topbar-seg" role="tablist" aria-label="切换视图">
-          <button :class="['topbar-seg-btn', { active: view === 'kanban' }]" type="button" @click="view = 'kanban'">4 列看板</button>
-          <button :class="['topbar-seg-btn', { active: view === 'list' }]" type="button" @click="view = 'list'">列表</button>
-        </div>
-      </template>
+    <PageHeader title="在谈单子" tabs-label="商机快捷视图">
       <template #actions>
-        <input v-model="search" class="input" style="width:166px" placeholder="搜客户、机型、货源" aria-label="搜索商机" />
+        <input v-model="search" class="input" style="width:220px" placeholder="搜索客户、机型、货源" aria-label="搜索商机" />
+        <div class="board-view-seg" role="tablist" aria-label="切换视图">
+          <button :class="['board-seg-btn', { active: view === 'kanban' }]" type="button" @click="view = 'kanban'">4 列看板</button>
+          <button :class="['board-seg-btn', { active: view === 'list' }]" type="button" @click="view = 'list'">列表</button>
+        </div>
+        <button class="btn btn-pri" type="button" @click="$emit('navigate', 'new-deal')">+ 新建商机</button>
+      </template>
+      <template #tabs>
+        <button :class="['ph-tab', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">
+          全部 <span class="ph-tab-count">{{ quickCounts.all }}</span>
+        </button>
+        <button :class="['ph-tab', { active: quickView === 'today' }]" type="button" @click="quickView = 'today'">
+          今日待跟进 <span class="ph-tab-count">{{ quickCounts.today }}</span>
+        </button>
+        <button :class="['ph-tab', { active: quickView === 'overdue' }]" type="button" @click="quickView = 'overdue'">
+          已超期 <span v-if="quickCounts.overdue" class="ph-tab-badge red">{{ quickCounts.overdue }}</span><span v-else class="ph-tab-count">0</span>
+        </button>
+        <button :class="['ph-tab', { active: quickView === 'future' }]" type="button" @click="quickView = 'future'">
+          未到期 <span class="ph-tab-count">{{ quickCounts.future }}</span>
+        </button>
+        <button :class="['ph-tab', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">
+          沉睡预警 <span v-if="quickCounts.stale" class="ph-tab-badge amber">{{ quickCounts.stale }}</span><span v-else class="ph-tab-count">0</span>
+        </button>
+      </template>
+      <template #tabsRight>
         <label v-if="view === 'kanban'" class="checkline small" style="white-space:nowrap;margin:0">
           <input v-model="hideEmptyCols" type="checkbox" />隐藏空列
         </label>
-        <button class="btn btn-pri" type="button" @click="$emit('navigate', 'new-deal')">+ 新建商机</button>
       </template>
-    </TopbarPortal>
-
-    <div class="quick-view-bar" style="padding:0;margin-bottom:12px" role="tablist" aria-label="商机快捷视图">
-      <button :class="['qv-pill', { active: quickView === 'all' }]" type="button" @click="quickView = 'all'">全部 <span class="qv-count">{{ quickCounts.all }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'today' }]" type="button" @click="quickView = 'today'">今日待跟进 <span class="qv-count">{{ quickCounts.today }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'overdue' }]" type="button" @click="quickView = 'overdue'">已超期 <span class="qv-count">{{ quickCounts.overdue }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'future' }]" type="button" @click="quickView = 'future'">未到期 <span class="qv-count">{{ quickCounts.future }}</span></button>
-      <button :class="['qv-pill', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">沉睡预警（&gt;3天） <span class="qv-count">{{ quickCounts.stale }}</span></button>
-    </div>
+    </PageHeader>
 
     <!-- 4 列成交漏斗看板 -->
     <template v-if="view === 'kanban'">
@@ -267,7 +276,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatLocalDate } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
@@ -632,12 +641,12 @@ function dropOnColumn(col) {
 }
 .deal-card-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .board-view-seg {
-  display: inline-flex; padding: 2px; border-radius: 8px;
+  display: inline-flex; align-items: center; height: 40px; padding: 3px; border-radius: 10px;
   background: var(--surface-tint); border: 1px solid var(--line);
 }
 .board-seg-btn {
-  padding: 4px 11px; border: 0; border-radius: 6px; background: transparent;
-  color: var(--ink-2); font-size: .84rem; font-weight: 500; white-space: nowrap;
+  height: 100%; padding: 0 13px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--ink-2); font-size: .88rem; font-weight: 500; white-space: nowrap;
   transition: background 0.14s ease, color 0.14s ease;
 }
 .board-seg-btn.active {

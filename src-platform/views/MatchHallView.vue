@@ -1,18 +1,16 @@
 <template>
   <section class="page hall-page">
-    <TopbarPortal>
-      <template #left>
-        <div class="topbar-links">
-          <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
-          <span class="muted" aria-hidden="true">·</span>
-          <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
-        </div>
+    <PageHeader title="撮合大厅">
+      <template #subtitle>
+        待配需求 <b>{{ demandCounts.pending }}</b> 条 · 货源池 <b>{{ resCounts.all }}</b> 批（现货 <b>{{ resCounts.spot }}</b> 批）
       </template>
       <template #actions>
+        <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
+        <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
         <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })"><i class="role-dot down" aria-hidden="true"></i>+ 新客户</button>
         <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'resource' })"><i class="role-dot up" aria-hidden="true"></i>+ 新机房</button>
       </template>
-    </TopbarPortal>
+    </PageHeader>
 
     <div class="hall-split">
       <!-- ==================== 左半屏：买方 · 客户找卡 ==================== -->
@@ -360,7 +358,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { computeSpreadHint, formatRegionDisplay } from '../data.js'
 import DemandDetailDrawer from '../components/DemandDetailDrawer.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
@@ -740,7 +738,7 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   padding: 12px;
   background: #F4F7FA;
   min-height: 360px;
-  max-height: calc(100vh - 170px);
+  max-height: calc(100vh - 255px);
   overflow-y: auto;
 }
 .hall-item {

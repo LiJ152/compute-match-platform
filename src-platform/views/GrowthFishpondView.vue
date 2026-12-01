@@ -1,27 +1,28 @@
 <template>
   <section class="page fishpond-page">
-    <TopbarPortal>
-      <template #left>
-        <div class="topbar-seg" role="tablist" aria-label="拓客模式">
-          <button
-            type="button"
-            :class="['topbar-seg-btn', { active: activeTab === 'patrol' }]"
-            @click="activeTab = 'patrol'"
-          >
-            蹲鱼塘截流
-            <span v-if="freshLeads.length" class="topbar-seg-count">{{ freshLeads.length }}</span>
-          </button>
-          <button
-            type="button"
-            :class="['topbar-seg-btn', { active: activeTab === 'xhs' }]"
-            @click="activeTab = 'xhs'"
-          >
-            小红书 3 分钟出图
-            <span v-if="expiringRecCount" class="topbar-seg-count teal">{{ expiringRecCount }}批临期好货</span>
-          </button>
-        </div>
+    <PageHeader title="找客鱼塘" tabs-label="拓客模式">
+      <template #subtitle>
+        <b>{{ freshLeads.length }}</b> 位鲜活潜客待搭话<template v-if="expiringRecCount"> · <b>{{ expiringRecCount }}</b> 批临期好货可出图</template>
       </template>
-    </TopbarPortal>
+      <template #tabs>
+        <button
+          type="button"
+          :class="['ph-tab', { active: activeTab === 'patrol' }]"
+          @click="activeTab = 'patrol'"
+        >
+          蹲鱼塘截流
+          <span v-if="freshLeads.length" class="ph-tab-badge red">{{ freshLeads.length }}</span>
+        </button>
+        <button
+          type="button"
+          :class="['ph-tab', { active: activeTab === 'xhs' }]"
+          @click="activeTab = 'xhs'"
+        >
+          小红书 3 分钟出图
+          <span v-if="expiringRecCount" class="ph-tab-badge teal">{{ expiringRecCount }}批临期好货</span>
+        </button>
+      </template>
+    </PageHeader>
 
     <!-- 5 秒撤销提示条 -->
     <div v-if="undoBanner" class="fp-undo-bar" role="status">
@@ -517,7 +518,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import {
   RADAR_ENGINES,
   OUTREACH_ANGLES,
@@ -1102,10 +1103,10 @@ onUnmounted(() => {
 <style scoped>
 .fishpond-page {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
-.fp-topbar {
-  margin-bottom: 0;
+.fishpond-page :deep(.page-hero-head) {
+  margin-bottom: 4px;
 }
 .fp-seg {
   display: inline-flex;

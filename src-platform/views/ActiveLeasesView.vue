@@ -1,15 +1,13 @@
 <template>
   <section class="page">
-    <TopbarPortal>
-      <template #left>
-        <span class="topbar-stat-text">
-          <b>{{ activeLeases.length }}</b> 单在租 · <b>{{ totalMachines }}</b> 台运行中<template v-if="expiring30Count"> · <b class="text-amber">{{ expiring30Count }}</b> 单临期</template>
-        </span>
+    <PageHeader title="在租台账">
+      <template #subtitle>
+        <b>{{ activeLeases.length }}</b> 单在租 · <b>{{ totalMachines }}</b> 台服务器运行中<template v-if="expiring30Count"> · <b class="text-amber">{{ expiring30Count }}</b> 单 30 天内到期</template>
       </template>
       <template #actions>
         <button class="btn btn-pri" type="button" @click="openBackfillModal">+ 补录在租老单</button>
       </template>
-    </TopbarPortal>
+    </PageHeader>
 
     <!-- 顶部 4 张家底概览卡 -->
     <div class="lease-kpi-grid">
@@ -448,7 +446,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { formatLocalDate, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']

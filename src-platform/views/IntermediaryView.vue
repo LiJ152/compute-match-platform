@@ -1,26 +1,27 @@
 ﻿<template>
   <section class="page">
-    <TopbarPortal>
-      <template #left>
-        <div class="topbar-seg" role="tablist" aria-label="视图切换">
-          <button :class="['topbar-seg-btn', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
-            合作同行 <span class="topbar-seg-count muted num">{{ visibleIntermediaries.length }}</span>
-          </button>
-          <button :class="['topbar-seg-btn', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
-            通讯录找人 <span class="topbar-seg-count muted num">{{ allContacts.length }}</span>
-          </button>
-          <button :class="['topbar-seg-btn', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
-            返佣与撞单
-            <span v-if="unsettledCount" class="topbar-seg-count">待付 {{ unsettledCount }}</span>
-            <span v-if="conflicts.length" class="topbar-seg-count">冲突 {{ conflicts.length }}</span>
-          </button>
-        </div>
+    <PageHeader title="人脉同行" tabs-label="视图切换">
+      <template #subtitle>
+        <b>{{ visibleIntermediaries.length }}</b> 家合作同行 · <b>{{ allContacts.length }}</b> 位通讯录联系人<template v-if="unsettledCount"> · <b class="text-amber">{{ unsettledCount }}</b> 笔返佣待付</template>
       </template>
       <template #actions>
         <button v-if="activeView === 'contacts'" class="btn btn-pri" type="button" @click="startCreateContact()">+ 新建联系人</button>
         <button v-else class="btn btn-pri" type="button" @click="startCreate">+ 新建同行</button>
       </template>
-    </TopbarPortal>
+      <template #tabs>
+        <button :class="['ph-tab', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
+          合作同行 <span class="ph-tab-count">{{ visibleIntermediaries.length }}</span>
+        </button>
+        <button :class="['ph-tab', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
+          通讯录找人 <span class="ph-tab-count">{{ allContacts.length }}</span>
+        </button>
+        <button :class="['ph-tab', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
+          返佣与撞单
+          <span v-if="unsettledCount" class="ph-tab-badge amber">待付 {{ unsettledCount }}</span>
+          <span v-if="conflicts.length" class="ph-tab-badge red">冲突 {{ conflicts.length }}</span>
+        </button>
+      </template>
+    </PageHeader>
 
     <!-- ==================== Tab 1: 合作同行（名片卡片视图） ==================== -->
     <template v-if="activeView === 'partners'">
@@ -448,7 +449,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import TopbarPortal from '../components/TopbarPortal.vue'
+import PageHeader from '../components/PageHeader.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },
