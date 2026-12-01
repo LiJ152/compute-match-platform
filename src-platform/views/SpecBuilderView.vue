@@ -624,13 +624,13 @@
                 <span class="lcd-range num">参考区间 {{ money(result.unitMonthlyRange?.[0]) }} ~ {{ money(result.unitMonthlyRange?.[1]) }}/台</span>
               </div>
               <div class="lcd-main num">
-                <strong>{{ money(result.unitMonthly) }}</strong>
+                <strong><RollingNumber :value="result.unitMonthly" format="money0" /></strong>
                 <small>/ 台 / 月</small>
               </div>
               <div class="lcd-sub-grid num">
                 <div>
                   <span>{{ form.machineCount }} 台月租合计</span>
-                  <b>{{ money(result.totalMonthly) }}/月</b>
+                  <b><RollingNumber :value="result.totalMonthly" format="money0" />/月</b>
                 </div>
                 <div>
                   <span>折单卡月租 / 卡时</span>
@@ -638,7 +638,7 @@
                 </div>
                 <div>
                   <span>{{ form.rentMonths }} 个月合同预算</span>
-                  <b>{{ money(result.contractTotal) }}</b>
+                  <b><RollingNumber :value="result.contractTotal" format="money0" /></b>
                 </div>
               </div>
             </div>
@@ -967,6 +967,7 @@ import { SERVER_BRANDS } from '../store/catalog.js'
 import { formatRegionDisplay } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import RegionPicker from '../components/RegionPicker.vue'
+import RollingNumber from '../components/RollingNumber.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },

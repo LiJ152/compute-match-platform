@@ -8,10 +8,12 @@
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="deal-head-actions">
-        <div v-if="saveIndicator" class="autosave-pill" role="status">
-          <span>✓ {{ saveIndicator }}</span>
-          <button v-if="lastUndo" class="link-button" type="button" @click="undoLastAutoSave">撤销</button>
-        </div>
+        <Transition name="pill-fade">
+          <div v-if="saveIndicator" class="autosave-pill" role="status">
+            <span>✓ {{ saveIndicator }}</span>
+            <button v-if="lastUndo" class="link-button" type="button" @click="undoLastAutoSave">撤销</button>
+          </div>
+        </Transition>
         <div class="actions">
           <button class="btn" type="button" @click="$emit('record', deal.id)">记一笔</button>
           <select v-if="resources.length > 1" v-model="selectedQuoteResourceId" class="select compact-input" style="width:auto" aria-label="选择报价货源">
@@ -98,7 +100,10 @@
       <div class="summary-cell summary-cell-profit">
         <label>预计税后净收入</label>
         <div class="summary-val">
-          <strong class="num text-teal">{{ canSeeNet ? money(profit.netIncome) : '已隐藏' }}</strong>
+          <strong class="num text-teal">
+            <RollingNumber v-if="canSeeNet" :value="profit.netIncome" format="money2" />
+            <template v-else>已隐藏</template>
+          </strong>
           <span v-if="canSeeNet" class="small muted num">净利率 {{ (Number(profit.netProfitMargin || 0) * 100).toFixed(1) }}% · 保护期 {{ (deal.fee?.protectionDays ?? deal.registration?.protectionDays) ? (deal.fee?.protectionDays ?? deal.registration?.protectionDays) + '天' : '待补' }}</span>
           <button v-if="canSeeNet && !(Number(deal.fee?.amount) > 0) && spreadSuggestedFee" type="button" class="link-button" style="font-size:12px" @click="quickApplySpreadFromHeader">
             有差价可算 · 去填入 →
@@ -329,24 +334,27 @@
           <div class="fin-summary">
             <div class="fin-sum-cell">
               <span>服务费（我收）</span>
-              <strong class="num">{{ money(liveFeeAmount) }}</strong>
+              <strong class="num"><RollingNumber :value="liveFeeAmount" format="money2" /></strong>
             </div>
             <span class="fin-op" aria-hidden="true">−</span>
             <div class="fin-sum-cell">
               <span>分给同行</span>
-              <strong class="num">{{ canSeeNet ? money(liveProfit.intermediaryCostsAmount) : money(liveIntermediaryTotal) }}</strong>
+              <strong class="num"><RollingNumber :value="canSeeNet ? liveProfit.intermediaryCostsAmount : liveIntermediaryTotal" format="money2" /></strong>
             </div>
             <template v-if="canSeeNet">
               <span class="fin-op" aria-hidden="true">−</span>
               <div class="fin-sum-cell">
                 <span>税费</span>
-                <strong class="num">{{ money(finTaxTotal) }}</strong>
+                <strong class="num"><RollingNumber :value="finTaxTotal" format="money2" /></strong>
               </div>
             </template>
             <span class="fin-op" aria-hidden="true">=</span>
             <div class="fin-sum-cell fin-sum-net">
               <span>到手净赚</span>
-              <strong class="num">{{ canSeeNet ? money(liveProfit.netIncome) : '已隐藏' }}</strong>
+              <strong class="num">
+                <RollingNumber v-if="canSeeNet" :value="liveProfit.netIncome" format="money2" />
+                <template v-else>已隐藏</template>
+              </strong>
             </div>
           </div>
           <div class="fin-summary-foot">
@@ -751,6 +759,7 @@ import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
 import PriceUnitConverter from '../components/PriceUnitConverter.vue'
 import DatePicker from '../components/DatePicker.vue'
+import RollingNumber from '../components/RollingNumber.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 const route = useRoute()
@@ -2215,7 +2224,16 @@ onUnmounted(() => {
   font-size: 0.8rem; color: var(--ink-2); cursor: pointer; white-space: nowrap;
 }
 .node-check:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
-.node-check.on { background: #E7F6EE; border-color: #A7DCC2; color: #15805B; font-weight: 600; }
+.node-check.on {
+  background: #E7F6EE; border-color: #A7DCC2; color: #15805B; font-weight: 600;
+  animation: nodeCheckFlash 0.24s ease-out backwards;
+}
+@keyframes nodeCheckFlash {
+  from { box-shadow: 0 0 0 4px rgba(31, 122, 97, 0.26); }
+  to { box-shadow: 0 0 0 0 rgba(31, 122, 97, 0); }
+}
+.pill-fade-enter-active, .pill-fade-leave-active { transition: opacity 0.16s ease; }
+.pill-fade-enter-from, .pill-fade-leave-to { opacity: 0; }
 .node-more-btn {
   width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent;
   background: transparent; color: var(--ink-3); font-weight: 700; cursor: pointer;

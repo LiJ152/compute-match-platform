@@ -3,7 +3,7 @@
     <div class="page-toolbar-head">
       <span class="page-toolbar-hint">管住已交付在租的客户与服务器：盯到期续租、收分期服务费、退租机器直接加回机房货源池。</span>
       <div class="page-head-actions">
-        <button class="btn btn-pri" type="button" @click="openBackfillModal">＋ 补录在租老单</button>
+        <button class="btn btn-pri" type="button" @click="openBackfillModal">+ 补录在租老单</button>
       </div>
     </div>
 
@@ -11,22 +11,22 @@
     <div class="lease-kpi-grid">
       <div class="card lease-kpi-card">
         <span>在租订单 / 客户</span>
-        <strong class="num">{{ activeLeases.length }} <small>单</small></strong>
+        <strong class="num"><RollingNumber :value="activeLeases.length" /> <small>单</small></strong>
         <small class="muted">覆盖 {{ uniqueCustomerCount }} 家在租客户</small>
       </div>
       <div class="card lease-kpi-card">
         <span>在租服务器规模</span>
-        <strong class="num">{{ totalMachines }} <small>台</small></strong>
+        <strong class="num"><RollingNumber :value="totalMachines" /> <small>台</small></strong>
         <small class="muted">共 {{ totalCards }} 张卡正在跑租期</small>
       </div>
       <button class="card lease-kpi-card clickable" type="button" @click="quickFilter = 'expiring'">
         <span>30天内到期预警</span>
-        <strong class="num" :class="expiring30Count ? 'text-amber' : ''">{{ expiring30Count }} <small>单</small></strong>
+        <strong class="num" :class="expiring30Count ? 'text-amber' : ''"><RollingNumber :value="expiring30Count" /> <small>单</small></strong>
         <small class="muted">{{ urgent7Count ? `其中 ${urgent7Count} 单 7 天内/已到期` : '点击筛选临期订单' }}</small>
       </button>
       <div class="card lease-kpi-card">
         <span>待收服务费{{ state.role === 'boss' ? ' / 预计净赚' : '' }}</span>
-        <strong class="num text-teal">{{ money0(totalPendingFee) }}</strong>
+        <strong class="num text-teal"><RollingNumber :value="totalPendingFee" format="money0" /></strong>
         <small class="muted">{{ state.role === 'boss' ? `在租单预计税后净赚 ${money0(totalNetIncome)}` : '未结清分期服务费合计' }}</small>
       </div>
     </div>
@@ -425,6 +425,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { formatLocalDate, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
+import RollingNumber from '../components/RollingNumber.vue'
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 const SETTLED_SET = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])

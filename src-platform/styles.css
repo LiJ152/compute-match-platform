@@ -428,8 +428,13 @@ button { cursor: pointer; }
 .link-button { padding: 0; border: 0; background: transparent; color: var(--brand); font-size: 0.88rem; font-weight: 600; }
 .link-button:hover { text-decoration: underline; }
 .link-button.danger { color: var(--red); }
+.btn:active:not(:disabled),
+.qv-pill:active,
+.rail-item:active {
+  transform: scale(0.985);
+}
 .progress { height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-tint); }
-.progress > span { display: block; height: 100%; border-radius: inherit; background: var(--teal); }
+.progress > span { display: block; height: 100%; border-radius: inherit; background: var(--teal); transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
 .divider { height: 1px; margin: 12px 0; border-top: 1px solid var(--line-soft); }
 .callout { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-soft); color: var(--ink-2); font-size: 0.83rem; line-height: 1.6; }
 .checkline { display: flex; align-items: center; gap: 7px; color: var(--ink-2); font-size: 0.85rem; }
@@ -520,11 +525,42 @@ button { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) {
   .drawer-backdrop, .drawer, .modal-backdrop, .modal-card { animation: none; }
+  .page-fade-enter-active, .page-fade-leave-active, .toast-pop-enter-active, .toast-pop-leave-active, .progress > span { transition: none !important; }
+  .toast-check-path { animation: none !important; stroke-dashoffset: 0 !important; }
+  .btn:active:not(:disabled), .qv-pill:active, .rail-item:active { transform: none !important; }
 }
 .modal-card h2 { margin: 0 0 9px; font-size: 1.15rem; font-weight: 700; }
 .modal-card p { color: var(--ink-2); font-size: 0.88rem; line-height: 1.6; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.toast { position: fixed; z-index: 120; right: 28px; bottom: 24px; padding: 11px 16px; border-radius: var(--r-sm); background: #141C21; color: #FFFFFF; font-size: 0.84rem; box-shadow: 0 10px 28px rgba(20, 28, 33, 0.25); }
+.toast {
+  position: fixed; z-index: 260; right: 28px; bottom: 24px;
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 11px 16px; border-radius: 10px;
+  background: #142229; color: #FFFFFF; font-size: 0.88rem; font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 30px rgba(15, 28, 36, 0.24);
+}
+.toast-check-badge {
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  display: inline-grid; place-items: center;
+  background: #10B981;
+}
+.toast-check-path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  animation: toastCheckDraw 0.24s ease-out 0.04s forwards;
+}
+@keyframes toastCheckDraw {
+  to { stroke-dashoffset: 0; }
+}
+.toast-info-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: #38BDF8;
+}
+.page-fade-enter-active, .page-fade-leave-active { transition: opacity 0.11s ease; }
+.page-fade-enter-from, .page-fade-leave-to { opacity: 0; }
+.toast-pop-enter-active, .toast-pop-leave-active { transition: opacity 0.16s ease; }
+.toast-pop-enter-from, .toast-pop-leave-to { opacity: 0; }
 .login-page { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 0.9fr; background: var(--bg); }
 .login-story { display: flex; flex-direction: column; justify-content: center; padding: 8vw; background: var(--card); border-right: 1px solid var(--line); color: var(--ink); }
 .login-story h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; }

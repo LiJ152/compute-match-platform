@@ -177,18 +177,21 @@
       </div>
 
       <main class="main-shell">
-      <component
-        :is="currentView"
-        :state="state"
-        :api="api"
-        :selected-id="selectedId"
-        @navigate="navigate"
-        @open-deal="onRecordDealCreated"
-        @notify="notify"
-        @record="openRecord"
-        @open-settings="openSettings"
-        @open-profile="openEntityProfile"
-      />
+        <Transition name="page-fade" mode="out-in">
+          <component
+            :is="currentView"
+            :key="page + ':' + selectedId"
+            :state="state"
+            :api="api"
+            :selected-id="selectedId"
+            @navigate="navigate"
+            @open-deal="onRecordDealCreated"
+            @notify="notify"
+            @record="openRecord"
+            @open-settings="openSettings"
+            @open-profile="openEntityProfile"
+          />
+        </Transition>
       </main>
     </div>
 
@@ -295,7 +298,17 @@
       </section>
     </div>
 
-    <div v-if="toast" class="toast" role="status">{{ toast }}</div>
+    <Transition name="toast-pop">
+      <div v-if="toast" class="toast" :class="{ 'toast-success': toastIsSuccess }" role="status">
+        <span v-if="toastIsSuccess" class="toast-check-badge" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none">
+            <path class="toast-check-path" d="M3.5 8.5L6.5 11.5L12.5 4.8" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span v-else class="toast-info-dot" aria-hidden="true"></span>
+        <span>{{ toast }}</span>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -303,6 +316,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
+import { isSuccessToastText } from './motion.js'
 import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
@@ -368,6 +382,7 @@ const recordAutoParse = ref(false)
 const recordMode = ref('paste')
 const recordManualTab = ref('demand')
 const toast = ref('')
+const toastIsSuccess = computed(() => isSuccessToastText(toast.value))
 const remoteNewRev = ref(0)
 let toastTimer
 let revPollTimer

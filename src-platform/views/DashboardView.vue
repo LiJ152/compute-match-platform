@@ -17,7 +17,7 @@
           <span>在谈商机</span>
           <span class="tag" :class="lateDealCount ? 'red' : 'blue'">{{ lateDealCount ? `${lateDealCount} 笔超期` : '推进中' }}</span>
         </div>
-        <div class="dash-kpi-val num">{{ activeDeals.length }} <small>单</small></div>
+        <div class="dash-kpi-val num"><RollingNumber :value="activeDeals.length" /> <small>单</small></div>
         <div class="dash-kpi-sub">点击进入商机看板与 4 页签详情</div>
       </button>
 
@@ -26,7 +26,7 @@
           <span>待配需求</span>
           <span class="tag amber">待撮合</span>
         </div>
-        <div class="dash-kpi-val num">{{ pendingDemandCount }} <small>条</small></div>
+        <div class="dash-kpi-val num"><RollingNumber :value="pendingDemandCount" /> <small>条</small></div>
         <div class="dash-kpi-sub">待核验与需求确认中客户线索</div>
       </button>
 
@@ -35,7 +35,7 @@
           <span>上架货源</span>
           <span class="tag" :class="pendingVerifyCount ? 'amber' : 'teal'">{{ pendingVerifyCount ? `${pendingVerifyCount} 批待核验` : '全部已核验' }}</span>
         </div>
-        <div class="dash-kpi-val num">{{ listedResourcesCount }} <small>批</small></div>
+        <div class="dash-kpi-val num"><RollingNumber :value="listedResourcesCount" /> <small>批</small></div>
         <div class="dash-kpi-sub">当前上架可用的机房算力货盘</div>
       </button>
 
@@ -44,7 +44,10 @@
           <span>预计税后净利</span>
           <span class="tag teal">{{ canSeeNetIncome ? '实时测算' : '隐私隐藏' }}</span>
         </div>
-        <div class="dash-kpi-val num text-teal">{{ canSeeNetIncome ? money2(netIncome) : '已隐藏' }}</div>
+        <div class="dash-kpi-val num text-teal">
+          <RollingNumber v-if="canSeeNetIncome" :value="netIncome" format="money2" />
+          <template v-else>已隐藏</template>
+        </div>
         <div class="dash-kpi-sub">{{ canSeeNetIncome ? `共 ${activeDeals.length} 笔在谈商机税后净利合计` : '仅老板视角可见' }}</div>
       </div>
     </div>
@@ -292,6 +295,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
+import RollingNumber from '../components/RollingNumber.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
 const emit = defineEmits(['navigate', 'record', 'notify', 'open-settings'])
