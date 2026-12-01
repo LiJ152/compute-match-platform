@@ -1,11 +1,16 @@
 ﻿<template>
   <section v-if="deal" class="page">
+    <TopbarPortal>
+      <template #left>
+        <button class="link-button" type="button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
+        <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
+      </template>
+    </TopbarPortal>
+
     <div class="detail-head">
       <div>
-        <button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
         <h1>{{ deal.title }}</h1>
         <p>{{ dealSummaryLine }}</p>
-        <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="deal-head-actions">
         <Transition name="pill-fade">
@@ -782,6 +787,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useRoute, useRouter } from 'vue-router'
 import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS, QUOTE_UNITS, formatLocalDate } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
 import PriceUnitConverter from '../components/PriceUnitConverter.vue'
 import DatePicker from '../components/DatePicker.vue'

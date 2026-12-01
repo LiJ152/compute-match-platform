@@ -1,13 +1,14 @@
 <template>
   <section class="page spec-builder-page">
-    <!-- 顶部工具提示条 -->
-    <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">按谈单场景一键配单 · 实时核算显存、电费与参考月租</span>
-      <div class="page-head-actions">
-        <button class="btn btn-sm" type="button" @click="$emit('navigate', 'match')">撮合大厅</button>
-        <button class="btn btn-sm" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
-      </div>
-    </div>
+    <TopbarPortal>
+      <template #left>
+        <div class="topbar-links">
+          <button class="link-button" type="button" @click="$emit('navigate', 'match')">撮合大厅</button>
+          <span class="muted" aria-hidden="true">·</span>
+          <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
+        </div>
+      </template>
+    </TopbarPortal>
 
     <!-- 1. 顶部「谈单场景一键配单」预设条 + 行情更新中心入口 -->
     <div class="preset-strip card">
@@ -955,6 +956,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import * as specKb from '../store/spec-kb.js'
 import {
   RIG_SCENARIO_PRESETS,

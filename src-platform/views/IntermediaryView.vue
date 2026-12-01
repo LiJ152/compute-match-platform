@@ -1,24 +1,26 @@
 ﻿<template>
   <section class="page">
-    <header class="page-toolbar-head">
-      <div class="view-pills" role="tablist" aria-label="视图切换">
-        <button :class="['v-pill', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
-          合作同行 <span class="num">{{ visibleIntermediaries.length }}</span>
-        </button>
-        <button :class="['v-pill', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
-          通讯录找人 <span class="num">{{ allContacts.length }}</span>
-        </button>
-        <button :class="['v-pill', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
-          返佣与撞单
-          <span v-if="unsettledCount" class="tag amber" style="margin-left:4px;min-height:18px;padding:0 6px;font-size:11px">待付 {{ unsettledCount }}</span>
-          <span v-if="conflicts.length" class="tag red" style="margin-left:4px;min-height:18px;padding:0 6px;font-size:11px">冲突 {{ conflicts.length }}</span>
-        </button>
-      </div>
-      <div class="page-head-actions">
+    <TopbarPortal>
+      <template #left>
+        <div class="topbar-seg" role="tablist" aria-label="视图切换">
+          <button :class="['topbar-seg-btn', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
+            合作同行 <span class="topbar-seg-count muted num">{{ visibleIntermediaries.length }}</span>
+          </button>
+          <button :class="['topbar-seg-btn', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
+            通讯录找人 <span class="topbar-seg-count muted num">{{ allContacts.length }}</span>
+          </button>
+          <button :class="['topbar-seg-btn', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
+            返佣与撞单
+            <span v-if="unsettledCount" class="topbar-seg-count">待付 {{ unsettledCount }}</span>
+            <span v-if="conflicts.length" class="topbar-seg-count">冲突 {{ conflicts.length }}</span>
+          </button>
+        </div>
+      </template>
+      <template #actions>
         <button v-if="activeView === 'contacts'" class="btn btn-pri" type="button" @click="startCreateContact()">+ 新建联系人</button>
         <button v-else class="btn btn-pri" type="button" @click="startCreate">+ 新建同行</button>
-      </div>
-    </header>
+      </template>
+    </TopbarPortal>
 
     <!-- ==================== Tab 1: 合作同行（名片卡片视图） ==================== -->
     <template v-if="activeView === 'partners'">
@@ -446,6 +448,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 
 const props = defineProps({
   state: { type: Object, required: true },

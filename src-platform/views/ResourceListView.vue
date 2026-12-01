@@ -1,13 +1,14 @@
 ﻿<template>
   <section class="page">
-    <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">可调度机房与同行货盘 · 行内一键生成客户高清报价图</span>
-      <div class="page-head-actions">
-        <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
+    <TopbarPortal>
+      <template #left>
+        <span class="topbar-stat-text">共 <b>{{ state.resources.length }}</b> 批货源</span>
+      </template>
+      <template #actions>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
         <button :class="showForm ? 'btn' : 'btn btn-pri'" type="button" @click="showForm ? cancelForm() : $emit('record', { mode: 'manual', manualTab: 'resource' })">{{ showForm ? '收起编辑' : '+ 新建货源' }}</button>
-      </div>
-    </div>
+      </template>
+    </TopbarPortal>
 
     <section v-if="showCatalogEditor" class="card catalog-editor">
       <div class="card-h"><b>GPU / NPU 型号字典</b><span class="tag amber">本地配置</span></div>
@@ -272,6 +273,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import DatePicker from '../components/DatePicker.vue'

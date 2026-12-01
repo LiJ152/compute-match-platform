@@ -1,11 +1,15 @@
 <template>
   <section class="page">
-    <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">到期续租盯防 · 分期服务费催收 · 退租机器一键回流货源池</span>
-      <div class="page-head-actions">
+    <TopbarPortal>
+      <template #left>
+        <span class="topbar-stat-text">
+          <b>{{ activeLeases.length }}</b> 单在租 · <b>{{ totalMachines }}</b> 台运行中<template v-if="expiring30Count"> · <b class="text-amber">{{ expiring30Count }}</b> 单临期</template>
+        </span>
+      </template>
+      <template #actions>
         <button class="btn btn-pri" type="button" @click="openBackfillModal">+ 补录在租老单</button>
-      </div>
-    </div>
+      </template>
+    </TopbarPortal>
 
     <!-- 顶部 4 张家底概览卡 -->
     <div class="lease-kpi-grid">
@@ -444,6 +448,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { formatLocalDate, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']

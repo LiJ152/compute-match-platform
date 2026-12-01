@@ -1,16 +1,17 @@
 ﻿<template>
   <section class="page">
-    <!-- 1. 顶部业务概览微条 -->
-    <div class="page-toolbar-head dash-head-bar">
-      <strong class="dash-greeting">{{ greetingSummary }}</strong>
-      <div class="page-head-actions">
-        <button class="btn btn-sm ai-jump-btn" type="button" @click="jumpToAiCopilot">AI 微信回话</button>
-        <button class="btn btn-sm" type="button" @click="copyDailyBrief">复制今日战报</button>
-        <button v-if="canSeeNetIncome" class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
-      </div>
-    </div>
+    <TopbarPortal>
+      <template #left>
+        <span class="topbar-stat-text"><b>{{ activeDeals.length }}</b> 笔在谈 · <b>{{ actionList.length }}</b> 项待办</span>
+      </template>
+      <template #actions>
+        <button class="btn ai-jump-btn" type="button" @click="jumpToAiCopilot">AI 微信回话</button>
+        <button class="btn" type="button" @click="copyDailyBrief">复制战报</button>
+        <button v-if="canSeeNetIncome" class="btn" type="button" @click="exportCsv">导出对账单</button>
+      </template>
+    </TopbarPortal>
 
-    <!-- 2. 4 张等宽 KPI 数据卡 -->
+    <!-- 1. 4 张等宽 KPI 数据卡 -->
     <div class="dash-kpi-grid">
       <button class="card dash-kpi-card" type="button" @click="$emit('navigate', 'deals')">
         <div class="dash-kpi-top">
@@ -323,6 +324,7 @@ import { computed, nextTick, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
 import { buildCopilotCandidates, buildReplyDealContext, mergeAiBriefCards, toAiCandidatePayload } from '../copilot.js'
 import DatePicker from '../components/DatePicker.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })

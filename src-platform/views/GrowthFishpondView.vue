@@ -1,32 +1,27 @@
 <template>
   <section class="page fishpond-page">
-    <!-- 顶部极简模式切换条（与全站工具条对齐） -->
-    <div class="page-toolbar-head fp-topbar">
-      <div class="fp-seg" role="tablist" aria-label="拓客模式">
-        <button
-          type="button"
-          :class="['fp-seg-btn', { active: activeTab === 'patrol' }]"
-          @click="activeTab = 'patrol'"
-        >
-          蹲鱼塘截流
-          <span v-if="freshLeads.length" class="fp-seg-count">{{ freshLeads.length }}</span>
-        </button>
-        <button
-          type="button"
-          :class="['fp-seg-btn', { active: activeTab === 'xhs' }]"
-          @click="activeTab = 'xhs'"
-        >
-          小红书 3 分钟出图
-          <span v-if="expiringRecCount" class="fp-seg-count teal">{{ expiringRecCount }}批临期好货</span>
-        </button>
-      </div>
-
-      <div class="fp-topbar-right">
-        <span class="page-toolbar-hint">
-          {{ activeTab === 'patrol' ? '热帖与招采公示截流 · 复制评论洗出真买方' : '挑临期或新上架好货 · 3 分钟生成高清封面与文案' }}
-        </span>
-      </div>
-    </div>
+    <TopbarPortal>
+      <template #left>
+        <div class="topbar-seg" role="tablist" aria-label="拓客模式">
+          <button
+            type="button"
+            :class="['topbar-seg-btn', { active: activeTab === 'patrol' }]"
+            @click="activeTab = 'patrol'"
+          >
+            蹲鱼塘截流
+            <span v-if="freshLeads.length" class="topbar-seg-count">{{ freshLeads.length }}</span>
+          </button>
+          <button
+            type="button"
+            :class="['topbar-seg-btn', { active: activeTab === 'xhs' }]"
+            @click="activeTab = 'xhs'"
+          >
+            小红书 3 分钟出图
+            <span v-if="expiringRecCount" class="topbar-seg-count teal">{{ expiringRecCount }}批临期好货</span>
+          </button>
+        </div>
+      </template>
+    </TopbarPortal>
 
     <!-- 5 秒撤销提示条 -->
     <div v-if="undoBanner" class="fp-undo-bar" role="status">
@@ -522,6 +517,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import {
   RADAR_ENGINES,
   OUTREACH_ANGLES,

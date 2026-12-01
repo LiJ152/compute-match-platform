@@ -1,17 +1,18 @@
 <template>
   <section class="page hall-page">
-    <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">左蓝买方 · 右绿卖方，点选任意一侧自动按匹配度与价差重排</span>
-      <div class="page-head-actions">
-        <div class="actions" style="margin-right:6px;gap:10px">
+    <TopbarPortal>
+      <template #left>
+        <div class="topbar-links">
           <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
           <span class="muted" aria-hidden="true">·</span>
           <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
         </div>
+      </template>
+      <template #actions>
         <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })"><i class="role-dot down" aria-hidden="true"></i>+ 新客户</button>
         <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'resource' })"><i class="role-dot up" aria-hidden="true"></i>+ 新机房</button>
-      </div>
-    </div>
+      </template>
+    </TopbarPortal>
 
     <div class="hall-split">
       <!-- ==================== 左半屏：买方 · 客户找卡 ==================== -->
@@ -359,6 +360,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { computeSpreadHint, formatRegionDisplay } from '../data.js'
 import DemandDetailDrawer from '../components/DemandDetailDrawer.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
@@ -738,7 +740,7 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   padding: 12px;
   background: #F4F7FA;
   min-height: 360px;
-  max-height: calc(100vh - 220px);
+  max-height: calc(100vh - 170px);
   overflow-y: auto;
 }
 .hall-item {

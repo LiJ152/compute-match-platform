@@ -1,15 +1,11 @@
 ﻿<template>
   <section class="page">
-    <div class="page-toolbar-head">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <TopbarPortal>
+      <template #left>
         <button class="link-button" type="button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
-        <span class="muted">·</span>
-        <span class="page-toolbar-hint">左选客户、右选机房一屏立项 · 服务费与收款在商机详情里按进度补充</span>
-      </div>
-      <div class="page-head-actions">
         <span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span>
-      </div>
-    </div>
+      </template>
+    </TopbarPortal>
 
     <!-- 防串单草稿恢复提示条（默认不污染新单） -->
     <div v-if="pendingResumeDraft" class="banner blue" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -233,6 +229,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { QUOTE_UNITS, deriveContractQuantity } from '../data.js'
 import RecordDrawer from '../components/RecordDrawer.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import DatePicker from '../components/DatePicker.vue'
 
 const DRAFT_KEY = '算力整合平台-v2.3:quick-deal-draft'

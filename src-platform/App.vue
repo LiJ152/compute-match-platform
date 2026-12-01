@@ -156,22 +156,25 @@
             <div class="topbar-title-group">
               <h1>{{ pageMeta.title }}</h1>
               <span v-if="page === 'dashboard'" class="topbar-date-pill">{{ todayHeaderLabel }}</span>
-              <span v-else class="topbar-sub">{{ pageMeta.sub }}</span>
             </div>
+            <div id="topbar-slot-left" class="topbar-slot-left"></div>
           </div>
 
           <div class="header-actions">
-            <button class="search-trigger" type="button" aria-label="全局搜索" title="全局搜索 (Ctrl+K)" @click="toggleSearch">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              <span class="search-trigger-text">搜客户 / 机房 / 型号</span>
-              <kbd>Ctrl K</kbd>
-            </button>
+            <div id="topbar-slot-actions" class="topbar-slot-actions"></div>
+            <div class="topbar-global-tools">
+              <button class="search-trigger" type="button" aria-label="全局搜索" title="全局搜索客户 / 机房 / 型号 (Ctrl+K)" @click="toggleSearch">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <span class="search-trigger-text">搜索</span>
+                <kbd>Ctrl K</kbd>
+              </button>
 
-            <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板微信文本并 AI 拆单" @click="openRecordFromClipboard(false)">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-              AI 粘贴录单
-            </button>
-            <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
+              <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板微信文本并 AI 拆单" @click="openRecordFromClipboard(false)">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                AI 粘贴录单
+              </button>
+              <button v-if="state.settings.saveStatus === 'failed'" class="btn btn-sm btn-danger" @click="retryPersist">保存失败 · 重试</button>
+            </div>
           </div>
         </div>
       </header>

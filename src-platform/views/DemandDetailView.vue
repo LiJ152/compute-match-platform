@@ -1,13 +1,19 @@
 ﻿<template>
   <section class="page" v-if="demand">
+    <TopbarPortal>
+      <template #left>
+        <button class="link-button" type="button" @click="$emit('navigate','demands')">‹ 返回需求库</button>
+        <span v-if="demand.isDemo" class="demo-pill">演示记录</span>
+      </template>
+    </TopbarPortal>
+
     <div class="detail-head">
       <div>
-        <button class="link-button" @click="$emit('navigate','demands')">← 返回需求库</button>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <h1>{{ demand.customerName }}</h1>
           <span :class="['tag',statusClass(demand.status)]">{{ demand.status || '待核验' }}</span>
         </div>
-        <p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }} <span v-if="demand.isDemo" class="demo-pill">演示记录</span></p>
+        <p>{{ demandBrand(demand) || '品牌待补' }} · {{ demandSpec(demand) }} · {{ demand.serviceType || '业务线待补' }}</p>
       </div>
       <div class="page-head-actions">
         <button v-if="demand.customerName" class="btn" type="button" @click="$emit('open-profile',{company:demand.customerName})">客户全貌</button>
@@ -206,6 +212,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue, formatRegionDisplay } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import DatePicker from '../components/DatePicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
 const emit=defineEmits(['navigate','notify','open-profile'])

@@ -1,13 +1,14 @@
 ﻿<template>
   <section class="page">
-    <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">点客户名进详情页（发群寻卡、记跟进） · 行内点「配货」直达撮合</span>
-      <div class="page-head-actions">
-        <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
+    <TopbarPortal>
+      <template #left>
+        <span class="topbar-stat-text">共 <b>{{ state.demands.length }}</b> 条需求</span>
+      </template>
+      <template #actions>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
         <button class="btn btn-pri" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">+ 新建需求</button>
-      </div>
-    </div>
+      </template>
+    </TopbarPortal>
 
     <div v-if="showForm" class="card new-demand">
       <div class="card-h">
@@ -223,6 +224,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
+import TopbarPortal from '../components/TopbarPortal.vue'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 
