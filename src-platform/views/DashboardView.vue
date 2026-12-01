@@ -54,29 +54,29 @@
       <div class="dash-col-main">
         <!-- 三个大白话主入口 -->
         <div class="today-cta-grid">
-          <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_demand__')">
+          <button class="card today-cta-btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">
             <span class="cta-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>
             </span>
             <div class="cta-copy">
               <strong>来了新客户</strong>
-              <small>记型号与预算</small>
+              <small>原位快填并自动配货</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>
 
-          <button class="card today-cta-btn" type="button" @click="$emit('navigate', 'match', '__new_resource__')">
+          <button class="card today-cta-btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'resource' })">
             <span class="cta-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
             </span>
             <div class="cta-copy">
               <strong>来了新机房</strong>
-              <small>录底价与状态</small>
+              <small>录底价并自动找客</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>
 
-          <button class="card today-cta-btn primary" type="button" @click="$emit('record', '')">
+          <button class="card today-cta-btn primary" type="button" @click="$emit('record', { mode: 'paste' })">
             <span class="cta-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>
             </span>

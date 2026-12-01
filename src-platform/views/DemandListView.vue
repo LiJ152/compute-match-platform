@@ -3,9 +3,9 @@
     <div class="page-toolbar-head">
       <span class="page-toolbar-hint">点客户名进详情页（可发群寻卡、记跟进）；「配货」直接去快速配货。</span>
       <div class="page-head-actions">
-        <button class="btn" type="button" @click="$emit('record')">微信粘贴录单</button>
+        <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
-        <button class="btn btn-orange" type="button" @click="showForm = !showForm">{{ showForm ? '收起新建' : '＋ 新建需求' }}</button>
+        <button class="btn btn-orange" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">＋ 新建需求</button>
       </div>
     </div>
 

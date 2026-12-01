@@ -1,476 +1,653 @@
 ﻿<template>
   <section class="page">
-    <div class="page-head">
-      <div><button class="link-button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button><h1>新建商机</h1><p>需求 → 候选货源 → 基本信息 → 报价 → 服务费 → 同行返佣</p></div>
-      <div class="page-head-actions"><span v-if="savedAt" class="small muted">草稿已保存 {{ savedAt }}</span><span v-if="missing.length" class="tag amber">{{ missing.length }} 项待补</span><span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span></div>
+    <div class="page-toolbar-head">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <button class="link-button" type="button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
+        <span class="muted">·</span>
+        <span class="page-toolbar-hint">左选客户、右选机房，一屏立项直接开谈；服务费与收款在商机详情里按进度填即可。</span>
+      </div>
+      <div class="page-head-actions">
+        <span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span>
+      </div>
     </div>
-    <div class="wizard-grid">
-      <div class="wizard-main">
-        <div class="steps6 card">
-          <button v-for="(step, index) in steps" :key="step" class="wizard-step" :class="{ active: currentStep === index, done: currentStep > index }" @click="currentStep = index">
-            <b>{{ index + 1 }}</b><span>{{ step }}</span>
-          </button>
+
+    <!-- 防串单草稿恢复提示条（默认不污染新单） -->
+    <div v-if="pendingResumeDraft" class="banner blue" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <strong>上次有一张未建完的商机草稿（「{{ pendingResumeDraft.title || '未命名商机' }}」），要继续吗？</strong>
+      </div>
+      <div class="actions">
+        <button class="btn btn-sm" type="button" @click="discardResumeDraft">丢弃，开干净新单</button>
+        <button class="btn btn-sm btn-pri" type="button" @click="applyResumeDraft">恢复草稿</button>
+      </div>
+    </div>
+
+    <!-- 上半屏：左右供需选配栏 -->
+    <div class="quick-deal-split">
+      <!-- 1. 买方客户（必选） -->
+      <section class="card pane-buyer">
+        <div class="card-h">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="role-dot buyer"></span>
+            <b>1. 选择买方客户（必选）</b>
+          </div>
+          <button class="btn btn-sm" type="button" @click="openInlineCreate('demand')">＋ 当场新建客户</button>
         </div>
-
-        <section v-if="currentStep === 0" class="card">
-          <div class="card-h"><b>1. 选择需求</b><span>{{ visibleDemands.length }} 条需求记录</span></div>
-          <div class="card-body">
-            <input v-model="demandSearch" class="input search-input" placeholder="搜索客户或型号" />
-            <div class="choice-list">
-              <label v-for="item in filteredDemands" :key="item.id" class="choice-card" :class="{ selected: draft.demandId === item.id }">
-                <input v-model="draft.demandId" type="radio" :value="item.id" />
-                <span class="choice-main"><b>{{ item.customerName }}</b><small>{{ modelText(item) }} · {{ regionLabel(item.region) || '地域待询问' }}</small></span>
-                <span class="choice-meta"><span>预算 {{ formatBudget(item.budget, item.budgetPeriod) }}</span><small>{{ item.bidDeadline || '无截止时间' }}</small></span>
-                <span class="tag" :class="item.status === '需求确认中' ? 'teal' : 'amber'">{{ item.status }}</span>
-                <span v-if="item.isDemo" class="tag amber">演示</span>
-              </label>
-              <div v-if="!filteredDemands.length" class="empty"><strong>没有可选需求</strong><button class="btn btn-sm" @click="$emit('navigate','demands')">先录入需求</button></div>
-            </div>
-          </div>
-        </section>
-
-        <section v-else-if="currentStep === 1" class="card">
-          <div class="card-h"><b>2. 选择候选货源</b><span>允许多选，不表示库存已确认（{{ sortedResources.length }} 条可选）</span></div>
-          <div class="card-body">
-            <input v-model="resourceSearch" class="input search-input" style="margin-bottom:10px" placeholder="搜索供应商、型号、地域或服务类型" />
-            <div v-for="resource in sortedResources" :key="resource.id" class="choice-card resource-choice">
-              <label class="choice-check">
-                <input v-model="draft.candidateResourceIds" type="checkbox" :value="resource.id" />
-                <span class="choice-main"><b>{{ resource.supplierName || '供应方待补' }} · {{ modelText(resource) }}</b><small>{{ resource.serviceType }} · {{ regionLabel(resource.region) || '地域待补' }}</small></span>
-              </label>
-              <span class="tag" :class="resource.verifiedStatus === '已书面核验' ? 'teal' : 'amber'">{{ resource.verifiedStatus || '待核验' }}</span>
-              <span class="tag amber">{{ resource.stockStatus || '待确认' }}</span>
-              <small>可租 {{ resource.rentableMachines ?? '待补' }} 台 · 报价 {{ resource.quoteStatus || resource.quotes?.[0]?.status || '待报价' }}</small>
-            </div>
-            <div class="callout">库存待确认的货源可以作为候选，需要书面确认后再判断可交付状态。</div>
-          </div>
-        </section>
-
-        <section v-else-if="currentStep === 2" class="card">
-          <div class="card-h"><b>3. 撮合单基本信息</b><span>缺项可先保存草稿</span></div>
-          <div class="card-body">
-            <div class="form-grid">
-              <label class="field span-2">撮合单标题<input v-model="draft.title" class="input" placeholder="例如：某客户 · H200 整机租赁" /></label>
-              <label class="field">需求方<input :value="selectedDemand?.customerName || '请先选择需求'" class="input" disabled /></label>
-              <label class="field">资源规模<input v-model="draft.scale" class="input" placeholder="2 台 × 36 个月" /></label>
-              <label class="field">合同数量（台/份）<input v-model="draft.quantity" class="input" type="number" min="1" step="1" placeholder="按需求自动折算" /></label>
-              <label class="field">当前阶段<select v-model.number="draft.stage" class="select"><option v-for="(stage,index) in stages" :key="stage" :value="index">{{ stage }}</option></select></label>
-              <label class="field">负责人<input v-model="draft.owner" class="input" placeholder="当前商务负责人" /></label>
-              <label class="field">下一步期限<input v-model="draft.nextStepDue" class="input" type="date" /></label>
-              <label class="field span-2">下一步行动<input v-model="draft.nextStep" class="input" placeholder="明确下一项需要完成的跟进" /></label>
-              <label class="field">直签需求方主体<input v-model="draft.customerEntity" class="input" placeholder="待补" /></label>
-              <label class="field">直签供给方主体<input v-model="draft.supplierEntity" class="input" placeholder="待补" /></label>
-            </div>
-          </div>
-        </section>
-
-        <section v-else-if="currentStep === 3" class="card">
-          <div class="card-h"><b>4. 分别记录供给报价与对客报价</b><span>每次保存都会新增版本</span></div>
-          <div class="card-body">
-            <div class="quote-edit">
-              <h3>上游报价</h3>
-              <QuoteFormFields v-model="draft.upstream" :can-see-tax="state.role === 'boss'" />
-            </div>
-            <div class="divider"></div>
-            <div class="quote-edit">
-              <h3>对客报价</h3>
-              <QuoteFormFields v-model="draft.customer" :can-see-tax="state.role === 'boss'" />
-            </div>
-            <div v-if="isPriceInverted" class="banner red">对客报价低于上游报价，请重新核对金额或计价单位。</div>
-          </div>
-        </section>
-
-        <section v-else-if="currentStep === 4" class="card">
-          <div class="card-h"><b>5. 平台服务费</b><span>平台另签服务合同并单列居间服务费</span></div>
-          <div class="card-body">
-            <div class="form-grid cols-3">
-              <label class="field">服务费金额<input v-model="draft.fee.amount" class="input" type="number" min="0" step="0.01" /></label>
-              <label class="field">单位<select v-model="draft.fee.unit" class="select"><option value="">待补</option><option v-for="u in FEE_UNITS" :key="u">{{ u }}</option></select></label>
-              <label class="field">付款方<select v-model="draft.fee.payer" class="select"><option>客户</option><option>上游</option><option>双方</option></select></label>
-              <label class="field">价格模式<select v-model="draft.fee.priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-              <label v-if="state.role === 'boss'" class="field">税率 %（待财务确认）<input v-model="draft.fee.taxRate" class="input" type="number" min="0" step="0.01" /></label>
-              <label class="field">发票类型<select v-model="draft.fee.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
-              <label class="field">服务费状态<select v-model="draft.fee.status" class="select"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
-            </div>
-            <div class="section-title"><h2>结算节点</h2><button class="btn btn-sm" @click="addFeeNode">添加节点</button></div>
-            <div v-for="(node, index) in draft.fee.nodes" :key="node.id" class="node-row">
-              <b>节点 {{ index + 1 }}</b>
-              <input v-model="node.name" class="input" placeholder="款项名称" />
-              <input v-model="node.plannedAt" class="input" type="date" />
-              <input v-model="node.amount" class="input" type="number" min="0" step="0.01" placeholder="含税金额" />
-              <button class="link-button" @click="draft.fee.nodes.splice(index,1)">移除</button>
-            </div>
-            <div v-if="!draft.fee.nodes.length" class="callout">还没有结算节点。可按约定增加收款日期、金额和开票状态。</div>
-          </div>
-        </section>
-
-        <section v-else class="card">
-          <div class="card-h"><b>6. 同行返佣</b><span>一单可登记 0..n 家</span></div>
-          <div class="card-body">
-            <label class="checkline"><input v-model="draft.skipIntermediaries" type="checkbox" />本单暂不登记同行返佣</label>
-            <template v-if="!draft.skipIntermediaries">
-              <div v-for="(entry, index) in draft.intermediaryFees" :key="entry.key" class="intermediary-edit">
-                <div class="between"><b>同行 {{ index + 1 }}</b><button class="link-button red" @click="draft.intermediaryFees.splice(index,1)">移除</button></div>
-                <div class="form-grid cols-3">
-                  <label class="field">合作同行<select v-model="entry.intermediaryId" class="select"><option value="">选择合作同行</option><option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
-                  <label class="field">角色<select v-model="entry.role" class="select"><option>渠道</option><option>居间</option><option>介绍</option></select></label>
-                  <label class="field">金额<input v-model="entry.amount" class="input" type="number" min="0" step="0.01" /></label>
-                  <label class="field">计费方式<select v-model="entry.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
-                  <label class="field">票种<select v-model="entry.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-                  <label class="field">付款方<select v-model="entry.payer" class="select"><option>平台</option><option>上游</option><option>客户</option></select></label>
-                  <label class="field">税点承担方<select v-model="entry.taxBearer" class="select"><option value="中介">同行</option><option value="平台">平台</option></select></label>
-                  <label v-if="state.role === 'boss'" class="field">同行税点 %（待确认）<input v-model="entry.pointRate" class="input" type="number" min="0" step="0.01" /></label>
-                  <label class="field">报备日期<input v-model="entry.reportAt" class="input" type="date" /></label>
-                  <label class="field">保护期（天）<input v-model="entry.protectionDays" class="input" type="number" min="0" /></label>
+        <div class="card-body" style="display:grid;gap:10px">
+          <input v-model="demandSearch" class="input" placeholder="搜客户名称、型号或城市" />
+          <div class="pick-list">
+            <label
+              v-for="item in filteredDemands"
+              :key="item.id"
+              class="pick-card"
+              :class="{ selected: draft.demandId === item.id }"
+            >
+              <input v-model="draft.demandId" type="radio" :value="item.id" />
+              <div class="pick-main">
+                <div class="pick-top">
+                  <strong>{{ item.customerName || '客户待补' }}</strong>
+                  <span class="tag" :class="item.status === '已转撮合单' ? 'teal' : item.status === '需求确认中' ? 'blue' : 'amber'">{{ item.status || '待核验' }}</span>
+                </div>
+                <div class="pick-sub">
+                  <span>{{ modelText(item) }}</span>
+                  <span class="muted">·</span>
+                  <span>{{ qtyText(item) }}</span>
+                  <span v-if="regionLabel(item.region)" class="muted">· {{ regionLabel(item.region) }}</span>
                 </div>
               </div>
-              <button class="btn btn-sm" @click="addIntermediary">添加同行返佣</button>
-            </template>
-            <div class="section-title"><h2>建单前检查</h2></div>
-            <div v-for="item in checklist" :key="item.label" class="check-item">
-              <span class="tag" :class="item.ok ? 'teal' : 'amber'">{{ item.ok ? '已填写' : '待补' }}</span>{{ item.label }}
+              <div class="pick-right num">
+                {{ item.budget ? `¥${Number(item.budget).toLocaleString('zh-CN')}/${item.budgetPeriod || '月'}` : '预算待补' }}
+              </div>
+            </label>
+            <div v-if="!filteredDemands.length" class="empty">
+              <strong>没有匹配的客户需求</strong>
+              <button class="btn btn-sm btn-pri" type="button" style="margin-top:8px" @click="openInlineCreate('demand')">＋ 当场新建客户</button>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <div class="sticky-actions">
-          <span class="small muted">保存后会创建建单跟进和下一步待办。演示数据将保持醒目标记。</span>
-          <div class="actions">
-            <button class="btn" @click="$emit('navigate', 'deals')">取消</button>
-            <button v-if="currentStep > 0" class="btn" @click="currentStep--">上一步</button>
-            <button v-if="currentStep < steps.length - 1" class="btn btn-pri" @click="currentStep++">下一步</button>
-            <button class="btn" @click="save(false)">保存草稿</button>
-            <button class="btn btn-pri" style="white-space:nowrap" @click="save(true)">保存并进入详情</button>
+      <!-- 2. 候选机房（可多选，也可暂不选） -->
+      <section class="card pane-seller">
+        <div class="card-h">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="role-dot seller"></span>
+            <b>2. 选择候选机房（可多选，也可暂不选）</b>
+          </div>
+          <button class="btn btn-sm" type="button" @click="openInlineCreate('resource')">＋ 当场新建机房</button>
+        </div>
+        <div class="card-body" style="display:grid;gap:10px">
+          <input v-model="resourceSearch" class="input" placeholder="搜机房名称、型号、地域" />
+          <div class="pick-list">
+            <label
+              v-for="row in sortedResources"
+              :key="row.resource.id"
+              class="pick-card"
+              :class="{ selected: draft.candidateResourceIds.includes(row.resource.id) }"
+            >
+              <input v-model="draft.candidateResourceIds" type="checkbox" :value="row.resource.id" />
+              <div class="pick-main">
+                <div class="pick-top">
+                  <strong>{{ row.resource.supplierName || '供应方待补' }}</strong>
+                  <span v-if="row.evalRes" class="tag" :class="row.evalRes.conclusion === '符合' ? 'teal' : row.evalRes.conclusion === '部分符合' ? 'amber' : 'gray'">{{ row.evalRes.conclusion }}</span>
+                  <span class="tag" :class="row.resource.stockStatus === '可租' ? 'teal' : 'amber'">{{ row.resource.stockStatus || '待确认' }}</span>
+                </div>
+                <div class="pick-sub">
+                  <span>{{ modelText(row.resource) }} · 可租 {{ row.resource.rentableMachines ?? '待补' }} 台</span>
+                  <span v-if="row.spreadHint" :class="/超出/.test(row.spreadHint) ? 'text-red' : 'text-teal'">· {{ row.spreadHint }}</span>
+                </div>
+              </div>
+              <div class="pick-right num" style="color:#15805B">
+                {{ row.quote?.amount ? `¥${Number(row.quote.amount).toLocaleString('zh-CN')} ${row.quote.unit}` : '待报价' }}
+              </div>
+            </label>
+            <div v-if="!sortedResources.length" class="empty">
+              <strong>没有匹配的机房货源</strong>
+              <button class="btn btn-sm btn-pri" type="button" style="margin-top:8px" @click="openInlineCreate('resource')">＋ 当场新建机房</button>
+            </div>
           </div>
         </div>
+      </section>
+    </div>
+
+    <!-- 下半屏：3. 商机预览与一键立项 -->
+    <section class="card preview-card" style="margin-top:14px">
+      <div class="card-h">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <b>3. 商机预览与一键立项</b>
+          <span v-if="selectedDemand" class="tag blue">买方：{{ selectedDemand.customerName }}</span>
+          <span v-if="primaryResource" class="tag teal">主选机房：{{ primaryResource.supplierName }}</span>
+        </div>
+        <span class="small muted">服务费、收款计划与同行分佣已整合至商机详情「签约算账三步走」，立项后按进度填写即可</span>
       </div>
 
-      <aside class="card calc-panel">
-        <div class="card-h"><b>收益测算</b><span class="tag amber">待财务确认参数</span></div>
-        <div class="card-body">
-          <div class="calc-row"><span>合同额（估算）</span><b>{{ money(profit.contractGrossAmount) }}</b></div>
-          <div class="calc-row"><span>服务费（含税）</span><b>{{ money(draft.fee.amount) }}</b></div>
-          <div class="calc-row"><span>服务费不含税</span><b>{{ money(profit.serviceFeeNetAmount) }}</b></div>
-          <div class="calc-row"><span>同行净成本</span><b>{{ money(profit.intermediaryCostsAmount) }}</b></div>
-          <div v-if="state.role === 'boss'" class="calc-row"><span>预计税后净收入</span><b class="text-teal">{{ money(profit.netIncome) }}</b></div>
-          <div class="small muted">金额按定点数计算，报价与服务费税率随单据留存快照。</div>
-          <div v-if="draft.intermediaryFees.length && (feeRatio * 100) > intermediaryLimitPercent" class="banner red">同行返佣占服务费比例超过 {{ intermediaryLimitPercent }}% 默认阈值，请复核。</div>
-          <div v-if="isPriceInverted" class="banner red">对客报价低于上游报价</div>
-          <div v-if="state.role === 'boss'" class="divider"></div>
-          <div v-if="state.role === 'boss'" style="display:grid;gap:6px">
-            <b style="font-size:.82rem">谈单利润反推</b>
-            <label class="field">客户还价单价（元）<input v-model.number="reverseForm.targetCustomerPrice" class="input" type="number" min="0" step="100" /></label>
-            <label class="field">保底税后净利（元）<input v-model.number="reverseForm.minNetIncome" class="input" type="number" min="0" step="100" /></label>
-            <template v-if="reverseResult">
-              <div class="calc-row"><span>最低服务费</span><b>{{ money(reverseResult.requiredServiceFeeGrossAmount) }}</b></div>
-              <div class="calc-row"><span>上游最高可接</span><b class="text-teal">{{ money(reverseResult.maxAcceptableUpstreamPrice) }}</b></div>
-            </template>
+      <div class="card-body" style="display:grid;gap:14px">
+        <div class="form-grid cols-3">
+          <label class="field span-2">
+            <span>商机标题</span>
+            <input v-model="draft.title" class="input" placeholder="选好客户后自动生成，如：深圳智语 · H200 8卡" />
+          </label>
+          <label class="field">
+            <span>资源规模</span>
+            <input v-model="draft.scale" class="input" placeholder="如：2 台 × 6 个月" />
+          </label>
+        </div>
+
+        <!-- 价格联动预览 -->
+        <div class="price-preview-box">
+          <div class="form-grid cols-3" style="align-items:end">
+            <div class="field">
+              <span>上游参考底价</span>
+              <div class="static-price num">
+                {{ upstreamQuote ? `¥${Number(upstreamQuote.amount).toLocaleString('zh-CN')} ${upstreamQuote.unit}` : '暂未选机房或待报价' }}
+              </div>
+            </div>
+            <label class="field">
+              <span>建议对客报价（元，可留空）</span>
+              <input v-model.number="draft.customerAmount" type="number" min="0" step="100" class="input" placeholder="自动按偏好加价或留空" />
+            </label>
+            <div class="field">
+              <span>计价单位</span>
+              <select v-model="draft.customerUnit" class="select">
+                <option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div v-if="upstreamQuote" class="markup-pill-row">
+            <span class="small muted">快捷加价：</span>
+            <button type="button" class="chip-btn" :class="{ active: markupPref === 'pct_3' }" @click="applyMarkupPreset('pct_3')">+3%</button>
+            <button type="button" class="chip-btn" :class="{ active: markupPref === 'pct_5' }" @click="applyMarkupPreset('pct_5')">+5%</button>
+            <button type="button" class="chip-btn" :class="{ active: markupPref === 'pct_8' }" @click="applyMarkupPreset('pct_8')">+8%</button>
+            <button type="button" class="chip-btn" :class="{ active: markupPref === 'amt_5000' }" @click="applyMarkupPreset('amt_5000')">+5000元</button>
+            <button v-if="customerTargetUnitPrice > 0" type="button" class="chip-btn" @click="applyCustomerBudgetPrice">按客户折合单价（¥{{ customerTargetUnitPrice.toLocaleString('zh-CN') }}）</button>
+            <span v-if="spreadSummary" class="small num" :class="isPriceInverted ? 'text-red' : 'text-teal'" style="margin-left:auto;font-weight:600">
+              {{ spreadSummary }}
+            </span>
+          </div>
+          <div v-if="isPriceInverted" class="small text-red">⚠ 对客报价低于上游底价，请确认金额或单位</div>
+        </div>
+
+        <!-- 下一步行动与跟进日期 -->
+        <div class="form-grid" style="align-items:end">
+          <label class="field">
+            <span>下一步行动</span>
+            <input v-model="draft.nextStep" class="input" placeholder="如：向客户发送报价方案" />
+          </label>
+          <div class="field">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <span>下次跟进日期</span>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="chip-btn" @click="setFollowUpQuick('tomorrow')">明天</button>
+                <button type="button" class="chip-btn" @click="setFollowUpQuick('3days')">3天后</button>
+                <button type="button" class="chip-btn" @click="setFollowUpQuick('nextMonday')">下周一</button>
+              </div>
+            </div>
+            <input v-model="draft.nextStepDue" type="date" class="input" />
           </div>
         </div>
-      </aside>
-    </div>
+
+        <!-- 折叠选填区 -->
+        <details class="more-details">
+          <summary>展开补充负责人与签约主体（选填）</summary>
+          <div class="form-grid cols-3" style="margin-top:10px">
+            <label class="field"><span>商务负责人</span><input v-model="draft.owner" class="input" placeholder="当前用户" /></label>
+            <label class="field"><span>直签客户主体</span><input v-model="draft.customerEntity" class="input" placeholder="待补" /></label>
+            <label class="field"><span>直签机房主体</span><input v-model="draft.supplierEntity" class="input" placeholder="待补" /></label>
+          </div>
+        </details>
+
+        <div class="quick-deal-actions">
+          <button class="btn" type="button" @click="$emit('navigate', 'deals')">取消</button>
+          <button class="btn" :class="{ 'btn-pri': !primaryResource }" type="button" :disabled="!draft.demandId" @click="submitDeal(false)">
+            直接立项 →
+          </button>
+          <button
+            v-if="primaryResource"
+            class="btn btn-pri"
+            type="button"
+            :disabled="!draft.demandId"
+            @click="submitDeal(true)"
+          >立项并发报价图 →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 当场新建客户 / 机房弹窗（复用万能录单窗） -->
+    <RecordDrawer
+      v-if="inlineCreateMode"
+      :state="state"
+      :api="api"
+      initial-mode="manual"
+      :initial-manual-tab="inlineCreateMode"
+      :quick-pick-only="true"
+      @close="inlineCreateMode = ''"
+      @record-created="onInlineRecordCreated"
+      @notify="$emit('notify', $event)"
+    />
   </section>
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { deriveContractQuantity, FEE_UNITS } from '../data.js'
-import QuoteFormFields from '../components/QuoteFormFields.vue'
-function regionLabel(value){if(typeof value==='string')return value;if(!value||typeof value!=='object')return'';return [value.province,value.city,value.customTag,value.label].filter(Boolean).join(' / ')}
-function modelText(item){const brand=item?.customerBrand==='其他'?(item?.customerBrandCustom||''):(item?.customerBrand||item?.machineBrand||item?.brand||'');const spec=item?.modelText||(item?.model==='其他'?(item?.customModel||'其他型号'):item?.model);return [brand,spec].filter(Boolean).join(' ')||item?.serviceType||'规格待补'}
+import { QUOTE_UNITS, deriveContractQuantity } from '../data.js'
+import RecordDrawer from '../components/RecordDrawer.vue'
 
-const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
-const emit = defineEmits(['navigate', 'notify'])
+const DRAFT_KEY = '算力整合平台-v2.3:quick-deal-draft'
+const LEGACY_DRAFT_KEY = '算力整合平台-v2.2:new-deal-draft'
+const MARKUP_PREF_KEY = 'suanli_quick_deal_markup_v1'
+
+const props = defineProps({
+  state: { type: Object, required: true },
+  api: { type: Object, required: true },
+  selectedId: { type: String, default: '' }
+})
+const emit = defineEmits(['navigate', 'open-deal', 'notify'])
 const route = useRoute()
-const steps = ['需求', '候选货源', '基本信息', '报价', '服务费', '同行返佣']
-const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
-const currentStep = ref(0)
+
 const demandSearch = ref('')
 const resourceSearch = ref('')
-const savedAt = ref('')
-const demandTaxRate = computed(() => {
-  if (/卡时|卡月|智算/.test(selectedDemand.value?.serviceType || '')) return props.state.taxConfig.defaults.computeService
-  if (/机柜/.test(selectedDemand.value?.serviceType || '')) return props.state.taxConfig.defaults.cabinetRental
-  return props.state.taxConfig.defaults.serverRental
-})
+const inlineCreateMode = ref('')
+const pendingResumeDraft = ref(null)
+
+function loadMarkupPref() {
+  try {
+    return localStorage.getItem(MARKUP_PREF_KEY) || 'pct_5'
+  } catch {
+    return 'pct_5'
+  }
+}
+const markupPref = ref(loadMarkupPref())
+
+function defaultTomorrow() {
+  return props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate('tomorrow') : ''
+}
+
 const draft = reactive({
-  dealId: '', followUpSaved: false, upstreamSavedSignature: '', customerSavedSignature: '',
-  demandId: '', candidateResourceIds: [], title: '', scale: '', quantity: '', owner: '当前用户', stage: 0, nextStep: '', nextStepDue: '',
-  customerEntity: '', supplierEntity: '', skipIntermediaries: false,
-  upstream: { amount: '', unit: '', priceMode: '含税', taxRate: 13, invoiceType: '待补', validUntil: '', sourceType: '人工确认', changeReason: '' },
-  customer: { amount: '', unit: '', priceMode: '含税', taxRate: 13, invoiceType: '待补', validUntil: '', sourceType: '人工确认', changeReason: '' },
-  fee: { amount: '', unit: '', payer: '客户', priceMode: '含税', taxRate: 6, invoiceType: '待补', status: '未约定', nodes: [] },
-  intermediaryFees: []
+  demandId: '',
+  candidateResourceIds: [],
+  title: '',
+  scale: '',
+  owner: '当前用户',
+  customerEntity: '',
+  supplierEntity: '',
+  customerAmount: null,
+  customerUnit: '元 / 台 / 月',
+  nextStep: '向客户发送报价方案',
+  nextStepDue: defaultTomorrow()
 })
-const selectedDemand = computed(() => props.state.demands.find(item => item.id === draft.demandId))
-const visibleDemands = computed(() => props.state.demands.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
-const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(item => !props.state.settings?.hideDemo || !item.isDemo))
-const visibleResources = computed(() => props.state.resources.filter(item => !props.state.settings?.hideDemo || !item.isDemo))
+
+function regionLabel(value) {
+  if (typeof value === 'string') return value
+  if (!value || typeof value !== 'object') return ''
+  return [value.province, value.city, value.customTag, value.label].filter(Boolean).join(' / ')
+}
+function modelText(item) {
+  const brand = item?.customerBrand === '其他' ? (item?.customerBrandCustom || '') : (item?.customerBrand || item?.machineBrand || item?.brand || '')
+  const spec = item?.modelText || (item?.model === '其他' ? (item?.customModel || '其他型号') : item?.model)
+  return [brand, spec].filter(Boolean).join(' ') || item?.serviceType || '规格待补'
+}
+function qtyText(d) {
+  if (d?.machineCount > 0 && d?.totalCards > 0) return `${d.machineCount} 台（${d.totalCards} 卡）`
+  if (d?.machineCount > 0) return `${d.machineCount} 台`
+  if (d?.totalCards > 0) return `${d.totalCards} 卡`
+  return '数量待补'
+}
+function activeQuoteOf(r) {
+  return [...(r?.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代' && Number(q.amount) > 0) || null
+}
+
+const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
+const visibleDemands = computed(() => props.state.demands.filter(d => (!hideDemo.value || !d.isDemo) && d.status !== '无效·暂停'))
+const visibleResources = computed(() => props.state.resources.filter(r => (!hideDemo.value || !r.isDemo) && !['已下架', '下架', '已租出', '已售出'].includes(r.listingStatus || '')))
+
+const filteredDemands = computed(() => {
+  const kw = demandSearch.value.trim().toLowerCase()
+  const list = visibleDemands.value.filter(d => !kw || [d.customerName, d.modelText, d.model, regionLabel(d.region)].join(' ').toLowerCase().includes(kw))
+  return list.slice().sort((a, b) => {
+    if (draft.demandId === a.id) return -1
+    if (draft.demandId === b.id) return 1
+    const aPending = a.status === '已转撮合单' ? 1 : 0
+    const bPending = b.status === '已转撮合单' ? 1 : 0
+    return aPending - bPending
+  })
+})
+
+const selectedDemand = computed(() => props.state.demands.find(d => d.id === draft.demandId) || null)
+const primaryResource = computed(() => props.state.resources.find(r => r.id === draft.candidateResourceIds[0]) || null)
+const upstreamQuote = computed(() => activeQuoteOf(primaryResource.value))
+
 const sortedResources = computed(() => {
   const kw = resourceSearch.value.trim().toLowerCase()
-  const list = visibleResources.value.filter(r => !kw || [r.supplierName, modelText(r), regionLabel(r.region), r.serviceType].join(' ').toLowerCase().includes(kw))
   const dem = selectedDemand.value
-  const evalFn = props.api.evaluateMatch
-  return list.slice().sort((a, b) => {
-    const aSel = draft.candidateResourceIds.includes(a.id) ? 1 : 0
-    const bSel = draft.candidateResourceIds.includes(b.id) ? 1 : 0
-    if (aSel !== bSel) return bSel - aSel
-    if (dem && typeof evalFn === 'function') {
-      const sa = Number(evalFn(dem, a)?.score || 0)
-      const sb = Number(evalFn(dem, b)?.score || 0)
-      if (sa !== sb) return sb - sa
-    }
-    return 0
-  })
+  const rank = { '符合': 0, '部分符合': 1, '待补资料': 2, '不符合': 3 }
+  return visibleResources.value
+    .filter(r => !kw || [r.supplierName, modelText(r), regionLabel(r.region), r.serviceType].join(' ').toLowerCase().includes(kw))
+    .map(resource => {
+      const evalRes = dem && props.api.evaluateMatch ? props.api.evaluateMatch(dem, resource, { model: true, quantity: true, region: true, invoice: true }, props.state.role) : null
+      const spreadHint = dem && props.api.computeSpreadHint ? props.api.computeSpreadHint(dem, resource) : ''
+      return { resource, quote: activeQuoteOf(resource), evalRes, spreadHint }
+    })
+    .sort((a, b) => {
+      const aSel = draft.candidateResourceIds.includes(a.resource.id) ? 1 : 0
+      const bSel = draft.candidateResourceIds.includes(b.resource.id) ? 1 : 0
+      if (aSel !== bSel) return bSel - aSel
+      if (a.evalRes && b.evalRes) {
+        const hd = (a.evalRes.hardReasons?.length || 0) - (b.evalRes.hardReasons?.length || 0)
+        if (hd) return hd
+        const td = (rank[a.evalRes.conclusion] ?? 9) - (rank[b.evalRes.conclusion] ?? 9)
+        if (td) return td
+      }
+      return 0
+    })
 })
-const filteredDemands = computed(() => visibleDemands.value.filter(item => !demandSearch.value || [item.customerName, item.modelText, item.model, item.region?.city].join(' ').toLowerCase().includes(demandSearch.value.trim().toLowerCase())))
-const missing = computed(() => [
-  ['需求', Boolean(draft.demandId)], ['标题', Boolean(draft.title.trim())], ['资源规模', Boolean(draft.scale.trim())],
-  ['下一步期限', Boolean(draft.nextStepDue)], ['下一步行动', Boolean(draft.nextStep.trim())]
-].filter(item => !item[1]).map(item => item[0]))
-const resolvedQuantity = computed(() => deriveContractQuantity(selectedDemand.value, draft.quantity))
-const reverseForm = reactive({ targetCustomerPrice: 0, minNetIncome: 0 })
-const reverseResult = computed(() => {
-  if (!(Number(reverseForm.targetCustomerPrice) > 0) && !(Number(reverseForm.minNetIncome) > 0)) return null
-  try {
-    return props.api.reverseCalculateDeal?.({
-      targetCustomerPrice: Number(reverseForm.targetCustomerPrice) || 0,
-      minNetIncome: Number(reverseForm.minNetIncome) || 0,
-      unitCount: resolvedQuantity.value,
-      rentMonths: selectedDemand.value?.rentMonths || 1,
-      serviceFeeTaxRate: Number(draft.fee.taxRate) || props.state.taxConfig.defaults.brokerage || 6,
-      intermediaries: draft.skipIntermediaries ? [] : draft.intermediaryFees.map(entry => ({
-        payer: entry.payer,
-        taxBearer: entry.taxBearer,
-        invoiceType: entry.invoiceType,
-        pointRate: Math.max(0, Number(entry.pointRate) || 0),
-        fee: { amount: Math.max(0, Number(entry.amount) || 0), method: entry.method, priceMode: '含税', invoiceType: entry.invoiceType, taxBearer: entry.taxBearer }
-      })),
-      taxConfig: props.state.taxConfig
-    }) || null
-  } catch {
-    return null
+
+const customerTargetUnitPrice = computed(() => {
+  const d = selectedDemand.value
+  const uq = upstreamQuote.value
+  if (!d?.budget || !uq?.unit) return 0
+  if (String(uq.unit).replace(/\s+/g, '').includes('台/月')) {
+    return Math.round(Number(d.budget) / Math.max(1, Number(d.machineCount) || 1))
   }
+  return 0
 })
-const profit = computed(() => {
-  const rawFeeTaxRate = draft.fee.taxRate === '' || draft.fee.taxRate == null ? props.state.taxConfig.defaults.brokerage : Number(draft.fee.taxRate)
-  const feeTaxRate = Number.isFinite(rawFeeTaxRate) && rawFeeTaxRate >= 0 ? rawFeeTaxRate : props.state.taxConfig.defaults.brokerage
-  return props.api.calculateProfit({
-    serviceFee: { ...draft.fee, amount: Math.max(0, Number(draft.fee.amount) || 0), taxRate: feeTaxRate },
-    intermediaries: draft.skipIntermediaries ? [] : draft.intermediaryFees.map(entry => ({
-      payer: entry.payer,
-      taxBearer: entry.taxBearer,
-      invoiceType: entry.invoiceType,
-      pointRate: Math.max(0, Number(entry.pointRate) || 0),
-      fee: { amount: Math.max(0, Number(entry.amount) || 0), method: entry.method, priceMode: '含税', taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined, invoiceType: entry.invoiceType, taxBearer: entry.taxBearer }
-    })),
-    taxConfig: props.state.taxConfig,
-    contract: { unitPrice: Math.max(0, Number(draft.customer.amount) || 0), quantity: resolvedQuantity.value, rentMonths: selectedDemand.value?.rentMonths || 1 }
-  })
-})
-const intermediaryLimitPercent = computed(() => {
-  const raw = Number(props.state.taxConfig?.intermediaryLimitRatio ?? 60)
-  return raw > 1 ? raw : raw * 100
-})
+
+function calcMarkupAmount(baseAmount, pref) {
+  const base = Number(baseAmount)
+  if (!Number.isFinite(base) || base <= 0) return null
+  if (pref === 'pct_3') return Math.round(base * 1.03)
+  if (pref === 'pct_5') return Math.round(base * 1.05)
+  if (pref === 'pct_8') return Math.round(base * 1.08)
+  if (pref === 'amt_5000') return Math.round(base + 5000)
+  return Math.round(base * 1.05)
+}
+
+function applyMarkupPreset(pref) {
+  markupPref.value = pref
+  try { localStorage.setItem(MARKUP_PREF_KEY, pref) } catch {}
+  if (upstreamQuote.value?.amount) {
+    draft.customerAmount = calcMarkupAmount(upstreamQuote.value.amount, pref)
+    draft.customerUnit = upstreamQuote.value.unit || '元 / 台 / 月'
+  }
+}
+
+function applyCustomerBudgetPrice() {
+  if (customerTargetUnitPrice.value > 0) {
+    draft.customerAmount = customerTargetUnitPrice.value
+    draft.customerUnit = upstreamQuote.value?.unit || '元 / 台 / 月'
+  }
+}
+
 const isPriceInverted = computed(() => {
-  const custAmt = Number(draft.customer.amount)
-  const upAmt = Number(draft.upstream.amount)
-  if (!custAmt || !upAmt) return false
-  const custUnit = draft.customer.unit || ''
-  const upUnit = draft.upstream.unit || ''
-  if (custUnit && upUnit && custUnit !== upUnit) return false
-  return custAmt < upAmt
+  if (!upstreamQuote.value?.amount || !draft.customerAmount) return false
+  if ((upstreamQuote.value.unit || '') !== (draft.customerUnit || '')) return false
+  return Number(draft.customerAmount) < Number(upstreamQuote.value.amount)
 })
-const feeRatio = computed(() => Number(draft.fee.amount) ? draft.intermediaryFees.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) / Number(draft.fee.amount) : 0)
-const checklist = computed(() => [
-  { label: '选择需求', ok: Boolean(draft.demandId) },
-  { label: '至少选择一个候选货源', ok: draft.candidateResourceIds.length > 0 },
-  { label: '撮合标题与资源规模', ok: Boolean(draft.title.trim() && draft.scale.trim()) },
-  { label: '下一步期限与行动', ok: Boolean(draft.nextStepDue && draft.nextStep.trim()) },
-  { label: '报价与服务费按确认情况填写', ok: Boolean(draft.upstream.amount || draft.customer.amount || draft.fee.amount) }
-])
 
-watch(selectedDemand, item => {
-  if (!item) return
-  if (!draft.title) draft.title = item.customerName + ' · ' + modelText(item)
-  if (!draft.scale) draft.scale = [item.machineCount ? item.machineCount + ' 台' : '', item.rentMonths ? item.rentMonths + ' 个月' : ''].filter(Boolean).join(' × ')
-  if (!draft.quantity) draft.quantity = deriveContractQuantity(item)
-  if (!draft.customerEntity) draft.customerEntity = item.customerName || ''
-  draft.upstream.taxRate = demandTaxRate.value
-  draft.customer.taxRate = demandTaxRate.value
+const spreadSummary = computed(() => {
+  if (!upstreamQuote.value?.amount || !draft.customerAmount) return ''
+  if ((upstreamQuote.value.unit || '') !== (draft.customerUnit || '')) return '计价单位不同，请手动核对毛利'
+  const diff = Number(draft.customerAmount) - Number(upstreamQuote.value.amount)
+  const qty = Math.max(1, deriveContractQuantity(selectedDemand.value))
+  const isPerMachine = String(draft.customerUnit || '').replace(/\s+/g, '').includes('台/')
+  const totalHint = isPerMachine && qty > 1 ? ` · 整单月差价约 ¥${(diff * qty).toLocaleString('zh-CN')}` : ''
+  return `单台差价 ${diff >= 0 ? '+' : ''}¥${diff.toLocaleString('zh-CN')}${totalHint}`
 })
-watch(() => draft.candidateResourceIds[0], (resId) => {
-  if (!resId) return
-  const res = props.state.resources.find(r => r.id === resId)
-  if (!res) return
-  if (!draft.supplierEntity) draft.supplierEntity = res.supplierName || ''
-  if (draft.upstream.amount === '' || draft.upstream.amount == null) {
-    const q = [...(res.quotes || [])].reverse().find(x => !x.supersededAt && x.status !== '已被新版本取代' && Number(x.amount) > 0)
-    if (q) {
-      draft.upstream.amount = Number(q.amount)
-      draft.upstream.unit = q.unit || '元 / 台 / 月'
-      draft.upstream.priceMode = q.priceMode || '含税'
-      draft.upstream.invoiceType = q.invoiceType || res.invoiceType || '待补'
-      draft.upstream.validUntil = q.validUntil || ''
+
+watch(selectedDemand, (item) => {
+  if (!item) return
+  draft.title = `${item.customerName || '客户'} · ${modelText(item)}`
+  draft.scale = [item.machineCount ? `${item.machineCount} 台` : (item.totalCards ? `${item.totalCards} 卡` : ''), item.rentMonths ? `${item.rentMonths} 个月` : ''].filter(Boolean).join(' × ')
+  draft.customerEntity = item.customerName || ''
+})
+
+watch(primaryResource, (res) => {
+  if (!res) {
+    if (!draft.nextStep || draft.nextStep === '向客户发送报价方案') {
+      draft.nextStep = '寻找匹配机房货源'
     }
+    return
+  }
+  draft.supplierEntity = res.supplierName || ''
+  if (!draft.nextStep || draft.nextStep === '寻找匹配机房货源') {
+    draft.nextStep = '向客户发送报价方案'
+  }
+  const q = activeQuoteOf(res)
+  if (q) {
+    draft.customerUnit = q.unit || '元 / 台 / 月'
+    draft.customerAmount = calcMarkupAmount(q.amount, markupPref.value)
   }
 })
-watch(draft, value => {
-  try { localStorage.setItem('算力整合平台-v2.2:new-deal-draft', JSON.stringify(value)) } catch {}
-  savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-}, { deep: true })
-try {
-  const saved = JSON.parse(localStorage.getItem('算力整合平台-v2.2:new-deal-draft') || 'null')
-  if (saved && typeof saved === 'object') Object.assign(draft, saved)
-} catch {}
 
-watch(() => String(route?.query?.demandId || props.selectedId || '').trim(), (incomingId) => {
-  if (!incomingId) return
-  if (props.state.demands.some(item => item.id === incomingId)) {
-    draft.demandId = incomingId
+// 外部带 demandId 进入时直接选中，不弹草稿恢复
+const incomingDemandId = computed(() => String(route?.query?.demandId || props.selectedId || '').trim())
+watch(incomingDemandId, (id) => {
+  if (!id) return
+  if (props.state.demands.some(d => d.id === id)) {
+    draft.demandId = id
+    pendingResumeDraft.value = null
   }
 }, { immediate: true })
 
-function formatBudget(amount, period) { return amount == null ? '待补' : Number(amount).toLocaleString('zh-CN') + ' / ' + (period || '期') }
-function money(amount) { return amount == null ? '—' : '¥' + Number(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
-function addFeeNode() { draft.fee.nodes.push({ id: props.api.makeId('node'), name: '收款节点', plannedAt: '', amount: '', status: '未到期', invoiceStatus: '未开' }) }
-function addIntermediary() {
-  draft.intermediaryFees.push({ key: props.api.makeId('row'), intermediaryId: '', role: '渠道', amount: '', method: '固定', invoiceType: '待补', payer: '平台', taxBearer: '中介', pointRate: 3, reportAt: new Date().toISOString().slice(0,10), protectionDays: 30 })
+// 仅当无外部 demandId 时检测旧草稿提示恢复
+onMounted(() => {
+  if (!incomingDemandId.value) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || localStorage.getItem(LEGACY_DRAFT_KEY) || 'null')
+      if (saved && typeof saved === 'object' && (saved.demandId || saved.title)) {
+        pendingResumeDraft.value = saved
+      }
+    } catch {}
+  }
+  window.addEventListener('keydown', onKeydown)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+})
+
+function onKeydown(e) {
+  if (e.key === 'Escape' && inlineCreateMode.value && !e.defaultPrevented) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    inlineCreateMode.value = ''
+  }
 }
-function saveQuoteIfPresent(dealId, side, form) {
-  if (form.amount === '' || form.amount == null) return
-  const parsedAmount = Number(form.amount)
-  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-    if (parsedAmount < 0) throw new Error('报价金额不能为负数。')
-    return
-  }
-  const signature = JSON.stringify({ amount: parsedAmount, unit: form.unit, priceMode: form.priceMode, invoiceType: form.invoiceType, validUntil: form.validUntil, changeReason: form.changeReason })
-  const signatureKey = side === 'upstream' ? 'upstreamSavedSignature' : 'customerSavedSignature'
-  if (draft[signatureKey] === signature) return
-  const quote = { ...form, amount: parsedAmount, validUntil: form.validUntil || '', isDemo: Boolean(selectedDemand.value?.isDemo) }
-  if (props.state.role !== 'boss' || form.taxRate === '' || form.taxRate == null) {
-    delete quote.taxRate
-  } else {
-    const rate = Number(form.taxRate)
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new Error('报价税率须在 0 至 100 之间。')
-    quote.taxRate = rate
-  }
-  props.api.saveQuote(dealId, side, quote)
-  draft[signatureKey] = signature
+
+watch(draft, (val) => {
+  if (!val.demandId && !val.candidateResourceIds.length) return
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(val)) } catch {}
+}, { deep: true })
+
+function applyResumeDraft() {
+  if (!pendingResumeDraft.value) return
+  Object.assign(draft, pendingResumeDraft.value)
+  pendingResumeDraft.value = null
 }
-function save(goToDetail) {
-  if (goToDetail && missing.value.length) {
-    emit('notify', '请补齐：' + missing.value.join('、'))
-    currentStep.value = missing.value.includes('需求') ? 0 : 2
-    return
-  }
+function discardResumeDraft() {
+  pendingResumeDraft.value = null
   try {
-    if (draft.fee.amount !== '' && draft.fee.amount != null) {
-      const feeAmount = Number(draft.fee.amount)
-      if (!Number.isFinite(feeAmount) || feeAmount < 0) throw new Error('服务费金额不能为负数或非法数值。')
-    }
-    if (props.state.role === 'boss' && draft.fee.taxRate !== '' && draft.fee.taxRate != null) {
-      const feeRate = Number(draft.fee.taxRate)
-      if (!Number.isFinite(feeRate) || feeRate < 0 || feeRate > 100) throw new Error('服务费税率须在 0 至 100 之间。')
-    }
-    if (!draft.skipIntermediaries) {
-      for (const entry of draft.intermediaryFees) {
-        if (!entry.intermediaryId) throw new Error('请为每条中介费用选择档案，或勾选本单暂不登记中介。')
-        if (entry.amount === '' || entry.amount == null) throw new Error('请为每条中介费用填写金额。')
-        const intAmount = Number(entry.amount)
-        if (!Number.isFinite(intAmount) || intAmount < 0) throw new Error('中介费用金额不能为负数或非法数值。')
-        if (props.state.role === 'boss' && entry.pointRate !== '' && entry.pointRate != null) {
-          const pRate = Number(entry.pointRate)
-          if (!Number.isFinite(pRate) || pRate < 0 || pRate > 100) throw new Error('中介税点须在 0 至 100 之间。')
-        }
+    localStorage.removeItem(DRAFT_KEY)
+    localStorage.removeItem(LEGACY_DRAFT_KEY)
+  } catch {}
+}
+
+function setFollowUpQuick(preset) {
+  if (props.api.computeQuickFollowUpDate) {
+    draft.nextStepDue = props.api.computeQuickFollowUpDate(preset)
+  }
+}
+
+function openInlineCreate(tab) {
+  inlineCreateMode.value = tab
+}
+function onInlineRecordCreated({ demandId, resourceId }) {
+  if (demandId) draft.demandId = demandId
+  if (resourceId && !draft.candidateResourceIds.includes(resourceId)) {
+    draft.candidateResourceIds = [resourceId, ...draft.candidateResourceIds]
+  }
+  inlineCreateMode.value = ''
+}
+
+function submitDeal(openQuote = false) {
+  if (!draft.demandId) return emit('notify', '请先选择买方客户')
+  try {
+    const dem = selectedDemand.value
+    const isDemo = Boolean(dem?.isDemo)
+    const primaryResId = draft.candidateResourceIds[0] || ''
+    const qty = deriveContractQuantity(dem)
+    let deal = null
+
+    if (primaryResId) {
+      const res = props.state.resources.find(r => r.id === primaryResId)
+      const evalRes = props.api.evaluateMatch
+        ? props.api.evaluateMatch(dem, res, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        : { dimensions: [], conclusion: '待补资料', diffReasons: [] }
+      const match = props.api.saveMatch({
+        demandId: draft.demandId,
+        resourceId: primaryResId,
+        hardFilterResult: evalRes.hardReasons?.length ? '需核对' : '符合硬条件',
+        dimensions: evalRes.dimensions || [],
+        conclusion: evalRes.conclusion || '待补资料',
+        diffReasons: evalRes.diffReasons || [],
+        missingFields: [],
+        isDemo
+      })
+      deal = props.api.createDealFromMatch(match.id, {
+        title: draft.title || `${dem?.customerName || '客户'} · ${modelText(dem)}`,
+        scale: draft.scale,
+        primaryResourceId: primaryResId,
+        candidateResourceIds: draft.candidateResourceIds.slice(),
+        owner: draft.owner || '当前用户',
+        nextStep: draft.nextStep || '向客户发送报价方案',
+        nextStepDue: draft.nextStepDue || '',
+        nextFollowUpAt: draft.nextStepDue || '',
+        contract: {
+          customerEntity: draft.customerEntity || dem?.customerName || '',
+          supplierEntity: draft.supplierEntity || res?.supplierName || '',
+          rentMonths: Number(dem?.rentMonths) || 1,
+          unitPrice: Number(draft.customerAmount) || 0,
+          quantity: qty
+        },
+        isDemo
+      })
+    } else {
+      deal = props.api.saveDeal({
+        title: draft.title || `${dem?.customerName || '客户'} · ${modelText(dem)}`,
+        demandId: draft.demandId,
+        scale: draft.scale,
+        candidateResourceIds: [],
+        primaryResourceId: '',
+        owner: draft.owner || '当前用户',
+        stage: 0,
+        nextStep: draft.nextStep || '寻找匹配机房货源',
+        nextStepDue: draft.nextStepDue || '',
+        nextFollowUpAt: draft.nextStepDue || '',
+        contract: {
+          customerEntity: draft.customerEntity || dem?.customerName || '',
+          supplierEntity: draft.supplierEntity || '',
+          rentMonths: Number(dem?.rentMonths) || 1,
+          unitPrice: Number(draft.customerAmount) || 0,
+          quantity: qty
+        },
+        fee: {},
+        intermediaryFees: [],
+        logs: [],
+        isDemo
+      })
+      if (dem && dem.status !== '无效·暂停' && dem.status !== '已转撮合单') {
+        dem.status = '已转撮合单'
+        dem.updatedAt = new Date().toISOString()
       }
+      props.api.addFollowUp('deal', deal.id, {
+        channel: '系统',
+        content: '快速立项建单',
+        origin: '建单',
+        nextFollowUpAt: draft.nextStepDue || '',
+        nextFollowUpNote: draft.nextStep || '',
+        isDemo
+      })
     }
-    const isDemoDeal = Boolean(selectedDemand.value?.isDemo)
-    const initialStage = Number(draft.stage) || (draft.candidateResourceIds.length > 0 ? 1 : 0)
-    const deal = props.api.saveDeal({
-      id: draft.dealId || undefined,
-      title: draft.title || '待补撮合单',
-      demandId: draft.demandId,
-      scale: draft.scale,
-      candidateResourceIds: draft.candidateResourceIds.slice(),
-      primaryResourceId: draft.candidateResourceIds[0] || '',
-      owner: draft.owner,
-      stage: initialStage,
-      nextStep: draft.nextStep,
-      nextStepDue: draft.nextStepDue,
-      nextFollowUpAt: draft.nextStepDue,
-      contract: { customerEntity: draft.customerEntity, supplierEntity: draft.supplierEntity, rentMonths: selectedDemand.value?.rentMonths || 1, unitPrice: Number(draft.customer.amount) || 0, quantity: resolvedQuantity.value },
-      fee: {},
-      intermediaryFees: [],
-      logs: [],
-      isDemo: isDemoDeal
-    })
-    if (selectedDemand.value && selectedDemand.value.status !== '无效·暂停' && selectedDemand.value.status !== '已转撮合单') {
-      selectedDemand.value.status = '已转撮合单'
-      selectedDemand.value.updatedAt = new Date().toISOString()
+
+    if (Number(draft.customerAmount) > 0) {
+      props.api.saveQuote(deal.id, 'customer', {
+        amount: Number(draft.customerAmount),
+        unit: draft.customerUnit || '元 / 台 / 月',
+        priceMode: '含税',
+        invoiceType: '专票',
+        sourceType: '人工确认',
+        changeReason: '一屏快建自动带入建议报价',
+        isDemo
+      })
     }
-    draft.dealId = deal.id
-    saveQuoteIfPresent(deal.id, 'upstream', draft.upstream)
-    saveQuoteIfPresent(deal.id, 'customer', draft.customer)
-    if (draft.fee.amount !== '' && draft.fee.amount != null) {
-      const feeTaxRate = props.state.role === 'boss' && draft.fee.taxRate !== '' && draft.fee.taxRate != null ? Number(draft.fee.taxRate) : undefined
-      const fee = { ...draft.fee, amount: Number(draft.fee.amount), taxRate: feeTaxRate, nodes: JSON.parse(JSON.stringify(draft.fee.nodes)) }
-      props.api.saveFee(deal.id, fee)
+
+    discardResumeDraft()
+    emit('notify', openQuote ? '已立项建单，正在打开对客报价卡' : `已立项建单：${deal.title}`)
+    if (openQuote) {
+      emit('open-deal', { dealId: deal.id, openQuote: true })
+    } else {
+      emit('navigate', 'deal-detail', deal.id)
     }
-    if (!draft.skipIntermediaries) {
-      for (const entry of draft.intermediaryFees) {
-        entry.id = entry.id || props.api.makeId('intermediary-fee')
-        const pointRate = props.state.role === 'boss' && entry.pointRate !== '' && entry.pointRate != null ? Number(entry.pointRate) : 0
-        props.api.saveIntermediaryFee(deal.id, {
-          id: entry.id,
-          intermediaryId: entry.intermediaryId, role: entry.role, payer: entry.payer, reportAt: entry.reportAt,
-          protectionDays: Number(entry.protectionDays) || 0, status: '未约定',
-          fee: { amount: Number(entry.amount), method: entry.method, priceMode: '含税', invoiceType: entry.invoiceType, taxBearer: entry.taxBearer, pointRate, taxRate: props.state.intermediaries.find(item => item.id === entry.intermediaryId)?.defaultTaxRate ?? undefined },
-          isDemo: isDemoDeal
-        })
-      }
-    }
-    if (!draft.followUpSaved) {
-      props.api.addFollowUp('deal', deal.id, { channel: '系统', content: '建单', origin: '建单', nextFollowUpAt: draft.nextStepDue, nextFollowUpNote: draft.nextStep, isDemo: isDemoDeal })
-      draft.followUpSaved = true
-    }
-    try { localStorage.removeItem('算力整合平台-v2.2:new-deal-draft') } catch {}
-    emit('notify', goToDetail ? '撮合单已保存并生成下一步待办' : '撮合单草稿已保存')
-    if (goToDetail) emit('navigate', 'deal-detail', deal.id)
-  } catch (error) { emit('notify', error.message) }
+  } catch (error) {
+    emit('notify', error.message || '立项失败，请检查后重试')
+  }
 }
 </script>
 
 <style scoped>
-.wizard-grid { display: grid; grid-template-columns: minmax(0,1fr) 310px; gap: 12px; align-items: start; }
-.wizard-main { min-width: 0; display: grid; gap: 11px; padding-bottom: 45px; }
-.steps6 { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 7px; flex-wrap: nowrap; overflow-x: auto; }
-.wizard-step { display: flex; align-items: center; gap: 5px; padding: 6px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); font-size:.86rem; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
-.wizard-step b { display: grid; width: 21px; height: 21px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: #fff; }
-.wizard-step.active { color: var(--brand); font-weight: 600; }
-.wizard-step.active b { border-color: var(--brand); background: var(--brand); color: #fff; }
-.wizard-step.done b { border-color: var(--teal); background: var(--teal); color: #fff; }
-.choice-list { display: grid; gap: 7px; margin-top: 10px; }
-.choice-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); }
-.choice-card.selected { border-color: var(--brand); background: var(--brand-soft); }
-.choice-main { flex: 1; display: grid; gap: 4px; min-width: 0; }
-.choice-main b { font-size:.86rem; }
-.choice-main small,.choice-meta small { color: var(--ink-3); font-size:.86rem; }
-.choice-meta { display: grid; gap: 4px; min-width: 110px; color: var(--ink-2); font-size:.86rem; }
-.choice-check { display: flex; align-items: center; gap: 10px; flex: 1; }
-.resource-choice { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px; }
-.resource-choice>small { grid-column: 1 / -1; margin-left: 27px; color: var(--ink-3); font-size:.86rem; }
-.search-input { max-width: 280px; }
-.quote-edit h3 { margin: 0 0 9px; font-size:.86rem; }
-.node-row { display: grid; grid-template-columns: 70px 1fr 140px 130px auto; gap: 7px; align-items: center; margin: 7px 0; }
-.intermediary-edit { display: grid; gap: 7px; margin: 10px 0; padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface-soft); }
-.check-item { display: flex; align-items: center; gap: 7px; margin: 5px 0; color: var(--ink-2); font-size:.88rem; }
-.wizard-main .sticky-actions { margin-bottom: -30px; }
-.wizard-main .sticky-actions .actions .btn { white-space: nowrap; }
-.calc-panel { position: sticky; top: 70px; }
-.calc-row { display: flex; justify-content: space-between; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); color: var(--ink-2); font-size:.88rem; }
-.calc-row b { color: var(--ink); }
-.calc-panel .banner { margin-top: 10px; }
-@media(max-width: 1399px) { .wizard-grid { grid-template-columns: minmax(0,1fr) 280px; } }
+.quick-deal-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.pane-buyer { border-top: 3px solid #1D6FD6; }
+.pane-seller { border-top: 3px solid #15805B; }
+.role-dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; }
+.role-dot.buyer { background: #1D6FD6; }
+.role-dot.seller { background: #15805B; }
+
+.pick-list {
+  display: grid; gap: 8px; max-height: 310px; overflow-y: auto; padding-right: 2px;
+}
+.pick-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--card); cursor: pointer; transition: border-color 0.12s, background 0.12s;
+}
+.pick-card:hover { border-color: var(--brand); background: var(--surface-soft); }
+.pick-card.selected { border-color: var(--brand); background: #EDF5F7; }
+.pick-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.pick-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pick-top strong { font-size: 0.94rem; color: var(--ink); }
+.pick-sub { font-size: 0.82rem; color: var(--ink-2); display: flex; gap: 6px; flex-wrap: wrap; }
+.pick-right { font-size: 0.88rem; font-weight: 600; white-space: nowrap; flex-shrink: 0; color: var(--ink); }
+
+.price-preview-box {
+  padding: 12px 14px; border-radius: 10px;
+  background: #F6F8F9; border: 1px solid #E5ECEF;
+  display: grid; gap: 10px;
+}
+.static-price {
+  min-height: 36px; display: flex; align-items: center; padding: 0 10px;
+  border-radius: 8px; background: #FFFFFF; border: 1px solid var(--line-soft);
+  font-weight: 600; color: #15805B;
+}
+.markup-pill-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip-btn {
+  padding: 3px 9px; border-radius: 6px; border: 1px solid #DCE4E8;
+  background: #FFFFFF; color: var(--ink-2); font-size: 0.78rem; cursor: pointer;
+}
+.chip-btn:hover { border-color: var(--brand); color: var(--ink); }
+.chip-btn.active { background: var(--brand); color: #FFFFFF; border-color: var(--brand); }
+
+.more-details summary { font-size: 0.84rem; color: var(--brand); cursor: pointer; user-select: none; }
+.quick-deal-actions {
+  display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+  padding-top: 8px; border-top: 1px dashed var(--line-soft);
+}
+
+@media (max-width: 920px) {
+  .quick-deal-split { grid-template-columns: 1fr; }
+}
 </style>

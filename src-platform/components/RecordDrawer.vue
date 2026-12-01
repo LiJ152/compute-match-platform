@@ -1,7 +1,13 @@
 ﻿<template>
   <div class="record-modal-backdrop" @click.self="$emit('close')">
-    <aside class="record-modal" role="dialog" aria-modal="true" aria-labelledby="record-title">
-      <!-- 顶部极简 Header -->
+    <aside
+      class="record-modal"
+      :class="{ 'manual-single': entryMode === 'manual' || Boolean(matchPreview) }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="record-title"
+    >
+      <!-- 顶部 Header -->
       <header class="record-header">
         <div class="record-header-brand">
           <span class="record-header-icon" aria-hidden="true">
@@ -13,12 +19,26 @@
             </svg>
           </span>
           <div class="record-header-title">
-            <h2 id="record-title">粘贴录单</h2>
-            <span class="muted small">贴一段微信聊天或机房配置表，自动拆成可入库草稿</span>
+            <h2 id="record-title">{{ headerTitle }}</h2>
+            <span class="muted small">{{ headerSubtitle }}</span>
           </div>
         </div>
+
         <div class="record-header-actions">
+          <div v-if="!matchPreview && !quickPickOnly" class="mode-seg" role="tablist" aria-label="录入方式">
+            <button
+              :class="['mode-seg-btn', { active: entryMode === 'paste' }]"
+              type="button"
+              @click="switchEntryMode('paste')"
+            >粘贴自动拆</button>
+            <button
+              :class="['mode-seg-btn', { active: entryMode === 'manual' }]"
+              type="button"
+              @click="switchEntryMode('manual')"
+            >直接手填</button>
+          </div>
           <button
+            v-if="!matchPreview"
             class="btn btn-sm"
             :class="{ 'btn-pri-soft': showConverter }"
             type="button"
@@ -28,10 +48,57 @@
         </div>
       </header>
 
-      <!-- 主体双栏工作台 -->
-      <div class="record-workspace">
-        <!-- 左栏：现代卡片式原文编辑器 -->
-        <section class="record-pane-left" aria-label="原文输入区">
+      <!-- ==================== 状态二：入库后同屏智能配货推荐 ==================== -->
+      <div v-if="matchPreview" class="match-result-workspace">
+        <div class="match-saved-banner">
+          <div class="match-saved-left">
+            <span class="tag teal">✓ 已入库</span>
+            <strong>{{ matchPreview.title }}</strong>
+            <span class="muted small">{{ matchPreview.subtitle }}</span>
+          </div>
+          <button class="link-button" type="button" @click="continueNextRecord">＋ 继续录下一单</button>
+        </div>
+
+        <div class="match-rec-head">
+          <div>
+            <strong>{{ matchPreview.side === 'demand' ? '为你挑出最匹配的机房货源（前 3 批）' : '为你挑出最匹配的待配客户（前 3 位）' }}</strong>
+            <p class="muted small" style="margin:2px 0 0">按型号、数量、地域与毛利空间综合排序，点右侧按钮一步建单开谈。</p>
+          </div>
+          <button class="btn btn-sm" type="button" @click="goMatchHall">去撮合大厅细挑 →</button>
+        </div>
+
+        <div v-if="matchRecommendations.length" class="match-rec-list">
+          <article v-for="rec in matchRecommendations" :key="rec.key" class="match-rec-card">
+            <div class="match-rec-main">
+              <div class="match-rec-top">
+                <strong>{{ rec.name }}</strong>
+                <span class="tag" :class="rec.conclusion === '符合' ? 'teal' : rec.conclusion === '部分符合' ? 'amber' : 'gray'">{{ rec.conclusion }}</span>
+                <span v-if="rec.spreadHint" class="small" :class="/超出/.test(rec.spreadHint) ? 'text-red' : 'text-teal'">{{ rec.spreadHint }}</span>
+              </div>
+              <div class="match-rec-meta">
+                <span>{{ rec.specText }}</span>
+                <span class="muted">·</span>
+                <strong class="num">{{ rec.priceText }}</strong>
+                <span v-if="rec.regionText" class="muted">· {{ rec.regionText }}</span>
+              </div>
+            </div>
+            <div class="match-rec-actions">
+              <button class="btn btn-sm" type="button" @click="createDealFromRecommendation(rec, false)">直接立项</button>
+              <button class="btn btn-sm btn-pri" type="button" @click="createDealFromRecommendation(rec, true)">立项并发报价 →</button>
+            </div>
+          </article>
+        </div>
+
+        <div v-else class="empty" style="margin-top:10px">
+          <strong>暂无高匹配度{{ matchPreview.side === 'demand' ? '机房货源' : '待配客户' }}</strong>
+          <div class="small muted" style="margin-top:4px">记录已安全入库，可前往撮合大厅放宽条件筛选，或继续录下一单。</div>
+        </div>
+      </div>
+
+      <!-- ==================== 状态一：粘贴拆单 / 手填表单工作台 ==================== -->
+      <div v-else class="record-workspace" :class="{ 'single-pane': entryMode === 'manual' }">
+        <!-- 左栏：仅在「粘贴自动拆」模式下显示 -->
+        <section v-if="entryMode === 'paste'" class="record-pane-left" aria-label="原文输入区">
           <div class="editor-shell">
             <div class="editor-shell-head">
               <button class="paste-pill" type="button" @click="pasteAndPrepare">
@@ -80,10 +147,10 @@
           </div>
         </section>
 
-        <!-- 右栏：入库方式 + 草稿核对区 -->
+        <!-- 右栏 / 主栏：手填切换条 + 核对编辑表单 -->
         <section class="record-pane-right" aria-label="草稿核对区">
-          <!-- 入库方式栏（始终可见，人话表达，所见即所得） -->
-          <div class="save-mode-bar">
+          <!-- 粘贴模式下的入库方式栏 -->
+          <div v-if="entryMode === 'paste'" class="save-mode-bar">
             <span class="save-mode-label">入库方式</span>
             <div class="mode-seg" role="tablist" aria-label="入库方式">
               <button :class="['mode-seg-btn', { active: targetMode === 'new' }]" type="button" @click="targetMode = 'new'">存为新单</button>
@@ -92,8 +159,18 @@
             </div>
           </div>
 
-          <!-- 补到老货源 / 补到老需求：切换后立即展示选择条 -->
-          <div v-if="targetMode === 'resource'" class="target-picker-bar">
+          <!-- 手填模式下的记录类型栏 -->
+          <div v-else-if="!quickPickOnly" class="save-mode-bar">
+            <span class="save-mode-label">我要录入</span>
+            <div class="mode-seg" role="tablist" aria-label="手动录入类型">
+              <button :class="['mode-seg-btn', { active: manualTab === 'demand' }]" type="button" @click="setManualTab('demand')">新客户需求</button>
+              <button :class="['mode-seg-btn', { active: manualTab === 'resource' }]" type="button" @click="setManualTab('resource')">新机房货源</button>
+              <button :class="['mode-seg-btn', { active: manualTab === 'both' }]" type="button" @click="setManualTab('both')">供需一起录</button>
+            </div>
+          </div>
+
+          <!-- 补到老货源 / 补到老需求 选择条 -->
+          <div v-if="entryMode === 'paste' && targetMode === 'resource'" class="target-picker-bar">
             <label class="field">
               <span>选择要补充更新的老货源（仅非空字段会增量覆盖）</span>
               <select v-model="targetResourceId" class="select">
@@ -102,7 +179,7 @@
               </select>
             </label>
           </div>
-          <div v-else-if="targetMode === 'demand'" class="target-picker-bar">
+          <div v-else-if="entryMode === 'paste' && targetMode === 'demand'" class="target-picker-bar">
             <label class="field">
               <span>选择要补充更新的老需求（仅非空字段会增量覆盖）</span>
               <select v-model="targetDemandId" class="select">
@@ -114,11 +191,11 @@
 
           <PriceUnitConverter v-if="showConverter" :open-by-default="true" style="margin-bottom:12px" @notify="$emit('notify', $event)" />
 
-          <!-- 未拆单空态：可视化预期引导 -->
-          <div v-if="!draft" class="right-empty-guide">
+          <!-- 未拆单空态（仅粘贴模式未拆时出现） -->
+          <div v-if="entryMode === 'paste' && !draft" class="right-empty-guide">
             <div class="guide-head">
               <strong>拆单结果将显示在这里</strong>
-              <span class="muted small">左边粘贴微信聊天或参数表，点「智能拆单」即可左右对照修改</span>
+              <span class="muted small">左边粘贴微信聊天或参数表，点「智能拆单」；不想粘贴也可以点右上角「直接手填」</span>
             </div>
             <div class="guide-preview-grid">
               <div class="guide-preview-card blue">
@@ -126,21 +203,21 @@
                   <span class="guide-dot blue"></span>
                   <b>客户需求</b>
                 </div>
-                <p>自动提取：客户名称 · 型号 · 卡数 · 租期 · 预算 · 地域</p>
+                <p>自动提取：客户名称 · 型号 · 台数/卡数 · 预算 · 联系方式</p>
               </div>
               <div class="guide-preview-card green">
                 <div class="guide-card-top">
                   <span class="guide-dot green"></span>
                   <b>机房货源</b>
                 </div>
-                <p>自动提取：供应方 · 型号 · 台数 · 报价 · 交付 · 硬件配置</p>
+                <p>自动提取：供应方 · 型号 · 可租台数 · 上游底价 · 硬件配置</p>
               </div>
             </div>
           </div>
 
-          <!-- 已拆单核对区 -->
-          <template v-else>
-            <div class="draft-status-bar">
+          <!-- 已拆单 / 手填编辑区 -->
+          <template v-else-if="draft">
+            <div v-if="entryMode === 'paste'" class="draft-status-bar">
               <span class="tag" :class="parseSource === 'ai' ? 'blue' : 'muted'">
                 {{ parseSource === 'ai' ? `DeepSeek AI · ${parseLatencyMs}ms` : '本地规则' }}
               </span>
@@ -148,7 +225,7 @@
             </div>
 
             <!-- 补到老货源 -->
-            <template v-if="targetMode === 'resource'">
+            <template v-if="entryMode === 'paste' && targetMode === 'resource'">
               <div v-if="draft.resource" class="draft-card resource-card">
                 <div class="draft-card-head green-head">
                   <strong>将增量补到所选老货源的字段</strong>
@@ -167,7 +244,7 @@
                     <label class="field"><span>存储</span><input v-model="draft.resource.machineSpec.storage" class="input" /></label>
                     <label class="field"><span>网络带宽</span><input v-model="draft.resource.machineSpec.bandwidth" class="input" /></label>
                     <label class="field"><span>新报价（元）</span><input v-model.number="draft.resource.quoteAmount" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>报价单位</span><input v-model="draft.resource.quoteUnit" class="input" /></label>
+                    <label class="field"><span>报价单位</span><select v-model="draft.resource.quoteUnit" class="select"><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
                   </div>
                   <div class="form-grid cols-3" style="margin-top:8px">
                     <label class="checkline"><input v-model="draft.resource.feeInclusions.electricityIncluded" type="checkbox" />含电费</label>
@@ -180,7 +257,7 @@
             </template>
 
             <!-- 补到老需求 -->
-            <template v-else-if="targetMode === 'demand'">
+            <template v-else-if="entryMode === 'paste' && targetMode === 'demand'">
               <div v-if="draft.demand" class="draft-card demand-card">
                 <div class="draft-card-head blue-head">
                   <strong>将增量补到所选老需求的字段</strong>
@@ -193,27 +270,27 @@
                     <label class="field"><span>付款偏好</span><select v-model="draft.demand.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
                     <label class="field"><span>台数</span><input v-model.number="draft.demand.machineCount" type="number" min="0" class="input" /></label>
                     <label class="field"><span>租期（月）</span><input v-model.number="draft.demand.rentMonths" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>预算（元 / 月）</span><input v-model.number="draft.demand.budget" type="number" min="0" class="input" /></label>
+                    <label class="field"><span>整单月预算（元 / 月）</span><input v-model.number="draft.demand.budget" type="number" min="0" class="input" /></label>
                   </div>
                 </div>
               </div>
               <div v-else class="empty compact-empty">未从左侧原文中识别出需求字段，可修改原文后重新点击「智能拆单」或切回「存为新单」。</div>
             </template>
 
-            <!-- 存为新单 -->
+            <!-- 存为新单（含手填模式） -->
             <template v-else>
               <div v-if="!draft.demand && !draft.resource && !dealId" class="empty compact-empty">
-                未从左侧原文中识别到算力需求或货源信息，可调整左侧内容后重试。
+                未从左侧原文中识别到算力需求或货源信息，可调整左侧内容后重试，或点右上角「直接手填」。
               </div>
 
-              <!-- 客户需求草稿 -->
-              <div class="draft-card demand-card" v-if="draft.demand">
+              <!-- 客户需求卡：核心 5 项直出 + 联动计算 + 折叠选填 -->
+              <div class="draft-card demand-card" v-if="draft.demand && (entryMode === 'paste' || manualTab === 'demand' || manualTab === 'both')">
                 <div class="draft-card-head blue-head">
                   <label class="checkline">
-                    <input v-model="selected.demand" type="checkbox" />
+                    <input v-if="entryMode === 'paste' && draft.resource" v-model="selected.demand" type="checkbox" />
                     <strong>客户需求</strong>
                   </label>
-                  <span class="tag blue">需求入库</span>
+                  <span class="tag blue">买方找卡</span>
                 </div>
                 <div class="draft-card-body">
                   <div v-if="duplicateDemandDrafts.length" class="banner" style="margin-bottom:10px">
@@ -226,41 +303,142 @@
                       </div>
                     </div>
                   </div>
-                  <div class="form-grid">
-                    <label class="field"><span>客户名称（必填）</span><input v-model="draft.demand.customerName" class="input" placeholder="如：深圳智语科技" /></label>
-                    <label class="field"><span>型号 / 规格（原话）</span><input v-model="draft.demand.modelText" class="input" placeholder="如：H200 8卡整机" /></label>
-                    <label class="field"><span>台数</span><input v-model.number="draft.demand.machineCount" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>卡数</span><input v-model.number="draft.demand.totalCards" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>租期（月）</span><input v-model.number="draft.demand.rentMonths" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>预算（元 / 月）</span><input v-model.number="draft.demand.budget" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>预算口径</span><select v-model="draft.demand.budgetTaxIncluded" class="select"><option :value="true">含税</option><option :value="false">未税（不含税）</option></select></label>
-                    <label class="field"><span>发票要求</span><select v-model="draft.demand.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
-                    <label class="field"><span>微信</span><input :value="demandContact.wechat" class="input" placeholder="微信号" @input="setDemandContactField('wechat', $event.target.value)" /></label>
-                    <label class="field"><span>手机号</span><input :value="demandContact.phone" class="input" placeholder="联系电话" @input="setDemandContactField('phone', $event.target.value)" /></label>
+
+                  <!-- 1. 客户名称 -->
+                  <label class="field required">
+                    <span>1. 客户名称（必填）</span>
+                    <input ref="demandNameInputRef" v-model="draft.demand.customerName" class="input" placeholder="公司、实验室或老板称呼，如：深圳智语科技" />
+                  </label>
+
+                  <!-- 2. 显卡型号 / 规格 -->
+                  <div class="field" style="margin-top:10px">
+                    <span>2. 显卡型号 / 规格</span>
+                    <input v-model="draft.demand.modelText" class="input" placeholder="如：H200 8卡整机 / 4090 八卡 / 昇腾 910B" />
+                    <div class="quick-chips">
+                      <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="pickDemandModelChip(chip)">{{ chip }}</button>
+                    </div>
                   </div>
-                  <div class="field" style="margin-top:8px"><span>地域</span><RegionPicker v-model="draft.demand.region" /></div>
+
+                  <!-- 3. 台数 <-> 卡数联动 + 4. 预算口径切换 -->
+                  <div class="form-grid" style="margin-top:10px">
+                    <div class="field">
+                      <span>3. 需要数量（台 / 卡自动换算）</span>
+                      <div class="pair-input-row">
+                        <div class="input-with-unit">
+                          <input
+                            :value="draft.demand.machineCount ?? ''"
+                            type="number"
+                            min="0"
+                            class="input"
+                            placeholder="台数"
+                            @input="onDemandMachinesInput($event.target.value)"
+                          />
+                          <span class="unit-suffix">台</span>
+                        </div>
+                        <span class="pair-eq">≈</span>
+                        <div class="input-with-unit">
+                          <input
+                            :value="draft.demand.totalCards ?? ''"
+                            type="number"
+                            min="0"
+                            class="input"
+                            placeholder="总卡数"
+                            @input="onDemandCardsInput($event.target.value)"
+                          />
+                          <span class="unit-suffix">卡</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="field">
+                      <div class="field-label-between">
+                        <span>4. 客户月预算（元）</span>
+                        <div class="mini-seg">
+                          <button type="button" :class="['mini-seg-btn', { active: budgetScope === 'single' }]" @click="switchBudgetScope('single')">单台月价</button>
+                          <button type="button" :class="['mini-seg-btn', { active: budgetScope === 'total' }]" @click="switchBudgetScope('total')">整单月价</button>
+                        </div>
+                      </div>
+                      <input
+                        v-if="budgetScope === 'single'"
+                        :value="unitBudgetInput ?? ''"
+                        type="number"
+                        min="0"
+                        class="input"
+                        placeholder="如：145000（可留空）"
+                        @input="onUnitBudgetInput($event.target.value)"
+                      />
+                      <input
+                        v-else
+                        :value="draft.demand.budget ?? ''"
+                        type="number"
+                        min="0"
+                        class="input"
+                        placeholder="整单每月总预算（可留空）"
+                        @input="onTotalBudgetInput($event.target.value)"
+                      />
+                      <small v-if="budgetConversionHint" class="muted">{{ budgetConversionHint }}</small>
+                    </div>
+                  </div>
+
+                  <!-- 5. 联系人 -->
+                  <div class="form-grid" style="margin-top:10px">
+                    <label class="field">
+                      <span>5. 联系人姓名</span>
+                      <input :value="demandContact.name" class="input" placeholder="如：张总" @input="setDemandContactField('name', $event.target.value)" />
+                    </label>
+                    <label class="field">
+                      <span>微信 / 手机号</span>
+                      <input :value="demandContactWay" class="input" placeholder="填微信号或手机号" @input="setDemandContactWay($event.target.value)" />
+                    </label>
+                  </div>
+
+                  <!-- 折叠区：租期、地域、发票、来源、组网等 -->
                   <div class="extra-toggle-wrap">
                     <button class="extra-toggle-btn" type="button" @click="demandExtraOpen = !demandExtraOpen">
-                      <span>{{ demandExtraOpen ? '收起更多条件 ▴' : `展开更多条件（已识别 ${demandExtraCount} 项）▾` }}</span>
+                      <span>{{ demandExtraOpen ? '收起租期、地域与更多条件 ▴' : `展开补充租期、地域与发票等（已填 ${demandExtraCount} 项）▾` }}</span>
                     </button>
-                    <div v-if="demandExtraOpen" class="form-grid" style="margin-top:8px">
-                      <label class="field"><span>客户说的品牌</span><select v-model="draft.demand.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
-                      <label class="field"><span>用途</span><input v-model="draft.demand.purpose" class="input" placeholder="预训练 / 推理" /></label>
-                      <label class="field"><span>组网需求</span><select v-model="draft.demand.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
-                      <label class="field"><span>付款偏好</span><select v-model="draft.demand.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
+                    <div v-if="demandExtraOpen" style="display:grid;gap:10px;margin-top:10px">
+                      <div class="form-grid cols-3">
+                        <label class="field"><span>租期（月）</span><input v-model.number="draft.demand.rentMonths" type="number" min="0" class="input" placeholder="如：6" /></label>
+                        <label class="field"><span>发票要求</span><select v-model="draft.demand.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
+                        <label class="field"><span>预算口径</span><select v-model="draft.demand.budgetTaxIncluded" class="select"><option :value="true">含税</option><option :value="false">未税（不含税）</option></select></label>
+                      </div>
+                      <div class="form-grid">
+                        <label class="field"><span>客户来源</span>
+                          <select v-model="draft.demand.source" class="select">
+                            <option value="手动">直客对接</option>
+                            <option value="公开采购">公开采购</option>
+                            <option value="中介介绍">同行转介</option>
+                            <option value="转介绍">老客转介绍</option>
+                            <option value="聊天文本">聊天整理</option>
+                            <option value="AI解析">AI 解析</option>
+                          </select>
+                        </label>
+                        <label v-if="draft.demand.source === '中介介绍'" class="field"><span>带客同行</span>
+                          <select v-model="draft.demand.intermediaryId" class="select">
+                            <option value="">选择同行 / 渠道</option>
+                            <option v-for="item in visibleIntermediaries" :key="item.id" :value="item.id">{{ item.name }}</option>
+                          </select>
+                        </label>
+                        <label v-else class="field"><span>客户说的品牌</span><select v-model="draft.demand.customerBrand" class="select"><option value="">待补</option><option v-for="b in CUSTOMER_BRANDS" :key="b">{{ b }}</option></select></label>
+                        <label class="field"><span>组网硬性要求</span><select v-model="draft.demand.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
+                        <label class="field"><span>付款偏好</span><select v-model="draft.demand.paymentPreference" class="select"><option v-for="p in DEMAND_PAYMENT_PREFS" :key="p">{{ p }}</option></select></label>
+                      </div>
+                      <div class="field"><span>要求机房地域</span><RegionPicker v-model="draft.demand.region" /></div>
+                      <label class="field"><span>用途 / 一句话备注</span><input v-model="draft.demand.purpose" class="input" placeholder="如：千亿大模型预训练 / 需先远程试机 2 天" /></label>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 机房货源草稿 -->
-              <div class="draft-card resource-card" v-if="draft.resource">
+              <!-- 机房货源卡：核心 5 项直出 + 折叠选填 -->
+              <div class="draft-card resource-card" v-if="draft.resource && (entryMode === 'paste' || manualTab === 'resource' || manualTab === 'both')">
                 <div class="draft-card-head green-head">
                   <label class="checkline">
-                    <input v-model="selected.resource" type="checkbox" />
+                    <input v-if="entryMode === 'paste' && draft.demand" v-model="selected.resource" type="checkbox" />
                     <strong>机房货源</strong>
                   </label>
-                  <span class="tag green">货源入库</span>
+                  <span class="tag green">卖方出货</span>
                 </div>
                 <div class="draft-card-body">
                   <div v-if="duplicateResourceDrafts.length" class="banner" style="margin-bottom:10px">
@@ -273,36 +451,96 @@
                       </div>
                     </div>
                   </div>
-                  <div class="form-grid">
-                    <label class="field"><span>供应方名称（必填）</span><input v-model="draft.resource.supplierName" class="input" placeholder="如：克拉玛依智算中心" /></label>
-                    <label class="field"><span>型号 / 规格（原话）</span><input v-model="draft.resource.modelText" class="input" placeholder="如：H200 8卡整机" /></label>
-                    <label class="field"><span>可租台数</span><input v-model.number="draft.resource.rentableMachines" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>报价金额（元）</span><input v-model.number="draft.resource.quoteAmount" type="number" min="0" class="input" /></label>
-                    <label class="field"><span>报价单位</span><input v-model="draft.resource.quoteUnit" class="input" /></label>
-                    <label class="field"><span>交付状态</span><select v-model="draft.resource.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
-                    <label class="field"><span>联系人微信</span><input :value="resourceContact.wechat" class="input" placeholder="微信号" @input="setResourceContactField('wechat', $event.target.value)" /></label>
-                    <label class="field"><span>联系人手机</span><input :value="resourceContact.phone" class="input" placeholder="联系电话" @input="setResourceContactField('phone', $event.target.value)" /></label>
+
+                  <!-- 1. 供应方名称 -->
+                  <label class="field required">
+                    <span>1. 机房 / 供应方名称（必填）</span>
+                    <input ref="resourceNameInputRef" v-model="draft.resource.supplierName" class="input" placeholder="机房公司或上游名称，如：克拉玛依智算中心" />
+                  </label>
+
+                  <!-- 2. 显卡型号 / 规格 -->
+                  <div class="field" style="margin-top:10px">
+                    <span>2. 显卡型号 / 规格</span>
+                    <input v-model="draft.resource.modelText" class="input" placeholder="如：H200 SXM 8卡整机 / 4090 8卡" />
+                    <div class="quick-chips">
+                      <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="pickResourceModelChip(chip)">{{ chip }}</button>
+                    </div>
                   </div>
-                  <div class="field" style="margin-top:8px"><span>地域</span><RegionPicker v-model="draft.resource.region" /></div>
+
+                  <!-- 3. 可租台数 + 4. 上游底价与单位 -->
+                  <div class="form-grid" style="margin-top:10px">
+                    <div class="field">
+                      <span>3. 可租台数与单机卡数</span>
+                      <div class="pair-input-row">
+                        <div class="input-with-unit">
+                          <input v-model.number="draft.resource.rentableMachines" type="number" min="0" class="input" placeholder="可租台数" />
+                          <span class="unit-suffix">台</span>
+                        </div>
+                        <div class="input-with-unit" style="max-width:110px">
+                          <input v-model.number="draft.resource.cardsPerMachine" type="number" min="1" class="input" placeholder="8" />
+                          <span class="unit-suffix">卡/台</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="field">
+                      <span>4. 上游底价与计价单位</span>
+                      <div class="pair-input-row">
+                        <input v-model.number="draft.resource.quoteAmount" type="number" min="0" class="input" placeholder="如：132000" />
+                        <select v-model="draft.resource.quoteUnit" class="select" style="max-width:136px">
+                          <option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 5. 联系人 -->
+                  <div class="form-grid" style="margin-top:10px">
+                    <label class="field">
+                      <span>5. 联系人姓名</span>
+                      <input :value="resourceContact.name" class="input" placeholder="如：陈工" @input="setResourceContactField('name', $event.target.value)" />
+                    </label>
+                    <label class="field">
+                      <span>微信 / 手机号</span>
+                      <input :value="resourceContactWay" class="input" placeholder="填微信号或手机号" @input="setResourceContactWay($event.target.value)" />
+                    </label>
+                  </div>
+
+                  <!-- 折叠区：地域、发票、硬件配置、商务条款 -->
                   <div class="extra-toggle-wrap">
                     <button class="extra-toggle-btn" type="button" @click="resourceExtraOpen = !resourceExtraOpen">
-                      <span>{{ resourceExtraOpen ? '收起硬件配置与商务条款 ▴' : `展开硬件配置与商务条款（已识别 ${resourceExtraCount} 项）▾` }}</span>
+                      <span>{{ resourceExtraOpen ? '收起地域、硬件配置与商务条款 ▴' : `展开补充地域、发票与硬件配置（已填 ${resourceExtraCount} 项）▾` }}</span>
                     </button>
-                    <div v-if="resourceExtraOpen" class="form-grid" style="margin-top:8px">
-                      <label class="field"><span>精确型号</span><input v-model="draft.resource.model" class="input" placeholder="自动映射" /></label>
-                      <label class="field"><span>品牌</span><select v-model="draft.resource.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
-                      <label class="field"><span>付款方式</span><select v-model="draft.resource.paymentMethod" class="select"><option v-for="p in PAYMENT_METHODS" :key="p">{{ p }}</option></select></label>
-                      <label class="field"><span>跨节点组网</span><select v-model="draft.resource.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
-                      <label class="field"><span>CPU</span><input v-model="draft.resource.machineSpec.cpu" class="input" /></label>
-                      <label class="field"><span>内存</span><input v-model="draft.resource.machineSpec.memory" class="input" /></label>
-                      <label class="field"><span>存储</span><input v-model="draft.resource.machineSpec.storage" class="input" /></label>
-                      <label class="field"><span>网络带宽</span><input v-model="draft.resource.machineSpec.bandwidth" class="input" /></label>
+                    <div v-if="resourceExtraOpen" style="display:grid;gap:10px;margin-top:10px">
+                      <div class="form-grid cols-3">
+                        <label class="field"><span>发票类型</span><select v-model="draft.resource.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
+                        <label class="field"><span>含税口径</span><select v-model="draft.resource.priceMode" class="select"><option>含税</option><option>未税</option></select></label>
+                        <label class="field"><span>报价有效期</span><input v-model="draft.resource.validUntil" type="date" class="input" /></label>
+                        <label class="field"><span>货源层级</span><select v-model="draft.resource.sourceTier" class="select"><option>一手直签</option><option>同行转介</option></select></label>
+                        <label class="field"><span>交付状态</span><select v-model="draft.resource.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
+                        <label class="field"><span>跨节点组网</span><select v-model="draft.resource.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
+                      </div>
+                      <div class="form-grid">
+                        <label class="field"><span>精确型号</span><input v-model="draft.resource.model" class="input" placeholder="自动映射" /></label>
+                        <label class="field"><span>整机品牌</span><select v-model="draft.resource.machineBrand" class="select"><option value="">待补</option><option v-for="b in SERVER_BRANDS" :key="b">{{ b }}</option></select></label>
+                        <label class="field"><span>付款方式</span><select v-model="draft.resource.paymentMethod" class="select"><option v-for="p in PAYMENT_METHODS" :key="p">{{ p }}</option></select></label>
+                        <label class="field"><span>CPU</span><input v-model="draft.resource.machineSpec.cpu" class="input" /></label>
+                        <label class="field"><span>内存</span><input v-model="draft.resource.machineSpec.memory" class="input" /></label>
+                        <label class="field"><span>存储</span><input v-model="draft.resource.machineSpec.storage" class="input" /></label>
+                        <label class="field"><span>网络带宽</span><input v-model="draft.resource.machineSpec.bandwidth" class="input" /></label>
+                      </div>
+                      <div class="field"><span>机房所在地</span><RegionPicker v-model="draft.resource.region" /></div>
+                      <div class="form-grid cols-3">
+                        <label class="checkline"><input v-model="draft.resource.feeInclusions.electricityIncluded" type="checkbox" />报价含电费</label>
+                        <label class="checkline"><input v-model="draft.resource.feeInclusions.bandwidthIncluded" type="checkbox" />含基础带宽</label>
+                        <label class="checkline"><input v-model="draft.resource.trialSupported" type="checkbox" />支持远程试机</label>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- 关联商机同步项 -->
+              <!-- 关联商机同步项（仅在关联了商机时展示） -->
               <template v-if="dealId">
                 <div class="section-title"><h2>同步到商机：{{ activeDeal?.title }}</h2><span class="tag blue">需确认</span></div>
                 <div class="draft-card" style="padding:12px"><textarea v-model="draft.summary" class="textarea"></textarea><label class="checkline" style="margin-top:8px"><input v-model="selected.summary" type="checkbox" />保存为跟进记录</label></div>
@@ -332,20 +570,46 @@
       <!-- 底部全局保存栏 -->
       <footer class="record-footer">
         <div class="footer-status">
-          <span class="status-dot" :class="{ ready: Boolean(draft) }"></span>
-          <span class="drawer-save-meta">{{ draft ? saveSummaryText : '左侧拆单后即可在右侧核对入库' }}</span>
+          <span class="status-dot" :class="{ ready: Boolean(draft || matchPreview) }"></span>
+          <span class="drawer-save-meta">{{ footerMetaText }}</span>
         </div>
-        <div class="drawer-save-actions">
-          <button v-if="draft || sourceText" class="btn" type="button" @click="resetToInput">清空重来</button>
+
+        <div v-if="matchPreview" class="drawer-save-actions">
+          <button class="btn" type="button" @click="continueNextRecord">继续录下一单</button>
+          <button class="btn" type="button" @click="goMatchHall">去撮合大厅细挑 →</button>
+          <button class="btn btn-pri" type="button" @click="$emit('close')">完成关闭</button>
+        </div>
+
+        <div v-else class="drawer-save-actions">
+          <button v-if="entryMode === 'paste' && (draft || sourceText)" class="btn" type="button" @click="resetToInput">清空重来</button>
           <button class="btn" type="button" @click="$emit('close')">取消</button>
+
+          <!-- 当场新建并回填（供新建商机页使用） -->
           <button
-            v-if="targetMode === 'new' && selected.demand && draft?.demand"
-            class="btn"
+            v-if="quickPickOnly"
+            class="btn btn-pri"
             type="button"
-            :disabled="!draft"
-            @click="save(true)"
-          >入库并去配货</button>
-          <button class="btn btn-pri" type="button" :disabled="!draft" @click="save(false)">确认入库</button>
+            :disabled="!canSaveCurrent"
+            @click="saveAndPick"
+          >保存并选入本单 →</button>
+
+          <!-- 供需双边都有：支持直接立项与发报价 -->
+          <template v-else-if="hasBothSidesToCreate">
+            <button class="btn" type="button" @click="save(false)">仅入库保存</button>
+            <button class="btn" type="button" @click="saveBothAndCreateDeal(false)">入库并直接立项</button>
+            <button class="btn btn-pri" type="button" @click="saveBothAndCreateDeal(true)">入库立项并发报价 →</button>
+          </template>
+
+          <!-- 单边新录入（客户或机房，且非关联商机补充） -->
+          <template v-else-if="isSingleSideNewCreate">
+            <button class="btn" type="button" @click="save(false)">仅保存关闭</button>
+            <button class="btn btn-pri" type="button" @click="saveAndShowMatches">保存并看匹配 →</button>
+          </template>
+
+          <!-- 其他场景（补到老记录 / 仅同步商机） -->
+          <template v-else>
+            <button class="btn btn-pri" type="button" :disabled="!draft" @click="save(false)">确认入库</button>
+          </template>
         </div>
       </footer>
     </aside>
@@ -355,18 +619,46 @@
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { DEMO, SPEC_DEMO, analyzeChat } from '../chatparse.js'
-import { CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS } from '../data.js'
+import {
+  CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES,
+  CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, QUOTE_UNITS
+} from '../data.js'
 import RegionPicker from './RegionPicker.vue'
 import PriceUnitConverter from './PriceUnitConverter.vue'
+
+const PREFS_KEY = 'suanli_intake_prefs_v1'
+const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 
 const props = defineProps({
   state: { type: Object, required: true },
   api: { type: Object, required: true },
   dealId: { type: String, default: '' },
   initialText: { type: String, default: '' },
-  autoParse: { type: Boolean, default: false }
+  autoParse: { type: Boolean, default: false },
+  initialMode: { type: String, default: 'paste' },
+  initialManualTab: { type: String, default: 'demand' },
+  quickPickOnly: { type: Boolean, default: false }
 })
-const emit = defineEmits(['close', 'saved', 'saved-and-match', 'notify'])
+const emit = defineEmits(['close', 'saved', 'saved-and-match', 'deal-created', 'record-created', 'notify'])
+
+function loadIntakePrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch {
+    return {}
+  }
+}
+function saveIntakePrefs(patch) {
+  try {
+    const cur = loadIntakePrefs()
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, ...patch }))
+  } catch {}
+}
+
+const prefs = loadIntakePrefs()
+const entryMode = ref(props.initialMode === 'manual' ? 'manual' : 'paste')
+const manualTab = ref(['demand', 'resource', 'both'].includes(props.initialManualTab) ? props.initialManualTab : 'demand')
 const targetMode = ref('new')
 const targetResourceId = ref('')
 const targetDemandId = ref('')
@@ -381,10 +673,150 @@ const showConverter = ref(false)
 const demandExtraOpen = ref(false)
 const resourceExtraOpen = ref(false)
 const textareaRef = ref(null)
+const demandNameInputRef = ref(null)
+const resourceNameInputRef = ref(null)
+
+const budgetScope = ref(prefs.budgetScope === 'total' ? 'total' : 'single')
+const unitBudgetInput = ref(null)
+const matchPreview = ref(null)
 
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
+
+function makeBlankDemand() {
+  const p = loadIntakePrefs()
+  return {
+    customerName: '',
+    source: '手动',
+    intermediaryId: '',
+    customerBrand: '',
+    modelText: '',
+    model: '',
+    machineCount: null,
+    totalCards: null,
+    rentMonths: null,
+    budget: null,
+    budgetPeriod: '月',
+    budgetTaxIncluded: (p.priceMode || '含税') !== '未税',
+    region: p.region || props.state.settings?.defaultRegion || '',
+    networkNeed: '待确认',
+    invoiceRequirement: p.invoiceRequirement || '专票',
+    paymentPreference: '待确认',
+    purpose: '',
+    contacts: [{ name: '', phone: '', wechat: '', preferredChannel: '微信' }],
+    status: '待核验'
+  }
+}
+
+function makeBlankResource() {
+  const p = loadIntakePrefs()
+  return {
+    supplierName: '',
+    sourceTier: '一手直签',
+    machineBrand: '',
+    modelText: '',
+    model: '',
+    vram: '',
+    cardsPerMachine: 8,
+    rentableMachines: null,
+    stockQty: null,
+    region: p.region || props.state.settings?.defaultRegion || '',
+    quoteAmount: null,
+    quoteUnit: p.quoteUnit || '元 / 台 / 月',
+    priceMode: p.priceMode || '含税',
+    taxRate: null,
+    invoiceType: p.invoiceType || '专票',
+    deliveryMode: '待确认',
+    clusterNetwork: '待确认',
+    paymentMethod: '待确认',
+    rentTerm: '',
+    validUntil: '',
+    trialSupported: false,
+    feeInclusions: { electricityIncluded: false, bandwidthIncluded: false },
+    machineSpec: { cpu: '', memory: '', storage: '', bandwidth: '' },
+    contacts: [{ name: '', phone: '', wechat: '' }]
+  }
+}
+
+function ensureManualDraft() {
+  if (!draft.value) {
+    draft.value = {
+      summary: '', next: '', due: '', stockQty: null, quoteAmount: null, quoteUnit: '元 / 台 / 月',
+      intent: false, intentType: '要报价', intentStatus: '提出',
+      demand: null, resource: null, resourceId: '', quoteSide: 'upstream'
+    }
+  }
+  if ((manualTab.value === 'demand' || manualTab.value === 'both') && !draft.value.demand) {
+    draft.value.demand = makeBlankDemand()
+  }
+  if ((manualTab.value === 'resource' || manualTab.value === 'both') && !draft.value.resource) {
+    draft.value.resource = makeBlankResource()
+  }
+  selected.value.demand = manualTab.value === 'demand' || manualTab.value === 'both'
+  selected.value.resource = manualTab.value === 'resource' || manualTab.value === 'both'
+}
+
+function syncUnitBudgetFromDraft() {
+  const b = Number(draft.value?.demand?.budget)
+  if (!Number.isFinite(b) || b <= 0) {
+    unitBudgetInput.value = null
+    return
+  }
+  const machines = Math.max(1, Number(draft.value?.demand?.machineCount) || 1)
+  unitBudgetInput.value = Math.round(b / machines)
+}
+
+function switchEntryMode(mode) {
+  entryMode.value = mode
+  matchPreview.value = null
+  if (mode === 'manual') {
+    targetMode.value = 'new'
+    ensureManualDraft()
+    nextTick(() => {
+      if (manualTab.value === 'resource') resourceNameInputRef.value?.focus()
+      else demandNameInputRef.value?.focus()
+    })
+  } else {
+    nextTick(() => textareaRef.value?.focus())
+  }
+}
+
+function setManualTab(tab) {
+  manualTab.value = tab
+  ensureManualDraft()
+  nextTick(() => {
+    if (tab === 'resource') resourceNameInputRef.value?.focus()
+    else demandNameInputRef.value?.focus()
+  })
+}
+
+watch(() => [props.initialMode, props.initialManualTab], ([m, t]) => {
+  entryMode.value = m === 'manual' ? 'manual' : 'paste'
+  manualTab.value = ['demand', 'resource', 'both'].includes(t) ? t : 'demand'
+  if (entryMode.value === 'manual') ensureManualDraft()
+}, { immediate: true })
+
+const headerTitle = computed(() => {
+  if (matchPreview.value) return '入库成功 · 智能配货'
+  if (entryMode.value === 'manual') {
+    if (manualTab.value === 'resource') return '录新机房货源'
+    if (manualTab.value === 'both') return '供需一起录单'
+    return '录新客户需求'
+  }
+  return '万能录单'
+})
+const headerSubtitle = computed(() => {
+  if (matchPreview.value) return '同屏直接挑最合适的供需立项，不用再切页面'
+  if (entryMode.value === 'manual') return '核心 5 项直出，填完直接看匹配或立项'
+  return '贴一段微信聊天或机房配置表，也可右上角切换直接手填'
+})
+
+const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(i => !props.state.settings?.hideDemo || !i.isDemo))
 const activeDeal = computed(() => props.state.deals.find(d => d.id === dealId.value))
-const resourcesForDeal = computed(() => { const deal = activeDeal.value; const ids = new Set([deal?.primaryResourceId, ...(deal?.candidateResourceIds || [])].filter(Boolean)); return props.state.resources.filter(r => !ids.size || ids.has(r.id)) })
+const resourcesForDeal = computed(() => {
+  const deal = activeDeal.value
+  const ids = new Set([deal?.primaryResourceId, ...(deal?.candidateResourceIds || [])].filter(Boolean))
+  return props.state.resources.filter(r => !ids.size || ids.has(r.id))
+})
 const duplicateDemandDrafts = computed(() => (targetMode.value === 'new' && draft.value?.demand && props.api.findDuplicateRecords)
   ? props.api.findDuplicateRecords('demand', draft.value.demand, { hideDemo: Boolean(props.state.settings?.hideDemo) })
   : [])
@@ -396,6 +828,8 @@ const demandExtraCount = computed(() => {
   const d = draft.value?.demand
   if (!d) return 0
   return [
+    d.rentMonths,
+    d.region && (typeof d.region === 'string' ? d.region : (d.region.province || d.region.city || d.region.label)),
     d.customerBrand,
     d.purpose,
     d.networkNeed && d.networkNeed !== '待确认' ? d.networkNeed : '',
@@ -407,6 +841,7 @@ const resourceExtraCount = computed(() => {
   const r = draft.value?.resource
   if (!r) return 0
   return [
+    r.region && (typeof r.region === 'string' ? r.region : (r.region.province || r.region.city || r.region.label)),
     r.model,
     r.machineBrand,
     r.paymentMethod && r.paymentMethod !== '待确认' ? r.paymentMethod : '',
@@ -418,17 +853,132 @@ const resourceExtraCount = computed(() => {
   ].filter(Boolean).length
 })
 
-const saveSummaryText = computed(() => {
-  if (targetMode.value === 'resource') return '将增量补到所选老货源'
-  if (targetMode.value === 'demand') return '将增量补到所选老需求'
+const hasBothSidesToCreate = computed(() => (
+  (entryMode.value === 'manual' ? manualTab.value === 'both' : targetMode.value === 'new')
+  && Boolean(selected.value.demand && draft.value?.demand)
+  && Boolean(selected.value.resource && draft.value?.resource)
+))
+
+const isSingleSideNewCreate = computed(() => (
+  (entryMode.value === 'manual' || targetMode.value === 'new')
+  && !dealId.value
+  && !hasBothSidesToCreate.value
+  && Boolean((selected.value.demand && draft.value?.demand) || (selected.value.resource && draft.value?.resource))
+))
+
+const canSaveCurrent = computed(() => {
+  if (!draft.value) return false
+  if (manualTab.value === 'demand' || (selected.value.demand && draft.value.demand)) return Boolean(String(draft.value.demand?.customerName || '').trim())
+  if (manualTab.value === 'resource' || (selected.value.resource && draft.value.resource)) return Boolean(String(draft.value.resource?.supplierName || '').trim())
+  return false
+})
+
+const footerMetaText = computed(() => {
+  if (matchPreview.value) return `已入库，已为你找出 ${matchRecommendations.value.length} 条推荐匹配`
+  if (!draft.value) return '左侧拆单或右上角切换「直接手填」后即可保存'
+  if (entryMode.value === 'paste' && targetMode.value === 'resource') return '将增量补到所选老货源'
+  if (entryMode.value === 'paste' && targetMode.value === 'demand') return '将增量补到所选老需求'
   const parts = []
   if (selected.value.demand && draft.value?.demand) parts.push('客户需求')
   if (selected.value.resource && draft.value?.resource) parts.push('机房货源')
   if (dealId.value) parts.push('商机同步')
-  return parts.length ? `即将入库：${parts.join(' + ')}` : '未勾选入库项'
+  return parts.length ? `即将保存：${parts.join(' + ')}` : '未勾选入库项'
+})
+
+// 型号推断默认单机卡数 & 台/卡双向联动
+function inferCardsPerMachine(modelText) {
+  const text = String(modelText || '')
+  if (/(?:单卡|1卡|1x)/i.test(text)) return 1
+  if (/(?:2卡|双卡|2x)/i.test(text)) return 2
+  if (/(?:4卡|四卡|4x)/i.test(text)) return 4
+  return 8
+}
+function pickDemandModelChip(chip) {
+  if (!draft.value?.demand) return
+  draft.value.demand.modelText = chip
+  const mc = Number(draft.value.demand.machineCount)
+  if (mc > 0) {
+    draft.value.demand.totalCards = mc * inferCardsPerMachine(chip)
+  }
+}
+function pickResourceModelChip(chip) {
+  if (!draft.value?.resource) return
+  draft.value.resource.modelText = chip
+  draft.value.resource.cardsPerMachine = inferCardsPerMachine(chip)
+}
+function onDemandMachinesInput(raw) {
+  if (!draft.value?.demand) return
+  const num = raw === '' ? null : Math.max(0, Number(raw) || 0)
+  draft.value.demand.machineCount = num
+  if (num > 0) {
+    draft.value.demand.totalCards = num * inferCardsPerMachine(draft.value.demand.modelText)
+    if (budgetScope.value === 'single' && Number(unitBudgetInput.value) > 0) {
+      draft.value.demand.budget = Math.round(Number(unitBudgetInput.value) * num)
+      draft.value.demand.budgetPeriod = '月'
+    }
+  } else if (num === null) {
+    draft.value.demand.totalCards = null
+  }
+}
+function onDemandCardsInput(raw) {
+  if (!draft.value?.demand) return
+  const num = raw === '' ? null : Math.max(0, Number(raw) || 0)
+  draft.value.demand.totalCards = num
+  if (num > 0) {
+    const unitCards = inferCardsPerMachine(draft.value.demand.modelText)
+    const machines = Math.max(1, Math.ceil(num / unitCards))
+    draft.value.demand.machineCount = machines
+    if (budgetScope.value === 'single' && Number(unitBudgetInput.value) > 0) {
+      draft.value.demand.budget = Math.round(Number(unitBudgetInput.value) * machines)
+      draft.value.demand.budgetPeriod = '月'
+    }
+  } else if (num === null) {
+    draft.value.demand.machineCount = null
+  }
+}
+
+// 预算单台 / 整单口径切换
+function switchBudgetScope(scope) {
+  budgetScope.value = scope
+  saveIntakePrefs({ budgetScope: scope })
+  if (scope === 'single') {
+    syncUnitBudgetFromDraft()
+  }
+}
+function onUnitBudgetInput(raw) {
+  const num = raw === '' ? null : Math.max(0, Number(raw) || 0)
+  unitBudgetInput.value = num
+  if (!draft.value?.demand) return
+  if (num === null || num <= 0) {
+    draft.value.demand.budget = num
+    return
+  }
+  const machines = Math.max(1, Number(draft.value.demand.machineCount) || 1)
+  draft.value.demand.budgetPeriod = '月'
+  draft.value.demand.budget = Math.round(num * machines)
+}
+function onTotalBudgetInput(raw) {
+  if (!draft.value?.demand) return
+  const num = raw === '' ? null : Math.max(0, Number(raw) || 0)
+  draft.value.demand.budgetPeriod = '月'
+  draft.value.demand.budget = num
+  syncUnitBudgetFromDraft()
+}
+const budgetConversionHint = computed(() => {
+  const d = draft.value?.demand
+  if (!d) return ''
+  const machines = Math.max(1, Number(d.machineCount) || 1)
+  const total = Number(d.budget)
+  if (!Number.isFinite(total) || total <= 0) return ''
+  if (budgetScope.value === 'single') {
+    return machines > 1 ? `按 ${machines} 台折算，整单月预算 ¥${total.toLocaleString('zh-CN')}/月` : `整单月预算 ¥${total.toLocaleString('zh-CN')}/月`
+  }
+  const per = Math.round(total / machines)
+  return machines > 1 ? `按 ${machines} 台折合单台约 ¥${per.toLocaleString('zh-CN')}/台/月` : ''
 })
 
 function switchToBackfill(mode, id) {
+  entryMode.value = 'paste'
   targetMode.value = mode
   if (mode === 'demand') targetDemandId.value = id
   else targetResourceId.value = id
@@ -442,7 +992,10 @@ function resetToInput() {
   parseLatencyMs.value = 0
   demandExtraOpen.value = false
   resourceExtraOpen.value = false
-  nextTick(() => textareaRef.value?.focus())
+  unitBudgetInput.value = null
+  matchPreview.value = null
+  if (entryMode.value === 'manual') ensureManualDraft()
+  else nextTick(() => textareaRef.value?.focus())
 }
 
 watch(() => props.dealId, value => {
@@ -456,8 +1009,17 @@ watch(() => props.initialText, value => {
   }
 })
 onMounted(() => {
-  if (props.initialText && props.autoParse) smartParse()
-  else nextTick(() => textareaRef.value?.focus())
+  if (props.initialText && props.autoParse) {
+    smartParse()
+  } else if (entryMode.value === 'manual') {
+    ensureManualDraft()
+    nextTick(() => {
+      if (manualTab.value === 'resource') resourceNameInputRef.value?.focus()
+      else demandNameInputRef.value?.focus()
+    })
+  } else {
+    nextTick(() => textareaRef.value?.focus())
+  }
 })
 
 async function pasteAndPrepare() {
@@ -485,11 +1047,12 @@ function prepare(isFallback = false) {
     quoteSide: 'upstream',
     intentStatus: '提出'
   }
+  syncUnitBudgetFromDraft()
   selected.value = { summary: true, next: Boolean(parsed.next || parsed.due), stock: Boolean(parsed.stockQty), quote: Boolean(parsed.quoteAmount), intent: parsed.intent, demand: Boolean(parsed.demandDraft), resource: Boolean(parsed.resourceDraft) }
   parseSource.value = 'local'
   parseLatencyMs.value = 0
   if (!isFallback && !parsed.demandDraft && !parsed.resourceDraft && !dealId.value) {
-    emit('notify', '未识别到明显算力参数，可调整原文后重试')
+    emit('notify', '未识别到明显算力参数，可调整原文后重试或切到「直接手填」')
   }
 }
 
@@ -584,6 +1147,7 @@ async function smartParse() {
       quoteSide: 'upstream',
       intentStatus: '提出'
     }
+    syncUnitBudgetFromDraft()
     selected.value = {
       summary: true,
       next: Boolean(base.next || base.due),
@@ -672,39 +1236,94 @@ function mergeIntoDemand() {
   return true
 }
 
-function save(goMatch = false) {
+function cleanContacts(list) {
+  return (list || []).filter(c => c && (String(c.phone || '').trim() || String(c.wechat || '').trim() || (String(c.name || '').trim() && c.name !== '联系人')))
+}
+
+function persistNewEntities() {
   const changes = []
-  let savedDemandId = ''
+  let savedDemand = null
+  let savedResource = null
+
+  const wantDemand = Boolean(selected.value.demand && draft.value?.demand && (entryMode.value === 'paste' || manualTab.value === 'demand' || manualTab.value === 'both'))
+  const wantResource = Boolean(selected.value.resource && draft.value?.resource && (entryMode.value === 'paste' || manualTab.value === 'resource' || manualTab.value === 'both'))
+
+  if (wantDemand && !String(draft.value.demand.customerName || '').trim()) {
+    throw new Error('请填写客户名称')
+  }
+  if (wantResource && !String(draft.value.resource.supplierName || '').trim()) {
+    throw new Error('请填写机房 / 供应方名称')
+  }
+
+  if (wantDemand) {
+    const dPayload = cloneJson(draft.value.demand)
+    dPayload.contacts = cleanContacts(dPayload.contacts)
+    savedDemand = props.api.saveDemand({ ...dPayload, isDemo: false, status: '待核验' })
+    changes.push('新客户需求')
+    saveIntakePrefs({
+      invoiceRequirement: dPayload.invoiceRequirement || '专票',
+      budgetScope: budgetScope.value,
+      ...(dPayload.region ? { region: dPayload.region } : {})
+    })
+  }
+
+  if (wantResource) {
+    const r = cloneJson(draft.value.resource)
+    r.contacts = cleanContacts(r.contacts)
+    const quotes = Number(r.quoteAmount) > 0 ? [{
+      id: props.api.makeId('quote_'),
+      amount: Number(r.quoteAmount),
+      unit: r.quoteUnit || '元 / 台 / 月',
+      priceMode: r.priceMode || '含税',
+      taxRate: r.taxRate ?? (props.state.taxConfig.defaults.serverRental ?? 13),
+      invoiceType: r.invoiceType || '待补',
+      sourceType: '人工确认',
+      validUntil: r.validUntil || '',
+      version: 1,
+      status: '草稿',
+      createdAt: new Date().toISOString()
+    }] : []
+    const stockQty = r.stockQty ?? r.rentableMachines ?? 0
+    const rentableMachines = r.rentableMachines
+    const cardsPerMachine = Math.max(1, Number(r.cardsPerMachine) || 8)
+    const rentableCards = rentableMachines > 0 ? rentableMachines * cardsPerMachine : 0
+    const quoteUnit = r.quoteUnit || '元 / 台 / 月'
+    const invoiceType = r.invoiceType || '专票'
+    const priceMode = r.priceMode || '含税'
+    delete r.quoteAmount; delete r.quoteUnit; delete r.stockQty; delete r.priceMode; delete r.taxRate; delete r.validUntil
+    savedResource = props.api.saveResource({
+      ...r,
+      rentableCards,
+      listingStatus: '上架',
+      stock: { qty: Number(stockQty) || 0, confirmedAt: '', validUntil: '', note: entryMode.value === 'manual' ? '手动建档，待书面确认' : '参数/聊天导入，待书面确认', status: '' },
+      stockConfirmMethod: '待确认',
+      quotes,
+      isDemo: false
+    })
+    changes.push('新机房货源')
+    saveIntakePrefs({
+      quoteUnit,
+      invoiceType,
+      priceMode,
+      ...(r.region ? { region: r.region } : {})
+    })
+  }
+
+  return { changes, savedDemand, savedResource }
+}
+
+function save(goMatch = false) {
   try {
-    if (targetMode.value === 'resource') {
+    if (entryMode.value === 'paste' && targetMode.value === 'resource') {
       if (mergeIntoResource()) emit('saved', '已将解析字段补充到所选老货源')
       return
     }
-    if (targetMode.value === 'demand') {
+    if (entryMode.value === 'paste' && targetMode.value === 'demand') {
       if (mergeIntoDemand()) emit('saved', '已将解析字段补充到所选老需求')
       return
     }
-    if (selected.value.demand && draft.value.demand && !String(draft.value.demand.customerName || '').trim()) {
-      emit('notify', '请填写需求客户名称')
-      return
-    }
-    if (selected.value.resource && draft.value.resource && !String(draft.value.resource.supplierName || '').trim()) {
-      emit('notify', '请填写供应方名称')
-      return
-    }
-    if (selected.value.demand && draft.value.demand) {
-      const savedDem = props.api.saveDemand({ ...cloneJson(draft.value.demand), isDemo: false, status: '待核验' })
-      savedDemandId = savedDem?.id || ''
-      changes.push('新需求')
-    }
-    if (selected.value.resource && draft.value.resource) {
-      const r = cloneJson(draft.value.resource)
-      const quotes = r.quoteAmount ? [{ id: props.api.makeId('quote_'), amount: r.quoteAmount, unit: r.quoteUnit, priceMode: r.priceMode || '含税', taxRate: r.taxRate ?? (props.state.taxConfig.defaults.serverRental ?? 13), invoiceType: r.invoiceType || '待补', sourceType: '人工确认', validUntil: r.validUntil || '', version: 1, status: '草稿', createdAt: new Date().toISOString() }] : []
-      const stockQty = r.stockQty
-      delete r.quoteAmount; delete r.quoteUnit; delete r.stockQty; delete r.priceMode; delete r.taxRate; delete r.validUntil
-      props.api.saveResource({ ...r, stock: { qty: Number(stockQty) || 0, confirmedAt: '', validUntil: '', note: '参数/聊天导入，待书面确认', status: '' }, stockConfirmMethod: '待确认', quotes, isDemo: false })
-      changes.push('新资源')
-    }
+
+    const { changes, savedDemand, savedResource } = persistNewEntities()
     const entityId = dealId.value
     if (entityId) {
       if (selected.value.summary && draft.value.summary.trim()) {
@@ -728,15 +1347,175 @@ function save(goMatch = false) {
       }
     }
     const msg = changes.length ? '已保存：' + changes.join('、') : '没有勾选要保存的内容'
-    if (goMatch && savedDemandId) {
-      emit('saved-and-match', { message: msg + '，已直达快速配货', demandId: savedDemandId })
+    emit('record-created', { demandId: savedDemand?.id || '', resourceId: savedResource?.id || '', demand: savedDemand, resource: savedResource })
+    if (goMatch && (savedDemand?.id || savedResource?.id)) {
+      emit('saved-and-match', { message: msg + '，已直达快速配货', demandId: savedDemand?.id || '', resourceId: savedResource?.id || '' })
     } else {
       emit('saved', msg)
     }
   } catch (error) { emit('notify', error.message || '保存失败，可检查必填项后重试') }
 }
+
+function saveAndPick() {
+  try {
+    const { savedDemand, savedResource } = persistNewEntities()
+    emit('record-created', { demandId: savedDemand?.id || '', resourceId: savedResource?.id || '', demand: savedDemand, resource: savedResource })
+    emit('notify', savedDemand ? `已创建并选中客户「${savedDemand.customerName}」` : `已创建并选中机房「${savedResource.supplierName}」`)
+    emit('close')
+  } catch (error) {
+    emit('notify', error.message || '保存失败')
+  }
+}
+
+function createDealPair(demandItem, resourceItem, evalResult, openQuote = false) {
+  const match = props.api.saveMatch({
+    demandId: demandItem.id,
+    resourceId: resourceItem.id,
+    hardFilterResult: evalResult.hardReasons?.length ? '需核对' : '符合硬条件',
+    dimensions: evalResult.dimensions || [],
+    conclusion: evalResult.conclusion || '待补资料',
+    diffReasons: evalResult.diffReasons || [],
+    missingFields: [],
+    isDemo: Boolean(demandItem.isDemo || resourceItem.isDemo)
+  })
+  const tomorrow = props.api.computeQuickFollowUpDate ? props.api.computeQuickFollowUpDate('tomorrow') : ''
+  const deal = props.api.createDealFromMatch(match.id, {
+    title: `${demandItem.customerName || '客户'} · ${demandItem.modelText || demandItem.model || resourceItem.modelText || '算力需求'}`,
+    primaryResourceId: resourceItem.id,
+    candidateResourceIds: [resourceItem.id],
+    nextStepDue: tomorrow,
+    nextFollowUpAt: tomorrow,
+    isDemo: Boolean(match.isDemo)
+  })
+  emit('deal-created', {
+    dealId: deal.id,
+    openQuote,
+    message: openQuote ? '已立项建单，正在打开对客报价卡' : `已立项建单：${deal.title}`
+  })
+}
+
+function saveBothAndCreateDeal(openQuote = false) {
+  try {
+    const { savedDemand, savedResource } = persistNewEntities()
+    if (!savedDemand || !savedResource) return
+    emit('record-created', { demandId: savedDemand.id, resourceId: savedResource.id, demand: savedDemand, resource: savedResource })
+    const evalRes = props.api.evaluateMatch(savedDemand, savedResource, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+    createDealPair(savedDemand, savedResource, evalRes, openQuote)
+  } catch (error) {
+    emit('notify', error.message || '立项失败，请检查必填项')
+  }
+}
+
+function saveAndShowMatches() {
+  try {
+    const { savedDemand, savedResource } = persistNewEntities()
+    emit('record-created', { demandId: savedDemand?.id || '', resourceId: savedResource?.id || '', demand: savedDemand, resource: savedResource })
+    if (savedDemand) {
+      const qty = savedDemand.machineCount ? `${savedDemand.machineCount} 台` : (savedDemand.totalCards ? `${savedDemand.totalCards} 卡` : '数量待补')
+      matchPreview.value = {
+        side: 'demand',
+        entity: savedDemand,
+        title: `${savedDemand.customerName} · ${savedDemand.modelText || savedDemand.model || '规格待补'}`,
+        subtitle: `${qty}${savedDemand.budget ? ' · 预算 ¥' + Number(savedDemand.budget).toLocaleString('zh-CN') + '/月' : ''}`
+      }
+      emit('notify', `已保存「${savedDemand.customerName}」，已为你挑出匹配货源`)
+    } else if (savedResource) {
+      const q = [...(savedResource.quotes || [])].reverse().find(x => Number(x.amount) > 0)
+      matchPreview.value = {
+        side: 'resource',
+        entity: savedResource,
+        title: `${savedResource.supplierName} · ${savedResource.modelText || savedResource.model || '型号待补'}`,
+        subtitle: `可租 ${savedResource.rentableMachines || 0} 台${q ? ' · ¥' + Number(q.amount).toLocaleString('zh-CN') + ' ' + q.unit : ''}`
+      }
+      emit('notify', `已保存「${savedResource.supplierName}」，已为你挑出匹配客户`)
+    }
+  } catch (error) {
+    emit('notify', error.message || '保存失败')
+  }
+}
+
+function regionDisplay(v) {
+  if (!v) return ''
+  if (typeof v === 'string') return v
+  return [v.province, v.city, v.customTag, v.label].filter(Boolean).join(' · ')
+}
+
+const matchRecommendations = computed(() => {
+  if (!matchPreview.value) return []
+  const hideDemo = Boolean(props.state.settings?.hideDemo)
+  const rank = { '符合': 0, '部分符合': 1, '待补资料': 2, '不符合': 3 }
+
+  if (matchPreview.value.side === 'demand') {
+    const dem = matchPreview.value.entity
+    const pool = props.state.resources.filter(r => (!hideDemo || !r.isDemo) && !['已下架', '下架', '已租出', '已售出'].includes(r.listingStatus || ''))
+    return pool
+      .map(resource => {
+        const evalRes = props.api.evaluateMatch(dem, resource, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        const q = [...(resource.quotes || [])].reverse().find(x => !x.supersededAt && x.status !== '已被新版本取代' && Number(x.amount) > 0)
+        return {
+          key: resource.id,
+          demand: dem,
+          resource,
+          evalRes,
+          conclusion: evalRes.conclusion,
+          hardCount: evalRes.hardReasons?.length || 0,
+          name: resource.supplierName || '未命名机房',
+          specText: `${resource.modelText || resource.model || '型号待补'} · 可租 ${resource.rentableMachines || 0} 台`,
+          priceText: q?.amount ? `¥${Number(q.amount).toLocaleString('zh-CN')} ${q.unit}` : '待报价',
+          regionText: regionDisplay(resource.region),
+          spreadHint: props.api.computeSpreadHint ? props.api.computeSpreadHint(dem, resource) : '',
+          quoteAmount: Number(q?.amount) || Infinity
+        }
+      })
+      .sort((a, b) => a.hardCount - b.hardCount || (rank[a.conclusion] ?? 9) - (rank[b.conclusion] ?? 9) || a.quoteAmount - b.quoteAmount)
+      .slice(0, 3)
+  }
+
+  const res = matchPreview.value.entity
+  const pool = props.state.demands.filter(d => (!hideDemo || !d.isDemo) && d.status !== '无效·暂停' && d.status !== '已转撮合单')
+  return pool
+    .map(demand => {
+      const evalRes = props.api.evaluateMatch(demand, res, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+      return {
+        key: demand.id,
+        demand,
+        resource: res,
+        evalRes,
+        conclusion: evalRes.conclusion,
+        hardCount: evalRes.hardReasons?.length || 0,
+        name: demand.customerName || '未命名客户',
+        specText: `${demand.modelText || demand.model || '规格待补'} · ${demand.machineCount ? demand.machineCount + ' 台' : (demand.totalCards ? demand.totalCards + ' 卡' : '数量待补')}`,
+        priceText: demand.budget ? `预算 ¥${Number(demand.budget).toLocaleString('zh-CN')}/${demand.budgetPeriod || '月'}` : '预算待补',
+        regionText: regionDisplay(demand.region),
+        spreadHint: props.api.computeSpreadHint ? props.api.computeSpreadHint(demand, res) : '',
+        budgetNum: Number(demand.budget) || 0
+      }
+    })
+    .sort((a, b) => a.hardCount - b.hardCount || (rank[a.conclusion] ?? 9) - (rank[b.conclusion] ?? 9) || b.budgetNum - a.budgetNum)
+    .slice(0, 3)
+})
+
+function createDealFromRecommendation(rec, openQuote) {
+  try {
+    createDealPair(rec.demand, rec.resource, rec.evalRes, openQuote)
+  } catch (error) {
+    emit('notify', error.message || '立项失败')
+  }
+}
+
+function goMatchHall() {
+  const id = matchPreview.value?.entity?.id || ''
+  emit('saved-and-match', { message: '已进入撮合大厅', demandId: matchPreview.value?.side === 'demand' ? id : '', resourceId: matchPreview.value?.side === 'resource' ? id : '' })
+}
+
+function continueNextRecord() {
+  matchPreview.value = null
+  resetToInput()
+}
+
 function cloneJson(value) { return JSON.parse(JSON.stringify(value)) }
 const demandContact = computed(() => draft.value?.demand?.contacts?.[0] || { name: '', phone: '', wechat: '' })
+const demandContactWay = computed(() => demandContact.value.wechat || demandContact.value.phone || '')
 function setDemandContactField(key, val) {
   if (!draft.value?.demand) return
   if (!Array.isArray(draft.value.demand.contacts) || !draft.value.demand.contacts.length) {
@@ -744,13 +1523,35 @@ function setDemandContactField(key, val) {
   }
   draft.value.demand.contacts[0][key] = val
 }
+function setDemandContactWay(val) {
+  const trimmed = String(val || '').trim()
+  if (/^1\d{10}$/.test(trimmed)) {
+    setDemandContactField('phone', trimmed)
+    setDemandContactField('wechat', '')
+  } else {
+    setDemandContactField('wechat', val)
+    setDemandContactField('phone', '')
+  }
+}
+
 const resourceContact = computed(() => draft.value?.resource?.contacts?.[0] || { name: '', phone: '', wechat: '' })
+const resourceContactWay = computed(() => resourceContact.value.wechat || resourceContact.value.phone || '')
 function setResourceContactField(key, val) {
   if (!draft.value?.resource) return
   if (!Array.isArray(draft.value.resource.contacts) || !draft.value.resource.contacts.length) {
     draft.value.resource.contacts = [{ name: draft.value.resource.supplierName || '供应方联系人', phone: '', wechat: '' }]
   }
   draft.value.resource.contacts[0][key] = val
+}
+function setResourceContactWay(val) {
+  const trimmed = String(val || '').trim()
+  if (/^1\d{10}$/.test(trimmed)) {
+    setResourceContactField('phone', trimmed)
+    setResourceContactField('wechat', '')
+  } else {
+    setResourceContactField('wechat', val)
+    setResourceContactField('phone', '')
+  }
 }
 </script>
 
@@ -764,8 +1565,8 @@ function setResourceContactField(key, val) {
   animation: backdropFadeIn 0.2s ease-out both;
 }
 .record-modal {
-  width: min(1060px, 96vw);
-  height: min(770px, 89vh);
+  width: min(1080px, 96vw);
+  height: min(790px, 90vh);
   background: #FFFFFF;
   border-radius: 16px;
   border: 1px solid #DCE4E8;
@@ -774,6 +1575,10 @@ function setResourceContactField(key, val) {
   overflow: hidden;
   overscroll-behavior: contain;
   animation: modalPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: width 0.2s ease;
+}
+.record-modal.manual-single {
+  width: min(760px, 94vw);
 }
 .record-header {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -795,6 +1600,9 @@ function setResourceContactField(key, val) {
 .record-workspace {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: minmax(320px, 40%) minmax(0, 60%);
+}
+.record-workspace.single-pane {
+  grid-template-columns: minmax(0, 1fr);
 }
 .record-pane-left {
   display: flex; flex-direction: column; gap: 10px;
@@ -831,11 +1639,12 @@ function setResourceContactField(key, val) {
   transition: border-color 0.14s, background 0.14s;
 }
 .paste-pill:hover { background: #F0F7F9; border-color: var(--brand); }
-.editor-quick-pills { display: inline-flex; align-items: center; gap: 5px; }
+.editor-quick-pills, .quick-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .chip-btn {
-  padding: 3px 8px; border-radius: 6px;
+  padding: 3px 9px; border-radius: 6px;
   border: 1px solid transparent; background: #EEF2F4;
-  color: var(--ink-2); font-size: 0.76rem; font-weight: 500;
+  color: var(--ink-2); font-size: 0.78rem; font-weight: 500;
+  cursor: pointer;
 }
 .chip-btn:hover { background: #E3EAEE; color: var(--ink); }
 .chip-btn.danger-chip:hover { background: #FDECE9; color: #C43427; }
@@ -877,15 +1686,16 @@ function setResourceContactField(key, val) {
   padding: 8px 12px; margin-bottom: 12px;
   border-radius: 10px; background: #F6F8F9; border: 1px solid #E5ECEF;
 }
-.save-mode-label { font-size: 0.82rem; font-weight: 600; color: var(--ink-2); }
+.save-mode-label { font-size: 0.84rem; font-weight: 600; color: var(--ink-2); }
 .mode-seg {
   display: inline-flex; gap: 3px; padding: 3px;
   border-radius: 8px; background: #E9EFF2;
 }
 .mode-seg-btn {
   border: 0; border-radius: 6px; background: transparent;
-  padding: 5px 12px; font-size: 0.8rem; font-weight: 500; color: var(--ink-2);
+  padding: 5px 12px; font-size: 0.82rem; font-weight: 500; color: var(--ink-2);
   white-space: nowrap; transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+  cursor: pointer;
 }
 .mode-seg-btn.active {
   background: #FFFFFF; color: var(--ink); font-weight: 600;
@@ -895,6 +1705,23 @@ function setResourceContactField(key, val) {
   padding: 10px 12px; margin-bottom: 12px;
   border-radius: 10px; background: #FBFDFE; border: 1px solid #DCE7EC;
 }
+
+.pair-input-row { display: flex; align-items: center; gap: 6px; }
+.input-with-unit { position: relative; flex: 1; display: flex; align-items: center; }
+.input-with-unit .input { padding-right: 42px; width: 100%; }
+.unit-suffix {
+  position: absolute; right: 10px; font-size: 0.78rem; color: var(--ink-3);
+  pointer-events: none;
+}
+.pair-eq { color: var(--ink-3); font-size: 0.85rem; flex-shrink: 0; }
+
+.field-label-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mini-seg { display: inline-flex; padding: 2px; border-radius: 6px; background: #EEF2F4; gap: 2px; }
+.mini-seg-btn {
+  border: 0; background: transparent; border-radius: 5px; padding: 2px 7px;
+  font-size: 0.72rem; color: var(--ink-3); cursor: pointer;
+}
+.mini-seg-btn.active { background: #FFFFFF; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
 
 .right-empty-guide {
   min-height: 300px;
@@ -925,7 +1752,7 @@ function setResourceContactField(key, val) {
 }
 .draft-status-bar .tag { flex-shrink: 0; white-space: nowrap; }
 .draft-card {
-  margin: 12px 0; border: 1px solid #DCE4E8; border-radius: 12px;
+  margin: 10px 0; border: 1px solid #DCE4E8; border-radius: 12px;
   background: #FFFFFF; overflow: hidden;
   box-shadow: 0 2px 8px rgba(15, 31, 38, 0.03);
 }
@@ -937,17 +1764,46 @@ function setResourceContactField(key, val) {
 }
 .draft-card-head.blue-head { background: #F4F8FF; }
 .draft-card-head.green-head { background: #F2FBF6; }
-.draft-card-body { padding: 12px 14px; }
-.draft-card-body :deep(.field > span) { font-size: 0.76rem; color: var(--ink-3); }
+.draft-card-body { padding: 14px 16px; }
+.draft-card-body :deep(.field > span), .field-label-between > span { font-size: 0.78rem; color: var(--ink-2); font-weight: 500; }
 
 .extra-toggle-wrap {
-  margin-top: 10px; padding-top: 8px; border-top: 1px dashed #E5ECEF;
+  margin-top: 12px; padding-top: 10px; border-top: 1px dashed #E5ECEF;
 }
 .extra-toggle-btn {
   border: 0; background: transparent; padding: 2px 0;
-  font-size: 0.8rem; font-weight: 500; color: var(--brand); cursor: pointer;
+  font-size: 0.82rem; font-weight: 500; color: var(--brand); cursor: pointer;
 }
 .extra-toggle-btn:hover { text-decoration: underline; }
+
+/* 录完同屏智能配货推荐 */
+.match-result-workspace {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 20px 24px; background: #FAFBFB;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.match-saved-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 16px; border-radius: 12px;
+  background: #ECFDF5; border: 1px solid #A7E3CA;
+}
+.match-saved-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.match-rec-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 2px 2px;
+}
+.match-rec-list { display: grid; gap: 10px; }
+.match-rec-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 14px 16px; border-radius: 12px;
+  background: #FFFFFF; border: 1px solid #DCE4E8;
+  box-shadow: 0 1px 4px rgba(15, 31, 38, 0.04);
+}
+.match-rec-main { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.match-rec-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.match-rec-top strong { font-size: 0.98rem; color: var(--ink); }
+.match-rec-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.86rem; color: var(--ink-2); }
+.match-rec-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
 .record-footer {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -958,7 +1814,7 @@ function setResourceContactField(key, val) {
 .status-dot { width: 8px; height: 8px; border-radius: 999px; background: #CBD5E1; }
 .status-dot.ready { background: #10B981; }
 .drawer-save-meta { font-size: 0.82rem; color: var(--ink-2); }
-.drawer-save-actions { display: inline-flex; align-items: center; gap: 8px; }
+.drawer-save-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .static-field { min-height: 32px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.85rem; }
 
 @media (max-width: 880px) {

@@ -245,3 +245,29 @@ test("回归：对客报价文案在未填费用包含项与空地域时绝不�
   assert.ok(!text.includes("{}"));
   assert.ok(text.includes("机房区域：待确认"));
 });
+
+test("一屏快建与万能录单：不含违禁词且立项建单自动带入明日跟进与更新需求状态", async () => {
+  const fs = await import("node:fs");
+  const forbidden = /(锁货|锁库存|锁量|锁定|保证现货)/;
+  const recordVue = fs.readFileSync(new URL("../components/RecordDrawer.vue", import.meta.url), "utf8");
+  const newDealVue = fs.readFileSync(new URL("../views/NewDealView.vue", import.meta.url), "utf8");
+  assert.ok(!forbidden.test(recordVue), "RecordDrawer.vue 不得包含违禁词");
+  assert.ok(!forbidden.test(newDealVue), "NewDealView.vue 不得包含违禁词");
+
+  const { saveDemand, saveResource, saveMatch, createDealFromMatch, computeQuickFollowUpDate } = await import("../data.js");
+  const dem = saveDemand({ customerName: "极速建单客户", modelText: "H200 8卡", machineCount: 2, rentMonths: 6, budget: 300000, budgetPeriod: "月" });
+  const res = saveResource({ supplierName: "极速建单机房", modelText: "H200 8卡", cardsPerMachine: 8, rentableMachines: 4, quotes: [{ amount: 135000, unit: "元 / 台 / 月", status: "草稿" }] });
+  const match = saveMatch({ demandId: dem.id, resourceId: res.id, conclusion: "符合", hardFilterResult: "符合硬条件", dimensions: [] });
+  const tomorrow = computeQuickFollowUpDate("tomorrow");
+  const deal = createDealFromMatch(match.id, {
+    title: `${dem.customerName} · H200 8卡`,
+    primaryResourceId: res.id,
+    candidateResourceIds: [res.id],
+    nextStepDue: tomorrow,
+    nextFollowUpAt: tomorrow
+  });
+  assert.equal(deal.demandId, dem.id);
+  assert.equal(deal.primaryResourceId, res.id);
+  assert.equal(deal.nextStepDue, tomorrow);
+  assert.equal(dem.status, "已转撮合单");
+});

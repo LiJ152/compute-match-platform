@@ -3,9 +3,9 @@
     <div class="page-toolbar-head">
       <span class="page-toolbar-hint">管理手里可调度的机房与同行货盘，15 秒建档，行内一键出高清客户报价图发微信。</span>
       <div class="page-head-actions">
-        <button class="btn" type="button" @click="$emit('record')">微信粘贴录单</button>
+        <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
-        <button :class="showForm ? 'btn' : 'btn btn-orange'" type="button" @click="showForm ? cancelForm() : (showForm = true)">{{ showForm ? '收起新建' : '＋ 新建货源' }}</button>
+        <button :class="showForm ? 'btn' : 'btn btn-orange'" type="button" @click="showForm ? cancelForm() : $emit('record', { mode: 'manual', manualTab: 'resource' })">{{ showForm ? '收起编辑' : '＋ 新建货源' }}</button>
       </div>
     </div>
 

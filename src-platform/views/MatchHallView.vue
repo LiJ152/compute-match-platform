@@ -8,8 +8,8 @@
           <span class="muted" aria-hidden="true">·</span>
           <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
         </div>
-        <button class="btn" type="button" @click="openNewDemand">+ 新客户</button>
-        <button class="btn btn-pri" type="button" @click="openNewResource">+ 新机房</button>
+        <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">+ 新客户</button>
+        <button class="btn btn-pri" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'resource' })">+ 新机房</button>
       </div>
     </div>
 
@@ -288,123 +288,6 @@
       </section>
     </div>
 
-    <!-- 右侧抽屉：新建客户需求 -->
-    <div v-if="showNewDemandDrawer" class="drawer-backdrop" @click.self="showNewDemandDrawer = false">
-      <aside class="drawer" role="dialog" aria-modal="true" aria-label="新建客户需求">
-        <div class="drawer-head">
-          <div><h2>新建客户需求</h2><span class="muted small">关键信息可先留空保存</span></div>
-          <button class="drawer-close" type="button" @click="showNewDemandDrawer = false">×</button>
-        </div>
-        <div class="drawer-body" style="display:grid;gap:10px">
-          <div v-if="duplicateDemands.length" class="banner">
-            <div>
-              <strong>防重提醒：已有相似客户需求</strong>
-              <div class="small" style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">
-                <button v-for="dup in duplicateDemands" :key="dup.id" type="button" class="link-button" @click="openDuplicateDemand(dup.id)">{{ dup.title }}（{{ dup.subtitle }}）→</button>
-              </div>
-            </div>
-          </div>
-          <label class="field required"><span>客户名称</span><input v-model="demandForm.customerName" class="input" placeholder="公司或机构名称" /></label>
-          <div class="field">
-            <span>显卡型号 / 规格</span>
-            <input v-model="demandForm.modelText" class="input" placeholder="如：H200 8卡 / 4090 八卡" />
-            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
-              <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="qv-pill" style="padding:2px 8px;font-size:12px" @click="demandForm.modelText = chip">{{ chip }}</button>
-            </div>
-          </div>
-          <div class="form-grid cols-3">
-            <label class="field"><span>台数</span><input v-model.number="demandForm.machineCount" type="number" min="0" class="input" /></label>
-            <label class="field"><span>或总卡数</span><input v-model.number="demandForm.totalCards" type="number" min="0" class="input" /></label>
-            <label class="field"><span>月预算（元）</span><input v-model.number="demandForm.budget" type="number" min="0" class="input" /></label>
-          </div>
-          <div class="form-grid">
-            <label class="field"><span>联系人姓名</span><input v-model="demandContactName" class="input" placeholder="如：张总" /></label>
-            <label class="field"><span>联系人微信 / 手机</span><input v-model="demandContactWechat" class="input" placeholder="如：wx_zhang" /></label>
-          </div>
-
-          <button type="button" class="link-button" style="justify-self:start" @click="showDemandMore = !showDemandMore">
-            {{ showDemandMore ? '收起选填细节 ▴' : '展开补充租期、地域、发票等选填项 ▾' }}
-          </button>
-          <div v-if="showDemandMore" style="display:grid;gap:10px;padding-top:4px;border-top:1px dashed var(--line-soft)">
-            <div class="form-grid cols-3">
-              <label class="field"><span>租期（月）</span><input v-model.number="demandForm.rentMonths" type="number" min="0" class="input" /></label>
-              <label class="field"><span>要求发票</span><select v-model="demandForm.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select></label>
-              <label class="field"><span>响应截止</span><input v-model="demandForm.bidDeadline" type="date" class="input" /></label>
-            </div>
-            <div class="form-grid">
-              <label class="field"><span>客户来源</span><select v-model="demandForm.source" class="select"><option value="手动">直客对接</option><option value="公开采购">公开采购</option><option value="中介介绍">同行转介</option><option value="转介绍">老客转介绍</option><option value="聊天文本">聊天整理</option></select></label>
-              <label class="field"><span>组网硬性要求</span><select v-model="demandForm.networkNeed" class="select"><option v-for="n in DEMAND_NETWORK_NEEDS" :key="n">{{ n }}</option></select></label>
-            </div>
-            <label class="field"><span>要求机房地区</span><RegionPicker v-model="demandForm.region" /></label>
-            <label class="field"><span>用途 / 备注</span><input v-model="demandForm.purpose" class="input" placeholder="如：大模型微调 / 需先远程试机" /></label>
-          </div>
-          <div class="form-actions">
-            <button class="btn" type="button" @click="showNewDemandDrawer = false">取消</button>
-            <button class="btn btn-pri" type="button" @click="saveNewDemand">保存并开始配货</button>
-          </div>
-        </div>
-      </aside>
-    </div>
-
-    <!-- 右侧抽屉：新建机房货源 -->
-    <div v-if="showNewResourceDrawer" class="drawer-backdrop" @click.self="showNewResourceDrawer = false">
-      <aside class="drawer" role="dialog" aria-modal="true" aria-label="新建机房货源">
-        <div class="drawer-head">
-          <div><h2>新建机房货源</h2><span class="muted small">快速录盘，细节可进详情补齐</span></div>
-          <button class="drawer-close" type="button" @click="showNewResourceDrawer = false">×</button>
-        </div>
-        <div class="drawer-body" style="display:grid;gap:10px">
-          <div v-if="duplicateResources.length" class="banner">
-            <div>
-              <strong>防重提醒：已有相似机房货源</strong>
-              <div class="small" style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">
-                <button v-for="dup in duplicateResources" :key="dup.id" type="button" class="link-button" @click="openDuplicateResource(dup.id)">{{ dup.title }}（{{ dup.subtitle }}）→</button>
-              </div>
-            </div>
-          </div>
-          <label class="field required"><span>机房 / 供应方名称</span><input v-model="resForm.supplierName" class="input" placeholder="机房公司或上游名称" /></label>
-          <div class="field">
-            <span>显卡型号 / 规格</span>
-            <input v-model="resForm.modelText" class="input" placeholder="如：H200 SXM 8卡整机" />
-            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
-              <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="qv-pill" style="padding:2px 8px;font-size:12px" @click="resForm.modelText = chip">{{ chip }}</button>
-            </div>
-          </div>
-          <div class="form-grid cols-3">
-            <label class="field"><span>可租台数</span><input v-model.number="resForm.rentableMachines" type="number" min="0" class="input" /></label>
-            <label class="field"><span>上游底价（元）</span><input v-model.number="resQuote.amount" type="number" min="0" class="input" /></label>
-            <label class="field"><span>计价单位</span><select v-model="resQuote.unit" class="select"><option>元 / 台 / 月</option><option>元 / 卡 / 月</option><option>元 / 卡 / 小时</option><option>元 / 柜 / 月</option></select></label>
-          </div>
-          <div class="form-grid">
-            <label class="field"><span>联系人姓名</span><input v-model="resContactName" class="input" placeholder="如：陈工" /></label>
-            <label class="field"><span>联系人微信 / 手机</span><input v-model="resContactWechat" class="input" placeholder="如：klmy_chen" /></label>
-          </div>
-
-          <button type="button" class="link-button" style="justify-self:start" @click="showResourceMore = !showResourceMore">
-            {{ showResourceMore ? '收起选填细节 ▴' : '展开补充货源层级、地域、配置等选填项 ▾' }}
-          </button>
-          <div v-if="showResourceMore" style="display:grid;gap:10px;padding-top:4px;border-top:1px dashed var(--line-soft)">
-            <div class="form-grid cols-3">
-              <label class="field"><span>货源层级</span><select v-model="resForm.sourceTier" class="select"><option>一手直签</option><option>同行转介</option></select></label>
-              <label class="field"><span>单机卡数</span><input v-model.number="resForm.cardsPerMachine" type="number" min="0" class="input" /></label>
-              <label class="field"><span>发票类型</span><select v-model="resQuote.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
-            </div>
-            <div class="form-grid cols-3">
-              <label class="field"><span>报价有效期</span><input v-model="resQuote.validUntil" type="date" class="input" /></label>
-              <label class="field"><span>交付状态</span><select v-model="resForm.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
-              <label class="field"><span>跨节点组网</span><select v-model="resForm.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
-            </div>
-            <label class="field"><span>机房所在地</span><RegionPicker v-model="resForm.region" /></label>
-            <label class="field"><span>配置 / 货源备注</span><input v-model="resForm.stock.note" class="input" placeholder="如：双路 8468 / 含基础带宽" /></label>
-          </div>
-          <div class="form-actions">
-            <button class="btn" type="button" @click="showNewResourceDrawer = false">取消</button>
-            <button class="btn btn-pri" type="button" @click="saveNewResource">保存货源</button>
-          </div>
-        </div>
-      </aside>
-    </div>
-
     <!-- 详情抽屉与弹窗 -->
     <DemandDetailDrawer
       v-if="drawerDemand"
@@ -473,8 +356,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { DEMAND_NETWORK_NEEDS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, computeSpreadHint, formatRegionDisplay } from '../data.js'
-import RegionPicker from '../components/RegionPicker.vue'
+import { computeSpreadHint, formatRegionDisplay } from '../data.js'
 import DemandDetailDrawer from '../components/DemandDetailDrawer.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
@@ -482,7 +364,6 @@ import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 
-const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 const selectedDemandId = ref('')
 const selectedResourceId = ref('')
 const demandQuick = ref('all'), demandQuery = ref(''), demandStatus = ref('')
@@ -495,17 +376,15 @@ const drawerDemandId = ref(''), drawerResourceId = ref(''), quoteTarget = ref(nu
 const drawerDemand = computed(() => drawerDemandId.value ? (props.state.demands.find(d => d.id === drawerDemandId.value) || null) : null)
 const drawerResource = computed(() => drawerResourceId.value ? (props.state.resources.find(r => r.id === drawerResourceId.value) || null) : null)
 const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
-const showNewDemandDrawer = ref(false), showNewResourceDrawer = ref(false)
-const showDemandMore = ref(false), showResourceMore = ref(false)
 const selectedCompareIds = ref([]), showCompareModal = ref(false), comparePrices = reactive({})
 
 watch(() => props.selectedId, (id) => {
   if (!id) return
-  if (id === '__new_demand__') { showNewDemandDrawer.value = true; return }
-  if (id === '__new_resource__') { showNewResourceDrawer.value = true; return }
-  if (props.state.demands.some(d => d.id === id)) { selectedDemandId.value = id; return }
+  if (id === '__new_demand__') { emit('record', { mode: 'manual', manualTab: 'demand' }); return }
+  if (id === '__new_resource__') { emit('record', { mode: 'manual', manualTab: 'resource' }); return }
+  if (props.state.demands.some(d => d.id === id)) { selectedResourceId.value = ''; selectedDemandId.value = id; return }
   const foundRes = props.state.resources.find(r => r.id === id)
-  if (foundRes) drawerResourceId.value = foundRes.id
+  if (foundRes) { selectedDemandId.value = ''; selectedResourceId.value = foundRes.id }
 }, { immediate: true })
 
 watch(selectedDemandId, () => { selectedCompareIds.value = [] })
@@ -765,49 +644,6 @@ function createDealReverse(item) {
   } catch (e) { emit('notify', e.message) }
 }
 
-// 新建需求抽屉
-const initDemand = () => ({ customerName: '', source: '手动', modelText: '', machineCount: null, totalCards: null, rentMonths: null, budget: null, budgetPeriod: '月', invoiceRequirement: '不限', bidDeadline: '', networkNeed: '待确认', region: '', purpose: '', regionAcceptance: { mode: 'rules', rules: [] }, status: '待核验', isDemo: false })
-const demandForm = reactive(initDemand()), demandContactName = ref(''), demandContactWechat = ref('')
-const duplicateDemands = computed(() => (showNewDemandDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('demand', demandForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
-function openNewDemand() { Object.assign(demandForm, initDemand()); demandContactName.value = ''; demandContactWechat.value = ''; showDemandMore.value = false; showNewDemandDrawer.value = true }
-function openDuplicateDemand(id) { showNewDemandDrawer.value = false; selectedDemandId.value = id; drawerDemandId.value = id }
-function saveNewDemand() {
-  if (!demandForm.customerName.trim()) return emit('notify', '请填写客户名称')
-  try {
-    const payload = JSON.parse(JSON.stringify(demandForm))
-    if (demandContactName.value.trim() || demandContactWechat.value.trim()) {
-      payload.contacts = [{ name: demandContactName.value.trim() || '对接人', wechat: demandContactWechat.value.trim() }]
-    }
-    const saved = props.api.saveDemand(payload)
-    showNewDemandDrawer.value = false
-    selectedDemandId.value = saved.id
-    emit('notify', `已保存需求「${saved.customerName}」并自动匹配右侧货源`)
-  } catch (e) { emit('notify', e.message || '保存失败') }
-}
-
-// 新建货源抽屉
-const initRes = () => ({ supplierName: '', sourceTier: '一手直签', modelText: '', cardsPerMachine: 8, rentableMachines: null, region: props.state.settings?.defaultRegion || '', deliveryMode: '待确认', clusterNetwork: '待确认', listingStatus: '上架', stock: { qty: 0, confirmedAt: '', validUntil: '', note: '' }, verifiedStatus: '待核验', isDemo: false })
-const resForm = reactive(initRes()), resContactName = ref(''), resContactWechat = ref(''), resQuote = reactive({ amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' })
-const duplicateResources = computed(() => (showNewResourceDrawer.value && props.api.findDuplicateRecords) ? props.api.findDuplicateRecords('resource', resForm, { hideDemo: Boolean(props.state.settings?.hideDemo) }) : [])
-function openNewResource() { Object.assign(resForm, initRes()); resContactName.value = ''; resContactWechat.value = ''; Object.assign(resQuote, { amount: null, unit: '元 / 台 / 月', priceMode: '含税', invoiceType: '专票', validUntil: '' }); showResourceMore.value = false; showNewResourceDrawer.value = true }
-function openDuplicateResource(id) { showNewResourceDrawer.value = false; drawerResourceId.value = id }
-function saveNewResource() {
-  if (!resForm.supplierName.trim()) return emit('notify', '请填写机房 / 供应方名称')
-  try {
-    const val = JSON.parse(JSON.stringify(resForm))
-    val.rentableCards = Math.max(0, (Number(val.rentableMachines) || 0) * (Number(val.cardsPerMachine) || 0))
-    if (!val.stock.qty && val.rentableMachines) val.stock.qty = val.rentableMachines
-    if (resContactName.value.trim() || resContactWechat.value.trim()) {
-      val.contacts = [{ name: resContactName.value.trim() || '对接人', wechat: resContactWechat.value.trim() }]
-    }
-    if (resQuote.invoiceType && resQuote.invoiceType !== '待补') val.invoiceType = resQuote.invoiceType
-    val.quotes = Number(resQuote.amount) > 0 ? [{ ...JSON.parse(JSON.stringify(resQuote)), id: props.api.makeId('quote_'), version: 1, status: '草稿', createdAt: new Date().toISOString() }] : []
-    props.api.saveResource(val)
-    showNewResourceDrawer.value = false
-    emit('notify', '新机房货源已保存')
-  } catch (e) { emit('notify', e.message || '保存失败') }
-}
-
 // 快捷操作与工具函数
 function renew7Days(r) { try { props.api.renewResourceValidity(r.id, 7); emit('notify', `已顺延「${r.supplierName}」有效期 7 天`) } catch (e) { emit('notify', e.message) } }
 function needsRenewQuick(r) {
@@ -846,8 +682,6 @@ function onHallKeydown(e) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
   if (quoteTarget.value) { e.preventDefault(); e.stopImmediatePropagation(); quoteTarget.value = null; return }
   if (showCompareModal.value) { e.preventDefault(); e.stopImmediatePropagation(); showCompareModal.value = false; return }
-  if (showNewDemandDrawer.value) { e.preventDefault(); e.stopImmediatePropagation(); showNewDemandDrawer.value = false; return }
-  if (showNewResourceDrawer.value) { e.preventDefault(); e.stopImmediatePropagation(); showNewResourceDrawer.value = false; return }
   if (drawerDemand.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerDemandId.value = ''; return }
   if (drawerResource.value) { e.preventDefault(); e.stopImmediatePropagation(); drawerResourceId.value = '' }
 }

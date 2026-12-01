@@ -651,6 +651,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS, formatLocalDate } from '../data.js'
 import QuoteFormFields from '../components/QuoteFormFields.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
@@ -658,6 +659,8 @@ import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
 import PriceUnitConverter from '../components/PriceUnitConverter.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
+const route = useRoute()
+const router = useRouter()
 const stages = ['有需求', '找货源', '上游报价', '报给下游', '试机/看机房', '谈判', '签约', '交付', '服务费结算']
 const intentStatuses = ['提出', '预约', '已完成', '已取消', '客户取消']
 const deal = computed(() => props.state.deals.find(item => item.id === props.selectedId))
@@ -669,6 +672,15 @@ function tabForStage(stageIdx) {
 watch(() => deal.value?.id, (id) => {
   if (!id || !deal.value) return
   activeTab.value = tabForStage(deal.value.stage)
+}, { immediate: true })
+watch([() => route.query?.openQuote, () => deal.value?.id], ([openFlag, id]) => {
+  if (openFlag === '1' && id) {
+    activeTab.value = 'quoting'
+    nextTick(() => { showCustomerQuote.value = true })
+    const nextQuery = { ...route.query }
+    delete nextQuery.openQuote
+    router.replace({ path: route.path, query: nextQuery }).catch(() => {})
+  }
 }, { immediate: true })
 const demand = computed(() => props.state.demands.find(item => item.id === deal.value?.demandId))
 const resources = computed(() => (deal.value?.candidateResourceIds || []).map(id => props.state.resources.find(item => item.id === id)).filter(Boolean))

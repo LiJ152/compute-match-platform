@@ -92,7 +92,7 @@
             <span>预计净利</span>
             <b class="num rail-summary-profit">{{ sidebarNetIncomeText }}</b>
           </div>
-          <button class="rail-quick-btn" type="button" title="打开空白表单手动录入需求或货源" @click="openRecord('')">+ 手动录单</button>
+          <button class="rail-quick-btn" type="button" title="打开空白表单手动录入需求或货源" @click="openRecord({ mode: 'manual', manualTab: 'demand' })">+ 手动录单</button>
         </div>
       </div>
 
@@ -174,6 +174,7 @@
         :api="api"
         :selected-id="selectedId"
         @navigate="navigate"
+        @open-deal="onRecordDealCreated"
         @notify="notify"
         @record="openRecord"
         @open-settings="openSettings"
@@ -246,9 +247,12 @@
       :deal-id="recordDealId"
       :initial-text="recordInitialText"
       :auto-parse="recordAutoParse"
+      :initial-mode="recordMode"
+      :initial-manual-tab="recordManualTab"
       @close="recordOpen = false"
       @saved="onRecordSaved"
       @saved-and-match="onRecordSavedAndMatch"
+      @deal-created="onRecordDealCreated"
       @notify="notify"
     />
 
@@ -351,6 +355,8 @@ const recordOpen = ref(false)
 const recordDealId = ref('')
 const recordInitialText = ref('')
 const recordAutoParse = ref(false)
+const recordMode = ref('paste')
+const recordManualTab = ref('demand')
 const toast = ref('')
 const remoteNewRev = ref(0)
 let toastTimer
@@ -539,10 +545,14 @@ function openRecord(payload = '') {
     recordDealId.value = 'dealId' in payload ? (payload.dealId || '') : (page.value === 'deal-detail' ? selectedId.value : '')
     recordInitialText.value = payload.text || ''
     recordAutoParse.value = Boolean(payload.autoParse)
+    recordMode.value = payload.mode === 'manual' ? 'manual' : 'paste'
+    recordManualTab.value = ['demand', 'resource', 'both'].includes(payload.manualTab) ? payload.manualTab : 'demand'
   } else {
     recordDealId.value = payload || (page.value === 'deal-detail' ? selectedId.value : '')
     recordInitialText.value = ''
     recordAutoParse.value = false
+    recordMode.value = 'paste'
+    recordManualTab.value = 'demand'
   }
   recordOpen.value = true
 }
@@ -552,20 +562,33 @@ async function openRecordFromClipboard(autoParse = false) {
   try {
     const text = (await navigator.clipboard?.readText()) || ''
     if (text.trim()) {
-      openRecord({ text, autoParse: auto, dealId: '' })
+      openRecord({ text, autoParse: auto, dealId: '', mode: 'paste' })
       return
     }
   } catch {}
-  openRecord({ text: '', autoParse: false, dealId: '' })
+  openRecord({ text: '', autoParse: false, dealId: '', mode: 'paste' })
 }
 function onRecordSaved(message) {
   recordOpen.value = false
   notify(message || '记录已保存')
 }
-function onRecordSavedAndMatch({ message, demandId } = {}) {
+function onRecordSavedAndMatch({ message, demandId, resourceId } = {}) {
   recordOpen.value = false
   notify(message || '记录已保存')
-  if (demandId) navigate('match', demandId)
+  if (demandId || resourceId) navigate('match', demandId || resourceId)
+}
+function onRecordDealCreated({ message, dealId, openQuote } = {}) {
+  recordOpen.value = false
+  if (message) notify(message)
+  if (!dealId) return
+  page.value = 'deal-detail'
+  selectedId.value = dealId
+  showSearch.value = false
+  if (openQuote) {
+    router.push({ path: `/deals/${dealId}`, query: { openQuote: '1' } }).catch(() => {})
+  } else {
+    router.push(pageToLocation('deal-detail', dealId)).catch(() => {})
+  }
 }
 function openEntityProfile(query) {
   profileQuery.value = query
