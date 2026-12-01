@@ -106,7 +106,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="small muted">下次跟进：</span>
-                <input v-model="nextFollowup" class="input" style="width:142px;min-height:30px;padding:4px 8px;font-size:13px" type="date" />
+                <DatePicker v-model="nextFollowup" :compact="true" preset="followup" style="width:154px" aria-label="下次跟进日期" />
                 <button
                   v-for="p in [{k:'tomorrow',l:'明天'},{k:'plus3',l:'3天后'},{k:'nextMonday',l:'下周一'}]"
                   :key="p.k"
@@ -182,6 +182,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { STAGES, formatRegionDisplay } from '../data.js'
+import DatePicker from './DatePicker.vue'
 
 const props = defineProps({
   demand: { type: Object, required: true },

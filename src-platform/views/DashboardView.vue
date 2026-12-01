@@ -274,7 +274,7 @@
           </label>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span class="small muted">下次跟进：</span>
-            <input v-model="qfForm.nextDate" class="input" style="width:150px;min-height:32px;padding:4px 8px" type="date" />
+            <DatePicker v-model="qfForm.nextDate" :compact="true" preset="followup" style="width:154px" aria-label="下次跟进日期" />
             <button v-for="p in qfPresets" :key="p.key" type="button" :class="['qv-pill', { active: qfForm.nextDate === qfPresetDate(p.key) }]" style="padding:3px 10px;font-size:12px" @click="qfForm.nextDate = qfPresetDate(p.key)">{{ p.label }}</button>
           </div>
         </div>
@@ -291,6 +291,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
+import DatePicker from '../components/DatePicker.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
 const emit = defineEmits(['navigate', 'record', 'notify', 'open-settings'])

@@ -197,7 +197,7 @@
                     <select v-model="quoteForms[side.key].unit" class="select" aria-label="计价单位">
                       <option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option>
                     </select>
-                    <input v-model="quoteForms[side.key].validUntil" class="input" type="date" title="报价有效期（可不填）" aria-label="报价有效期" />
+                    <DatePicker v-model="quoteForms[side.key].validUntil" preset="validity" placeholder="报价有效期（可不填）" aria-label="报价有效期" />
                     <button class="btn btn-pri btn-sm" type="button" @click="addQuote(side.key)">保存</button>
                   </div>
                   <details class="fin-more" style="margin-top:6px">
@@ -282,7 +282,7 @@
             <div class="form-grid cols-3">
               <div class="field">
                 <span class="field-line">试机开始<button v-if="canEdit" type="button" class="link-button mini-link" @click="pocForm.startAt = todayStr(); autoSavePoc()">今天</button></span>
-                <input v-model="pocForm.startAt" class="input" type="date" :disabled="!canEdit" @change="autoSavePoc" />
+                <DatePicker v-model="pocForm.startAt" preset="followup" :disabled="!canEdit" aria-label="试机开始" @change="autoSavePoc" />
               </div>
               <div class="field">
                 <span class="field-line">试机截止
@@ -291,7 +291,7 @@
                     <button type="button" class="link-button mini-link" @click="setPocEndAfter(3)">+3天</button>
                   </span>
                 </span>
-                <input v-model="pocForm.endAt" class="input" type="date" :disabled="!canEdit" @change="autoSavePoc" />
+                <DatePicker v-model="pocForm.endAt" preset="followup" :disabled="!canEdit" aria-label="试机截止" @change="autoSavePoc" />
               </div>
               <label class="field">机房运维对接人<input v-model="pocForm.opsContact" class="input" :disabled="!canEdit" placeholder="如：陈工（运维）" @change="autoSavePoc" /></label>
               <label class="field span-2">测试账号 / 环境说明<input v-model="pocForm.accountNote" class="input" :disabled="!canEdit" placeholder="如：2小时 SSH 压测窗口" @change="autoSavePoc" /></label>
@@ -307,7 +307,7 @@
             <div class="sub-divider"></div>
             <div class="sub-title"><b>防跳单报备留痕</b><span class="small muted">保护期会同步到服务费约定</span></div>
             <div class="form-grid cols-3">
-              <label class="field">首次推荐日期<input v-model="regForm.firstRecommendedAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveRegistration" /></label>
+              <div class="field"><span>首次推荐日期</span><DatePicker v-model="regForm.firstRecommendedAt" preset="record" :disabled="!canEdit" aria-label="首次推荐日期" @change="autoSaveRegistration" /></div>
               <label class="field">报备对象（上游对接人）<input v-model="regForm.reportedTo" class="input" :disabled="!canEdit" placeholder="如：王经理 / A智算" @change="autoSaveRegistration" /></label>
               <div class="field">
                 <span class="field-line">保护期（天）
@@ -394,11 +394,11 @@
                     <label class="field">合同编号（选填）<input v-model="contract.number" class="input" :disabled="!canEdit" placeholder="没有可留空" @change="autoSaveFinance" /></label>
                     <div class="field">
                       <span class="field-line">签约日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.signedAt = todayStr(); autoSaveFinance()">今天</button></span>
-                      <input v-model="contract.signedAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveFinance" />
+                      <DatePicker v-model="contract.signedAt" preset="record" :disabled="!canEdit" aria-label="签约日期" @change="autoSaveFinance" />
                     </div>
                     <div class="field">
                       <span class="field-line">起租日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.leaseStartAt = contract.signedAt || todayStr(); autoSaveFinance()">同签约日</button></span>
-                      <input v-model="contract.leaseStartAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveFinance" />
+                      <DatePicker v-model="contract.leaseStartAt" preset="lease" :disabled="!canEdit" aria-label="起租日期" @change="autoSaveFinance" />
                     </div>
                     <div class="field">
                       <span>租期（月）</span>
@@ -418,7 +418,7 @@
                     <div class="form-grid">
                       <label class="field">需求方签约主体<input v-model="contract.customerEntity" class="input" :disabled="!canEdit" placeholder="默认客户名称" @change="autoSaveFinance" /></label>
                       <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="默认机房名称" @change="autoSaveFinance" /></label>
-                      <label class="field">验收日期<input v-model="delivery.acceptedAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveFinance" /></label>
+                      <div class="field"><span>验收日期</span><DatePicker v-model="delivery.acceptedAt" preset="record" :disabled="!canEdit" aria-label="验收日期" @change="autoSaveFinance" /></div>
                       <label class="field">交付与验收记录<input v-model="delivery.note" class="input" :disabled="!canEdit" placeholder="如：12/2 开机，客户书面验收" @change="autoSaveFinance" /></label>
                     </div>
                   </details>
@@ -517,7 +517,7 @@
                   <div v-for="(node, index) in feeForm.nodes" :key="node.id || index" class="fin-node-row" :class="{ paid: node.status === '已收付', late: isNodeLate(node) }">
                     <template v-if="editingNodeIndex === index">
                       <input v-model="node.name" class="input compact-input" :disabled="!canEdit" placeholder="款项名称" />
-                      <input v-model="node.plannedAt" class="input compact-input" type="date" :disabled="!canEdit" />
+                      <DatePicker v-model="node.plannedAt" :compact="true" preset="followup" :disabled="!canEdit" aria-label="计划收款日期" />
                       <input v-model="node.amount" class="input compact-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="金额" />
                       <div class="node-edit-actions">
                         <button class="link-button danger" type="button" @click="removeFeeNode(index)">删除这笔</button>
@@ -611,7 +611,7 @@
                   <label v-if="canSeeNet" class="field">同行税点 %<input v-model="intermediaryForm.pointRate" class="input" type="number" min="0" step="0.01" /></label>
                   <label class="field">{{ isIntermediaryRatioMethod ? '计提基数' : '费用单位' }}<select v-model="intermediaryForm.unit" class="select"><option v-for="u in intermediaryUnitOptions" :key="u">{{ u }}</option></select></label>
                   <label class="field">计费方式<select v-model="intermediaryForm.method" class="select"><option>固定</option><option>比例</option><option>阶梯</option></select></label>
-                  <label class="field">报备日期<input v-model="intermediaryForm.reportAt" class="input" type="date" /></label>
+                  <div class="field"><span>报备日期</span><DatePicker v-model="intermediaryForm.reportAt" preset="record" aria-label="报备日期" /></div>
                   <label class="field">保护期（天）<input v-model.number="intermediaryForm.protectionDays" class="input" type="number" min="0" /></label>
                 </div>
               </details>
@@ -654,7 +654,7 @@
               </div>
               <div class="quick-followup-meta">
                 <span class="small muted">下次跟进：</span>
-                <input v-model="followupDate" class="input compact-date" type="date" aria-label="下次跟进日期" />
+                <DatePicker v-model="followupDate" :compact="true" preset="followup" style="width:154px" aria-label="下次跟进日期" />
                 <button
                   v-for="preset in quickDatePresets"
                   :key="preset.key"
@@ -705,7 +705,7 @@
               <div v-if="canEdit" class="add-intermediary form-grid cols-3">
                 <label class="field">意向事项<select v-model="intentForm.type" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select></label>
                 <label class="field">当前状态<select v-model="intentForm.status" class="select"><option v-for="s in intentStatuses" :key="s">{{ s }}</option></select></label>
-                <label class="field">预约日期<input v-model="intentForm.scheduledAt" class="input" type="date" /></label>
+                <div class="field"><span>预约日期</span><DatePicker v-model="intentForm.scheduledAt" preset="followup" aria-label="预约日期" /></div>
                 <label class="field span-2">沟通依据 / 备注<input v-model="intentForm.note" class="input" placeholder="如 客户提出需要看新疆机房/要含税报价单" /></label>
                 <div style="display:flex;align-items:flex-end"><button class="btn btn-sm" @click="addIntent">登记意向</button></div>
               </div>
@@ -750,6 +750,7 @@ import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS, QUOTE_UNITS, formatLocalDate } fr
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
 import PriceUnitConverter from '../components/PriceUnitConverter.vue'
+import DatePicker from '../components/DatePicker.vue'
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
 const route = useRoute()

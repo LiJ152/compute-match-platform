@@ -63,7 +63,7 @@
         <label class="field">发票类型
           <select v-model="form.invoiceType" class="select"><option>专票</option><option>普票</option><option>待补</option></select>
         </label>
-        <label class="field">报价有效至<input v-model="form.validUntil" class="input" type="date" /></label>
+        <div class="field"><span>报价有效至</span><DatePicker v-model="form.validUntil" preset="validity" aria-label="报价有效至" /></div>
         <label class="field">方案节点代号
           <select v-model="form.nodeLabel" class="select">
             <option>节点 A</option><option>节点 B</option><option>节点 C</option>
@@ -99,6 +99,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { QUOTE_UNITS, buildCustomerQuoteText, formatFieldValue, formatLocalDate, getRecentQuotesForCustomer, recordQuoteDispatch, state } from '../data.js'
+import DatePicker from './DatePicker.vue'
 
 const props = defineProps({
   resource: { type: Object, default: () => ({}) },

@@ -183,7 +183,7 @@
                 <button type="button" class="chip-btn" @click="setFollowUpQuick('nextMonday')">下周一</button>
               </div>
             </div>
-            <input v-model="draft.nextStepDue" type="date" class="input" />
+            <DatePicker v-model="draft.nextStepDue" preset="followup" aria-label="下次跟进日期" />
           </div>
         </div>
 
@@ -233,6 +233,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { QUOTE_UNITS, deriveContractQuantity } from '../data.js'
 import RecordDrawer from '../components/RecordDrawer.vue'
+import DatePicker from '../components/DatePicker.vue'
 
 const DRAFT_KEY = '算力整合平台-v2.3:quick-deal-draft'
 const LEGACY_DRAFT_KEY = '算力整合平台-v2.2:new-deal-draft'

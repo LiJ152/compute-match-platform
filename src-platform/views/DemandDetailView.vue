@@ -62,8 +62,8 @@
               <label class="field"><span>整机台数</span><input v-model.number="draft.machineCount" class="input" type="number" min="0"></label>
               <label class="field"><span>期望单机卡数</span><input v-model.number="draft.cardsPerMachine" class="input" type="number" min="0"></label>
               <label class="field"><span>租期（月）</span><input v-model.number="draft.rentMonths" class="input" type="number" min="0"></label>
-              <label class="field"><span>期望起租日</span><input v-model="draft.startDate" class="input" type="date"></label>
-              <label class="field"><span>投标/响应截止</span><input v-model="draft.bidDeadline" class="input" type="date"></label>
+              <div class="field"><span>期望起租日</span><DatePicker v-model="draft.startDate" preset="lease" aria-label="期望起租日" /></div>
+              <div class="field"><span>投标/响应截止</span><DatePicker v-model="draft.bidDeadline" preset="followup" aria-label="投标/响应截止" /></div>
               <label class="field"><span>预算（元）</span><input v-model.number="draft.budget" class="input" type="number" min="0"></label>
               <label class="field"><span>预算周期</span><select v-model="draft.budgetPeriod" class="select"><option>月</option><option>总额</option><option>年</option></select></label>
               <label class="field"><span>预算含税口径</span><select v-model="draft.budgetTaxIncluded" class="select"><option :value="true">含税</option><option :value="false">未税</option></select></label>
@@ -130,7 +130,7 @@
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                 <span class="small muted">下次跟进：</span>
-                <input v-model="nextFollowup" class="input" style="width:145px;min-height:30px;padding:4px 8px;font-size:13px" type="date" aria-label="下次跟进日期">
+                <DatePicker v-model="nextFollowup" :compact="true" preset="followup" style="width:154px" aria-label="下次跟进日期" />
                 <button v-for="p in [{k:'tomorrow',l:'明天'},{k:'plus3',l:'3天后'},{k:'nextMonday',l:'下周一'}]" :key="p.k" type="button" :class="['qv-pill', { active: nextFollowup === presetFollowDate(p.k) }]" style="padding:3px 10px;font-size:12px" @click="nextFollowup = presetFollowDate(p.k)">{{ p.l }}</button>
               </div>
             </div>
@@ -206,6 +206,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { STAGES, DEMAND_SOURCES, CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, formatFieldLabel, formatFieldValue, formatRegionDisplay } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
+import DatePicker from '../components/DatePicker.vue'
 const props=defineProps({state:{type:Object,required:true},api:{type:Object,required:true},selectedId:{type:String,default:''}})
 const emit=defineEmits(['navigate','notify','open-profile'])
 const demand=computed(()=>props.state.demands.find(item=>item.id===props.selectedId))

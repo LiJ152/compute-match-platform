@@ -224,7 +224,7 @@
           </label>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span class="small muted">下次跟进：</span>
-            <input v-model="qfForm.nextDate" class="input" style="width:145px;min-height:30px;padding:4px 8px" type="date" />
+            <DatePicker v-model="qfForm.nextDate" :compact="true" preset="followup" style="width:154px" aria-label="下次跟进日期" />
             <button v-for="p in quickDatePresets" :key="p.key" type="button" class="qv-pill" style="padding:3px 9px;font-size:12px" @click="qfForm.nextDate = presetDate(p.key)">{{ p.label }}</button>
           </div>
         </div>
@@ -240,6 +240,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { formatLocalDate } from '../data.js'
+import DatePicker from '../components/DatePicker.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])

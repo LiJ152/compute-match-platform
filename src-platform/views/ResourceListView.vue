@@ -64,10 +64,13 @@
 
           <div class="field span-2">
             <span>2. 显卡型号 / 规格（原话）</span>
-            <input v-model="form.modelText" class="input" placeholder="如：H200 SXM 141G 8卡整机" />
-            <div class="quick-chips">
-              <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="form.modelText = chip">{{ chip }}</button>
-            </div>
+            <ModelSpecPicker
+              v-model="form.modelText"
+              :benchmarks="getMergedBenchmarks(state.settings?.specBenchmarks)"
+              :cards-per-machine="form.cardsPerMachine"
+              placeholder="搜型号或直接输入，如：H200 SXM / 4090 / 昇腾 910B"
+              @select="({ spec, cardsPerMachine }) => { if (cardsPerMachine) form.cardsPerMachine = cardsPerMachine; if (spec) { form.category = spec.category || 'GPU'; form.brand = spec.brand || ''; form.productLine = spec.productLine || ''; form.model = spec.model || ''; if (spec.vramGb) form.vram = spec.vramGb + 'G' } }"
+            />
           </div>
           <div class="form-grid" style="gap:8px">
             <label class="field"><span>单机卡数</span><input v-model.number="form.cardsPerMachine" type="number" min="0" class="input" /></label>
@@ -95,10 +98,10 @@
             <span>跨节点组网</span>
             <select v-model="form.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select>
           </label>
-          <label class="field">
+          <div class="field">
             <span>报价有效期</span>
-            <input v-model="quote.validUntil" type="date" class="input" />
-          </label>
+            <DatePicker v-model="quote.validUntil" preset="validity" aria-label="报价有效期" />
+          </div>
 
           <label class="field">
             <span>6. 付款方式</span>
@@ -139,7 +142,7 @@
             <label class="field"><span>存储</span><input v-model="form.machineSpec.storage" class="input" /></label>
             <label class="field"><span>节点内互联</span><select v-model="form.machineSpec.interconnect" class="select"><option value="">待补</option><option>NVLink</option><option>HCCS</option><option>PCIe</option><option>其他</option></select></label>
             <label class="field"><span>跨节点带宽</span><input v-model="form.machineSpec.bandwidth" class="input" placeholder="如 8×400G IB" /></label>
-            <label class="field"><span>库存确认日期</span><input v-model="form.stock.confirmedAt" type="date" class="input" /></label>
+            <div class="field"><span>库存确认日期</span><DatePicker v-model="form.stock.confirmedAt" preset="record" aria-label="库存确认日期" /></div>
           </div>
           <div class="cascade" style="margin-top:10px">
             <label class="field"><span>类别</span><select v-model="form.category" class="select" @change="changeCategory"><option value="GPU">GPU</option><option value="NPU">NPU</option></select></label>
@@ -267,10 +270,12 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay } from '../data.js'
+import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import DatePicker from '../components/DatePicker.vue'
+import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['notify', 'record', 'open-profile'])

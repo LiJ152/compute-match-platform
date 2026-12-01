@@ -18,7 +18,7 @@
         <option>待补</option><option>专票</option><option>普票</option><option>无票</option>
       </select>
     </label>
-    <label class="field">报价有效期<input v-model="modelValue.validUntil" class="input" type="date" /></label>
+    <div class="field"><span>报价有效期</span><DatePicker v-model="modelValue.validUntil" preset="validity" aria-label="报价有效期" /></div>
     <label v-if="showSourceType" class="field">确认来源
       <select v-model="modelValue.sourceType" class="select">
         <option value="书面证明">书面证明</option>
@@ -38,6 +38,7 @@
 
 <script setup>
 import { QUOTE_UNITS } from '../data.js'
+import DatePicker from './DatePicker.vue'
 
 defineProps({
   modelValue: { type: Object, required: true },

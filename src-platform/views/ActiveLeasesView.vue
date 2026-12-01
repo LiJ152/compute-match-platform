@@ -206,7 +206,7 @@
         </div>
         <div style="display:grid;gap:12px">
           <div class="form-grid cols-3">
-            <label class="field"><span>起租日期</span><input v-model="adj.leaseStartAt" type="date" class="input" /></label>
+            <div class="field"><span>起租日期</span><DatePicker v-model="adj.leaseStartAt" preset="lease" aria-label="起租日期" /></div>
             <div class="field">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <span>租期（月）</span>
@@ -263,16 +263,19 @@
 
           <div class="field">
             <span>显卡型号 / 规格</span>
-            <input v-model="bf.modelText" class="input" placeholder="如：H200 8卡整机" />
-            <div class="quick-chips">
-              <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="bf.modelText = chip">{{ chip }}</button>
-            </div>
+            <ModelSpecPicker
+              v-model="bf.modelText"
+              :benchmarks="getMergedBenchmarks(state.settings?.specBenchmarks)"
+              :cards-per-machine="bf.cardsPerMachine"
+              placeholder="搜型号或直接输入，如：H200 / 5090 / 910B"
+              @select="({ cardsPerMachine }) => { if (cardsPerMachine) bf.cardsPerMachine = cardsPerMachine }"
+            />
           </div>
 
           <div class="form-grid cols-4">
             <label class="field"><span>在租台数</span><input v-model.number="bf.machines" type="number" min="1" class="input" /></label>
             <label class="field"><span>单机卡数</span><input v-model.number="bf.cardsPerMachine" type="number" min="1" class="input" /></label>
-            <label class="field"><span>起租日期</span><input v-model="bf.leaseStartAt" type="date" class="input" /></label>
+            <div class="field"><span>起租日期</span><DatePicker v-model="bf.leaseStartAt" preset="lease" aria-label="起租日期" /></div>
             <label class="field"><span>租期（月）</span><input v-model.number="bf.leaseMonths" type="number" min="1" class="input" /></label>
           </div>
           <div class="small muted" style="margin-top:-6px">
@@ -316,7 +319,7 @@
             老单会保留「一期已结清 / 已转二期」档案不动，同时自动新建一张关联的二期续租单接续跑租期、单独算二期服务费。
           </div>
           <div class="form-grid cols-3">
-            <label class="field"><span>二期起租日</span><input v-model="rn.startAt" type="date" class="input" /></label>
+            <div class="field"><span>二期起租日</span><DatePicker v-model="rn.startAt" preset="lease" aria-label="二期起租日" /></div>
             <div class="field">
               <div style="display:flex;justify-content:space-between;align-items:center">
                 <span>续租月数</span>
@@ -419,7 +422,9 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { formatLocalDate, formatRegionDisplay } from '../data.js'
+import { formatLocalDate, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
+import DatePicker from '../components/DatePicker.vue'
+import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 const SETTLED_SET = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])

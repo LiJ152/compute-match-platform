@@ -618,10 +618,13 @@
                   <!-- 2. 显卡型号 / 规格 -->
                   <div class="field" style="margin-top:10px">
                     <span>2. 显卡型号 / 规格</span>
-                    <input v-model="draft.demand.modelText" class="input" placeholder="如：H200 8卡整机 / 4090 八卡 / 昇腾 910B" />
-                    <div class="quick-chips">
-                      <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="pickDemandModelChip(chip)">{{ chip }}</button>
-                    </div>
+                    <ModelSpecPicker
+                      v-model="draft.demand.modelText"
+                      :benchmarks="mergedBenchmarks"
+                      :cards-per-machine="draft.demand.cardsPerMachine"
+                      placeholder="搜型号或直接输入，如：H200 / 5090 / 910B"
+                      @select="onDemandModelPicked"
+                    />
                   </div>
 
                   <!-- 3. 台数 <-> 卡数联动 + 4. 预算口径切换 -->
@@ -766,10 +769,13 @@
                   <!-- 2. 显卡型号 / 规格 -->
                   <div class="field" style="margin-top:10px">
                     <span>2. 显卡型号 / 规格</span>
-                    <input v-model="draft.resource.modelText" class="input" placeholder="如：H200 SXM 8卡整机 / 4090 8卡" />
-                    <div class="quick-chips">
-                      <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="pickResourceModelChip(chip)">{{ chip }}</button>
-                    </div>
+                    <ModelSpecPicker
+                      v-model="draft.resource.modelText"
+                      :benchmarks="mergedBenchmarks"
+                      :cards-per-machine="draft.resource.cardsPerMachine"
+                      placeholder="搜型号或直接输入，如：H200 SXM / 4090 / 910B"
+                      @select="onResourceModelPicked"
+                    />
                   </div>
 
                   <!-- 3. 可租台数 + 4. 上游底价与单位 -->
@@ -820,7 +826,7 @@
                       <div class="form-grid cols-3">
                         <label class="field"><span>发票类型</span><select v-model="draft.resource.invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
                         <label class="field"><span>含税口径</span><select v-model="draft.resource.priceMode" class="select"><option>含税</option><option>未税</option></select></label>
-                        <label class="field"><span>报价有效期</span><input v-model="draft.resource.validUntil" type="date" class="input" /></label>
+                        <div class="field"><span>报价有效期</span><DatePicker v-model="draft.resource.validUntil" preset="validity" aria-label="报价有效期" /></div>
                         <label class="field"><span>货源层级</span><select v-model="draft.resource.sourceTier" class="select"><option>一手直签</option><option>同行转介</option></select></label>
                         <label class="field"><span>交付状态</span><select v-model="draft.resource.deliveryMode" class="select"><option v-for="d in DELIVERY_MODES" :key="d">{{ d }}</option></select></label>
                         <label class="field"><span>跨节点组网</span><select v-model="draft.resource.clusterNetwork" class="select"><option v-for="n in CLUSTER_NETWORK_TYPES" :key="n">{{ n }}</option></select></label>
@@ -851,7 +857,7 @@
                 <div class="draft-card" style="padding:12px"><textarea v-model="draft.summary" class="textarea"></textarea><label class="checkline" style="margin-top:8px"><input v-model="selected.summary" type="checkbox" />保存为跟进记录</label></div>
                 <div class="draft-card" style="padding:12px">
                   <label class="checkline"><input v-model="selected.next" type="checkbox" /><strong>下一步</strong></label>
-                  <div class="form-grid" style="margin-top:8px"><label class="field"><span>下一步内容</span><input v-model="draft.next" class="input" /></label><label class="field"><span>下次跟进日期</span><input v-model="draft.due" type="date" class="input" /></label></div>
+                  <div class="form-grid" style="margin-top:8px"><label class="field"><span>下一步内容</span><input v-model="draft.next" class="input" /></label><div class="field"><span>下次跟进日期</span><DatePicker v-model="draft.due" preset="followup" aria-label="下次跟进日期" /></div></div>
                 </div>
                 <div class="draft-card" style="padding:12px" v-if="draft.stockQty!==null">
                   <label class="checkline"><input v-model="selected.stock" type="checkbox" /><strong>库存变动 · 待书面确认</strong></label>
@@ -944,10 +950,12 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { DEMO, SPEC_DEMO, GROUP_DEMO, analyzeChat, detectGroupChatPaste, analyzeGroupChat } from '../chatparse.js'
 import {
   CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES,
-  CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, QUOTE_UNITS
+  CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, QUOTE_UNITS, getMergedBenchmarks
 } from '../data.js'
 import RegionPicker from './RegionPicker.vue'
 import PriceUnitConverter from './PriceUnitConverter.vue'
+import DatePicker from './DatePicker.vue'
+import ModelSpecPicker from './ModelSpecPicker.vue'
 
 const PREFS_KEY = 'suanli_intake_prefs_v1'
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
@@ -1258,18 +1266,42 @@ function inferCardsPerMachine(modelText) {
   if (/(?:4卡|四卡|4x)/i.test(text)) return 4
   return 8
 }
-function pickDemandModelChip(chip) {
+const mergedBenchmarks = computed(() => getMergedBenchmarks(props.state.settings?.specBenchmarks))
+
+function onDemandModelPicked({ modelText, spec, cardsPerMachine }) {
   if (!draft.value?.demand) return
-  draft.value.demand.modelText = chip
-  const mc = Number(draft.value.demand.machineCount)
-  if (mc > 0) {
-    draft.value.demand.totalCards = mc * inferCardsPerMachine(chip)
+  if (modelText !== undefined) draft.value.demand.modelText = modelText
+  if (spec) {
+    draft.value.demand.category = spec.category || 'GPU'
+    draft.value.demand.brand = spec.brand || ''
+    draft.value.demand.productLine = spec.productLine || ''
+    draft.value.demand.model = spec.model || ''
+    if (!draft.value.demand.customerBrand) draft.value.demand.customerBrand = spec.brand || ''
   }
+  const c = Number(cardsPerMachine) || inferCardsPerMachine(draft.value.demand.modelText)
+  draft.value.demand.cardsPerMachine = c
+  const mc = Number(draft.value.demand.machineCount)
+  if (mc > 0) draft.value.demand.totalCards = mc * c
+}
+
+function onResourceModelPicked({ modelText, spec, cardsPerMachine }) {
+  if (!draft.value?.resource) return
+  if (modelText !== undefined) draft.value.resource.modelText = modelText
+  if (spec) {
+    draft.value.resource.category = spec.category || 'GPU'
+    draft.value.resource.brand = spec.brand || ''
+    draft.value.resource.productLine = spec.productLine || ''
+    draft.value.resource.model = spec.model || ''
+    if (spec.vramGb) draft.value.resource.vram = `${spec.vramGb}G`
+  }
+  draft.value.resource.cardsPerMachine = Number(cardsPerMachine) || inferCardsPerMachine(draft.value.resource.modelText)
+}
+
+function pickDemandModelChip(chip) {
+  onDemandModelPicked({ modelText: chip, spec: null, cardsPerMachine: inferCardsPerModelText(chip) })
 }
 function pickResourceModelChip(chip) {
-  if (!draft.value?.resource) return
-  draft.value.resource.modelText = chip
-  draft.value.resource.cardsPerMachine = inferCardsPerMachine(chip)
+  onResourceModelPicked({ modelText: chip, spec: null, cardsPerMachine: inferCardsFromModelText(chip) })
 }
 function onDemandMachinesInput(raw) {
   if (!draft.value?.demand) return

@@ -59,10 +59,12 @@
 
           <div class="field span-2">
             <span class="field-label">3. 显卡型号 / 规格（客户原话）</span>
-            <input v-model="form.modelText" class="input" placeholder="如：H200 8卡 / 4090 八卡 / 昇腾 910B" />
-            <div class="quick-chips">
-              <button v-for="chip in MODEL_CHIPS" :key="chip" type="button" class="chip-btn" @click="form.modelText = chip">{{ chip }}</button>
-            </div>
+            <ModelSpecPicker
+              v-model="form.modelText"
+              :benchmarks="getMergedBenchmarks(state.settings?.specBenchmarks)"
+              placeholder="搜型号或直接输入，如：H200 / 4090 / 昇腾 910B"
+              @select="({ spec }) => { if (spec) { form.category = spec.category || 'GPU'; form.brand = spec.brand || ''; form.productLine = spec.productLine || ''; form.model = spec.model || '' } }"
+            />
           </div>
           <div class="form-grid" style="gap:8px">
             <label class="field">
@@ -96,10 +98,10 @@
             <span class="field-label">要求发票</span>
             <select v-model="form.invoiceRequirement" class="select"><option>不限</option><option>专票</option><option>普票</option></select>
           </label>
-          <label class="field">
+          <div class="field">
             <span class="field-label">7. 响应截止日期</span>
-            <input v-model="form.bidDeadline" type="date" class="input" />
-          </label>
+            <DatePicker v-model="form.bidDeadline" preset="followup" aria-label="响应截止日期" />
+          </div>
 
           <label class="field span-3">
             <span class="field-label">用途 / 一句话备注</span>
@@ -218,9 +220,11 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES, formatRegionDisplay } from '../data.js'
+import { CUSTOMER_BRANDS, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, SERVICE_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
 import ModelCascade from '../components/ModelCascade.vue'
 import RegionPicker from '../components/RegionPicker.vue'
+import DatePicker from '../components/DatePicker.vue'
+import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
