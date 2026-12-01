@@ -1302,7 +1302,10 @@ export function findDuplicateRecords(kind, draft = {}, {
         const curBudget = Number(d.budget) || 0;
         const nextBudget = Number(draft.budget) || 0;
         const priceChanged = Boolean(sameModel && nextBudget > 0 && curBudget > 0 && nextBudget !== curBudget);
-        const exactSame = Boolean(sameModel && (!nextBudget || nextBudget === curBudget));
+        const curQty = Number(d.machineCount) || 0;
+        const nextQty = Number(draft.machineCount) || 0;
+        const qtyChanged = Boolean(sameModel && nextQty > 0 && curQty > 0 && nextQty !== curQty);
+        const exactSame = Boolean(sameModel && !priceChanged && !qtyChanged);
         results.push({
           id: d.id,
           title: d.customerName,
@@ -1310,8 +1313,10 @@ export function findDuplicateRecords(kind, draft = {}, {
           reason: sameModel ? "同客户 + 相似型号" : (contactHit && !nameHit ? "同联系方式" : "客户名称相似"),
           sameModel,
           priceChanged,
+          qtyChanged,
           exactSame,
           currentAmount: curBudget || null,
+          currentQty: curQty || null,
           priority: sameModel ? 0 : 1
         });
       }
@@ -1335,7 +1340,10 @@ export function findDuplicateRecords(kind, draft = {}, {
         const curQuoteAmt = Number(latestQuote?.amount) || 0;
         const nextQuoteAmt = Number(draft.quoteAmount) || 0;
         const priceChanged = Boolean(sameModel && nextQuoteAmt > 0 && (curQuoteAmt === 0 || nextQuoteAmt !== curQuoteAmt));
-        const exactSame = Boolean(sameModel && (!nextQuoteAmt || nextQuoteAmt === curQuoteAmt));
+        const curQty = Number(r.rentableMachines) || 0;
+        const nextQty = Number(draft.rentableMachines) || 0;
+        const qtyChanged = Boolean(sameModel && nextQty > 0 && curQty > 0 && nextQty !== curQty);
+        const exactSame = Boolean(sameModel && !priceChanged && !qtyChanged);
         results.push({
           id: r.id,
           title: r.supplierName,
@@ -1343,8 +1351,10 @@ export function findDuplicateRecords(kind, draft = {}, {
           reason: sameModel ? "同供应方 + 同型号" : (contactHit && !nameHit ? "同联系方式" : "供应方名称相似"),
           sameModel,
           priceChanged,
+          qtyChanged,
           exactSame,
           currentAmount: curQuoteAmt || null,
+          currentQty: curQty || null,
           priority: sameModel ? 0 : 1
         });
       }
@@ -1408,14 +1418,24 @@ export function mergeBatchLeadIntoExisting(kind, targetId, draft = {}, { sourceG
     const old = state.resources.find((r) => r.id === targetId);
     if (!old) return null;
     const next = clone(old);
+    const todayStr = dateToday();
+    const renewDate = new Date(todayStr + "T00:00:00");
+    renewDate.setDate(renewDate.getDate() + 7);
+    const renewUntil = `${renewDate.getFullYear()}-${String(renewDate.getMonth() + 1).padStart(2, "0")}-${String(renewDate.getDate()).padStart(2, "0")}`;
+
     if (draft.model && !next.model) next.model = draft.model;
     if (draft.vram && !next.vram) next.vram = draft.vram;
     if (Number(draft.rentableMachines) > 0) {
       next.rentableMachines = Number(draft.rentableMachines);
       const cpm = Math.max(1, Number(draft.cardsPerMachine || next.cardsPerMachine) || 8);
       next.rentableCards = next.rentableMachines * cpm;
-      next.stock = { ...(next.stock || {}), qty: next.rentableMachines };
     }
+    next.stock = {
+      ...(next.stock || {}),
+      qty: next.rentableMachines || next.stock?.qty || 0,
+      confirmedAt: todayStr,
+      validUntil: (next.stock?.validUntil && next.stock.validUntil > renewUntil) ? next.stock.validUntil : renewUntil
+    };
     if (draft.paymentMethod && draft.paymentMethod !== "待确认") next.paymentMethod = draft.paymentMethod;
     if (draft.deliveryMode && draft.deliveryMode !== "待确认") next.deliveryMode = draft.deliveryMode;
     if (cleanGroup) next.sourceGroup = cleanGroup;
@@ -1439,11 +1459,16 @@ export function mergeBatchLeadIntoExisting(kind, targetId, draft = {}, { sourceG
         taxRate: draft.taxRate ?? (state.taxConfig.defaults.serverRental ?? 13),
         invoiceType: draft.invoiceType || "待补",
         sourceType: "人工确认",
-        validUntil: draft.validUntil || "",
+        validUntil: (draft.validUntil && draft.validUntil > renewUntil) ? draft.validUntil : renewUntil,
         version: maxVer + 1,
         status: "草稿",
         createdAt: nowIso
       });
+    } else if (Array.isArray(next.quotes) && next.quotes.length) {
+      const activeQ = [...next.quotes].reverse().find((q) => !q.supersededAt && q.status !== "已被新版本取代");
+      if (activeQ && (!activeQ.validUntil || activeQ.validUntil < renewUntil)) {
+        activeQ.validUntil = renewUntil;
+      }
     }
     return saveResource(next);
   }

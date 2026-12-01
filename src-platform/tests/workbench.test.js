@@ -375,6 +375,27 @@ test("群聊撞单改价识别与老记录一键增量合并：区分重复刷�
   const peerDup = findDuplicateRecords("intermediary", { name: "老周渠道", wechat: "zhou_gpu88" });
   assert.equal(peerDup[0].id, peer.id);
 
+  // 5) 报价不变但台数变化（6台 -> 3台）应判定为 qtyChanged: true, exactSame: false，且合并时自动续期 7 天有效期
+  const qtyDup = findDuplicateRecords("resource", {
+    supplierName: "算力张总",
+    modelText: "H200 8卡",
+    rentableMachines: 3,
+    quoteAmount: 132000,
+    contacts: [{ name: "张总", wechat: "zhang_nw88" }]
+  });
+  assert.equal(qtyDup[0].id, existingRes.id);
+  assert.equal(qtyDup[0].qtyChanged, true);
+  assert.equal(qtyDup[0].exactSame, false);
+  assert.equal(qtyDup[0].currentQty, 6);
+
+  const renewedRes = mergeBatchLeadIntoExisting("resource", existingRes.id, {
+    rentableMachines: 3,
+    quoteAmount: 132000,
+    contacts: [{ name: "张总", wechat: "zhang_nw88" }]
+  }, { sourceGroup: "京津冀算力群" });
+  assert.ok(renewedRes.stock.validUntil && renewedRes.stock.validUntil.length === 10);
+  assert.ok(renewedRes.quotes[renewedRes.quotes.length - 1].validUntil >= renewedRes.stock.validUntil);
+
   const dem = saveDemand({ customerName: "深智大模型", modelText: "H200 8卡", machineCount: 2, budget: 260000 });
   const mergedDem = mergeBatchLeadIntoExisting("demand", dem.id, { budget: 280000, rentMonths: 6 }, { sourceGroup: "华南算力群" });
   assert.equal(mergedDem.budget, 280000);

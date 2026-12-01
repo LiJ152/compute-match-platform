@@ -62,7 +62,6 @@
             <strong>{{ batchSavedSummary.title }}</strong>
             <span v-if="batchSavedSummary.subtitle" class="muted small">{{ batchSavedSummary.subtitle }}</span>
           </div>
-          <button class="link-button" type="button" @click="continueNextBatch">＋ 继续筛下一个群</button>
         </div>
 
         <div class="match-rec-head">
@@ -70,7 +69,6 @@
             <strong>本次群聊线索擦出的现成商机配对（{{ batchSavedSummary.pairs.length }} 组）</strong>
             <p class="muted small" style="margin:2px 0 0">包含刚入库线索与库内老记录的互补配对，也包含同一批群聊里一买一卖直接对上的组合。</p>
           </div>
-          <button class="btn btn-sm" type="button" @click="goMatchHallFromBatch">去撮合大厅细挑 →</button>
         </div>
 
         <div v-if="batchSavedSummary.pairs.length" class="match-rec-list">
@@ -188,6 +186,7 @@
               ref="textareaRef"
               v-model="sourceText"
               class="editor-textarea"
+              spellcheck="false"
               :placeholder="entryMode === 'batch'
                 ? '直接把微信群 / QQ群多选复制的几十上百条聊天记录贴进来\n\n自动滤除表情包与闲聊，将找卡需求、机房放盘、一贴多卖和同行名片拆成独立卡片'
                 : '粘贴微信聊天记录或机房参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）\n\n若一次贴入多人群聊记录，也会自动切换为群聊批量筛选'"
@@ -328,8 +327,14 @@
 
                           <!-- 查重与改价状态提示 -->
                           <span v-if="!lead.dupInfo" class="lead-state-pill fresh">新线索</span>
+                          <span v-else-if="lead.dupInfo.priceChanged && lead.dupInfo.qtyChanged" class="lead-state-pill changed">
+                            库内已有 · 报价与台数更新
+                          </span>
                           <span v-else-if="lead.dupInfo.priceChanged" class="lead-state-pill changed">
                             库内已有 · {{ lead.kind === 'demand' ? '预算变动' : '报价更新' }}{{ lead.dupInfo.currentAmount ? `（原 ¥${Number(lead.dupInfo.currentAmount).toLocaleString('zh-CN')}）` : '' }}
+                          </span>
+                          <span v-else-if="lead.dupInfo.qtyChanged" class="lead-state-pill changed">
+                            库内已有 · 台数更新{{ lead.dupInfo.currentQty ? `（原 ${lead.dupInfo.currentQty} 台）` : '' }}
                           </span>
                           <span v-else-if="lead.dupInfo.exactSame" class="lead-state-pill repeat">
                             库内已有 · 重复刷屏
@@ -338,6 +343,7 @@
                             库内已有同主体
                           </span>
 
+                          <span v-if="lead.needsRoleConfirm" class="lead-state-pill role-confirm">待确认方向</span>
                           <span v-if="lead.repeatCount > 1" class="muted small">群内连刷×{{ lead.repeatCount }}已合并</span>
 
                           <!-- 当场试算配货火花提示 -->
@@ -370,37 +376,60 @@
                       <button
                         type="button"
                         class="link-button small batch-edit-toggle"
-                        @click="expandedLeadId = expandedLeadId === lead.id ? '' : lead.id"
+                        @click="toggleExpandBatchLead(lead.id, $event)"
                       >{{ expandedLeadId === lead.id ? '收起 ▴' : '微调 ▾' }}</button>
                     </div>
 
                     <!-- 点开微调区 -->
                     <div v-if="expandedLeadId === lead.id" class="batch-lead-editor">
+                      <div v-if="lead.kind === 'demand' || lead.kind === 'resource'" class="batch-role-switch">
+                        <span class="small muted">线索类型：</span>
+                        <button
+                          type="button"
+                          :class="['mini-seg-btn', { active: lead.kind === 'demand' }]"
+                          @click="switchBatchLeadKind(lead, 'demand')"
+                        >找卡需求（买方）</button>
+                        <button
+                          type="button"
+                          :class="['mini-seg-btn', { active: lead.kind === 'resource' }]"
+                          @click="switchBatchLeadKind(lead, 'resource')"
+                        >机房放盘（卖方）</button>
+                      </div>
+
                       <template v-if="lead.kind === 'demand'">
                         <div class="form-grid cols-3">
-                          <label class="field"><span>客户称呼</span><input v-model="lead.demand.customerName" class="input" @input="refreshBatchMeta" /></label>
-                          <label class="field"><span>显卡规格</span><input v-model="lead.demand.modelText" class="input" @input="refreshBatchMeta" /></label>
-                          <label class="field"><span>需要台数</span><input v-model.number="lead.demand.machineCount" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
-                          <label class="field"><span>整单月预算（元）</span><input v-model.number="lead.demand.budget" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>客户称呼</span><input v-model="lead.demand.customerName" class="input" @input="refreshBatchMeta(false)" /></label>
+                          <label class="field"><span>显卡规格</span><input v-model="lead.demand.modelText" class="input" @input="refreshBatchMeta(false)" /></label>
+                          <label class="field"><span>需要台数</span><input v-model.number="lead.demand.machineCount" type="number" min="0" class="input" @input="refreshBatchMeta(false)" /></label>
+                          <label class="field"><span>整单月预算（元）</span><input v-model.number="lead.demand.budget" type="number" min="0" class="input" @input="refreshBatchMeta(false)" /></label>
                           <label class="field"><span>租期（月）</span><input v-model.number="lead.demand.rentMonths" type="number" min="0" class="input" /></label>
+                          <label class="field"><span>所在地域</span><input :value="getLeadRegionInput(lead)" class="input" placeholder="如：深圳 / 宁夏" @input="setLeadRegionInput(lead, $event.target.value)" /></label>
                           <label class="field"><span>微信 / 手机号</span><input :value="getLeadContactWayInput(lead)" class="input" placeholder="微信号或11位手机号" @input="setLeadContactWayInput(lead, $event.target.value)" /></label>
                         </div>
                       </template>
 
                       <template v-else-if="lead.kind === 'resource'">
                         <div class="form-grid cols-3">
-                          <label class="field"><span>供应方名称</span><input v-model="lead.resource.supplierName" class="input" @input="refreshBatchMeta" /></label>
-                          <label class="field"><span>显卡规格</span><input v-model="lead.resource.modelText" class="input" @input="refreshBatchMeta" /></label>
-                          <label class="field"><span>可租台数</span><input v-model.number="lead.resource.rentableMachines" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
-                          <label class="field"><span>上游底价（元）</span><input v-model.number="lead.resource.quoteAmount" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>供应方名称</span><input v-model="lead.resource.supplierName" class="input" @input="refreshBatchMeta(false)" /></label>
+                          <label class="field"><span>显卡规格</span><input v-model="lead.resource.modelText" class="input" @input="refreshBatchMeta(false)" /></label>
+                          <label class="field"><span>可租台数</span><input v-model.number="lead.resource.rentableMachines" type="number" min="0" class="input" @input="refreshBatchMeta(false)" /></label>
+                          <label class="field"><span>上游底价（元）</span><input v-model.number="lead.resource.quoteAmount" type="number" min="0" class="input" @input="refreshBatchMeta(false)" /></label>
                           <label class="field"><span>计价单位</span><select v-model="lead.resource.quoteUnit" class="select"><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
+                          <label class="field"><span>税票口径</span>
+                            <select :value="getResourceTaxMode(lead)" class="select" @change="setResourceTaxMode(lead, $event.target.value)">
+                              <option value="待确认">税票待确认</option>
+                              <option value="含税">含税</option>
+                              <option value="未税">未税</option>
+                            </select>
+                          </label>
+                          <label class="field"><span>所在地域</span><input :value="getLeadRegionInput(lead)" class="input" placeholder="如：宁夏 / 内蒙古" @input="setLeadRegionInput(lead, $event.target.value)" /></label>
                           <label class="field"><span>微信 / 手机号</span><input :value="getLeadContactWayInput(lead)" class="input" placeholder="微信号或11位手机号" @input="setLeadContactWayInput(lead, $event.target.value)" /></label>
                         </div>
                       </template>
 
                       <template v-else>
                         <div class="form-grid cols-3">
-                          <label class="field"><span>同行称呼 / 公司</span><input v-model="lead.intermediary.name" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>同行称呼 / 公司</span><input v-model="lead.intermediary.name" class="input" @input="refreshBatchMeta(false)" /></label>
                           <label class="field"><span>合作角色</span>
                             <select v-model="lead.intermediary.channelRole" class="select">
                               <option value="上游找货同行">上游找货 · 卖方</option>
@@ -1965,22 +1994,12 @@ const filteredBatchLeads = computed(() => {
 })
 
 function refreshBatchMeta(resetDefaults = false) {
+  const shouldReset = resetDefaults === true
   const hideDemo = Boolean(props.state.settings?.hideDemo)
   const activeResources = props.state.resources.filter(r => (!hideDemo || !r.isDemo) && !['已下架', '下架', '已租出', '已售出'].includes(r.listingStatus || ''))
   const activeDemands = props.state.demands.filter(d => (!hideDemo || !d.isDemo) && d.status !== '无效·暂停' && d.status !== '已转撮合单')
 
-  // 同批群聊内的待入库线索也参与互配预判（同一群里一买一卖也能当场发现）
-  const virtualBatchResources = batchLeads.value
-    .filter(l => l.kind === 'resource' && (l.resource?.model || l.resource?.modelText))
-    .map(l => ({
-      ...l.resource,
-      id: `virt_${l.id}`,
-      quotes: Number(l.resource.quoteAmount) > 0 ? [{ amount: Number(l.resource.quoteAmount), unit: l.resource.quoteUnit || '元 / 台 / 月', status: '草稿' }] : []
-    }))
-  const virtualBatchDemands = batchLeads.value
-    .filter(l => l.kind === 'demand' && (l.demand?.model || l.demand?.modelText))
-    .map(l => ({ ...l.demand, id: `virt_${l.id}` }))
-
+  // 第一遍：先计算每条线索的查重状态与默认入库动作（防止后面统计可配数时把已在库的老记录算重）
   for (const lead of batchLeads.value) {
     const payload = lead[lead.kind] || {}
     const dupList = props.api.findDuplicateRecords
@@ -1990,11 +2009,11 @@ function refreshBatchMeta(resetDefaults = false) {
     lead.dupInfo = topDup
     lead.dupTargetId = topDup?.id || ''
 
-    if (resetDefaults) {
+    if (shouldReset) {
       if (!topDup) {
         lead.checked = true
         lead.saveAction = 'create'
-      } else if (topDup.priceChanged) {
+      } else if (topDup.priceChanged || topDup.qtyChanged) {
         lead.checked = true
         lead.saveAction = 'update'
       } else if (topDup.exactSame) {
@@ -2007,7 +2026,23 @@ function refreshBatchMeta(resetDefaults = false) {
     } else if (topDup?.sameModel && !lead.saveAction) {
       lead.saveAction = 'update'
     }
+  }
 
+  // 同批群聊内尚未入库的新线索也参与互配预判（已与库内同型号撞单的不再重复计数）
+  const virtualBatchResources = batchLeads.value
+    .filter(l => l.kind === 'resource' && (l.resource?.model || l.resource?.modelText) && !(l.dupInfo?.sameModel && l.dupTargetId))
+    .map(l => ({
+      ...l.resource,
+      id: `virt_${l.id}`,
+      quotes: Number(l.resource.quoteAmount) > 0 ? [{ amount: Number(l.resource.quoteAmount), unit: l.resource.quoteUnit || '元 / 台 / 月', status: '草稿' }] : []
+    }))
+  const virtualBatchDemands = batchLeads.value
+    .filter(l => l.kind === 'demand' && (l.demand?.model || l.demand?.modelText) && !(l.dupInfo?.sameModel && l.dupTargetId))
+    .map(l => ({ ...l.demand, id: `virt_${l.id}` }))
+
+  // 第二遍：计算每条线索的可配对数量提示
+  for (const lead of batchLeads.value) {
+    const payload = lead[lead.kind] || {}
     if (lead.kind === 'demand' && (payload.model || payload.modelText)) {
       const libHits = activeResources.filter(r => {
         const res = props.api.evaluateMatch(payload, r, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
@@ -2287,14 +2322,23 @@ function getLeadSpecLine(lead) {
   if (lead.kind === 'demand') {
     const d = lead.demand || {}
     const qty = d.machineCount ? `${d.machineCount} 台` : (d.totalCards ? `${d.totalCards} 卡` : '数量待补')
-    const bud = d.budget ? `预算 ¥${Number(d.budget).toLocaleString('zh-CN')}/${d.budgetPeriod || '月'}` : '预算待聊'
+    let bud = '预算待聊'
+    if (d.budget) {
+      if (d.machineCount > 1 && (d.budgetPeriod || '月') === '月') {
+        const per = Math.round(Number(d.budget) / Number(d.machineCount))
+        bud = `整单 ¥${Number(d.budget).toLocaleString('zh-CN')}/月（约 ¥${per.toLocaleString('zh-CN')}/台）`
+      } else {
+        bud = `预算 ¥${Number(d.budget).toLocaleString('zh-CN')}/${d.budgetPeriod || '月'}`
+      }
+    }
     const reg = regionDisplay(d.region)
     return [d.modelText || d.model || '型号待补', qty, bud, reg].filter(Boolean).join(' · ')
   }
   if (lead.kind === 'resource') {
     const r = lead.resource || {}
     const qty = r.rentableMachines ? `可租 ${r.rentableMachines} 台` : '台数待确认'
-    const price = r.quoteAmount ? `¥${Number(r.quoteAmount).toLocaleString('zh-CN')} ${r.quoteUnit || '元 / 台 / 月'}（${r.priceMode || '含税'}）` : '待报价'
+    const taxLabel = r.taxMentioned === false ? '税票待确认' : (r.priceMode || '含税')
+    const price = r.quoteAmount ? `¥${Number(r.quoteAmount).toLocaleString('zh-CN')} ${r.quoteUnit || '元 / 台 / 月'}（${taxLabel}）` : '待报价'
     const reg = regionDisplay(r.region)
     return [r.modelText || r.model || '型号待补', qty, price, reg].filter(Boolean).join(' · ')
   }
@@ -2340,6 +2384,117 @@ function syncIntermediaryContactStr(lead) {
   const p = lead.intermediary
   if (!p) return
   p.contact = [p.contactName || p.name || '', p.wechat ? `微信 ${p.wechat}` : '', p.phone || '', p.qq ? `QQ ${p.qq}` : ''].filter(Boolean).join(' · ')
+  refreshBatchMeta(false)
+}
+
+function toggleExpandBatchLead(id, event) {
+  const nextId = expandedLeadId.value === id ? '' : id
+  expandedLeadId.value = nextId
+  if (nextId && event?.currentTarget) {
+    const cardEl = event.currentTarget.closest('.batch-lead-card')
+    nextTick(() => cardEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+  }
+}
+
+function getLeadRegionInput(lead) {
+  const obj = lead[lead.kind]
+  if (!obj) return ''
+  return regionDisplay(obj.region)
+}
+function setLeadRegionInput(lead, val) {
+  const obj = lead[lead.kind]
+  if (!obj) return
+  const clean = String(val || '').trim()
+  obj.region = clean ? { province: clean, city: '', county: '', customTag: '' } : ''
+  refreshBatchMeta(false)
+}
+
+function getResourceTaxMode(lead) {
+  const r = lead.resource || {}
+  if (r.taxMentioned === false) return '待确认'
+  return r.priceMode === '未税' ? '未税' : '含税'
+}
+function setResourceTaxMode(lead, val) {
+  if (!lead.resource) return
+  if (val === '待确认') {
+    lead.resource.taxMentioned = false
+  } else {
+    lead.resource.taxMentioned = true
+    lead.resource.priceMode = val
+  }
+  refreshBatchMeta(false)
+}
+
+function switchBatchLeadKind(lead, targetKind) {
+  if (!lead || lead.kind === targetKind) return
+  const src = lead[lead.kind] || {}
+  const contacts = cloneJson(src.contacts || [])
+  const cleanGroup = sourceGroup.value.trim() || src.sourceGroup || ''
+  if (targetKind === 'resource') {
+    const machines = src.machineCount ?? null
+    lead.resource = {
+      supplierName: src.customerName || lead.speaker || '群内机房货源',
+      sourceTier: '同行转介',
+      sourceGroup: cleanGroup,
+      machineBrand: src.customerBrand || src.brand || '',
+      category: src.category || 'GPU',
+      brand: src.brand || '',
+      productLine: src.productLine || '',
+      modelText: src.modelText || src.model || '',
+      model: src.model || '',
+      vram: '',
+      serviceType: src.serviceType || '服务器租赁',
+      rentableMachines: machines,
+      cardsPerMachine: src.cardsPerMachine || 8,
+      stockQty: machines,
+      quoteAmount: src.budget && machines > 1 ? Math.round(src.budget / machines) : (src.budget || null),
+      quoteUnit: '元 / 台 / 月',
+      priceMode: '含税',
+      taxMentioned: false,
+      taxRate: null,
+      invoiceType: src.invoiceRequirement && src.invoiceRequirement !== '不限' ? src.invoiceRequirement : '专票',
+      deliveryMode: '待确认',
+      clusterNetwork: '待确认',
+      paymentMethod: '待确认',
+      feeInclusions: { electricityIncluded: false, bandwidthIncluded: false },
+      machineSpec: { cpu: '', memory: '', storage: '', bandwidth: '' },
+      contacts,
+      region: src.region || ''
+    }
+    delete lead.demand
+  } else {
+    const machines = src.rentableMachines ?? null
+    lead.demand = {
+      customerName: src.supplierName || lead.speaker || '群内找卡客户',
+      source: '聊天文本',
+      sourceGroup: cleanGroup,
+      customerBrand: src.machineBrand || src.brand || '',
+      category: src.category || 'GPU',
+      brand: src.brand || '',
+      productLine: src.productLine || '',
+      modelText: src.modelText || src.model || '',
+      model: src.model || '',
+      serviceType: src.serviceType || '服务器租赁',
+      machineCount: machines,
+      cardsPerMachine: src.cardsPerMachine || 8,
+      totalCards: machines ? machines * (src.cardsPerMachine || 8) : null,
+      rentMonths: null,
+      budget: src.quoteAmount && machines > 1 ? Math.round(src.quoteAmount * machines) : (src.quoteAmount || null),
+      budgetPeriod: '月',
+      budgetTaxIncluded: src.priceMode !== '未税',
+      region: src.region || '',
+      networkNeed: '待确认',
+      invoiceRequirement: src.invoiceType === '专票' || src.invoiceType === '普票' ? src.invoiceType : '不限',
+      paymentPreference: '待确认',
+      purpose: cleanGroup ? `来自群聊「${cleanGroup}」` : '',
+      contacts,
+      status: '待核验'
+    }
+    delete lead.resource
+  }
+  lead.kind = targetKind
+  lead.needsRoleConfirm = false
+  lead.saveAction = 'create'
   refreshBatchMeta(false)
 }
 
@@ -2406,7 +2561,7 @@ function saveBatchLeads() {
         const cardsPerMachine = Math.max(1, Number(r.cardsPerMachine) || 8)
         const rentableCards = rentableMachines > 0 ? rentableMachines * cardsPerMachine : 0
         const noteStr = cleanGroup ? `来自群聊「${cleanGroup}」，待书面确认` : '群聊筛选导入，待书面确认'
-        delete r.quoteAmount; delete r.quoteUnit; delete r.stockQty; delete r.priceMode; delete r.taxRate; delete r.validUntil
+        delete r.quoteAmount; delete r.quoteUnit; delete r.stockQty; delete r.priceMode; delete r.taxRate; delete r.validUntil; delete r.taxMentioned
         const saved = props.api.saveResource({
           ...r,
           sourceGroup: cleanGroup || r.sourceGroup || '',
@@ -2435,7 +2590,7 @@ function saveBatchLeads() {
           specialtyTags: p.specialtyTags || '',
           notes: noteParts.join(' · '),
           sourceGroup: cleanGroup,
-          reliability: '合作良好',
+          reliability: '一般观察',
           isDemo: false
         })
         createdPeers += 1
@@ -2830,6 +2985,11 @@ function goMatchHallFromBatch() {
 .lead-state-pill.changed { background: #FEF3C7; color: #B45309; }
 .lead-state-pill.repeat { background: #F1F5F9; color: #64748B; }
 .lead-state-pill.similar { background: #F3F4F6; color: #475569; }
+.lead-state-pill.role-confirm { background: #FFF7ED; color: #C2410C; border: 1px solid #FED7AA; }
+
+.batch-role-switch {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
 
 .lead-match-badge {
   font-size: 0.74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;

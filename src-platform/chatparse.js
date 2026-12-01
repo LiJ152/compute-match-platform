@@ -65,11 +65,17 @@ function findBrands(text) {
 }
 
 function findRegion(text) {
+  const raw = String(text || "");
+  const isAmbiguousPlace = (shortName) => {
+    if (shortName === "合作") return !/(?:甘肃|甘南).{0,6}合作|合作市/.test(raw);
+    if (shortName === "资源") return !/(?:广西|桂林).{0,6}资源|资源县/.test(raw);
+    return false;
+  };
   for (const [province, cityMap] of Object.entries(REGION_TREE)) {
     for (const city of Object.keys(cityMap)) {
       if (city === "市辖区" || city === "其他海外") continue;
       const shortCity = city.replace(/(特别行政区|自治州|地区|市|盟)$/, "");
-      if (shortCity.length >= 2 && text.includes(shortCity)) {
+      if (shortCity.length >= 2 && !isAmbiguousPlace(shortCity) && raw.includes(shortCity)) {
         return { province, city, county: "", customTag: "" };
       }
     }
@@ -79,7 +85,7 @@ function findRegion(text) {
       for (const county of counties) {
         if (county === "其他海外" || county === "市辖区") continue;
         const shortCounty = county.replace(/(自治县|自治旗|市|县|区|旗)$/, "");
-        if (shortCounty.length >= 2 && text.includes(shortCounty)) {
+        if (shortCounty.length >= 2 && !isAmbiguousPlace(shortCounty) && raw.includes(shortCounty)) {
           return { province, city: city === "市辖区" ? province : city, county, customTag: "" };
         }
       }
@@ -87,7 +93,13 @@ function findRegion(text) {
   }
   for (const province of Object.keys(REGION_TREE)) {
     const shortProv = province.replace(/(省|市|特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区)$/, "");
-    if (shortProv.length >= 2 && text.includes(shortProv)) {
+    if (shortProv.length >= 2 && raw.includes(shortProv)) {
+      return { province, city: "", county: "", customTag: "" };
+    }
+  }
+  const PROVINCE_ALIASES = { 内蒙: "内蒙古自治区" };
+  for (const [alias, province] of Object.entries(PROVINCE_ALIASES)) {
+    if (raw.includes(alias) && REGION_TREE[province]) {
       return { province, city: "", county: "", customTag: "" };
     }
   }
@@ -219,6 +231,7 @@ function parseBusinessConditions(raw) {
     siteVisitAllowed,
     invoiceType,
     priceMode,
+    taxMentioned: /含税|未税|不含税|专票|普票|增票|开票|无票|税率|税点/.test(raw),
     taxRate,
     validUntil
   };
@@ -251,7 +264,7 @@ function classifyLines(lines) {
 
 function extractContacts(raw, options = {}) {
   const { isDemandSide = false } = options;
-  const skipSpeaker = /^(我|本人|对方|客户|需求|报价|预算|配置|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|可租|可租数量|可供数量|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|wx|vx)$/i;
+  const skipSpeaker = /^(我|本人|对方|客户|需求|报价|预算|配置|单台配置|整机配置|硬件配置|服务器配置|节点配置|算力配置|机器配置|详细配置|基础配置|核心配置|参数|参数配置|配置说明|配置清单|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|可租|可租数量|可供数量|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|wx|vx)$/i;
   let speaker = "";
   for (const line of String(raw || "").split(/\r?\n/)) {
     const m = line.trim().match(/^([^\s:：]{1,12})\s*[:：]\s*(.+)$/);
@@ -318,10 +331,10 @@ function extractQuoteAndBudgetByLines(lines) {
       && !/(?:报价|单价|底价|机房位置|供应|现货|可供|可租|空出|剩)/.test(line);
     if (budget === null) {
       const bm = line.match(budgetRe)
-        || (isDemandLine ? line.match(/(?<![a-zA-Z0-9.])(\d+(?:\.\d+)?)\s*(万|w|W)\s*(?:\/\s*台\s*\/\s*月|\/\s*月|以内|以下|左右)/i) : null);
+        || (isDemandLine ? line.match(/(?<![a-zA-Z0-9.])(\d+(?:\.\d+)?)\s*(万|w|W)\s*(?:\/\s*台\s*\/\s*月|\/\s*月|一台\s*一?个?月|每台|以内|以下|左右)/i) : null);
       if (bm) {
         budget = Math.round(Number(bm[1]) * toMoneyMul(bm[2]));
-        if (/\/\s*台/.test(line) || /单台预算/.test(line)) budgetIsPerMachine = true;
+        if (/(?:\/\s*台|单台|每台|一台\s*(?:一?个?月|每月|\/))/.test(line)) budgetIsPerMachine = true;
       }
     }
     if (priceValue === null && !isDemandLine) {
@@ -360,6 +373,23 @@ function extractQuoteAndBudgetByLines(lines) {
   return { priceValue, quoteUnit, budget, budgetIsPerMachine };
 }
 
+function parseRentMonths(text) {
+  const raw = String(text || "");
+  if (/(?:租\s*|租期\s*[:：]?\s*)半年/.test(raw)) return 6;
+  const yearMatch = raw.match(/租(?:期\s*[:：]?\s*)?([0-9一二两三四五六七八九十]+)\s*年/);
+  if (yearMatch) {
+    const n = toNum(yearMatch[1]);
+    return Number.isFinite(n) && n > 0 ? n * 12 : null;
+  }
+  const cleaned = raw.replace(/(?:一台|每台|\/)\s*一\s*个月/g, "");
+  const monthMatch = cleaned.match(/([0-9一二两三四五六七八九十]+)\s*个月/);
+  if (monthMatch) {
+    const n = toNum(monthMatch[1]);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
 export function analyzeChat(text, options = {}) {
   const { sanitized: raw, hasForbidden } = sanitizeForbiddenPromises(text);
   const baseDate = options.now || new Date();
@@ -387,8 +417,7 @@ export function analyzeChat(text, options = {}) {
     || /(?:单机|每台|单台|一台)\s*[0-9一二两三四五六七八九十]+\s*卡/.test(raw)
   );
   const demandTotalCards = cards && machines && perMachineCards ? cards * machines : cards;
-  const monthsMatch = raw.match(/(\d+)\s*个月/) || raw.match(/租\s*(\d+)\s*年/);
-  const rentMonths = monthsMatch ? Number(monthsMatch[1]) * (/年/.test(monthsMatch[0]) ? 12 : 1) : null;
+  const rentMonths = parseRentMonths(raw);
 
   const modelText = models.length
     ? models.join(" / ") + (cards ? ` ${cards}卡` : "") + (/整机|裸金属|物理机/.test(raw) ? "整机" : "")
@@ -511,7 +540,7 @@ export function analyzeChat(text, options = {}) {
   };
 }
 
-const GROUP_SPEAKER_SKIP_RE = /^(我|本人|对方|客户|需求|报价|底价|单价|月租|租金|预算|配置|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|机房地址|所在地区|位置|地址|城市|可租|可租数量|可供数量|数量|台数|卡数|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|QQ|qq|企鹅|wx|vx|时间|日期|标题|主题|要求|含税|算力|显存|状态|货源|渠道|优势|主营|业务)$/i;
+const GROUP_SPEAKER_SKIP_RE = /^(我|本人|对方|客户|需求|报价|底价|单价|月租|租金|预算|配置|单台配置|整机配置|硬件配置|服务器配置|节点配置|算力配置|机器配置|详细配置|基础配置|核心配置|参数|参数配置|配置说明|配置清单|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|机房地址|所在地区|位置|地址|城市|可租|可租数量|可供数量|数量|台数|卡数|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|QQ|qq|企鹅|wx|vx|时间|日期|标题|主题|要求|含税|算力|显存|状态|货源|渠道|优势|主营|业务)$/i;
 
 const MEDIA_PLACEHOLDER_RE = /\[(?:图片|表情|动画表情|语音|视频|文件|位置|转账|红包|微信红包|QQ红包|名片|个人名片|链接|小程序|聊天记录|合并转发的聊天记录|群公告)\]/g;
 
@@ -777,7 +806,10 @@ function buildPeerCardLead(block, sanitizedText, hasForbidden, options = {}) {
   const models = [...new Set((sanitizedText.match(MODEL_RE) || []).map((m) => m.replace(/\s+/g, " ").toUpperCase()))];
   const reg = findRegion(sanitizedText);
   const regTag = reg ? (reg.city || reg.province || "").replace(/(?:省|市|自治区|维吾尔|回族|壮族)$/g, "") : "";
-  const specialtyTags = [...new Set([...brands.slice(0, 3), ...models.slice(0, 3), regTag].filter(Boolean))].join(", ");
+  const macroRegions = !regTag
+    ? [...new Set(sanitizedText.match(/(?:华东|华南|华北|西北|西南|东北|江浙沪|珠三角|京津冀)/g) || [])].slice(0, 2)
+    : [];
+  const specialtyTags = [...new Set([...brands.slice(0, 3), ...models.slice(0, 3), regTag, ...macroRegions].filter(Boolean))].join(", ");
 
   const hasUp = /机房|一手|上游|货源|自有|算力中心|放盘|供应/.test(sanitizedText);
   const hasDown = /下游|客户|带客|寻源|采购|终端/.test(sanitizedText);
@@ -887,7 +919,15 @@ export function analyzeGroupChat(text, options = {}) {
       const { priceValue, quoteUnit, budget, budgetIsPerMachine } = extractQuoteAndBudgetByLines(subLines);
       const isDemandCue = demandCueRe.test(subText);
       const isResourceCue = resourceCueRe.test(subText);
-      const hasQty = Boolean(parsed.demandDraft?.machineCount || parsed.demandDraft?.totalCards || parsed.resourceDraft?.rentableMachines || parsed.stockQty);
+      const subMachinesMatch = subText.match(/([0-9一二两三四五六七八九十]+)\s*台/);
+      const subMachines = subMachinesMatch ? toNum(subMachinesMatch[1]) : null;
+      const subCardsMatch = subText.match(/([0-9一二两三四五六七八九十]+)\s*卡/);
+      const subCards = subCardsMatch ? toNum(subCardsMatch[1]) : null;
+      const subMonths = parseRentMonths(subText);
+      MODEL_RE.lastIndex = 0;
+      const hasModel = Boolean(parsed.catalogMatch?.model || parsed.demandDraft?.modelText || parsed.resourceDraft?.modelText || MODEL_RE.test(subText));
+      const hasQty = Boolean(parsed.demandDraft?.machineCount || parsed.demandDraft?.totalCards || parsed.resourceDraft?.rentableMachines || parsed.stockQty || subMachines || subCards);
+      const needsRoleConfirm = !isDemandCue && !isResourceCue && !priceValue && !budget;
 
       // 纯同行自我介绍/递名片（无具体批次台数和报价）
       if (subTexts.length === 1 && hasPeerCue && !priceValue && !budget && !hasQty) {
@@ -898,7 +938,7 @@ export function analyzeGroupChat(text, options = {}) {
 
       const buildContactArr = (existingContacts = [], fallbackLabel = "联系人") => {
         const baseC = existingContacts[0] || {};
-        const name = (baseC.name && baseC.name !== "联系人") ? baseC.name : (block.speaker || fallbackLabel);
+        const name = block.speaker || ((baseC.name && baseC.name !== "联系人") ? baseC.name : fallbackLabel);
         const phone = extraContact.phone || baseC.phone || "";
         const wechat = extraContact.wechat || baseC.wechat || "";
         const qq = extraContact.qq || baseC.qq || "";
@@ -911,7 +951,7 @@ export function analyzeGroupChat(text, options = {}) {
       const treatAsResource = !treatAsDemand && (
         Boolean(parsed.resourceDraft)
         || isResourceCue
-        || (Boolean(parsed.catalogMatch?.model || parsed.demandDraft?.modelText) && (Number(priceValue) > 0 || hasQty))
+        || (hasModel && (Number(priceValue) > 0 || hasQty))
       );
 
       if (treatAsDemand) {
@@ -929,10 +969,10 @@ export function analyzeGroupChat(text, options = {}) {
           networkNeed: /\bIB\b|RoCE|多机互联/i.test(subText) ? "需多机高速互联（IB / RoCE）" : "待确认",
           paymentPreference: "待确认",
           invoiceRequirement: parsed.businessConditions?.invoiceType === "专票" || parsed.businessConditions?.invoiceType === "普票" ? parsed.businessConditions.invoiceType : "不限",
-          totalCards: null,
+          totalCards: subCards,
           cardsPerMachine: null,
-          machineCount: null,
-          rentMonths: null,
+          machineCount: subMachines,
+          rentMonths: subMonths,
           budget: null,
           budgetPeriod: "月",
           budgetTaxIncluded: parsed.businessConditions?.priceMode !== "未税",
@@ -940,10 +980,13 @@ export function analyzeGroupChat(text, options = {}) {
           contacts: [],
           source: "聊天文本"
         };
+        const explicitCustomer = extractLineValue(subText, /(?:客户名称|客户)\s*[:：]\s*(.+)/);
         const contacts = buildContactArr(baseDem.contacts, "客户联系人");
-        const customerName = baseDem.customerName || block.speaker || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内找卡客户");
+        const customerName = explicitCustomer || block.speaker || baseDem.customerName || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内找卡客户");
+        const resolvedMachineCount = baseDem.machineCount ?? subMachines;
+        const resolvedRentMonths = baseDem.rentMonths ?? subMonths;
         let finalBudget = budget ?? baseDem.budget ?? null;
-        const machines = Number(baseDem.machineCount) || 0;
+        const machines = Number(resolvedMachineCount) || 0;
         if (budgetIsPerMachine && finalBudget > 0 && machines > 1) {
           finalBudget = Math.round(finalBudget * machines);
         }
@@ -954,10 +997,13 @@ export function analyzeGroupChat(text, options = {}) {
           time: block.time || "",
           rawText: subText,
           hasForbiddenWords: hasForbidden || parsed.hasForbiddenWords,
+          needsRoleConfirm,
           repeatCount: 1,
           demand: {
             ...baseDem,
             customerName,
+            machineCount: resolvedMachineCount,
+            rentMonths: resolvedRentMonths,
             budget: finalBudget,
             unitBudgetHint: budgetIsPerMachine && budget > 0 ? budget : null,
             region: baseDem.region || findRegion(subText),
@@ -982,9 +1028,9 @@ export function analyzeGroupChat(text, options = {}) {
           model: parsed.catalogMatch?.model || "",
           vram: parsed.catalogMatch?.vram || "",
           serviceType: /卡时/.test(subText) ? "卡时服务" : "服务器租赁",
-          rentableMachines: parsed.demandDraft?.machineCount || parsed.stockQty || null,
-          cardsPerMachine: parsed.demandDraft?.cardsPerMachine || 8,
-          stockQty: parsed.stockQty ?? parsed.demandDraft?.machineCount ?? null,
+          rentableMachines: parsed.demandDraft?.machineCount || subMachines || parsed.stockQty || null,
+          cardsPerMachine: parsed.demandDraft?.cardsPerMachine || subCards || 8,
+          stockQty: parsed.stockQty ?? parsed.demandDraft?.machineCount ?? subMachines ?? null,
           quoteAmount: priceValue,
           quoteUnit: quoteUnit === "待补单位" ? "元 / 台 / 月" : quoteUnit,
           priceMode: parsed.businessConditions?.priceMode || "含税",
@@ -1003,22 +1049,29 @@ export function analyzeGroupChat(text, options = {}) {
           contacts: [],
           region: itemLineRegion
         };
+        const explicitSupplier = extractLineValue(subText, /(?:机房名称|供应商|供应方)\s*[:：]\s*(.+)/);
         const contacts = buildContactArr(baseRes.contacts, "供应方联系人");
-        const supplierName = baseRes.supplierName || block.speaker || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内机房货源");
+        const supplierName = explicitSupplier || block.speaker || baseRes.supplierName || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内机房货源");
+        const resolvedMachines = baseRes.rentableMachines ?? subMachines ?? parsed.stockQty ?? null;
+        const resolvedStockQty = baseRes.stockQty ?? subMachines ?? parsed.stockQty ?? null;
         rawLeads.push({
           kind: "resource",
           speaker: block.speaker || supplierName,
           time: block.time || "",
           rawText: subText,
           hasForbiddenWords: hasForbidden || parsed.hasForbiddenWords,
+          needsRoleConfirm,
           repeatCount: 1,
           resource: {
             ...baseRes,
             supplierName,
+            rentableMachines: resolvedMachines,
+            stockQty: resolvedStockQty,
             quoteAmount: priceValue ?? baseRes.quoteAmount ?? null,
             quoteUnit: (!baseRes.quoteUnit || baseRes.quoteUnit === "待补单位")
               ? (quoteUnit === "待补单位" ? "元 / 台 / 月" : quoteUnit)
               : baseRes.quoteUnit,
+            taxMentioned: Boolean(parsed.businessConditions?.taxMentioned),
             region: itemLineRegion,
             contacts,
             sourceTier: /自有机房|一手直签/.test(subText) ? "一手直签" : "同行转介",

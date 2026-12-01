@@ -208,3 +208,46 @@ test("群聊去重与上限保护：同批刷屏自动合并计数、违禁词�
   assert.equal(capped.stats.totalRawMessages, 15);
   assert.equal(capped.stats.processedMessages, 10);
 });
+
+test("群聊细节修复：屏蔽合作市误判、识别内蒙简称、保留台数与配置名、单台预算乘台数、不误杀H20看机消息", () => {
+  // 1) 欢迎合作互通不能误判成甘南合作市；内蒙简称识别为内蒙古自治区；纯无税票字眼时 taxMentioned 为 false
+  const text1 = [
+    "算力居间老周 10:00\n大家好，我是华东老周，长期主营江浙沪与西北算力资源，欢迎同行加微信 zhou_gpu 合作互通！",
+    "老王 10:01\n宁夏 H200 8卡 4台 13.2w/台/月",
+    "老王 10:02\n另外内蒙 A800 8卡 6台 5.5w/台/月"
+  ].join("\n\n");
+  const r1 = analyzeGroupChat(text1);
+  const peer = r1.items.find((i) => i.kind === "intermediary");
+  assert.ok(peer);
+  assert.doesNotMatch(peer.intermediary.specialtyTags, /甘南|合作/);
+  assert.match(peer.intermediary.specialtyTags, /华东/);
+
+  const resList1 = r1.items.filter((i) => i.kind === "resource");
+  assert.equal(resList1.length, 2);
+  assert.equal(resList1[0].resource.rentableMachines, 4);
+  assert.equal(resList1[0].resource.taxMentioned, false);
+  assert.equal(resList1[1].resource.rentableMachines, 6);
+  assert.equal(resList1[1].resource.region?.province, "内蒙古自治区");
+
+  // 2) 一贴多卖带「单台配置：」时供应方名称保持发言人张总
+  const text2 = "张总 10:05\n出几批：\n1、H100 80G SXM 8卡 3台 9.8w\n2、昇腾 910B 64G 8卡 10台 4.2w/台/月\n单台配置：2×8468 / 2TB 内存 / 4×3.84T NVMe\n联系 vx: zz_gpu";
+  const r2 = analyzeGroupChat(text2);
+  assert.equal(r2.items.length, 2);
+  assert.equal(r2.items[0].resource.supplierName, "张总");
+  assert.equal(r2.items[1].resource.supplierName, "张总");
+
+  // 3) 租一年 -> 12个月；7.5w 一台一个月以内 × 20台 = 1500000
+  const text3 = "小李 09:00\n客户要 20 台 H20，租一年\n\n小李 09:01\n预算 7.5w 一台一个月以内";
+  const r3 = analyzeGroupChat(text3);
+  assert.equal(r3.items.length, 1);
+  assert.equal(r3.items[0].demand.rentMonths, 12);
+  assert.equal(r3.items[0].demand.machineCount, 20);
+  assert.equal(r3.items[0].demand.budget, 1500000);
+
+  // 4) 含明确机型与台数的看机消息不被当闲聊误杀，并标记 needsRoleConfirm
+  const text4 = "王总 10:11\n明天 10:00 来机房看机，H20 8卡 2台还在\n\n李工 10:12\n收到";
+  const r4 = analyzeGroupChat(text4);
+  assert.equal(r4.items.length, 1);
+  assert.equal(r4.items[0].resource.rentableMachines, 2);
+  assert.equal(r4.items[0].needsRoleConfirm, true);
+});
