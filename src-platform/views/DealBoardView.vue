@@ -9,13 +9,14 @@
         <button :class="['qv-pill', { active: quickView === 'stale' }]" type="button" @click="quickView = 'stale'">沉睡预警（&gt;3天） <span class="qv-count">{{ quickCounts.stale }}</span></button>
       </div>
       <div class="page-head-actions">
-        <input v-model="search" class="input" style="width:190px" placeholder="搜索客户、机型、货源" aria-label="搜索商机" />
+        <input v-model="search" class="input" style="width:186px" placeholder="搜索客户、机型、货源" aria-label="搜索商机" />
         <label v-if="view === 'kanban'" class="checkline small" style="white-space:nowrap;margin:0">
           <input v-model="hideEmptyCols" type="checkbox" />隐藏空列
         </label>
-        <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" type="button" @click="view = 'kanban'">4 列看板</button>
-        <button class="btn" :class="{ 'btn-pri': view === 'list' }" type="button" @click="view = 'list'">列表</button>
-        <button class="btn" type="button" @click="$emit('navigate', 'leases')">在租台账 ({{ activeLeasesCount }}) →</button>
+        <div class="board-view-seg" role="tablist" aria-label="切换视图">
+          <button :class="['board-seg-btn', { active: view === 'kanban' }]" type="button" @click="view = 'kanban'">4 列看板</button>
+          <button :class="['board-seg-btn', { active: view === 'list' }]" type="button" @click="view = 'list'">列表</button>
+        </div>
         <button class="btn btn-pri" type="button" @click="$emit('navigate', 'new-deal')">+ 新建商机</button>
       </div>
     </div>
@@ -66,6 +67,7 @@
         >
           <div class="deal-title">{{ deal.title }}</div>
           <div class="deal-sub">货源：{{ resourceNames(deal) }}</div>
+          <div v-if="dealOverviewLine(deal)" class="deal-spec-line num">{{ dealOverviewLine(deal) }}</div>
           <div class="deal-dashed"></div>
           <div class="deal-foot">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
@@ -78,7 +80,23 @@
                 <strong :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</strong>
                 <small>{{ deal.nextStep || stageLabel(deal.stage) }}</small>
               </div>
-              <button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button>
+              <div class="deal-card-btns">
+                <button
+                  v-if="isOverdue(deal) || staleDaysOf(deal) >= 3"
+                  class="chip-followup-btn chip-chase"
+                  type="button"
+                  title="一键复制微信催复话术"
+                  @click.stop="copyDealChase(deal)"
+                >催复话术</button>
+                <button
+                  v-else-if="col.key === 'quoting'"
+                  class="chip-followup-btn"
+                  type="button"
+                  title="进入详情并打开高清报价图"
+                  @click.stop="openDealQuote(deal)"
+                >报价图</button>
+                <button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button>
+              </div>
             </div>
           </div>
         </article>
@@ -155,6 +173,10 @@
           placeholder="如：客户预算不足 / 暂缓采购 / 已选其他方案"
           @keydown.enter.prevent="confirmCloseFromBoard"
         />
+        <label v-if="canRestoreClosingDemand" class="checkline" style="margin-top:10px;padding:9px 11px;border-radius:8px;background:#F3F8FD;border:1px solid #C8DDF4">
+          <input v-model="restoreDemandOnClose" type="checkbox" />
+          <span>同时把「<b>{{ demandName(closingDeal.demandId) }}</b>」的需求放回撮合大厅（继续配其他机房）</span>
+        </label>
         <div class="modal-actions">
           <button class="btn" type="button" @click="cancelCloseModal">取消</button>
           <button class="btn btn-danger" type="button" @click="confirmCloseFromBoard">确认关闭</button>
@@ -239,11 +261,13 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { formatLocalDate } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
+const router = useRouter()
 
 const allStages = [
   { index: 0, label: '有需求' }, { index: 1, label: '找货源' }, { index: 2, label: '上游报价' },
@@ -267,7 +291,14 @@ const dragOverCol = ref('')
 const pendingDrop = ref(null)
 const closingDeal = ref(null)
 const closeReasonInput = ref('')
+const restoreDemandOnClose = ref(true)
 const closingSelectEl = ref(null)
+const canRestoreClosingDemand = computed(() => {
+  if (!closingDeal.value?.demandId) return false
+  const dem = props.state.demands.find(d => d.id === closingDeal.value.demandId)
+  if (!dem || dem.status !== '已转撮合单') return false
+  return !props.state.deals.some(d => d.id !== closingDeal.value.id && d.demandId === dem.id && d.status !== '已关闭' && d.leaseState !== 'retired' && d.leaseState !== 'renewed')
+})
 const quickFollowupDeal = ref(null)
 const qfForm = ref({ content: '', channel: '微信', nextDate: '', nextNote: '' })
 const quickDatePresets = [
@@ -353,7 +384,72 @@ const filteredDeals = computed(() => baseDeals.value.filter(deal => {
   return true
 }))
 
-function dealsInColumn(col) { return filteredDeals.value.filter(item => item.status !== '已关闭' && col.stages.includes(Number(item.stage))) }
+function dealPriorityRank(deal) {
+  if (isOverdue(deal)) return 0
+  if (dueLabel(deal) === '今日') return 1
+  if (staleDaysOf(deal) >= 3) return 2
+  return 3
+}
+function dealsInColumn(col) {
+  return filteredDeals.value
+    .filter(item => item.status !== '已关闭' && col.stages.includes(Number(item.stage)))
+    .slice()
+    .sort((a, b) => {
+      const ra = dealPriorityRank(a)
+      const rb = dealPriorityRank(b)
+      if (ra !== rb) return ra - rb
+      const pa = dealNetProfit(a)
+      const pb = dealNetProfit(b)
+      if (pb !== pa) return pb - pa
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    })
+}
+function shortPrice(amount) {
+  const n = Number(amount)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 10000) return `¥${(n / 10000).toFixed(n % 10000 === 0 ? 0 : 1)}万`
+  return `¥${n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
+}
+function latestDealQuote(deal, side) {
+  return [...(deal?.quotes || [])]
+    .filter(q => q.side === side && !q.supersededAt && Number(q.amount) > 0)
+    .sort((a, b) => (b.version || 0) - (a.version || 0))[0] || null
+}
+function dealOverviewLine(deal) {
+  const demand = props.state.demands.find(d => d.id === deal.demandId)
+  const parts = []
+  const machines = Number(deal.contract?.quantity || demand?.machineCount || 0)
+  const months = Number(deal.contract?.leaseMonths || deal.contract?.rentMonths || demand?.rentMonths || 0)
+  if (machines > 0) parts.push(`${machines}台`)
+  else if (deal.scale) parts.push(deal.scale)
+  if (months > 0) parts.push(`${months}个月`)
+  const cu = latestDealQuote(deal, 'customer')
+  const up = latestDealQuote(deal, 'upstream')
+  const priceParts = []
+  if (cu) priceParts.push(`卖${shortPrice(cu.amount)}`)
+  if (up) priceParts.push(`底${shortPrice(up.amount)}`)
+  if (priceParts.length) parts.push(priceParts.join(' / '))
+  return parts.join(' · ')
+}
+async function copyDealChase(deal) {
+  const demand = props.state.demands.find(d => d.id === deal.demandId) || {}
+  const resId = deal.primaryResourceId || deal.candidateResourceIds?.[0] || ''
+  const resource = props.state.resources.find(r => r.id === resId) || {}
+  const text = props.api.buildDealFollowUpText
+    ? props.api.buildDealFollowUpText({ deal, demand, resource, staleDays: staleDaysOf(deal) })
+    : `您好，跟进一下「${deal.title}」这边最新进展，方便的话咱们这两天同步一下下一步安排。`
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', '已复制微信催复话术到剪贴板')
+  } catch {
+    emit('notify', text)
+  }
+}
+function openDealQuote(deal) {
+  router.push({ path: `/deals/${encodeURIComponent(deal.id)}`, query: { openQuote: '1' } }).catch(() => {
+    emit('navigate', 'deal-detail', deal.id)
+  })
+}
 const visibleFunnelColumns = computed(() => hideEmptyCols.value ? funnelColumns.filter(col => dealsInColumn(col).length > 0) : funnelColumns)
 const hasActiveFilter = computed(() => quickView.value !== 'all' || Boolean(search.value.trim()))
 function resetFilters() {
@@ -401,6 +497,7 @@ function setStage(deal, event) {
     if (value === 'closed') {
       closingDeal.value = deal
       closeReasonInput.value = ''
+      restoreDemandOnClose.value = true
       closingSelectEl.value = event.target
       return
     }
@@ -422,10 +519,12 @@ function confirmCloseFromBoard() {
     return
   }
   try {
-    props.api.updateDealStage(closingDeal.value.id, 'closed', closeReasonInput.value.trim())
-    emit('notify', '商机已关闭')
+    const restore = canRestoreClosingDemand.value && restoreDemandOnClose.value
+    props.api.updateDealStage(closingDeal.value.id, 'closed', { reason: closeReasonInput.value.trim(), restoreDemand: restore })
+    emit('notify', restore ? '商机已关闭，客户需求已放回撮合大厅' : '商机已关闭')
     closingDeal.value = null
     closeReasonInput.value = ''
+    restoreDemandOnClose.value = true
     closingSelectEl.value = null
   } catch (error) {
     emit('notify', error.message || '关闭失败')
@@ -522,6 +621,31 @@ function dropOnColumn(col) {
 .deal-card.overdue { border-left: 3px solid var(--red); }
 .deal-title { font-size: .92rem; font-weight: 600; color: var(--ink); line-height: 1.35; }
 .deal-sub { font-size: .86rem; color: var(--ink-2); }
+.deal-spec-line {
+  font-size: .8rem; color: var(--ink-3); background: var(--surface-soft);
+  padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line-soft);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.deal-card-btns { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.board-view-seg {
+  display: inline-flex; padding: 2px; border-radius: 8px;
+  background: var(--surface-tint); border: 1px solid var(--line);
+}
+.board-seg-btn {
+  padding: 4px 11px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--ink-2); font-size: .84rem; font-weight: 500; white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.board-seg-btn.active {
+  background: var(--card); color: var(--brand); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(16, 38, 46, 0.08);
+}
+.chip-chase {
+  border-color: rgba(196, 127, 23, 0.35);
+  background: var(--amber-soft);
+  color: #9A5F09;
+}
+.chip-chase:hover { border-color: var(--amber); background: #FDEBC8; }
 .deal-dashed { height: 1px; border-top: 1px dashed var(--line-soft); margin: 2px 0; }
 .deal-foot { display: grid; gap: 8px; }
 .deal-due-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }

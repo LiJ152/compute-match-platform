@@ -38,6 +38,7 @@ import {
   buildMultiNodeCompareText,
   buildInternalSettlementText,
   buildIntermediarySettlementText,
+  buildDealFollowUpText,
   computeQuickFollowUpDate,
   convertComputeUnitPrices
 } from "./store/templates.js";
@@ -64,7 +65,7 @@ export {
   getResourceMissingFields, getDemandMissingFields,
   buildResourceFollowUpText, buildDemandFollowUpText, buildCustomerQuoteText,
   buildGroupSourcingText, buildMultiNodeCompareText,
-  buildInternalSettlementText, buildIntermediarySettlementText,
+  buildInternalSettlementText, buildIntermediarySettlementText, buildDealFollowUpText,
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText
@@ -972,11 +973,26 @@ export function updateDealStage(id, stage, reason = "") {
   }
   if (stage === "closed" || stage === "已关闭") {
     const why = typeof reason === "string" ? reason : reason?.reason;
+    const restoreDemand = typeof reason === "object" && reason !== null ? Boolean(reason.restoreDemand) : false;
     if (!String(why || "").trim()) throw new Error("关闭撮合单必须填写原因。");
     deal.status = "已关闭";
     deal.closedReason = String(why).trim();
     deal.closedAt = now();
     log(deal, "撮合单已关闭：" + deal.closedReason);
+    if (restoreDemand && deal.demandId) {
+      const demand = state.demands.find((d) => d.id === deal.demandId);
+      const hasOtherOpenDeal = state.deals.some((d) => d.id !== deal.id && d.demandId === deal.demandId && d.status !== "已关闭" && d.leaseState !== "retired" && d.leaseState !== "renewed");
+      if (demand && !hasOtherOpenDeal && demand.status === "已转撮合单") {
+        demand.status = (demand.missingFields && demand.missingFields.length) ? "待核验" : "需求确认中";
+        demand.updatedAt = now();
+        addFollowUp("demand", demand.id, {
+          channel: "系统",
+          content: `原商机「${deal.title}」已关闭（${deal.closedReason}），需求已放回撮合大厅重新配对`,
+          origin: "状态变更"
+        });
+      }
+    }
+    persist();
     return deal;
   }
   if (deal.status === "已关闭") {
@@ -1901,6 +1917,9 @@ export function renewResourceValidity(id, days = 7) {
   resource.stock = resource.stock || {};
   resource.stock.validUntil = addDays(resource.stock.validUntil, days);
   if (!resource.stock.confirmedAt) resource.stock.confirmedAt = todayStr;
+  if (resource.stock.status === "暂不可用" && Number(resource.rentableMachines ?? resource.stock.qty ?? 0) > 0) {
+    resource.stock.status = "";
+  }
   resource.stock.status = stockStatus(resource.stock);
   resource.stockStatus = resource.stock.status;
   resource.stockConfirmationStatus = stockConfirmationStatus(resource.stock);
@@ -2369,6 +2388,58 @@ export function saveResourceCredit(resourceId, credit = {}) {
   return resource.supplierCredit;
 }
 
+export function deductResourceStockForDeal(dealId, { resourceId = "", machines = null } = {}) {
+  const deal = state.deals.find((d) => d.id === dealId);
+  if (!deal) throw new Error("找不到对应商机。");
+  deal.contract = deal.contract || {};
+  if (deal.contract.stockDeducted) {
+    return {
+      skipped: true,
+      reason: "already_deducted",
+      deducted: Number(deal.contract.stockDeductedQty || 0),
+      resourceId: deal.contract.stockDeductedResourceId || ""
+    };
+  }
+  const targetResId = resourceId || deal.primaryResourceId || deal.candidateResourceIds?.[0] || "";
+  const resource = state.resources.find((r) => r.id === targetResId);
+  if (!resource) return { skipped: true, reason: "no_resource", deducted: 0 };
+  const demand = state.demands.find((d) => d.id === deal.demandId);
+  const reqQty = Number(machines) > 0
+    ? Math.round(Number(machines))
+    : Math.max(1, Math.round(deriveContractQuantity(demand, deal.contract.quantity)));
+  const before = Math.max(0, Number(resource.rentableMachines ?? resource.stock?.qty ?? 0));
+  if (before <= 0) return { skipped: true, reason: "no_stock", deducted: 0, before: 0, after: 0, supplierName: resource.supplierName || "" };
+
+  const deducted = Math.min(before, reqQty);
+  const after = Math.max(0, before - deducted);
+  const cpm = Math.max(1, Number(resource.cardsPerMachine) || 8);
+
+  resource.rentableMachines = after;
+  resource.rentableCards = after * cpm;
+  resource.stock = resource.stock || {};
+  resource.stock.qty = after;
+  if (after === 0) {
+    resource.stock.status = "暂不可用";
+    resource.stockStatus = "暂不可用";
+  }
+  resource.updatedAt = now();
+
+  deal.contract.stockDeducted = true;
+  deal.contract.stockDeductedQty = deducted;
+  deal.contract.stockDeductedResourceId = resource.id;
+  deal.contract.stockDeductedAt = dateToday();
+  deal.updatedAt = now();
+
+  const supplierName = resource.supplierName || "主货源";
+  addFollowUp("deal", deal.id, {
+    channel: "系统",
+    content: `机器验收交付，已同步从「${supplierName}」可租台数扣减 ${deducted} 台（剩余 ${after} 台）`,
+    origin: "库存联动"
+  });
+  persist();
+  return { skipped: false, deducted, before, after, resourceId: resource.id, supplierName };
+}
+
 export function computeLeaseEndDate(startDate, months) {
   if (!startDate || !(Number(months) > 0)) return "";
   const match = String(startDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -2473,6 +2544,7 @@ export const platformData = {
   buildMultiNodeCompareText,
   buildInternalSettlementText,
   buildIntermediarySettlementText,
+  buildDealFollowUpText,
   buildCustomerQuoteText,
   computeQuickFollowUpDate,
   getDealLastActivityAt,
@@ -2507,6 +2579,7 @@ export const platformData = {
   saveDealPoc,
   saveDealRegistration,
   saveResourceCredit,
+  deductResourceStockForDeal,
   computeLeaseEndDate,
   deriveContractQuantity,
   formatLocalDate,

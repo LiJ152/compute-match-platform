@@ -401,3 +401,28 @@ export function buildIntermediarySettlementText({
   ];
   return lines.join("\n");
 }
+
+export function buildDealFollowUpText({
+  deal = {},
+  demand = {},
+  resource = {},
+  staleDays = 0
+} = {}) {
+  const customer = deal?.contract?.customerEntity || demand?.customerName || deal?.title || "老板";
+  const spec = demand?.modelText || demand?.model || resource?.modelText || resource?.model || "算力集群";
+  const stage = Number(deal?.stage ?? 0);
+  const pocStatus = deal?.poc?.status || "";
+  if (stage === 4 || pocStatus === "预约中" || pocStatus === "试机中") {
+    return `${customer}您好，跟进一下咱们这边 ${spec} 的测试体验进展，目前跑下来显卡性能和网络都还顺手吗？如果测试没问题，我这边可以提前帮您把合同条款和上线排期对一下。`;
+  }
+  if (stage === 5 || stage === 6) {
+    return `${customer}您好，之前同步的 ${spec} 签约方案和合同细节您这边审批推进得怎么样了？如有需要补充机房资质或调整结算节奏的地方，随时跟我说，我来协调上游配合。`;
+  }
+  if (stage >= 7) {
+    return `${customer}您好，${spec} 这批机器目前交付和运行情况都顺利吗？顺便同步一下本阶段居间服务费的开票与结算节点，麻烦财务这边协助安排。`;
+  }
+  if (Number(staleDays) >= 3) {
+    return `${customer}您好，前几天给您发的 ${spec} 报价方案不知道内部评估得怎么样了？如果预算、机房区域或者卡型配置需要微调，我手里还有几家可对比节点，随时按您最新口径再出一版。`;
+  }
+  return `${customer}您好，跟进一下 ${spec} 这边最新进度，机房目前还能按之前沟通的口径对接，您这边如果方便的话这两天咱们敲一下测试或下一步安排。`;
+}

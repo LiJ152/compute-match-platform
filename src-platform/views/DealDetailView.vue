@@ -442,6 +442,14 @@
                     @click="setDeliveryStatus(s)"
                   >{{ s }}</button>
                   <span v-if="delivery.acceptedAt" class="small muted">验收于 {{ delivery.acceptedAt }}</span>
+                  <span v-if="deal.contract?.stockDeducted" class="tag teal" style="margin-left:4px">✓ 已从机房扣减 {{ deal.contract.stockDeductedQty || acceptDeductQty }} 台</span>
+                  <button
+                    v-else-if="delivery.status === '已验收' && canDeductStockOnAccept"
+                    type="button"
+                    class="link-button"
+                    style="font-size:12px"
+                    @click="deductStockNow"
+                  >从「{{ primaryResourceForStock.supplierName }}」扣减 {{ acceptDeductQty }} 台库存</button>
                 </div>
                 <div v-if="delivery.status === '已验收' && resources[0]" class="fin-delivery" style="margin-top:6px">
                   <span class="small muted">机房本单履约评价（3秒留底）：</span>
@@ -732,7 +740,25 @@
       <h2 style="margin:0 0 8px;font-size:16px">关闭撮合单</h2>
       <p class="small muted" style="margin:0 0 10px">关闭后撮合单将归档且不再进入待办，必须填写关闭原因。</p>
       <label class="field"><span>关闭原因（必填）</span><textarea v-model="closeReason" class="textarea" placeholder="如 客户预算不足取消、客户选择外省方案"></textarea></label>
+      <label v-if="canRestoreDemand" class="checkline" style="margin-top:10px;padding:9px 11px;border-radius:8px;background:#F3F8FD;border:1px solid #C8DDF4">
+        <input v-model="restoreDemandOnClose" type="checkbox" />
+        <span>同时把「<b>{{ demand?.customerName || '该客户' }}</b>」的需求放回撮合大厅（继续配其他机房）</span>
+      </label>
       <div class="modal-actions"><button class="btn" @click="showCloseModal = false">取消</button><button class="btn btn-danger" @click="confirmCloseDeal">确认关闭</button></div>
+    </section>
+  </div>
+  <div v-if="showAcceptModal" class="modal-backdrop" @click.self="showAcceptModal = false">
+    <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="确认机器验收并入租">
+      <h2 style="margin:0 0 8px;font-size:16px">确认机器已验收并转入在租台账</h2>
+      <p class="small muted" style="margin:0 0 12px">确认后将自动记录今天验收起租，并进入「在租台账」盯续租与收款。</p>
+      <label v-if="canDeductStockOnAccept" class="checkline" style="padding:10px 12px;border-radius:8px;background:#F2FBF6;border:1px solid #BCE3CE">
+        <input v-model="acceptDeductStock" type="checkbox" />
+        <span>同步从「<b>{{ primaryResourceForStock.supplierName }}</b>」可租台数扣减 <b>{{ acceptDeductQty }}</b> 台（当前可租 {{ primaryResourceAvailable }} 台）</span>
+      </label>
+      <div class="modal-actions">
+        <button class="btn" type="button" @click="showAcceptModal = false">取消</button>
+        <button class="btn btn-pri" type="button" @click="confirmDeliveryAccepted">确认已验收 →</button>
+      </div>
     </section>
   </div>
   <CustomerQuoteModal
@@ -899,6 +925,29 @@ const POC_STEPS = ['未安排', '预约中', '试机中', '验收通过', '未�
 function todayStr() { return formatLocalDate() }
 function round2(n) { return Math.round((Number(n) || 0) * 100) / 100 }
 const closeReason = ref('')
+const restoreDemandOnClose = ref(true)
+const showAcceptModal = ref(false)
+const acceptDeductStock = ref(true)
+const canRestoreDemand = computed(() => {
+  if (!demand.value || demand.value.status !== '已转撮合单') return false
+  return !props.state.deals.some(d => d.id !== deal.value?.id && d.demandId === demand.value.id && d.status !== '已关闭' && d.leaseState !== 'retired' && d.leaseState !== 'renewed')
+})
+const primaryResourceForStock = computed(() => {
+  const pid = deal.value?.primaryResourceId || deal.value?.candidateResourceIds?.[0] || ''
+  return props.state.resources.find(r => r.id === pid) || resources.value[0] || null
+})
+const primaryResourceAvailable = computed(() => Math.max(0, Number(primaryResourceForStock.value?.rentableMachines ?? primaryResourceForStock.value?.stock?.qty ?? 0)))
+const acceptDeductQty = computed(() => {
+  const qty = props.api.deriveContractQuantity
+    ? props.api.deriveContractQuantity(demand.value || {}, contract.quantity || deal.value?.contract?.quantity)
+    : (Number(contract.quantity || demand.value?.machineCount) || 1)
+  return Math.max(1, Math.round(Number(qty) || 1))
+})
+const canDeductStockOnAccept = computed(() => Boolean(
+  primaryResourceForStock.value
+  && !deal.value?.contract?.stockDeducted
+  && primaryResourceAvailable.value > 0
+))
 const followupText = ref('')
 const followupChannel = ref('微信')
 const followupDate = ref('')
@@ -1350,6 +1399,11 @@ const contractStepSummary = computed(() => {
   return parts.join(' · ') || '已签约'
 })
 function setDeliveryStatus(s) {
+  if (s === '已验收' && delivery.status !== '已验收' && canDeductStockOnAccept.value) {
+    acceptDeductStock.value = true
+    showAcceptModal.value = true
+    return
+  }
   delivery.status = s
   if (s === '已验收') {
     if (!delivery.acceptedAt) delivery.acceptedAt = todayStr()
@@ -1359,6 +1413,38 @@ function setDeliveryStatus(s) {
     return
   }
   saveFinanceAll(`交付进度已更新为「${s}」`)
+}
+function confirmDeliveryAccepted() {
+  showAcceptModal.value = false
+  delivery.status = '已验收'
+  if (!delivery.acceptedAt) delivery.acceptedAt = todayStr()
+  if (!contract.leaseStartAt) contract.leaseStartAt = todayStr()
+  if (!contract.leaseMonths && demand.value?.rentMonths > 0) contract.leaseMonths = demand.value.rentMonths
+  saveFinanceAll('', { silent: true })
+  if (acceptDeductStock.value && props.api.deductResourceStockForDeal && deal.value) {
+    try {
+      const res = props.api.deductResourceStockForDeal(deal.value.id, {
+        resourceId: primaryResourceForStock.value?.id || '',
+        machines: acceptDeductQty.value
+      })
+      if (!res.skipped) {
+        emit('notify', `机器已验收转入在租台账，并从「${res.supplierName}」扣减 ${res.deducted} 台（剩余 ${res.after} 台）`)
+        return
+      }
+    } catch (e) { emit('notify', e.message || '扣减机房台数失败') }
+  }
+  emit('notify', '机器已验收，已自动转入「在租台账」')
+}
+function deductStockNow() {
+  if (!deal.value || !props.api.deductResourceStockForDeal) return
+  try {
+    const res = props.api.deductResourceStockForDeal(deal.value.id, {
+      resourceId: primaryResourceForStock.value?.id || '',
+      machines: acceptDeductQty.value
+    })
+    if (res.skipped) return emit('notify', '该商机已扣减过库存或该机房暂无可租台数')
+    emit('notify', `已从「${res.supplierName}」可租台数扣减 ${res.deducted} 台（剩余 ${res.after} 台）`)
+  } catch (e) { emit('notify', e.message || '扣减失败') }
 }
 function toggleResourceCreditTag(field, val) {
   const res = resources.value[0]
@@ -1627,10 +1713,12 @@ function changeIntentStatus(ev, status) {
 }
 function confirmCloseDeal() {
   try {
-    props.api.updateDealStage(deal.value.id, 'closed', closeReason.value)
+    const restore = canRestoreDemand.value && restoreDemandOnClose.value
+    props.api.updateDealStage(deal.value.id, 'closed', { reason: closeReason.value, restoreDemand: restore })
     showCloseModal.value = false
     closeReason.value = ''
-    emit('notify', '撮合单已关闭')
+    restoreDemandOnClose.value = true
+    emit('notify', restore ? '撮合单已关闭，客户需求已放回撮合大厅' : '撮合单已关闭')
   } catch (error) { emit('notify', error.message || '关闭失败') }
 }
 function reopenDeal() {
@@ -1793,6 +1881,12 @@ function onDetailEsc(e) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
   if (showHeadMenu.value) {
     e.preventDefault(); e.stopImmediatePropagation(); showHeadMenu.value = false; return
+  }
+  if (showAcceptModal.value) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    showAcceptModal.value = false
+    return
   }
   if (showCloseModal.value) {
     e.preventDefault()

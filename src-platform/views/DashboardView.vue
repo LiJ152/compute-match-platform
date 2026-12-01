@@ -137,7 +137,10 @@
                   <button class="btn btn-sm" type="button" @click="copyResourceCheckText(item)">复制问价话术</button>
                   <button class="btn btn-sm" type="button" @click="renew7Days(item.id)">有效 +7天</button>
                 </template>
-                <button v-else-if="item.quickType === 'record'" class="btn btn-sm" type="button" @click="openQuickFollowup(item)">记跟进</button>
+                <template v-else-if="item.quickType === 'record'">
+                  <button v-if="item.canChase" class="btn btn-sm" type="button" @click="copyDealFollowUpText(item)">复制催复话术</button>
+                  <button class="btn btn-sm" type="button" @click="openQuickFollowup(item)">记跟进</button>
+                </template>
                 <button v-else-if="item.quickType === 'match'" class="btn btn-sm" type="button" @click="$emit('navigate', 'match', item.id)">去配货</button>
               </div>
             </div>
@@ -485,7 +488,7 @@ const actionList = computed(() => {
     ;(deal.fee?.nodes || []).forEach(node => {
       if (node.status === '已收付' || !node.plannedAt) return
       const diffDays = Math.floor((new Date(node.plannedAt).getTime() - todayMs) / 86_400_000)
-      if (diffDays > 3) return
+      if (diffDays > 7) return
       const isLate = diffDays < 0
       const demand = props.state.demands.find(x => x.id === deal.demandId)
       items.push({
@@ -565,7 +568,9 @@ const actionList = computed(() => {
       dot,
       title: deal.title,
       sub: `${stageName(deal.stage)} · ${deal.nextStep || '建议联系推进下一步'}${due ? ' · 截止 ' + due : ''}`,
-      quickType: 'record'
+      quickType: 'record',
+      staleDays,
+      canChase: priority <= 25
     })
   })
 
@@ -655,6 +660,17 @@ function copyLeaseRenewText(item) {
 }
 function copyResourceCheckText(item) {
   copyTextHelper(`老板好，确认一下 ${item.title.replace(/^核价：/, '')} 这批机器目前最新可租台数和含税底价有没有变动？有的话麻烦同步我一下，我这边正往外推单。`, '已复制问机房最新价话术')
+}
+function copyDealFollowUpText(item) {
+  const deal = props.state.deals.find(d => d.id === item.id)
+  if (!deal) return
+  const demand = props.state.demands.find(d => d.id === deal.demandId) || {}
+  const resId = deal.primaryResourceId || deal.candidateResourceIds?.[0] || ''
+  const resource = props.state.resources.find(r => r.id === resId) || {}
+  const text = props.api.buildDealFollowUpText
+    ? props.api.buildDealFollowUpText({ deal, demand, resource, staleDays: item.staleDays || 0 })
+    : `您好，跟进一下「${deal.title}」这边最新进展，方便的话咱们这两天同步一下下一步安排。`
+  copyTextHelper(text, '已复制微信催复话术')
 }
 
 // 极速记跟进：针对当前待办商机，不打开整页粘贴录单
