@@ -134,6 +134,7 @@
 
     <!-- ==================== 右侧工作区 ==================== -->
     <div class="workspace-main">
+      <div ref="glowRef" class="ambient-cursor-glow" aria-hidden="true"></div>
       <header class="workspace-topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
@@ -857,7 +858,59 @@ async function pollCloudRev() {
     }
   } catch {}
 }
+// ==================== 鼠标跟随水墨流光阻尼引擎（静止自动 0 耗电休眠） ====================
+const glowRef = ref(null)
+let glowRaf = 0
+let glowCurrX = 120
+let glowCurrY = 140
+let glowTargetX = 120
+let glowTargetY = 140
+let reducedMotion = false
+
+function stepAmbientGlow() {
+  const dx = glowTargetX - glowCurrX
+  const dy = glowTargetY - glowCurrY
+  glowCurrX += dx * 0.1
+  glowCurrY += dy * 0.1
+  const el = glowRef.value
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    el.style.setProperty('--gx', `${(glowCurrX - rect.left).toFixed(1)}px`)
+    el.style.setProperty('--gy', `${(glowCurrY - rect.top).toFixed(1)}px`)
+  }
+  if (Math.abs(dx) > 0.4 || Math.abs(dy) > 0.4) {
+    glowRaf = window.requestAnimationFrame(stepAmbientGlow)
+  } else {
+    glowRaf = 0
+  }
+}
+
+function onAmbientPointerMove(e) {
+  if (reducedMotion || document.hidden) return
+  glowTargetX = e.clientX
+  glowTargetY = e.clientY
+  if (!glowRaf) {
+    glowRaf = window.requestAnimationFrame(stepAmbientGlow)
+  }
+}
+
+function onAmbientPointerLeave() {
+  if (reducedMotion) return
+  const el = glowRef.value
+  const leftBase = el ? el.getBoundingClientRect().left : 248
+  glowTargetX = leftBase + 90
+  glowTargetY = 130
+  if (!glowRaf) {
+    glowRaf = window.requestAnimationFrame(stepAmbientGlow)
+  }
+}
+
 onMounted(async () => {
+  reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  if (!reducedMotion) {
+    window.addEventListener('pointermove', onAmbientPointerMove, { passive: true })
+    document.addEventListener('mouseleave', onAmbientPointerLeave, { passive: true })
+  }
   window.addEventListener('keydown', keyboard, true)
   window.addEventListener('beforeunload', onUnloadSync)
   window.addEventListener('pagehide', onUnloadSync)
@@ -885,6 +938,9 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  window.removeEventListener('pointermove', onAmbientPointerMove)
+  document.removeEventListener('mouseleave', onAmbientPointerLeave)
+  if (glowRaf) window.cancelAnimationFrame(glowRaf)
   window.removeEventListener('keydown', keyboard, true)
   window.removeEventListener('beforeunload', onUnloadSync)
   window.removeEventListener('pagehide', onUnloadSync)
