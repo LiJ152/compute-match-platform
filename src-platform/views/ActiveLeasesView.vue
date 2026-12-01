@@ -31,17 +31,27 @@
       </div>
     </div>
 
-    <!-- 筛选与搜索条 -->
-    <div class="card" style="margin-top:14px">
-      <div class="lease-filter-bar">
-        <div class="quick-view-bar" style="padding:0" role="tablist" aria-label="在租筛选">
-          <button :class="['qv-pill', { active: quickFilter === 'all' }]" type="button" @click="quickFilter = 'all'">全部在租 <span class="qv-count">{{ activeLeases.length }}</span></button>
-          <button :class="['qv-pill', { active: quickFilter === 'expiring' }]" type="button" @click="quickFilter = 'expiring'">30天内到期 <span class="qv-count">{{ expiring30Count }}</span></button>
-          <button :class="['qv-pill', { active: quickFilter === 'unpaid' }]" type="button" @click="quickFilter = 'unpaid'">待收服务费 <span class="qv-count">{{ unpaidCount }}</span></button>
-          <button :class="['qv-pill', { active: quickFilter === 'overdue' }]" type="button" @click="quickFilter = 'overdue'">已到期未退 <span class="qv-count">{{ overdueLeaseCount }}</span></button>
-          <button :class="['qv-pill', { active: quickFilter === 'archived' }]" type="button" @click="quickFilter = 'archived'">已归档（续签/退租） <span class="qv-count">{{ archivedLeases.length }}</span></button>
-        </div>
+    <!-- 主列表卡片 -->
+    <section class="card" style="margin-top:14px">
+      <!-- 第一层：快捷状态胶囊栏 -->
+      <div class="quick-view-bar" role="tablist" aria-label="在租筛选">
+        <button :class="['qv-pill', { active: quickFilter === 'all' }]" type="button" @click="quickFilter = 'all'">全部在租 <span class="qv-count">{{ activeLeases.length }}</span></button>
+        <button :class="['qv-pill', { active: quickFilter === 'expiring' }]" type="button" @click="quickFilter = 'expiring'">30天内到期 <span class="qv-count">{{ expiring30Count }}</span></button>
+        <button :class="['qv-pill', { active: quickFilter === 'unpaid' }]" type="button" @click="quickFilter = 'unpaid'">待收服务费 <span class="qv-count">{{ unpaidCount }}</span></button>
+        <button :class="['qv-pill', { active: quickFilter === 'overdue' }]" type="button" @click="quickFilter = 'overdue'">已到期未退 <span class="qv-count">{{ overdueLeaseCount }}</span></button>
+        <button :class="['qv-pill', { active: quickFilter === 'archived' }]" type="button" @click="quickFilter = 'archived'">已归档（续签/退租） <span class="qv-count">{{ archivedLeases.length }}</span></button>
+      </div>
+
+      <!-- 第二层：搜索 + 排序 + 实时规模汇总 -->
+      <div class="toolbar">
         <input v-model="search" class="input" style="width:240px;max-width:100%" placeholder="搜客户、机房、型号或合同号" aria-label="搜索在租台账" />
+        <select v-model="sortBy" class="select" aria-label="排序方式">
+          <option value="expiry_asc">按到期最近优先</option>
+          <option value="scale_desc">按台数规模优先</option>
+          <option value="spread_desc">按月差价优先</option>
+        </select>
+        <span class="toolbar-spacer"></span>
+        <span class="muted small">当前显示 {{ filteredRows.length }} 单 · 共 {{ shownMachines }} 台（{{ shownCards }} 卡）</span>
       </div>
 
       <!-- 主数据表 -->
@@ -49,71 +59,108 @@
         <table class="table">
           <thead>
             <tr>
-              <th>客户与机器</th>
-              <th>所在机房</th>
-              <th>起止租期与倒计时</th>
-              <th>上下游单价</th>
-              <th>服务费与分佣状态</th>
-              <th style="text-align:right">操作</th>
+              <th style="width:22%">客户与在租机器</th>
+              <th style="width:16%">所在机房</th>
+              <th style="width:22%">租期进度与倒计时</th>
+              <th style="width:17%">单价与月差价</th>
+              <th style="width:12%">服务费状态</th>
+              <th style="width:176px;text-align:right">操作</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in filteredRows" :key="row.deal.id" :class="{ demo: row.deal.isDemo }">
+            <tr
+              v-for="row in filteredRows"
+              :key="row.deal.id"
+              :class="{ demo: row.deal.isDemo }"
+              style="cursor:pointer"
+              @click="$emit('navigate', 'deal-detail', row.deal.id)"
+            >
+              <!-- 1. 客户与在租机器 -->
               <td>
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <button class="table-link" type="button" @click="$emit('navigate', 'deal-detail', row.deal.id)">{{ row.customerName }}</button>
-                  <button v-if="row.customerName !== '客户待补'" class="link-button small" type="button" @click="$emit('open-profile', { company: row.customerName })">全貌</button>
+                <div class="cell-title-row">
+                  <button class="row-title-btn" type="button" :title="row.customerName" @click.stop="$emit('navigate', 'deal-detail', row.deal.id)">{{ row.customerName }}</button>
+                  <button v-if="row.customerName !== '客户待补'" class="mini-pill-link" type="button" @click.stop="$emit('open-profile', { company: row.customerName })">全貌</button>
                   <span v-if="row.deal.parentDealId" class="tag blue">续租</span>
                   <span v-if="row.deal.leaseState === 'renewed'" class="tag gray">已转二期</span>
                   <span v-else-if="row.deal.leaseState === 'retired'" class="tag gray">已退租</span>
                 </div>
-                <small>{{ row.specText }} · {{ row.machines }} 台（{{ row.cards }} 卡）</small>
+                <div class="row-sub" :title="`${row.specText} · ${row.machines} 台（${row.cards} 卡）`">{{ row.specText }} · {{ row.machines }} 台（{{ row.cards }} 卡）</div>
               </td>
+
+              <!-- 2. 所在机房 -->
               <td>
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <strong>{{ row.supplierName }}</strong>
+                <div class="cell-title-row">
+                  <strong class="row-title-text" :title="row.supplierName">{{ row.supplierName }}</strong>
+                  <button v-if="row.supplierName !== '机房待补'" class="mini-pill-link" type="button" @click.stop="$emit('open-profile', { company: row.supplierName })">全貌</button>
                   <span v-if="row.highCredit" class="tag teal">高配合</span>
                 </div>
-                <small>{{ row.regionText || '地域待补' }}</small>
+                <div class="row-sub" :class="{ 'muted-light': !row.regionText }">{{ row.regionText || '地域未标' }}</div>
               </td>
-              <td>
-                <div v-if="row.leaseEndAt" style="display:grid;gap:3px">
-                  <span class="num small">{{ row.leaseStartAt || '起租待补' }} ~ {{ row.leaseEndAt }}</span>
-                  <div>
-                    <span class="tag" :class="row.countdownTone">{{ row.countdownText }}</span>
+
+              <!-- 3. 租期进度与倒计时 -->
+              <td @click.stop="openAdjustModal(row)">
+                <div v-if="row.leaseEndAt" class="lease-term-cell" title="点击原位调整起止租期">
+                  <div class="lease-dates-row">
+                    <span class="num small">{{ row.leaseStartAt || '起租待补' }} → {{ row.leaseEndAt }}</span>
+                    <span class="edit-pencil" aria-hidden="true">✎</span>
+                  </div>
+                  <div class="lease-progress-line">
+                    <div class="lease-progress-track">
+                      <span class="lease-progress-fill" :class="row.progressTone" :style="{ width: row.progressPct + '%' }"></span>
+                    </div>
+                    <span class="tag compact-tag" :class="row.countdownTone">{{ row.countdownText }}</span>
                   </div>
                 </div>
                 <div v-else>
-                  <button class="link-button small" type="button" @click="$emit('navigate', 'deal-detail', row.deal.id)">补齐起止租期 →</button>
+                  <button class="act-link" type="button" @click.stop="openAdjustModal(row)">＋ 补齐起止租期</button>
                 </div>
               </td>
+
+              <!-- 4. 单价与月差价 -->
               <td class="num">
-                <div>{{ row.customerQuoteText }}</div>
-                <small class="muted">底价 {{ row.upstreamQuoteText }}</small>
+                <div class="price-main">{{ row.customerQuoteText }}</div>
+                <div class="row-sub">
+                  <span>底价 {{ row.upstreamShortText }}</span>
+                  <span v-if="state.role === 'boss' && row.monthlySpread > 0" class="spread-pos"> · 月差 +{{ money0(row.monthlySpread) }}</span>
+                </div>
               </td>
-              <td>
-                <div v-if="row.fullySettled" class="tag teal">✓ 账目已清</div>
+
+              <!-- 5. 服务费状态 -->
+              <td class="status-cell" @click.stop>
+                <span v-if="row.fullySettled" class="tag teal">✓ 账目已清</span>
                 <div v-else style="display:grid;gap:4px;justify-items:start">
                   <span class="small">{{ row.feeProgressText }}</span>
                   <button
                     v-if="row.nextUnpaidNode"
-                    class="btn btn-sm btn-pri"
+                    class="act-pill"
                     type="button"
                     @click="collectNextNode(row)"
                   >收当期 {{ money0(row.nextUnpaidNode.amount) }}</button>
-                  <span v-else-if="row.hasUnsettledIntermediary" class="tag amber">同行分佣待结</span>
+                  <span v-else-if="row.hasUnsettledIntermediary" class="tag amber">分佣待结</span>
                 </div>
               </td>
-              <td class="actions-cell">
-                <div class="row-actions-nowrap">
+
+              <!-- 6. 操作列（单行紧凑，无截断省略号残影） -->
+              <td class="actions-cell" @click.stop>
+                <div class="row-ops">
                   <template v-if="!row.isArchived">
-                    <button class="btn btn-sm btn-pri" type="button" @click="openRenewModal(row)">一键续租</button>
-                    <button class="btn btn-sm" type="button" @click="copyRenewScript(row)">续租话术</button>
-                    <button class="btn btn-sm more-trigger" type="button" aria-label="更多操作" @click="toggleMoreMenu($event, row)">···</button>
+                    <button
+                      :class="row.isUrgentRenew ? 'act-pri' : 'act-pill'"
+                      type="button"
+                      @click="openRenewModal(row)"
+                    >{{ row.isUrgentRenew ? '谈续租' : '续租' }}</button>
+                    <button class="act-link" type="button" @click="copyRenewScript(row)">话术</button>
+                    <button
+                      class="act-more-btn more-trigger"
+                      type="button"
+                      aria-label="更多操作"
+                      :aria-expanded="menuRow?.deal?.id === row.deal.id"
+                      @click="toggleMoreMenu($event, row)"
+                    >···</button>
                   </template>
                   <template v-else>
-                    <button class="btn btn-sm" type="button" @click="$emit('navigate', 'deal-detail', row.deal.id)">查看详情</button>
-                    <button class="btn btn-sm" type="button" @click="expandLease(row)">加卡扩租</button>
+                    <button class="act-pill" type="button" @click="$emit('navigate', 'deal-detail', row.deal.id)">详情</button>
+                    <button class="act-link" type="button" @click="expandLease(row)">加卡扩租</button>
                   </template>
                 </div>
               </td>
@@ -127,9 +174,9 @@
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
 
-    <!-- Teleport 到 body 的行内「···」更多操作菜单（防容器裁切） -->
+    <!-- Teleport 到 body 的行内「···」更多操作菜单（分组 + 红色危险项） -->
     <Teleport to="body">
       <div
         v-if="menuRow"
@@ -138,12 +185,53 @@
         :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px' }"
         @click.stop
       >
-        <button type="button" @click="expandLease(menuRow); closeMoreMenu()">客户加卡扩租</button>
-        <button v-if="menuRow.resource" type="button" @click="openCreditModal(menuRow); closeMoreMenu()">评价机房履约</button>
-        <button type="button" @click="openRetireModal(menuRow); closeMoreMenu()">到期退租完结</button>
-        <button type="button" @click="$emit('navigate', 'deal-detail', menuRow.deal.id); closeMoreMenu()">查看完整详情</button>
+        <button class="menu-item" type="button" @click="openAdjustModal(menuRow); closeMoreMenu()">调整租期 / 台数</button>
+        <button class="menu-item" type="button" @click="expandLease(menuRow); closeMoreMenu()">客户加卡扩租</button>
+        <button v-if="menuRow.resource" class="menu-item" type="button" @click="openCreditModal(menuRow); closeMoreMenu()">评价机房履约</button>
+        <button class="menu-item" type="button" @click="$emit('navigate', 'deal-detail', menuRow.deal.id); closeMoreMenu()">查看完整商机</button>
+        <div class="menu-divider"></div>
+        <button class="menu-item danger" type="button" @click="openRetireModal(menuRow); closeMoreMenu()">到期退租完结</button>
       </div>
     </Teleport>
+
+    <!-- 弹窗 0：原位调整租期与单价 -->
+    <div v-if="adjustRow" class="modal-backdrop" @click.self="adjustRow = null">
+      <section class="modal-card" style="width:min(520px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="调整租期与单价">
+        <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
+          <div>
+            <b>调整租期与单价 · {{ adjustRow.customerName }}</b>
+            <div class="small muted">{{ adjustRow.supplierName }} · {{ adjustRow.specText }}</div>
+          </div>
+          <button class="drawer-close" type="button" aria-label="关闭" @click="adjustRow = null">×</button>
+        </div>
+        <div style="display:grid;gap:12px">
+          <div class="form-grid cols-3">
+            <label class="field"><span>起租日期</span><input v-model="adj.leaseStartAt" type="date" class="input" /></label>
+            <div class="field">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span>租期（月）</span>
+                <div style="display:flex;gap:3px">
+                  <button v-for="m in [3, 6, 12]" :key="m" type="button" class="chip-btn" @click="adj.leaseMonths = m">{{ m }}</button>
+                </div>
+              </div>
+              <input v-model.number="adj.leaseMonths" type="number" min="1" class="input" />
+            </div>
+            <div class="field">
+              <span>预计到期日</span>
+              <div class="static-box num">{{ adjLeaseEnd || '—' }}</div>
+            </div>
+          </div>
+          <div class="form-grid">
+            <label class="field"><span>在租台数</span><input v-model.number="adj.machines" type="number" min="1" class="input" /></label>
+            <label class="field"><span>对客单价（元/台/月）</span><input v-model.number="adj.customerPrice" type="number" min="0" class="input" placeholder="留空不改" /></label>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="adjustRow = null">取消</button>
+          <button class="btn btn-pri" type="button" @click="saveAdjustModal">保存调整</button>
+        </div>
+      </section>
+    </div>
 
     <!-- 弹窗 1：＋ 补录在租老单 -->
     <div v-if="showBackfill" class="modal-backdrop" @click.self="showBackfill = false">
@@ -290,7 +378,7 @@
       </section>
     </div>
 
-    <!-- 弹窗 4：评价机房履约（3 秒小窗） -->
+    <!-- 弹窗 4：评价机房履约 -->
     <div v-if="creditRow" class="modal-backdrop" @click.self="creditRow = null">
       <section class="modal-card" style="width:min(480px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="评价机房履约">
         <div class="card-h" style="padding:0 0 12px;margin-bottom:12px">
@@ -345,6 +433,7 @@ const emit = defineEmits(['navigate', 'notify', 'open-profile'])
 
 const quickFilter = ref('all')
 const search = ref('')
+const sortBy = ref('expiry_asc')
 const todayStr = formatLocalDate()
 
 function addDays(dateStr, days) {
@@ -374,6 +463,9 @@ function isDealFullySettled(deal) {
 function latestSideQuote(deal, side) {
   return [...(deal?.quotes || [])].filter(q => q.side === side && !q.supersededAt).sort((a, b) => b.version - a.version)[0] || null
 }
+function compactUnit(unit) {
+  return String(unit || '元 / 台 / 月').replace(/\s+/g, '').replace(/^元/, '')
+}
 
 const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 
@@ -395,16 +487,36 @@ const allLeaseRows = computed(() => {
       const leaseMonths = Number(deal.contract?.leaseMonths || deal.contract?.rentMonths || demand?.rentMonths) || 0
       const leaseEndAt = deal.contract?.leaseEndAt || (leaseStartAt && leaseMonths ? (props.api.computeLeaseEndDate?.(leaseStartAt, leaseMonths) || '') : '')
       const diffDays = leaseEndAt ? Math.floor((new Date(leaseEndAt + 'T00:00:00').getTime() - todayMs) / 86_400_000) : null
+
       let countdownTone = 'gray'
       let countdownText = '日期待补'
+      let progressPct = 0
+      let progressTone = 'ok'
       if (diffDays !== null) {
-        if (diffDays < 0) { countdownTone = 'red'; countdownText = `已到期 ${Math.abs(diffDays)} 天` }
-        else if (diffDays <= 7) { countdownTone = 'red'; countdownText = `剩 ${diffDays} 天 · 急需谈续租` }
-        else if (diffDays <= 30) { countdownTone = 'amber'; countdownText = `剩 ${diffDays} 天 · 建议谈续租` }
-        else { countdownTone = 'teal'; countdownText = `剩 ${diffDays} 天` }
+        if (diffDays < 0) { countdownTone = 'red'; countdownText = `已到期 ${Math.abs(diffDays)} 天`; progressTone = 'danger'; progressPct = 100 }
+        else if (diffDays <= 7) { countdownTone = 'red'; countdownText = `剩 ${diffDays} 天 · 急谈续租`; progressTone = 'danger' }
+        else if (diffDays <= 30) { countdownTone = 'amber'; countdownText = `剩 ${diffDays} 天 · 谈续租`; progressTone = 'warn' }
+        else { countdownTone = 'teal'; countdownText = `剩 ${diffDays} 天`; progressTone = 'ok' }
+
+        if (diffDays >= 0 && leaseStartAt) {
+          const startMs = new Date(leaseStartAt + 'T00:00:00').getTime()
+          const endMs = new Date(leaseEndAt + 'T00:00:00').getTime()
+          const span = Math.max(86_400_000, endMs - startMs)
+          progressPct = Math.max(4, Math.min(100, Math.round(((todayMs - startMs) / span) * 100)))
+        } else if (diffDays >= 0) {
+          progressPct = 20
+        }
       }
+
       const upQ = latestSideQuote(deal, 'upstream')
       const cuQ = latestSideQuote(deal, 'customer')
+      const custAmt = cuQ?.amount ? Number(cuQ.amount) : (Number(deal.contract?.unitPrice) || 0)
+      const custUnit = cuQ?.unit || '元 / 台 / 月'
+      const upAmt = upQ?.amount ? Number(upQ.amount) : 0
+      const upUnit = upQ?.unit || custUnit
+      const sameMonthlyMachineUnit = custAmt > 0 && upAmt > 0 && compactUnit(custUnit) === '/台/月' && compactUnit(upUnit) === '/台/月'
+      const monthlySpread = sameMonthlyMachineUnit ? Math.round((custAmt - upAmt) * machines) : 0
+
       const nodes = deal.fee?.nodes || []
       const unpaidNodes = nodes.filter(n => n.status !== '已收付')
       const nextUnpaidNode = unpaidNodes[0] || null
@@ -424,17 +536,19 @@ const allLeaseRows = computed(() => {
       })()
       const highCredit = resource?.supplierCredit?.deliveryPunctuality === '准时交付' || String(resource?.supplierCredit?.pocPassRate || '').includes('高')
       const isArchived = deal.leaseState === 'retired' || deal.leaseState === 'renewed'
+      const isUrgentRenew = diffDays !== null && diffDays <= 30
+
       return {
         deal, demand, resource, customerName, supplierName, specText, machines, cards,
         regionText: formatRegionDisplay(resource?.region || demand?.region, ' '),
         leaseStartAt, leaseMonths, leaseEndAt, diffDays, countdownTone, countdownText,
-        upQ, cuQ,
-        upstreamQuoteText: upQ?.amount ? `${money0(upQ.amount)} ${upQ.unit || ''}` : '待补',
-        customerQuoteText: cuQ?.amount ? `${money0(cuQ.amount)} ${cuQ.unit || ''}` : (deal.contract?.unitPrice ? `${money0(deal.contract.unitPrice)} 元/台/月` : '待补'),
+        progressPct, progressTone, isUrgentRenew,
+        upQ, cuQ, custAmt, upAmt, monthlySpread,
+        upstreamShortText: upAmt > 0 ? money0(upAmt) : '待补',
+        customerQuoteText: custAmt > 0 ? `${money0(custAmt)} ${compactUnit(custUnit)}` : '待补',
         nextUnpaidNode, pendingFee, hasUnsettledIntermediary, fullySettled, feeProgressText, netIncome, highCredit, isArchived
       }
     })
-    .sort((a, b) => (a.diffDays ?? 9999) - (b.diffDays ?? 9999))
 })
 
 const activeLeases = computed(() => allLeaseRows.value.filter(r => !r.isArchived))
@@ -452,14 +566,21 @@ const totalNetIncome = computed(() => activeLeases.value.reduce((s, r) => s + r.
 const filteredRows = computed(() => {
   const pool = quickFilter.value === 'archived' ? archivedLeases.value : activeLeases.value
   const kw = search.value.trim().toLowerCase()
-  return pool.filter(r => {
+  const list = pool.filter(r => {
     if (quickFilter.value === 'expiring' && !(r.diffDays !== null && r.diffDays <= 30)) return false
     if (quickFilter.value === 'unpaid' && r.fullySettled) return false
     if (quickFilter.value === 'overdue' && !(r.diffDays !== null && r.diffDays < 0)) return false
     if (!kw) return true
     return [r.customerName, r.supplierName, r.specText, r.deal.contract?.number, r.deal.title].join(' ').toLowerCase().includes(kw)
   })
+  return list.slice().sort((a, b) => {
+    if (sortBy.value === 'scale_desc') return b.machines - a.machines || (a.diffDays ?? 9999) - (b.diffDays ?? 9999)
+    if (sortBy.value === 'spread_desc') return b.monthlySpread - a.monthlySpread || (a.diffDays ?? 9999) - (b.diffDays ?? 9999)
+    return (a.diffDays ?? 9999) - (b.diffDays ?? 9999)
+  })
 })
+const shownMachines = computed(() => filteredRows.value.reduce((s, r) => s + r.machines, 0))
+const shownCards = computed(() => filteredRows.value.reduce((s, r) => s + r.cards, 0))
 
 // 行内收当期服务费
 function collectNextNode(row) {
@@ -501,11 +622,57 @@ const menuPopupRef = ref(null)
 function toggleMoreMenu(event, row) {
   if (menuRow.value?.deal?.id === row.deal.id) { menuRow.value = null; return }
   const rect = event.currentTarget.getBoundingClientRect()
-  menuPos.top = Math.min(window.innerHeight - 170, rect.bottom + 6)
-  menuPos.left = Math.max(12, Math.min(window.innerWidth - 168, rect.right - 156))
+  menuPos.top = Math.min(window.innerHeight - 210, rect.bottom + 6)
+  menuPos.left = Math.max(12, Math.min(window.innerWidth - 172, rect.right - 160))
   menuRow.value = row
 }
 function closeMoreMenu() { menuRow.value = null }
+
+// 0. 原位调整租期与单价
+const adjustRow = ref(null)
+const adj = reactive({ leaseStartAt: todayStr, leaseMonths: 6, machines: 1, customerPrice: null })
+const adjLeaseEnd = computed(() => props.api.computeLeaseEndDate?.(adj.leaseStartAt, adj.leaseMonths) || '')
+function openAdjustModal(row) {
+  adjustRow.value = row
+  Object.assign(adj, {
+    leaseStartAt: row.leaseStartAt || todayStr,
+    leaseMonths: row.leaseMonths || 6,
+    machines: row.machines || 1,
+    customerPrice: row.custAmt > 0 ? row.custAmt : null
+  })
+}
+function saveAdjustModal() {
+  if (!adjustRow.value) return
+  const row = adjustRow.value
+  try {
+    const endAt = adjLeaseEnd.value || addMonths(adj.leaseStartAt, Number(adj.leaseMonths) || 6)
+    props.api.saveDeal({
+      ...row.deal,
+      scale: `${Number(adj.machines) || 1} 台 × ${Number(adj.leaseMonths) || 6} 个月`,
+      contract: {
+        ...(row.deal.contract || {}),
+        leaseStartAt: adj.leaseStartAt,
+        leaseMonths: Number(adj.leaseMonths) || 6,
+        rentMonths: Number(adj.leaseMonths) || 6,
+        leaseEndAt: endAt,
+        quantity: Number(adj.machines) || 1,
+        ...(Number(adj.customerPrice) > 0 ? { unitPrice: Number(adj.customerPrice) } : {})
+      }
+    })
+    if (Number(adj.customerPrice) > 0 && Number(adj.customerPrice) !== row.custAmt) {
+      props.api.saveQuote(row.deal.id, 'customer', {
+        amount: Number(adj.customerPrice),
+        unit: row.cuQ?.unit || '元 / 台 / 月',
+        priceMode: '含税',
+        invoiceType: '专票',
+        sourceType: '人工确认',
+        changeReason: '在租台账原位调整单价'
+      })
+    }
+    adjustRow.value = null
+    emit('notify', `已更新「${row.customerName}」租期至 ${endAt}`)
+  } catch (e) { emit('notify', e.message || '保存失败') }
+}
 
 // 1. 补录在租老单
 const showBackfill = ref(false)
@@ -716,6 +883,7 @@ function onGlobalClick(e) {
 function onKeydown(e) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
   if (menuRow.value) { e.preventDefault(); e.stopImmediatePropagation(); menuRow.value = null; return }
+  if (adjustRow.value) { e.preventDefault(); e.stopImmediatePropagation(); adjustRow.value = null; return }
   if (showBackfill.value) { e.preventDefault(); e.stopImmediatePropagation(); showBackfill.value = false; return }
   if (renewRow.value) { e.preventDefault(); e.stopImmediatePropagation(); renewRow.value = null; return }
   if (retireRow.value) { e.preventDefault(); e.stopImmediatePropagation(); retireRow.value = null; return }
@@ -724,11 +892,13 @@ function onKeydown(e) {
 onMounted(() => {
   window.addEventListener('click', onGlobalClick)
   window.addEventListener('scroll', closeMoreMenu, true)
+  window.addEventListener('resize', closeMoreMenu)
   window.addEventListener('keydown', onKeydown)
 })
 onUnmounted(() => {
   window.removeEventListener('click', onGlobalClick)
   window.removeEventListener('scroll', closeMoreMenu, true)
+  window.removeEventListener('resize', closeMoreMenu)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
@@ -751,22 +921,139 @@ onUnmounted(() => {
 .lease-kpi-card.clickable { cursor: pointer; }
 .lease-kpi-card.clickable:hover { border-color: var(--brand); }
 
-.lease-filter-bar {
+/* 表格单元格精致排版 */
+.cell-title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--line-soft);
+  gap: 6px;
+  min-width: 0;
 }
-.actions-cell { white-space: nowrap; text-align: right; }
-.row-actions-nowrap { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.row-title-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.row-title-btn:hover { color: var(--brand); text-decoration: underline; }
+.row-title-text {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-pill-link {
+  border: 1px solid #DCE5EA;
+  background: #F7FAFC;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 0.74rem;
+  color: var(--brand);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mini-pill-link:hover { background: #E8F3F7; border-color: var(--brand); }
+.row-sub {
+  margin-top: 3px;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-sub.muted-light { color: var(--ink-3); }
 
+/* 租期进度条与倒计时 */
+.lease-term-cell {
+  display: grid;
+  gap: 5px;
+  padding: 3px 6px;
+  margin: -3px -6px;
+  border-radius: 7px;
+  transition: background 0.14s;
+}
+.lease-term-cell:hover { background: #F1F6F9; }
+.lease-dates-row { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.edit-pencil { font-size: 0.76rem; color: var(--ink-3); opacity: 0; transition: opacity 0.14s; }
+.lease-term-cell:hover .edit-pencil { opacity: 1; }
+.lease-progress-line { display: flex; align-items: center; gap: 8px; }
+.lease-progress-track {
+  flex: 1;
+  min-width: 48px;
+  height: 5px;
+  border-radius: 999px;
+  background: #E6EDF2;
+  overflow: hidden;
+}
+.lease-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+.lease-progress-fill.ok { background: #10B981; }
+.lease-progress-fill.warn { background: #F59E0B; }
+.lease-progress-fill.danger { background: #EF4444; }
+.compact-tag { min-height: 20px; padding: 1px 7px; font-size: 0.75rem; flex-shrink: 0; }
+
+/* 单价与月差价 */
+.price-main { font-size: 0.94rem; font-weight: 700; color: var(--ink); }
+.spread-pos { color: #15805B; font-weight: 600; }
+
+/* 操作列：彻底清除 ... 截断残影与阴影裁切 */
+.actions-cell {
+  overflow: visible !important;
+  text-overflow: clip !important;
+  white-space: nowrap;
+  text-align: right;
+}
+.row-ops {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.act-pri {
+  padding: 4px 11px; border-radius: 6px; border: 1px solid var(--brand);
+  background: var(--brand); color: #FFFFFF; font-size: 0.8rem; font-weight: 600;
+  white-space: nowrap; cursor: pointer;
+}
+.act-pri:hover { filter: brightness(1.06); }
+.act-pill {
+  padding: 4px 10px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
+  color: var(--ink); font-size: 0.8rem; font-weight: 500; white-space: nowrap;
+  cursor: pointer; transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.act-pill:hover { border-color: var(--brand); color: var(--brand); background: #F2F8FA; }
+.act-link {
+  border: 0; background: transparent; padding: 4px 3px;
+  color: var(--brand); font-size: 0.82rem; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.act-link:hover { text-decoration: underline; }
+.act-more-btn {
+  width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--ink-3); font-weight: 700; letter-spacing: 0.5px;
+  display: inline-grid; place-items: center; cursor: pointer; flex-shrink: 0;
+}
+.act-more-btn:hover, .act-more-btn[aria-expanded="true"] {
+  background: var(--surface-soft); border-color: var(--line); color: var(--ink);
+}
+
+/* Teleport 更多菜单 */
 .lease-more-menu {
   position: fixed;
   z-index: 120;
-  min-width: 156px;
+  min-width: 160px;
   padding: 6px;
   border-radius: 10px;
   background: #FFFFFF;
@@ -775,22 +1062,19 @@ onUnmounted(() => {
   display: grid;
   gap: 2px;
 }
-.lease-more-menu button {
-  border: 0;
-  background: transparent;
-  padding: 8px 10px;
-  border-radius: 7px;
-  text-align: left;
-  font-size: 0.86rem;
-  color: var(--ink);
-  cursor: pointer;
+.menu-item {
+  border: 0; background: transparent; padding: 8px 10px; border-radius: 7px;
+  text-align: left; font-size: 0.84rem; color: var(--ink); cursor: pointer;
 }
-.lease-more-menu button:hover { background: var(--surface-soft); color: var(--brand); }
+.menu-item:hover { background: var(--surface-soft); color: var(--brand); }
+.menu-item.danger { color: #C43427; }
+.menu-item.danger:hover { background: #FDECE9; color: #C43427; }
+.menu-divider { height: 1px; background: var(--line-soft); margin: 4px; }
 
 .quick-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .chip-btn {
-  padding: 3px 9px; border-radius: 6px; border: 1px solid #DCE4E8;
-  background: #EEF2F4; color: var(--ink-2); font-size: 0.78rem; cursor: pointer;
+  padding: 2px 8px; border-radius: 6px; border: 1px solid #DCE4E8;
+  background: #EEF2F4; color: var(--ink-2); font-size: 0.76rem; cursor: pointer;
 }
 .chip-btn:hover { background: #E3EAEE; color: var(--ink); }
 .static-box {
