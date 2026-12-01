@@ -13,6 +13,10 @@ export default defineConfig({
     port: 5180,
     strictPort: false,
     open: '/platform.html',
+    proxy: {
+      '/api': 'http://127.0.0.1:3080',
+      '/uploads': 'http://127.0.0.1:3080',
+    },
   },
   build: {
     outDir: 'dist-platform',
