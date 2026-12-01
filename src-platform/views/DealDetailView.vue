@@ -101,11 +101,16 @@
     <div v-if="currentActionGuide" class="deal-guide-bar" :class="currentActionGuide.tone">
       <div class="deal-guide-copy">
         <span class="tag" :class="currentActionGuide.tagTone">{{ currentActionGuide.stepLabel }}</span>
-        <span>{{ currentActionGuide.text }}</span>
+        <strong>{{ currentActionGuide.text }}</strong>
       </div>
-      <button v-if="currentActionGuide.cta" class="btn btn-sm btn-pri" type="button" @click="handleGuideAction(currentActionGuide.action)">
-        {{ currentActionGuide.cta }}
-      </button>
+      <div class="actions">
+        <button v-if="currentActionGuide.secondaryCta" class="btn btn-sm" type="button" @click="handleGuideAction(currentActionGuide.secondaryAction)">
+          {{ currentActionGuide.secondaryCta }}
+        </button>
+        <button v-if="currentActionGuide.cta" class="btn btn-pri" type="button" @click="handleGuideAction(currentActionGuide.action)">
+          {{ currentActionGuide.cta }}
+        </button>
+      </div>
     </div>
 
     <!-- 4 个阶段化页签 -->
@@ -391,6 +396,24 @@
                   >{{ s }}</button>
                   <span v-if="delivery.acceptedAt" class="small muted">验收于 {{ delivery.acceptedAt }}</span>
                 </div>
+                <div v-if="delivery.status === '已验收' && resources[0]" class="fin-delivery" style="margin-top:6px">
+                  <span class="small muted">机房本单履约评价（3秒留底）：</span>
+                  <button
+                    type="button"
+                    :class="['qv-pill', { active: resources[0].supplierCredit?.deliveryPunctuality === '准时交付' }]"
+                    @click="toggleResourceCreditTag('deliveryPunctuality', '准时交付')"
+                  >准时交付</button>
+                  <button
+                    type="button"
+                    :class="['qv-pill', { active: String(resources[0].supplierCredit?.pocPassRate || '').includes('高') }]"
+                    @click="toggleResourceCreditTag('pocPassRate', '高配合·稳定')"
+                  >运行稳定</button>
+                  <button
+                    type="button"
+                    :class="['qv-pill', { active: resources[0].supplierCredit?.invoiceCooperation === '开票配合高' }]"
+                    @click="toggleResourceCreditTag('invoiceCooperation', '开票配合高')"
+                  >开票配合</button>
+                </div>
                 <details class="fin-more">
                   <summary>更多：签约主体、验收日期与交付记录</summary>
                   <div class="form-grid">
@@ -566,6 +589,13 @@
           <div class="card-h"><b>跟进时间线</b><span>回车极速记一条 · 阶段推进自动留痕</span></div>
           <div class="card-body">
             <div v-if="canEdit" class="quick-followup-box">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+                <span class="small muted" style="align-self:center">快捷记录：</span>
+                <button type="button" class="qv-pill" style="padding:3px 10px;font-size:12px" @click="quickFollowupPreset('已发报价', 2)">已发报价（2天后跟进）</button>
+                <button type="button" class="qv-pill" style="padding:3px 10px;font-size:12px" @click="quickFollowupPreset('客户比价中', 3)">客户比价中（3天后跟进）</button>
+                <button type="button" class="qv-pill" style="padding:3px 10px;font-size:12px" @click="quickFollowupPreset('已约试机', 1)">已约试机（明天跟进）</button>
+                <button type="button" class="qv-pill" style="padding:3px 10px;font-size:12px" @click="quickFollowupPreset('客户暂缓', 'nextMonday')">客户暂缓（下周一跟进）</button>
+              </div>
               <div class="quick-followup-row">
                 <input
                   v-model="followupText"
@@ -1154,8 +1184,29 @@ function removeFeeNode(index) {
 }
 function setDeliveryStatus(s) {
   delivery.status = s
-  if (s === '已验收' && !delivery.acceptedAt) delivery.acceptedAt = todayStr()
+  if (s === '已验收') {
+    if (!delivery.acceptedAt) delivery.acceptedAt = todayStr()
+    if (!contract.leaseStartAt) contract.leaseStartAt = todayStr()
+    if (!contract.leaseMonths && demand.value?.rentMonths > 0) contract.leaseMonths = demand.value.rentMonths
+    saveFinanceAll('机器已验收，已自动转入「在租台账」')
+    return
+  }
   saveFinanceAll(`交付进度已更新为「${s}」`)
+}
+function toggleResourceCreditTag(field, val) {
+  const res = resources.value[0]
+  if (!res) return
+  const cur = {
+    supplyChain: res.supplierCredit?.supplyChain || '一手直供',
+    pocPassRate: res.supplierCredit?.pocPassRate || '待确认',
+    deliveryPunctuality: res.supplierCredit?.deliveryPunctuality || '待确认',
+    invoiceCooperation: res.supplierCredit?.invoiceCooperation || '待确认'
+  }
+  cur[field] = cur[field] === val ? '待确认' : val
+  try {
+    props.api.saveResourceCredit(res.id, cur)
+    emit('notify', `已更新「${res.supplierName}」履约评价`)
+  } catch (e) { emit('notify', e.message || '保存失败') }
 }
 function setPocStatus(s) {
   pocForm.status = s
@@ -1348,6 +1399,24 @@ function saveFollowup() {
   followupText.value = ''
   emit('notify', '跟进记录已保存')
 }
+function quickFollowupPreset(text, daysOrKey) {
+  if (!deal.value) return
+  let nextDate = ''
+  if (daysOrKey === 'nextMonday') {
+    nextDate = presetDate('nextMonday')
+  } else {
+    const d = new Date()
+    d.setDate(d.getDate() + Number(daysOrKey || 1))
+    nextDate = formatLocalDate(d)
+  }
+  props.api.addFollowUp('deal', deal.value.id, {
+    content: text,
+    nextFollowUpAt: nextDate,
+    nextFollowUpNote: `跟进「${text}」`,
+    channel: '微信'
+  })
+  emit('notify', `已记录「${text}」，下次跟进已排至 ${nextDate}`)
+}
 function addIntent() {
   try {
     props.api.saveIntentEvent('deal', deal.value.id, { ...intentForm })
@@ -1392,32 +1461,51 @@ const currentActionGuide = computed(() => {
   const cust = currentQuote('customer')
   const st = Number(deal.value.stage) || 0
   const pocSt = pocForm.status || deal.value.poc?.status || '未安排'
+  const settledSet = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])
+  const unsettledIntCount = (deal.value.intermediaryFees || []).filter(e => !settledSet.has(e.status || e.fee?.status)).length
+  const feePaid = (deal.value.fee?.status || feeForm.status) === '已结清'
+  const accepted = (delivery.status || deal.value.delivery?.status) === '已验收'
+
   if (!up?.amount) {
-    return { stepLabel: '第 1 步', tagTone: 'blue', tone: '', text: '请先录入或核对「上游报价（成本底价）」，系统将自动推进阶段', cta: '去录上游底价', action: 'focus-upstream' }
+    return { stepLabel: '第 1 步', tagTone: 'blue', tone: '', text: '先核对或录入「上游底价」，系统会自动推进到下一步', cta: '去录上游底价', action: 'focus-upstream' }
   }
   if (!cust?.amount) {
-    return { stepLabel: '第 2 步', tagTone: 'amber', tone: '', text: '已有上游底价，可直接给客户加价生成高清报价图（发出后自动记入对客报价）', cta: '生成高清报价图', action: 'open-quote-modal' }
+    return { stepLabel: '第 2 步', tagTone: 'amber', tone: '', text: '底价已就绪，可直接加价生成高清对客报价图发给客户', cta: '生成高清报价图', action: 'open-quote-modal' }
   }
   if (pocSt === '未安排' && st < 4) {
-    return { stepLabel: '第 3 步', tagTone: 'blue', tone: '', text: '双边报价已就绪，可跟进客户反馈并登记防跳单报备与试机安排', cta: '去试机与报备', action: 'goto-poc' }
+    return { stepLabel: '第 3 步', tagTone: 'blue', tone: '', text: '报价已发，安排客户远程试机与防跳单报备', cta: '去试机与报备', action: 'goto-poc', secondaryCta: '跳过试机去签约', secondaryAction: 'goto-contract' }
   }
   if (pocSt === '预约中' || pocSt === '试机中') {
-    return { stepLabel: '第 3 步', tagTone: 'amber', tone: '', text: '试机推进中，验收后更新试机结论将自动进入谈判签约阶段', cta: '更新试机结论', action: 'goto-poc' }
+    return { stepLabel: '第 3 步', tagTone: 'amber', tone: '', text: '试机进行中，客户验卡确认后点右侧标记通过', cta: '标记试机验收通过', action: 'pass-poc', secondaryCta: '看试机详情', secondaryAction: 'goto-poc' }
   }
   if (!(contract.number || contract.signedAt || deal.value.contract?.number || deal.value.contract?.signedAt)) {
-    return { stepLabel: '第 4 步', tagTone: 'blue', tone: '', text: '录入供需直签合同编号与居间服务费金额，即可测算税后净利', cta: '去签约算账', action: 'goto-contract' }
+    return { stepLabel: '第 4 步', tagTone: 'blue', tone: '', text: '填写供需直签合同与居间服务费，算出到手净赚', cta: '去签约算账', action: 'goto-contract' }
   }
-  if ((deal.value.fee?.status || feeForm.status) !== '已结清') {
-    return { stepLabel: '第 5 步', tagTone: 'teal', tone: '', text: '合同已登记，请跟踪机房交付验收与服务费开票到账节点', cta: '核对收款节点', action: 'goto-finance' }
+  if (!accepted) {
+    return { stepLabel: '第 5 步', tagTone: 'teal', tone: '', text: '合同已签，机器开机交付后点右侧标记已验收（自动进入在租台账）', cta: '标记机器已验收', action: 'mark-accepted', secondaryCta: '看签约算账', secondaryAction: 'goto-finance' }
   }
-  return { stepLabel: '已结清', tagTone: 'teal', tone: 'done', text: '本单已完成服务费结清，可随时归档复盘或跟进到期续租', cta: '', action: '' }
+  if (!feePaid || unsettledIntCount > 0) {
+    const gap = !feePaid && unsettledIntCount > 0
+      ? `服务费尚未收齐，且还有 ${unsettledIntCount} 笔同行分佣待结清`
+      : !feePaid
+        ? '机器已进入「在租台账」，请继续跟进服务费到账与开票'
+        : `服务费已收齐，还差 ${unsettledIntCount} 笔同行分佣待结清`
+    return { stepLabel: '在租·待两清', tagTone: 'amber', tone: '', text: gap, cta: '去核对结清', action: 'goto-finance', secondaryCta: '去在租台账', secondaryAction: 'goto-leases' }
+  }
+  const endAt = computedLeaseEnd.value
+  const endTip = endAt ? ` · 租期至 ${endAt}` : ''
+  return { stepLabel: '在租履约中', tagTone: 'teal', tone: 'done', text: `账目已两清，机器正在跑租期${endTip}`, cta: '去在租台账管理 →', action: 'goto-leases', secondaryCta: '客户加卡扩租', secondaryAction: 'expand-lease' }
 })
 function handleGuideAction(action) {
   if (action === 'focus-upstream') { activeTab.value = 'quoting'; return }
   if (action === 'open-quote-modal') { showCustomerQuote.value = true; return }
   if (action === 'goto-poc') { activeTab.value = 'poc'; return }
+  if (action === 'pass-poc') { setPocStatus('验收通过'); activeTab.value = 'finance'; return }
   if (action === 'goto-contract') { activeTab.value = 'finance'; showContractDetails.value = true; return }
-  if (action === 'goto-finance') { activeTab.value = 'finance' }
+  if (action === 'mark-accepted') { setDeliveryStatus('已验收'); return }
+  if (action === 'goto-finance') { activeTab.value = 'finance'; return }
+  if (action === 'goto-leases') { emit('navigate', 'leases', deal.value?.id || ''); return }
+  if (action === 'expand-lease') { emit('navigate', 'new-deal', deal.value?.demandId || '') }
 }
 function quickApplySpreadFromHeader() {
   activeTab.value = 'finance'

@@ -15,6 +15,7 @@
         </label>
         <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" type="button" @click="view = 'kanban'">4 列看板</button>
         <button class="btn" :class="{ 'btn-pri': view === 'list' }" type="button" @click="view = 'list'">列表</button>
+        <button class="btn" type="button" @click="$emit('navigate', 'leases')">在租台账 ({{ activeLeasesCount }}) →</button>
         <button class="btn btn-orange" type="button" @click="$emit('navigate', 'new-deal')">＋ 新建商机</button>
       </div>
     </div>
@@ -184,6 +185,13 @@
           <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="closeQuickFollowup">×</button>
         </div>
         <div style="display:grid;gap:10px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="small muted" style="align-self:center">快捷：</span>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '已发报价'; qfForm.nextDate = presetDate('plus3')">已发报价</button>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '客户比价中'; qfForm.nextDate = presetDate('plus3')">客户比价中</button>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '已约试机'; qfForm.nextDate = presetDate('tomorrow')">已约试机</button>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '客户暂缓'; qfForm.nextDate = presetDate('nextMonday')">客户暂缓</button>
+          </div>
           <div class="form-grid" style="grid-template-columns:1fr 110px">
             <label class="field">
               <span>沟通结果（按回车立即保存）</span>
@@ -275,13 +283,32 @@ function submitQuickFollowup() {
   } catch (e) { emit('notify', e.message || '保存失败') }
 }
 
+function isDealFullySettled(deal) {
+  if (deal?.fee?.status !== '已结清') return false
+  const settled = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])
+  return (deal.intermediaryFees || []).every(e => settled.has(e.status || e.fee?.status))
+}
+const activeLeasesCount = computed(() => props.state.deals.filter(deal =>
+  (!props.state.settings?.hideDemo || !deal.isDemo)
+  && deal.status !== '已关闭'
+  && deal.leaseState !== 'retired'
+  && deal.leaseState !== 'renewed'
+  && (deal.delivery?.status === '已验收' || Number(deal.stage) >= 7 || Boolean(deal.leaseState))
+).length)
 const activeDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
-  return deal.status !== '已关闭'
+  if (deal.status === '已关闭') return false
+  if (deal.leaseState === 'retired' || deal.leaseState === 'renewed') return false
+  if ((deal.delivery?.status === '已验收' || Number(deal.stage) >= 8) && isDealFullySettled(deal)) return false
+  return true
 }))
 const baseDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
   if (!(view.value === 'list' && showClosed.value) && deal.status === '已关闭') return false
+  if (view.value === 'kanban') {
+    if (deal.leaseState === 'retired' || deal.leaseState === 'renewed') return false
+    if ((deal.delivery?.status === '已验收' || Number(deal.stage) >= 8) && isDealFullySettled(deal)) return false
+  }
   return true
 }))
 const staleMap = computed(() => {

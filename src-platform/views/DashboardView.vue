@@ -122,8 +122,19 @@
                 <small>{{ item.sub }}</small>
               </div>
               <div class="actions" @click.stop>
-                <button v-if="item.quickType === 'record'" class="btn btn-sm" type="button" @click="openQuickFollowup(item)">记跟进</button>
-                <button v-else-if="item.quickType === 'renew'" class="btn btn-sm" type="button" @click="renew7Days(item.id)">有效 +7天</button>
+                <template v-if="item.quickType === 'fee-collect'">
+                  <button class="btn btn-sm" type="button" @click="copyFeeChaseText(item)">复制催款话术</button>
+                  <button class="btn btn-sm btn-pri" type="button" @click="markDashboardFeeNodePaid(item)">标记到账</button>
+                </template>
+                <template v-else-if="item.quickType === 'lease-renew'">
+                  <button class="btn btn-sm" type="button" @click="copyLeaseRenewText(item)">复制续租话术</button>
+                  <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', 'leases', item.id)">在租台账 →</button>
+                </template>
+                <template v-else-if="item.quickType === 'renew'">
+                  <button class="btn btn-sm" type="button" @click="copyResourceCheckText(item)">复制问价话术</button>
+                  <button class="btn btn-sm" type="button" @click="renew7Days(item.id)">有效 +7天</button>
+                </template>
+                <button v-else-if="item.quickType === 'record'" class="btn btn-sm" type="button" @click="openQuickFollowup(item)">记跟进</button>
                 <button v-else-if="item.quickType === 'match'" class="btn btn-sm" type="button" @click="$emit('navigate', 'match', item.id)">去配货</button>
               </div>
             </div>
@@ -246,6 +257,13 @@
           <button class="drawer-close" type="button" aria-label="关闭" @click="quickFollowupItem = null">×</button>
         </div>
         <div style="display:grid;gap:10px">
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="small muted" style="align-self:center">快捷：</span>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '已发报价'; qfForm.nextDate = qfPresetDate('plus3')">已发报价</button>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '客户比价中'; qfForm.nextDate = qfPresetDate('plus3')">客户比价中</button>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '已约试机'; qfForm.nextDate = qfPresetDate('tomorrow')">已约试机</button>
+            <button type="button" class="qv-pill" style="padding:2px 9px;font-size:12px" @click="qfForm.content = '客户暂缓'; qfForm.nextDate = qfPresetDate('nextMonday')">客户暂缓</button>
+          </div>
           <label class="field">
             <span>沟通结果（回车直接保存）</span>
             <input ref="qfInputRef" v-model="qfForm.content" class="input" placeholder="如：客户已收到报价，约明早试机" @keydown.enter.prevent="submitQuickFollowup" />
@@ -282,7 +300,17 @@ const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 const visibleDemands = computed(() => props.state.demands.filter(d => !hideDemo.value || !d.isDemo))
 const visibleResources = computed(() => props.state.resources.filter(r => !hideDemo.value || !r.isDemo))
 const visibleDeals = computed(() => props.state.deals.filter(d => !hideDemo.value || !d.isDemo))
-const activeDeals = computed(() => visibleDeals.value.filter(d => d.status !== '已关闭' && (Number(d.stage) < 8 || d.fee?.status !== '已结清')))
+function isDealFullySettled(deal) {
+  if (deal?.fee?.status !== '已结清') return false
+  const settled = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])
+  return (deal.intermediaryFees || []).every(e => settled.has(e.status || e.fee?.status))
+}
+const activeDeals = computed(() => visibleDeals.value.filter(d =>
+  d.status !== '已关闭'
+  && d.leaseState !== 'retired'
+  && d.leaseState !== 'renewed'
+  && !((d.delivery?.status === '已验收' || Number(d.stage) >= 8) && isDealFullySettled(d))
+))
 
 const pendingDemandCount = computed(() => visibleDemands.value.filter(d => ['待核验', '需求确认中'].includes(d.status)).length)
 const listedResourcesCount = computed(() => visibleResources.value.filter(r => (r.listingStatus || '上架') === '上架').length)
@@ -446,48 +474,62 @@ const actionList = computed(() => {
       .forEach(s => staleMap.set(s.deal.id, s.staleDays))
   }
 
-  // 1. 进行中商机（超期 / 今日 / 沉睡 / 试机催结论 / 收款催收 / 合同续租）
-  activeDeals.value.forEach(deal => {
-    // 1a. 服务费收款节点临期/逾期催收
+  // 1a. 服务费收款节点临期/逾期催收（扫描所有未关闭且未退租/转二期的单子）
+  const openLeaseOrNegotiatingDeals = visibleDeals.value.filter(d => d.status !== '已关闭' && d.leaseState !== 'retired' && d.leaseState !== 'renewed')
+  openLeaseOrNegotiatingDeals.forEach(deal => {
     ;(deal.fee?.nodes || []).forEach(node => {
       if (node.status === '已收付' || !node.plannedAt) return
       const diffDays = Math.floor((new Date(node.plannedAt).getTime() - todayMs) / 86_400_000)
       if (diffDays > 3) return
       const isLate = diffDays < 0
+      const demand = props.state.demands.find(x => x.id === deal.demandId)
       items.push({
         key: `fee-${deal.id}-${node.id || node.name}`,
         priority: isLate ? 11 : 19,
         route: 'deal-detail',
         id: deal.id,
+        nodeId: node.id || '',
+        nodeName: node.name || '服务费节点',
+        nodeAmount: node.amount || 0,
+        customerName: deal.contract?.customerEntity || demand?.customerName || deal.title,
         kindLabel: isLate ? '服务费逾期' : diffDays === 0 ? '今日应收款' : `${diffDays}天后收款`,
         tagTone: isLate ? 'red' : 'amber',
         dot: isLate ? 'red' : 'amber',
         title: `${deal.title} · ${node.name || '服务费节点'}`,
         sub: `${node.amount ? money(node.amount) + ' · ' : ''}${node.invoiceStatus || '未开票'} · 计划 ${node.plannedAt}`,
-        quickType: 'record'
+        quickType: 'fee-collect'
       })
     })
 
-    // 1b. 合同到期前 15 天续租提醒
+    // 1b. 合同到期前 30 天内或已超期未退续租提醒（即使服务费已结清也照常提醒！）
     const leaseEnd = deal.contract?.leaseEndAt
     if (leaseEnd) {
       const leaseDiff = Math.floor((new Date(leaseEnd).getTime() - todayMs) / 86_400_000)
-      if (leaseDiff >= 0 && leaseDiff <= 15) {
+      if (leaseDiff <= 30) {
+        const demand = props.state.demands.find(x => x.id === deal.demandId)
+        const urgent = leaseDiff <= 7
+        const mid = leaseDiff <= 15
         items.push({
           key: `lease-${deal.id}`,
-          priority: 28,
-          route: 'deal-detail',
+          priority: leaseDiff < 0 ? 13 : urgent ? 16 : mid ? 26 : 36,
+          route: 'leases',
           id: deal.id,
-          kindLabel: leaseDiff === 0 ? '今日到期续租' : `${leaseDiff}天后到期`,
-          tagTone: 'blue',
-          dot: 'blue',
+          leaseEnd,
+          customerName: deal.contract?.customerEntity || demand?.customerName || deal.title,
+          specText: demand?.modelText || demand?.model || deal.scale || '在租算力',
+          kindLabel: leaseDiff < 0 ? `已到期${Math.abs(leaseDiff)}天` : leaseDiff === 0 ? '今日到期续租' : `${leaseDiff}天后到期`,
+          tagTone: urgent ? 'red' : mid ? 'amber' : 'blue',
+          dot: urgent ? 'red' : mid ? 'amber' : 'blue',
           title: `续租跟进：${deal.title}`,
-          sub: `合同预计 ${leaseEnd} 到期 · 提前联系客户与机房确认续租方案`,
-          quickType: 'record'
+          sub: `合同预计 ${leaseEnd} 到期 · 提前联系客户与机房沟通二期续租`,
+          quickType: 'lease-renew'
         })
       }
     }
+  })
 
+  // 1c. 进行中在谈商机（超期 / 今日 / 沉睡 / 试机催结论）
+  activeDeals.value.forEach(deal => {
     if (Number(deal.stage) >= 8 && deal.fee?.status === '已结清') return
     const due = deal.nextStepDue || ''
     const staleDays = staleMap.get(deal.id) || 0
@@ -576,6 +618,38 @@ function renew7Days(resourceId) {
     props.api.renewResourceValidity(resourceId, 7)
     emit('notify', '已将该货源报价与库存有效期顺延 7 天')
   } catch (e) { emit('notify', e.message) }
+}
+function markDashboardFeeNodePaid(item) {
+  const deal = props.state.deals.find(d => d.id === item.id)
+  if (!deal) return
+  try {
+    const fee = JSON.parse(JSON.stringify(deal.fee || {}))
+    const target = (fee.nodes || []).find(n => (item.nodeId && n.id === item.nodeId) || n.name === item.nodeName)
+    if (!target) return
+    target.status = '已收付'
+    target.paidAt = todayStr
+    fee.status = (fee.nodes || []).every(n => n.status === '已收付') ? '已结清' : '部分结算'
+    props.api.saveFee(deal.id, fee)
+    emit('notify', `已标记「${target.name || '该笔服务费'}」到账`)
+  } catch (e) { emit('notify', e.message || '操作失败') }
+}
+async function copyTextHelper(text, okMsg) {
+  try {
+    await navigator.clipboard?.writeText(text)
+    emit('notify', okMsg)
+  } catch {
+    emit('notify', text)
+  }
+}
+function copyFeeChaseText(item) {
+  const amtText = item.nodeAmount ? `（金额 ¥${Number(item.nodeAmount).toLocaleString('zh-CN')}）` : ''
+  copyTextHelper(`您好，${item.customerName} 这边的居间服务费「${item.nodeName}」${amtText}已到计划结算节点，麻烦财务这边协助安排对公打款，如果需要先开票请随时告知开票信息。`, '已复制催款提醒话术')
+}
+function copyLeaseRenewText(item) {
+  copyTextHelper(`【续租排期沟通】${item.customerName} 您好，贵司当前在租的 ${item.specText} 预计 ${item.leaseEnd} 到期。麻烦这两天确认一下是否需要续租，我这边提前帮您和机房沟通下一期最优惠的续签价格和排期。`, '已复制微信续租询问话术')
+}
+function copyResourceCheckText(item) {
+  copyTextHelper(`老板好，确认一下 ${item.title.replace(/^核价：/, '')} 这批机器目前最新可租台数和含税底价有没有变动？有的话麻烦同步我一下，我这边正往外推单。`, '已复制问机房最新价话术')
 }
 
 // 极速记跟进：针对当前待办商机，不打开整页粘贴录单

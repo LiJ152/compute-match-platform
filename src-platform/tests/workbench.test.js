@@ -271,3 +271,48 @@ test("一屏快建与万能录单：不含违禁词且立项建单自动带入�
   assert.equal(deal.nextStepDue, tomorrow);
   assert.equal(dem.status, "已转撮合单");
 });
+
+test("在租台账闭环：无违禁词、租期到期日计算、退租回流货源与续租新单隔离", async () => {
+  const fs = await import("node:fs");
+  const forbidden = /(锁货|锁库存|锁量|锁定|保证现货)/;
+  for (const rel of [
+    "../views/ActiveLeasesView.vue",
+    "../views/DealDetailView.vue",
+    "../views/DashboardView.vue",
+    "../views/DealBoardView.vue"
+  ]) {
+    const src = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.ok(!forbidden.test(src), `${rel} 不得包含违禁词`);
+  }
+
+  const { saveResource, saveDeal, computeLeaseEndDate } = await import("../data.js");
+  assert.equal(computeLeaseEndDate("2026-01-31", 1), "2026-02-28");
+
+  const res = saveResource({ supplierName: "在租回流机房", modelText: "H200 8卡", cardsPerMachine: 8, rentableMachines: 2, listingStatus: "上架" });
+  const phase1 = saveDeal({
+    title: "在租一期单",
+    primaryResourceId: res.id,
+    candidateResourceIds: [res.id],
+    stage: 8,
+    delivery: { status: "已验收", acceptedAt: "2026-06-01" },
+    contract: { leaseStartAt: "2026-06-01", leaseMonths: 6, leaseEndAt: computeLeaseEndDate("2026-06-01", 6), quantity: 2 }
+  });
+  assert.equal(phase1.contract.leaseEndAt, "2026-12-01");
+
+  const phase2 = saveDeal({
+    title: `${phase1.title}（续租）`,
+    parentDealId: phase1.id,
+    primaryResourceId: res.id,
+    candidateResourceIds: [res.id],
+    stage: 7,
+    delivery: { status: "已验收", acceptedAt: "2026-12-02" },
+    contract: { leaseStartAt: "2026-12-02", leaseMonths: 6, leaseEndAt: computeLeaseEndDate("2026-12-02", 6), quantity: 2 }
+  });
+  const updatedPhase1 = saveDeal({ ...phase1, leaseState: "renewed", renewedToDealId: phase2.id });
+  assert.equal(updatedPhase1.leaseState, "renewed");
+  assert.equal(phase2.parentDealId, phase1.id);
+  assert.equal(phase2.contract.leaseEndAt, "2027-06-02");
+
+  const returned = saveResource({ ...res, rentableMachines: res.rentableMachines + 2, rentableCards: (res.rentableMachines + 2) * 8 });
+  assert.equal(returned.rentableMachines, 4);
+});

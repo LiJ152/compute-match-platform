@@ -15,6 +15,7 @@ const routes = [
   { path: '/deals', name: 'deals', component: DummyView, meta: { page: 'deals' } },
   { path: '/deals/new', name: 'new-deal', component: DummyView, meta: { page: 'new-deal' } },
   { path: '/deals/:id', name: 'deal-detail', component: DummyView, meta: { page: 'deal-detail' } },
+  { path: '/leases', name: 'leases', component: DummyView, meta: { page: 'leases' } },
   { path: '/intermediaries', name: 'intermediaries', component: DummyView, meta: { page: 'intermediaries' } },
   { path: '/spec-kb', name: 'spec-kb', component: DummyView, meta: { page: 'spec-kb' } },
   { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
@@ -36,12 +37,14 @@ export function pageToLocation(target, id = '') {
   }
   if (target === 'match' && id) return { path: `/match/${encodeURIComponent(id)}` }
   if (target === 'new-deal') return id ? { path: '/deals/new', query: { demandId: id } } : { path: '/deals/new' }
+  if (target === 'leases') return id ? { path: '/leases', query: { focus: id } } : { path: '/leases' }
   const map = {
     dashboard: '/dashboard',
     demands: '/demands',
     resources: '/resources',
     match: '/match',
     deals: '/deals',
+    leases: '/leases',
     intermediaries: '/intermediaries',
     'spec-kb': '/spec-kb'
   }

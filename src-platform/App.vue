@@ -43,6 +43,15 @@
             <span v-if="lateCount" class="rail-badge warn" :title="`有 ${lateCount} 笔商机超期`">{{ lateCount }}</span>
           </button>
 
+          <button :class="['rail-item', { active: navPage === 'leases' }]" type="button" :title="expiringLeaseCount ? `在租台账 · ${expiringLeaseCount} 笔即将到期` : '在租台账'" @click="go('leases')">
+            <span class="rail-item-main">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="7" rx="2"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h8M10 16.5h8"/></svg>
+              <span class="rail-label">在租台账</span>
+            </span>
+            <span v-if="expiringLeaseCount" class="rail-badge warn" :title="`有 ${expiringLeaseCount} 笔在租单 30 天内到期或已到期`">{{ expiringLeaseCount }}</span>
+            <span v-else-if="activeLeasesList.length" class="rail-badge">{{ activeLeasesList.length }}</span>
+          </button>
+
           <button :class="['rail-item', { active: navPage === 'intermediaries' }]" type="button" title="人脉同行" @click="go('intermediaries')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
@@ -328,6 +337,7 @@ const DemandDetailView = safeAsyncComponent(() => import('./views/DemandDetailVi
 const ResourceListView = safeAsyncComponent(() => import('./views/ResourceListView.vue'))
 const DealDetailView = safeAsyncComponent(() => import('./views/DealDetailView.vue'))
 const NewDealView = safeAsyncComponent(() => import('./views/NewDealView.vue'))
+const ActiveLeasesView = safeAsyncComponent(() => import('./views/ActiveLeasesView.vue'))
 const IntermediaryView = safeAsyncComponent(() => import('./views/IntermediaryView.vue'))
 const SpecBuilderView = safeAsyncComponent(() => import('./views/SpecBuilderView.vue'))
 const RecordDrawer = safeAsyncComponent(() => import('./components/RecordDrawer.vue'))
@@ -371,6 +381,7 @@ const navPage = computed(() => {
   const p = String(route.path || '')
   if (p.startsWith('/match')) return 'match'
   if (p.startsWith('/deals')) return 'deals'
+  if (p.startsWith('/leases')) return 'leases'
   if (p.startsWith('/demands')) return 'demands'
   if (p.startsWith('/resources')) return 'resources'
   if (p.startsWith('/intermediaries')) return 'intermediaries'
@@ -404,6 +415,7 @@ const currentView = computed(() => ({
   resources: ResourceListView,
   deals: DealBoardView,
   'deal-detail': DealDetailView,
+  leases: ActiveLeasesView,
   match: MatchHallView,
   'new-deal': NewDealView,
   intermediaries: IntermediaryView,
@@ -413,11 +425,36 @@ const currentView = computed(() => ({
 const visibleDemands = computed(() => state.demands.filter(item => !state.settings.hideDemo || !item.isDemo))
 const visibleResources = computed(() => state.resources.filter(item => !state.settings.hideDemo || !item.isDemo))
 const visibleDeals = computed(() => state.deals.filter(item => !state.settings.hideDemo || !item.isDemo))
-const lateCount = computed(() => visibleDeals.value.filter(item => item.stage < 8 && item.status !== '已关闭' && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
+function isDealFullySettled(deal) {
+  if (deal?.fee?.status !== '已结清') return false
+  const settled = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])
+  return (deal.intermediaryFees || []).every(e => settled.has(e.status || e.fee?.status))
+}
+const activeLeasesList = computed(() => visibleDeals.value.filter(item =>
+  item.status !== '已关闭'
+  && item.leaseState !== 'retired'
+  && item.leaseState !== 'renewed'
+  && (item.delivery?.status === '已验收' || Number(item.stage) >= 7 || Boolean(item.leaseState))
+))
+const expiringLeaseCount = computed(() => {
+  const todayMs = new Date(formatLocalDate() + 'T00:00:00').getTime()
+  return activeLeasesList.value.filter(d => {
+    const end = d.contract?.leaseEndAt
+    if (!end) return false
+    const diff = Math.floor((new Date(end + 'T00:00:00').getTime() - todayMs) / 86_400_000)
+    return diff <= 30
+  }).length
+})
+// 与首页、在谈看板统一口径：未关闭、未归档为已续签/已退租，且未「已交付验收并账目两清」
+const activeDealsList = computed(() => visibleDeals.value.filter(item =>
+  item.status !== '已关闭'
+  && item.leaseState !== 'retired'
+  && item.leaseState !== 'renewed'
+  && !((item.delivery?.status === '已验收' || Number(item.stage) >= 8) && isDealFullySettled(item))
+))
+const lateCount = computed(() => activeDealsList.value.filter(item => item.stage < 8 && item.nextStepDue && new Date(item.nextStepDue) < new Date(new Date().toDateString())).length)
 const demandCount = computed(() => visibleDemands.value.length)
 const resourceCount = computed(() => visibleResources.value.length)
-// 与首页「在谈商机」统一口径：未关闭且尚未完成服务费结清
-const activeDealsList = computed(() => visibleDeals.value.filter(item => item.status !== '已关闭' && !(Number(item.stage) >= 8 && item.fee?.status === '已结清')))
 const activeDealCount = computed(() => activeDealsList.value.length)
 const sidebarNetIncomeText = computed(() => {
   if (state.role !== 'boss') return '已隐藏'
@@ -445,6 +482,7 @@ const pageMeta = computed(() => ({
   resources: { title: '货源全表', sub: '机房货盘维护与型号字典' },
   deals: { title: '在谈单子', sub: '全流程商机看板与推进' },
   'deal-detail': { title: '商机详情', sub: '配货报价、试机报备、签约算账' },
+  leases: { title: '在租台账', sub: '已交付在租客户、到期续租盯防与分期收款' },
   'new-deal': { title: '新建商机', sub: '从撮合结果立项建单' },
   intermediaries: { title: '人脉同行', sub: '居间人、上下游通讯录管理' },
   'spec-kb': { title: '算力装机库', sub: '主流服务器标配知识库与装机式租金测算' }
