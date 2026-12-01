@@ -135,6 +135,7 @@
     <!-- ==================== 右侧工作区 ==================== -->
     <div class="workspace-main">
       <div ref="glowRef" class="ambient-cursor-glow" aria-hidden="true"></div>
+      <canvas ref="fxCanvasRef" class="ambient-fx-canvas" aria-hidden="true"></canvas>
       <header class="workspace-topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
@@ -858,59 +859,190 @@ async function pollCloudRev() {
     }
   } catch {}
 }
-// ==================== 鼠标跟随水墨流光阻尼引擎（静止自动 0 耗电休眠） ====================
+// ==================== 侧栏同色聚光点阵 + 丝滑水墨尾迹与涟漪引擎（静止自动 0 耗电休眠） ====================
 const glowRef = ref(null)
+const fxCanvasRef = ref(null)
 let glowRaf = 0
-let glowCurrX = 120
-let glowCurrY = 140
-let glowTargetX = 120
-let glowTargetY = 140
-let reducedMotion = false
+let glowCurrX = -400
+let glowCurrY = -400
+let glowTargetX = -400
+let glowTargetY = -400
+let pointerActive = false
+let lastRippleX = -999
+let lastRippleY = -999
+const trailPoints = []
+const ripples = []
+
+function syncFxCanvasSize() {
+  const cvs = fxCanvasRef.value
+  if (!cvs) return
+  const rect = cvs.getBoundingClientRect()
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const w = Math.max(1, Math.round(rect.width * dpr))
+  const h = Math.max(1, Math.round(rect.height * dpr))
+  if (cvs.width !== w || cvs.height !== h) {
+    cvs.width = w
+    cvs.height = h
+  }
+}
+
+function spawnRipple(localX, localY, strong = false) {
+  if (localX < 0 || localY < 0) return
+  if (ripples.length > 10) ripples.shift()
+  ripples.push({
+    x: localX,
+    y: localY,
+    r: strong ? 8 : 5,
+    maxR: strong ? 115 : 78,
+    alpha: strong ? 0.28 : 0.18
+  })
+}
 
 function stepAmbientGlow() {
   const dx = glowTargetX - glowCurrX
   const dy = glowTargetY - glowCurrY
-  glowCurrX += dx * 0.1
-  glowCurrY += dy * 0.1
+  glowCurrX += dx * 0.14
+  glowCurrY += dy * 0.14
+
   const el = glowRef.value
+  let localX = -400
+  let localY = -400
   if (el) {
     const rect = el.getBoundingClientRect()
-    el.style.setProperty('--gx', `${(glowCurrX - rect.left).toFixed(1)}px`)
-    el.style.setProperty('--gy', `${(glowCurrY - rect.top).toFixed(1)}px`)
+    localX = glowCurrX - rect.left
+    localY = glowCurrY - rect.top
+    el.style.setProperty('--gx', `${localX.toFixed(1)}px`)
+    el.style.setProperty('--gy', `${localY.toFixed(1)}px`)
   }
-  if (Math.abs(dx) > 0.4 || Math.abs(dy) > 0.4) {
+
+  const cvs = fxCanvasRef.value
+  if (cvs) {
+    syncFxCanvasSize()
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const ctx = cvs.getContext('2d')
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cvs.width / dpr, cvs.height / dpr)
+
+      // 1. 柔和侧栏同色跟随光晕
+      if (pointerActive && localX > -120) {
+        const g = ctx.createRadialGradient(localX, localY, 0, localX, localY, 175)
+        g.addColorStop(0, 'rgba(19, 48, 58, 0.085)')
+        g.addColorStop(0.5, 'rgba(27, 77, 92, 0.035)')
+        g.addColorStop(1, 'rgba(19, 48, 58, 0)')
+        ctx.fillStyle = g
+        ctx.beginPath()
+        ctx.arc(localX, localY, 175, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      // 2. 丝滑水墨流光尾迹
+      for (let i = trailPoints.length - 1; i >= 0; i--) {
+        trailPoints[i].life -= 0.055
+        if (trailPoints[i].life <= 0) trailPoints.splice(i, 1)
+      }
+      if (trailPoints.length > 1) {
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        for (let i = 1; i < trailPoints.length; i++) {
+          const p0 = trailPoints[i - 1]
+          const p1 = trailPoints[i]
+          const life = p1.life
+          ctx.strokeStyle = `rgba(27, 77, 92, ${(life * 0.18).toFixed(3)})`
+          ctx.lineWidth = Math.max(1.2, life * 7)
+          ctx.beginPath()
+          ctx.moveTo(p0.x, p0.y)
+          ctx.lineTo(p1.x, p1.y)
+          ctx.stroke()
+        }
+      }
+
+      // 3. 灵动同心水波涟漪
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i]
+        rp.r += (rp.maxR - rp.r) * 0.085 + 0.9
+        rp.alpha *= 0.935
+        if (rp.alpha < 0.008 || rp.r >= rp.maxR) {
+          ripples.splice(i, 1)
+          continue
+        }
+        ctx.strokeStyle = `rgba(19, 48, 58, ${rp.alpha.toFixed(3)})`
+        ctx.lineWidth = 1.35
+        ctx.beginPath()
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+    }
+  }
+
+  const stillMoving = Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35 || trailPoints.length > 0 || ripples.length > 0
+  if (stillMoving) {
     glowRaf = window.requestAnimationFrame(stepAmbientGlow)
   } else {
     glowRaf = 0
   }
 }
 
-function onAmbientPointerMove(e) {
-  if (reducedMotion || document.hidden) return
-  glowTargetX = e.clientX
-  glowTargetY = e.clientY
+function ensureGlowLoop() {
   if (!glowRaf) {
     glowRaf = window.requestAnimationFrame(stepAmbientGlow)
+  }
+}
+
+function onAmbientPointerMove(e) {
+  if (document.hidden) return
+  if (!pointerActive) {
+    glowCurrX = e.clientX
+    glowCurrY = e.clientY
+    pointerActive = true
+  }
+  glowTargetX = e.clientX
+  glowTargetY = e.clientY
+
+  const el = glowRef.value
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const lx = e.clientX - rect.left
+    const ly = e.clientY - rect.top
+    if (lx >= 0 && ly >= 0) {
+      const prev = trailPoints[trailPoints.length - 1]
+      if (!prev || Math.hypot(lx - prev.x, ly - prev.y) > 4) {
+        if (trailPoints.length > 22) trailPoints.shift()
+        trailPoints.push({ x: lx, y: ly, life: 1 })
+      }
+      if (Math.hypot(lx - lastRippleX, ly - lastRippleY) > 110) {
+        lastRippleX = lx
+        lastRippleY = ly
+        spawnRipple(lx, ly, false)
+      }
+    }
+  }
+  ensureGlowLoop()
+}
+
+function onAmbientPointerDown(e) {
+  if (document.hidden) return
+  const el = glowRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  const lx = e.clientX - rect.left
+  const ly = e.clientY - rect.top
+  if (lx >= 0 && ly >= 0) {
+    spawnRipple(lx, ly, true)
+    ensureGlowLoop()
   }
 }
 
 function onAmbientPointerLeave() {
-  if (reducedMotion) return
-  const el = glowRef.value
-  const leftBase = el ? el.getBoundingClientRect().left : 248
-  glowTargetX = leftBase + 90
-  glowTargetY = 130
-  if (!glowRaf) {
-    glowRaf = window.requestAnimationFrame(stepAmbientGlow)
-  }
+  pointerActive = false
+  ensureGlowLoop()
 }
 
 onMounted(async () => {
-  reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  if (!reducedMotion) {
-    window.addEventListener('pointermove', onAmbientPointerMove, { passive: true })
-    document.addEventListener('mouseleave', onAmbientPointerLeave, { passive: true })
-  }
+  window.addEventListener('pointermove', onAmbientPointerMove, { passive: true })
+  window.addEventListener('pointerdown', onAmbientPointerDown, { passive: true })
+  window.addEventListener('resize', syncFxCanvasSize, { passive: true })
+  document.addEventListener('mouseleave', onAmbientPointerLeave, { passive: true })
   window.addEventListener('keydown', keyboard, true)
   window.addEventListener('beforeunload', onUnloadSync)
   window.addEventListener('pagehide', onUnloadSync)
@@ -939,6 +1071,8 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   window.removeEventListener('pointermove', onAmbientPointerMove)
+  window.removeEventListener('pointerdown', onAmbientPointerDown)
+  window.removeEventListener('resize', syncFxCanvasSize)
   document.removeEventListener('mouseleave', onAmbientPointerLeave)
   if (glowRaf) window.cancelAnimationFrame(glowRaf)
   window.removeEventListener('keydown', keyboard, true)
