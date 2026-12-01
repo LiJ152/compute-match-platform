@@ -2300,7 +2300,7 @@ function money(n) {
   padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
-.lcd-sub-grid span {
+.lcd-sub-grid > div > span {
   display: block;
   font-size: 0.74rem;
   color: rgba(226, 245, 233, 0.72);

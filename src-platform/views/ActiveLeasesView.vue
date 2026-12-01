@@ -10,24 +10,43 @@
     <!-- 顶部 4 张家底概览卡 -->
     <div class="lease-kpi-grid">
       <div class="card lease-kpi-card">
-        <span>在租订单 / 客户</span>
-        <strong class="num"><RollingNumber :value="activeLeases.length" /> <small>单</small></strong>
-        <small class="muted">覆盖 {{ uniqueCustomerCount }} 家在租客户</small>
+        <div class="lease-kpi-top">
+          <span>在租订单 / 客户</span>
+          <span class="tag blue">在租中</span>
+        </div>
+        <div class="lease-kpi-val num"><RollingNumber :value="activeLeases.length" /> <small>单</small></div>
+        <div class="lease-kpi-sub">覆盖 {{ uniqueCustomerCount }} 家在租客户</div>
       </div>
       <div class="card lease-kpi-card">
-        <span>在租服务器规模</span>
-        <strong class="num"><RollingNumber :value="totalMachines" /> <small>台</small></strong>
-        <small class="muted">共 {{ totalCards }} 张卡正在跑租期</small>
+        <div class="lease-kpi-top">
+          <span>在租服务器规模</span>
+          <span class="tag gray">运行中</span>
+        </div>
+        <div class="lease-kpi-val num"><RollingNumber :value="totalMachines" /> <small>台</small></div>
+        <div class="lease-kpi-sub">共 {{ totalCards }} 张卡正在跑租期</div>
       </div>
       <button class="card lease-kpi-card clickable" type="button" @click="quickFilter = 'expiring'">
-        <span>30天内到期预警</span>
-        <strong class="num" :class="expiring30Count ? 'text-amber' : ''"><RollingNumber :value="expiring30Count" /> <small>单</small></strong>
-        <small class="muted">{{ urgent7Count ? `其中 ${urgent7Count} 单 7 天内/已到期` : '点击筛选临期订单' }}</small>
+        <div class="lease-kpi-top">
+          <span>30天内到期预警</span>
+          <span class="tag" :class="expiring30Count ? 'amber' : 'teal'">{{ expiring30Count ? '需跟进' : '无临期' }}</span>
+        </div>
+        <div class="lease-kpi-val num" :class="expiring30Count ? 'text-amber' : ''"><RollingNumber :value="expiring30Count" /> <small>单</small></div>
+        <div class="lease-kpi-sub">{{ urgent7Count ? `其中 ${urgent7Count} 单 7 天内/已到期` : '点击筛选临期订单' }}</div>
       </button>
-      <div class="card lease-kpi-card">
-        <span>待收服务费{{ state.role === 'boss' ? ' / 预计净赚' : '' }}</span>
-        <strong class="num text-teal"><RollingNumber :value="totalPendingFee" format="money0" /></strong>
-        <small class="muted">{{ state.role === 'boss' ? `在租单预计税后净赚 ${money0(totalNetIncome)}` : '未结清分期服务费合计' }}</small>
+      <div class="card lease-kpi-card profit-card">
+        <div class="lease-kpi-top">
+          <span>{{ state.role === 'boss' ? '在租预计税后净赚' : '待收分期服务费' }}</span>
+          <span class="tag teal">{{ state.role === 'boss' ? '实时测算' : '待收汇总' }}</span>
+        </div>
+        <div class="lease-kpi-val num text-teal">
+          <RollingNumber :value="state.role === 'boss' ? totalNetIncome : totalPendingFee" format="money0" />
+        </div>
+        <div class="lease-kpi-sub">
+          <template v-if="state.role === 'boss'">
+            {{ totalPendingFee > 0 ? `另有待收分期服务费 ${money0(totalPendingFee)}` : '当前分期服务费已收齐' }}
+          </template>
+          <template v-else>未结清分期服务费合计</template>
+        </div>
       </div>
     </div>
 
@@ -913,19 +932,54 @@ onUnmounted(() => {
 .lease-kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 .lease-kpi-card {
-  padding: 14px 16px;
-  display: grid;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px;
   text-align: left;
+  transition: border-color 0.14s, transform 0.14s, box-shadow 0.14s;
 }
-.lease-kpi-card span { font-size: 0.84rem; color: var(--ink-2); }
-.lease-kpi-card strong { font-size: 1.5rem; color: var(--ink); line-height: 1.2; }
-.lease-kpi-card strong small { font-size: 0.86rem; font-weight: 500; color: var(--ink-2); }
+.lease-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.lease-kpi-val {
+  font-size: 1.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.lease-kpi-val small {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--ink-3);
+  font-family: var(--font-sans);
+}
+.lease-kpi-sub {
+  font-size: 0.85rem;
+  color: var(--ink-3);
+  margin-top: 2px;
+}
+.lease-kpi-card.profit-card {
+  border-color: rgba(31, 122, 97, 0.22);
+  background: linear-gradient(155deg, rgba(233, 247, 241, 0.85) 0%, rgba(255, 255, 255, 0.96) 58%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 10px rgba(31, 122, 97, 0.06);
+}
 .lease-kpi-card.clickable { cursor: pointer; }
-.lease-kpi-card.clickable:hover { border-color: var(--brand); }
+.lease-kpi-card.clickable:hover {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(16, 38, 46, 0.06);
+}
 
 /* 表格单元格精致排版 */
 .cell-title-row {

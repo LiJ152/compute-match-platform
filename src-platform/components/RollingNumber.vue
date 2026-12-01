@@ -1,5 +1,5 @@
 <template>
-  <span class="rolling-num num">{{ displayText }}</span>
+  <data class="rolling-num num" :value="targetNum">{{ displayText }}</data>
 </template>
 
 <script setup>
@@ -74,7 +74,10 @@ const displayText = computed(() => `${props.prefix}${formatAnimatedNumber(curren
 
 <style scoped>
 .rolling-num {
-  display: inline-block;
+  display: inline;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
   font-variant-numeric: tabular-nums;
 }
 </style>

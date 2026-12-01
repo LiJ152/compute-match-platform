@@ -1871,7 +1871,7 @@ onUnmounted(() => {
 .fin-summary-card { padding: 16px 18px 12px; }
 .fin-summary { display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; }
 .fin-sum-cell { flex: 1 1 140px; display: grid; gap: 4px; padding: 12px 14px; border-radius: var(--r-sm); background: #F6F9FC; border: 1px solid var(--line); }
-.fin-sum-cell span { font-size: 0.82rem; color: var(--ink-3); }
+.fin-sum-cell > span { font-size: 0.82rem; color: var(--ink-3); }
 .fin-sum-cell strong { font-size: 1.16rem; color: var(--ink); }
 .fin-sum-net { background: linear-gradient(155deg, #E6F5EE 0%, #F7FCF9 100%); border-color: rgba(31, 122, 97, 0.32); }
 .fin-sum-net strong { font-size: 1.42rem; color: var(--teal); }
