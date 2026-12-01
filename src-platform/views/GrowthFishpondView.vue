@@ -1,8 +1,8 @@
 <template>
   <section class="page fishpond-page">
-    <PageHeader title="找客鱼塘" tabs-label="拓客模式">
+    <PageHeader title="找客鱼塘" tabs-label="拓客方式切换">
       <template #subtitle>
-        <b>{{ freshLeads.length }}</b> 位鲜活潜客待搭话<template v-if="expiringRecCount"> · <b>{{ expiringRecCount }}</b> 批临期好货可出图</template>
+        从招采公告、小红书与知乎热帖里挑出正在找卡的买家，或把自家好货一键做成小红书宣传图
       </template>
       <template #tabs>
         <button
@@ -10,16 +10,18 @@
           :class="['ph-tab', { active: activeTab === 'patrol' }]"
           @click="activeTab = 'patrol'"
         >
-          蹲鱼塘截流
-          <span v-if="freshLeads.length" class="ph-tab-badge red">{{ freshLeads.length }}</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6M8 11h6"/></svg>
+          去外网搜帖 · 筛找卡买家
+          <span v-if="freshLeads.length" class="ph-tab-badge red">待联系 {{ freshLeads.length }}</span>
         </button>
         <button
           type="button"
           :class="['ph-tab', { active: activeTab === 'xhs' }]"
           @click="activeTab = 'xhs'"
         >
-          小红书 3 分钟出图
-          <span v-if="expiringRecCount" class="ph-tab-badge teal">{{ expiringRecCount }}批临期好货</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          自家好货 · 生成小红书图文
+          <span v-if="xhsSources.length" class="ph-tab-badge teal">{{ xhsSources.length }} 批好货可发</span>
         </button>
       </template>
     </PageHeader>
@@ -30,20 +32,24 @@
       <button type="button" class="link-button" @click="executeUndo">5 秒内撤销</button>
     </div>
 
-    <!-- ==================== Tab 1：蹲鱼塘截流 ==================== -->
+    <!-- ==================== 模式 1：去外网搜帖 · 筛找卡买家 ==================== -->
     <div v-if="activeTab === 'patrol'" class="fp-patrol-wrap">
-      <!-- 通搜雷达条 -->
-      <section class="card fp-radar-card">
-        <div class="fp-radar-head">
-          <div class="fp-radar-title-wrap">
-            <strong>全网找客雷达</strong>
-            <span class="small muted">点下方按钮直达高校/政企招采与社媒找卡热帖，把评论或公告复制回来即可收菜</span>
+      <!-- 第 1 步：去哪找买家 -->
+      <section class="card fp-step-card">
+        <div class="fp-step-head">
+          <div class="fp-step-title-row">
+            <span class="fp-step-num">1</span>
+            <div>
+              <strong class="fp-step-title">去哪找正在问卡的买家？</strong>
+              <p class="fp-step-sub">点下面任意入口直接打开外网搜索结果，看到有人问卡或发招标，把评论区或公告文字复制回来</p>
+            </div>
           </div>
+
           <div class="fp-radar-controls">
             <input
               v-model="radarKeyword"
               class="input fp-kw-input"
-              placeholder="可选加词：如 H200 / 910B / 深圳"
+              placeholder="加筛型号或城市：如 H200 / 深圳"
             />
             <div class="mini-seg" role="tablist" aria-label="搜索引擎切换">
               <button
@@ -52,8 +58,15 @@
                 type="button"
                 :class="['mini-seg-btn', { active: radarEngine === eng.id }]"
                 @click="radarEngine = eng.id"
-              >{{ eng.id === 'bing' ? '必应直搜(免翻)' : eng.id === 'baidu' ? '百度' : 'Google' }}</button>
+              >{{ eng.id === 'bing' ? '必应(免翻)' : eng.id === 'baidu' ? '百度' : 'Google' }}</button>
             </div>
+            <button
+              type="button"
+              :class="['btn', 'btn-sm', showBookmarkDrawer ? 'btn-pri' : '']"
+              @click="showBookmarkDrawer = !showBookmarkDrawer"
+            >
+              常看帖子收藏夹 ({{ visiblePosts.length }})
+            </button>
           </div>
         </div>
 
@@ -67,150 +80,163 @@
             class="fp-radar-item"
           >
             <div class="fp-radar-item-top">
-              <strong>{{ item.title }}</strong>
-              <span class="tag teal">{{ item.tag }}</span>
+              <span class="fp-radar-tag">{{ item.tag }}</span>
+              <span class="fp-open-pill">去搜索 ↗</span>
             </div>
-            <p class="small muted">{{ item.desc }}</p>
+            <strong class="fp-radar-item-title">{{ item.title }}</strong>
+            <p class="fp-radar-desc">{{ item.desc }}</p>
           </a>
+        </div>
+
+        <!-- 可折叠：常看热帖收藏夹（平时收起不添乱，有常看的帖子随时存下来反复跟进） -->
+        <div v-if="showBookmarkDrawer" class="fp-bookmark-drawer">
+          <div class="fp-bookmark-head">
+            <div>
+              <strong>常看热帖 / 招采栏目收藏夹</strong>
+              <span class="small muted" style="margin-left:8px">把经常有人回帖问卡的网址存下来，下次一键打开查看新评论</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-pri" @click="showAddPost = !showAddPost">
+              {{ showAddPost ? '收起表单' : '+ 添加常看网址' }}
+            </button>
+          </div>
+
+          <form v-if="showAddPost" class="fp-add-post-form" @submit.prevent="submitNewPost">
+            <div class="fp-form-row-3">
+              <input v-model="newPost.title" class="input" placeholder="备注名称，如：小红书 H200 询价热帖（必填）" required />
+              <select v-model="newPost.platform" class="select">
+                <option>小红书</option>
+                <option>知乎</option>
+                <option>招采公示</option>
+                <option>V2EX / 掘金</option>
+                <option>其他社区</option>
+              </select>
+              <input v-model="newPost.model" class="input" placeholder="帖子讨论的主型号，如 H200 8卡" />
+            </div>
+            <div class="fp-form-row-url">
+              <input v-model="newPost.url" class="input" placeholder="网页链接 https://...（选填，点打开时自动跳转）" />
+              <button type="button" class="btn btn-sm" @click="showAddPost = false">取消</button>
+              <button type="submit" class="btn btn-sm btn-pri">保存收藏</button>
+            </div>
+          </form>
+
+          <div v-if="visiblePosts.length" class="fp-post-list">
+            <div
+              v-for="post in visiblePosts"
+              :key="post.id"
+              :class="['fp-post-row', { active: selectedPostId === post.id }]"
+              @click="selectedPostId = selectedPostId === post.id ? '' : post.id"
+            >
+              <div class="fp-post-main">
+                <div class="fp-post-top">
+                  <span class="tag" :class="post.platform === '招采公示' ? 'blue' : 'gray'">{{ post.platform }}</span>
+                  <strong class="fp-post-title">{{ post.title }}</strong>
+                </div>
+                <div class="fp-post-meta small muted">
+                  <span v-if="post.model">默认按「{{ post.model }}」补全买家卡型</span>
+                  <span>{{ post.lastCheckedAt ? `上次查看：${post.lastCheckedAt}` : '尚未打开查看' }}</span>
+                </div>
+              </div>
+              <div class="fp-post-ops" @click.stop>
+                <button type="button" class="btn btn-sm btn-pri-soft" @click="patrolPost(post)">打开网页</button>
+                <button type="button" class="fp-icon-del" title="删除收藏" aria-label="删除收藏" @click="removePost(post)">×</button>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="!showAddPost" class="small muted">还没有收藏常看网页，遇到评论活跃的找卡热帖可点右上角「+ 添加常看网址」存起来。</div>
         </div>
       </section>
 
-      <!-- 双栏收菜台：左常青鱼塘夹 + 粘贴洗客，右潜客队列 + 双招话术 -->
+      <!-- 下方双栏：左边第 2 步粘贴提取，右边第 3 步查看买家与复制回复话术 -->
       <div class="fp-main-grid">
-        <!-- 左栏：常青鱼塘夹 & 一键洗评论/招采 -->
-        <div class="fp-col-left">
-          <!-- 常青鱼塘夹 -->
-          <section class="card fp-panel">
-            <div class="fp-panel-head">
+        <!-- 左栏：第 2 步 -->
+        <section class="card fp-step-card fp-col-left">
+          <div class="fp-step-head">
+            <div class="fp-step-title-row">
+              <span class="fp-step-num">2</span>
               <div>
-                <strong>常青鱼塘夹（{{ visiblePosts.length }}）</strong>
-                <div class="small muted">收藏高回复热帖或招采页，定期点「开帖巡塘」</div>
-              </div>
-              <button type="button" class="btn btn-sm" @click="showAddPost = !showAddPost">
-                {{ showAddPost ? '收起' : '+ 藏新鱼塘' }}
-              </button>
-            </div>
-
-            <form v-if="showAddPost" class="fp-add-post-form" @submit.prevent="submitNewPost">
-              <input v-model="newPost.title" class="input" placeholder="鱼塘帖标题或招采栏目名（必填）" required />
-              <div class="fp-form-row-2">
-                <select v-model="newPost.platform" class="select">
-                  <option>小红书</option>
-                  <option>知乎</option>
-                  <option>招采公示</option>
-                  <option>V2EX / 掘金</option>
-                  <option>其他社区</option>
-                </select>
-                <input v-model="newPost.model" class="input" placeholder="默认卡型，如 H200 8卡" />
-              </div>
-              <input v-model="newPost.url" class="input" placeholder="帖子/公示网址（选填，点开帖巡塘自动跳转）" />
-              <div class="fp-form-actions">
-                <button type="button" class="btn btn-sm" @click="showAddPost = false">取消</button>
-                <button type="submit" class="btn btn-sm btn-pri">存入鱼塘夹</button>
-              </div>
-            </form>
-
-            <div v-if="visiblePosts.length" class="fp-post-list">
-              <div
-                v-for="post in visiblePosts"
-                :key="post.id"
-                :class="['fp-post-row', { active: selectedPostId === post.id }]"
-                @click="selectedPostId = post.id"
-              >
-                <div class="fp-post-main">
-                  <div class="fp-post-top">
-                    <span class="tag" :class="post.platform === '招采公示' ? 'blue' : 'gray'">{{ post.platform }}</span>
-                    <strong class="fp-post-title">{{ post.title }}</strong>
-                  </div>
-                  <div class="fp-post-meta small muted">
-                    <span v-if="post.model">继承卡型：{{ post.model }}</span>
-                    <span>{{ post.lastCheckedAt ? `上次巡塘 ${post.lastCheckedAt}` : '尚未巡塘' }}</span>
-                  </div>
-                </div>
-                <div class="fp-post-ops" @click.stop>
-                  <button type="button" class="btn btn-sm btn-pri-soft" @click="patrolPost(post)">开帖巡塘</button>
-                  <button type="button" class="fp-icon-del" title="移除鱼塘帖" aria-label="移除鱼塘帖" @click="removePost(post)">×</button>
-                </div>
+                <strong class="fp-step-title">粘贴网页文字，自动挑出真买家</strong>
+                <p class="fp-step-sub">
+                  {{ selectedPost ? `当前关联帖子：${selectedPost.title}` : '支持整段粘贴小红书/知乎评论区或招采询价公告' }}
+                </p>
               </div>
             </div>
-            <div v-else class="empty compact-empty">暂无收藏鱼塘，可点上方「+ 藏新鱼塘」加入常看热帖。</div>
-          </section>
+          </div>
 
-          <!-- 评论 / 招采公告粘贴清洗台 -->
-          <section class="card fp-panel">
-            <div class="fp-panel-head">
-              <div>
-                <strong>粘贴评论区 / 招采公告洗潜客</strong>
-                <div class="small muted">
-                  {{ selectedPost ? `当前挂载：${selectedPost.title}` : '未选鱼塘帖时自动按原文识别平台与卡型' }}
-                </div>
-              </div>
-              <div class="fp-inline-btns">
-                <button type="button" class="chip-btn" @click="fillSampleComments">评论示例</button>
-                <button type="button" class="chip-btn" @click="fillSampleTender">招采示例</button>
-              </div>
+          <div class="fp-sample-bar">
+            <span class="small muted">想先试试效果？点一下自动填入：</span>
+            <button type="button" class="chip-btn" @click="fillSampleComments">小红书评论样例</button>
+            <button type="button" class="chip-btn" @click="fillSampleTender">高校招采公告样例</button>
+          </div>
+
+          <textarea
+            ref="pasteBoxRef"
+            v-model="rawPasteText"
+            class="textarea fp-paste-area"
+            rows="8"
+            placeholder="把网页上复制的整段评论区或招标公告直接粘贴到这里……&#10;&#10;系统会自动帮你做 3 件事：&#10;1. 自动剔除“蹲一个 / 666 / 博主自回”等无关水贴&#10;2. 把还没人回复的高意向买家标红置顶&#10;3. 自动识别型号、台数、预算和老师的电话邮箱"
+          ></textarea>
+
+          <div class="fp-paste-actions">
+            <button type="button" class="btn btn-pri fp-main-btn" :disabled="aiLoading" @click="runLocalParse">
+              立即筛出找卡买家
+            </button>
+            <button type="button" class="btn fp-main-btn" :disabled="aiLoading" @click="runAiParse">
+              {{ aiLoading ? '正在用 AI 深度识别…' : '用 AI 深度识别' }}
+            </button>
+            <button v-if="rawPasteText" type="button" class="link-button small" @click="rawPasteText = ''">清空</button>
+          </div>
+
+          <div v-if="lastParseSummary" class="fp-parse-hint small">
+            <span>{{ lastParseSummary }}</span>
+            <button
+              v-if="lastFilteredNoise.length"
+              type="button"
+              class="link-button small"
+              @click="showNoiseModal = !showNoiseModal"
+            >{{ showNoiseModal ? '收起剔除记录' : `查看被剔除的水贴 (${lastFilteredNoise.length})` }}</button>
+          </div>
+
+          <div v-if="showNoiseModal && lastFilteredNoise.length" class="fp-noise-box">
+            <div v-for="(n, idx) in lastFilteredNoise" :key="idx" class="fp-noise-row">
+              <span class="tag gray">{{ n.reason }}</span>
+              <b>{{ n.nickname }}</b>
+              <span class="muted">{{ n.text }}</span>
             </div>
+          </div>
+        </section>
 
-            <textarea
-              ref="pasteBoxRef"
-              v-model="rawPasteText"
-              class="textarea fp-paste-area"
-              rows="6"
-              placeholder="直接把小红书/知乎整页评论区，或高校/政企算力询价公告复制贴进来&#10;&#10;• 自动滤掉“蹲/666/求资料”和帖主自回&#10;• 帖主未回的高意向买方自动标红置顶&#10;• 超过 5 天或已过截止期的自动归档"
-            ></textarea>
-
-            <div class="fp-paste-actions">
-              <button type="button" class="btn btn-pri" :disabled="aiLoading" @click="runLocalParse">
-                本地秒洗入池
-              </button>
-              <button type="button" class="btn" :disabled="aiLoading" @click="runAiParse">
-                {{ aiLoading ? 'AI 精洗中…' : 'AI 精洗（DeepSeek）' }}
-              </button>
-              <button v-if="rawPasteText" type="button" class="link-button small" @click="rawPasteText = ''">清空</button>
-            </div>
-
-            <div v-if="lastParseSummary" class="fp-parse-hint small">
-              <span>{{ lastParseSummary }}</span>
-              <button
-                v-if="lastFilteredNoise.length"
-                type="button"
-                class="link-button small"
-                @click="showNoiseModal = !showNoiseModal"
-              >{{ showNoiseModal ? '收起已滤水贴' : `查看已滤水贴 (${lastFilteredNoise.length})` }}</button>
-            </div>
-
-            <div v-if="showNoiseModal && lastFilteredNoise.length" class="fp-noise-box">
-              <div v-for="(n, idx) in lastFilteredNoise" :key="idx" class="fp-noise-row">
-                <span class="tag gray">{{ n.reason }}</span>
-                <b>{{ n.nickname }}</b>
-                <span class="muted">{{ n.text }}</span>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <!-- 右栏：潜客收菜队列 + 选中潜客双招话术台 -->
+        <!-- 右栏：第 3 步 -->
         <div class="fp-col-right">
-          <section class="card fp-panel">
-            <div class="fp-panel-head">
-              <div class="fp-status-pills" role="tablist" aria-label="潜客状态筛选">
-                <button type="button" :class="['chip-btn', { 'chip-active': leadStatusTab === 'fresh' }]" @click="leadStatusTab = 'fresh'">
-                  鲜活待搭话 {{ freshLeads.length }}
-                </button>
-                <button type="button" :class="['chip-btn', { 'chip-active': leadStatusTab === 'contacted' }]" @click="leadStatusTab = 'contacted'">
-                  已搭话 {{ contactedLeads.length }}
-                </button>
-                <button type="button" :class="['chip-btn', { 'chip-active': leadStatusTab === 'converted' }]" @click="leadStatusTab = 'converted'">
-                  已转需求 {{ convertedLeads.length }}
-                </button>
-                <button type="button" :class="['chip-btn', { 'chip-active': leadStatusTab === 'archived' }]" @click="leadStatusTab = 'archived'">
-                  归档 / 过期 {{ archivedLeads.length }}
-                </button>
+          <section class="card fp-step-card">
+            <div class="fp-step-head">
+              <div class="fp-step-title-row">
+                <span class="fp-step-num">3</span>
+                <div>
+                  <strong class="fp-step-title">筛出的意向买家名单</strong>
+                  <p class="fp-step-sub">点选任意买家，下方自动配好「评论区防屏蔽回复」和「私聊区间参考价」，谈成可一键转入需求库</p>
+                </div>
               </div>
-              <span class="small muted">超过 5 天未动自动归档，保持清单清爽</span>
             </div>
 
-            <!-- 潜客列表 -->
+            <div class="fp-lead-toolbar">
+              <div class="fp-status-pills" role="tablist" aria-label="买家跟进状态">
+                <button type="button" :class="['qv-pill', { active: leadStatusTab === 'fresh' }]" @click="leadStatusTab = 'fresh'">
+                  待联系 <span class="qv-count">{{ freshLeads.length }}</span>
+                </button>
+                <button type="button" :class="['qv-pill', { active: leadStatusTab === 'contacted' }]" @click="leadStatusTab = 'contacted'">
+                  已联系 <span class="qv-count">{{ contactedLeads.length }}</span>
+                </button>
+                <button type="button" :class="['qv-pill', { active: leadStatusTab === 'converted' }]" @click="leadStatusTab = 'converted'">
+                  已转正式需求 <span class="qv-count">{{ convertedLeads.length }}</span>
+                </button>
+                <button type="button" :class="['qv-pill', { active: leadStatusTab === 'archived' }]" @click="leadStatusTab = 'archived'">
+                  已归档 <span class="qv-count">{{ archivedLeads.length }}</span>
+                </button>
+              </div>
+              <span class="small muted">超过 5 天未联系自动归入已归档</span>
+            </div>
+
+            <!-- 买家列表 -->
             <div v-if="displayedLeads.length" class="fp-lead-list">
               <article
                 v-for="lead in displayedLeads"
@@ -221,12 +247,12 @@
                 <div class="fp-lead-top">
                   <div class="fp-lead-title-group">
                     <span class="tag" :class="lead.sourceKind === 'tender' ? 'blue' : lead.sourceKind === 'group_warm' ? 'teal' : 'gray'">
-                      {{ lead.sourceKind === 'tender' ? '招采询价' : lead.sourceKind === 'group_warm' ? '群聊半熟' : (lead.platform || '社媒评论') }}
+                      {{ lead.sourceKind === 'tender' ? '招采公告' : lead.sourceKind === 'group_warm' ? '群聊买家' : (lead.platform || '帖子评论') }}
                     </span>
                     <strong class="fp-lead-nick">{{ lead.nickname }}</strong>
-                    <span v-if="lead.status === 'fresh' && !lead.hostReplied && lead.sourceKind === 'comment'" class="fp-unreplied-pill">帖主未回</span>
+                    <span v-if="lead.status === 'fresh' && !lead.hostReplied && lead.sourceKind === 'comment'" class="fp-unreplied-pill">还没人回他 · 优先联系</span>
                     <span v-if="lead.deadline" :class="['tag', lead.isExpired ? 'gray' : (lead.daysLeft <= 3 ? 'red' : 'amber')]">
-                      {{ lead.isExpired ? `已截止 ${lead.deadline}` : `截止 ${lead.deadline}${lead.daysLeft != null ? `（剩${lead.daysLeft}天）` : ''}` }}
+                      {{ lead.isExpired ? `已截止 ${lead.deadline}` : `报价截止 ${lead.deadline}${lead.daysLeft != null ? `（剩${lead.daysLeft}天）` : ''}` }}
                     </span>
                     <span v-if="lead.needLevel === 'high'" class="tag teal">高意向</span>
                   </div>
@@ -236,15 +262,15 @@
                       v-if="lead.sourceKind === 'comment'"
                       type="button"
                       class="btn btn-sm"
-                      title="复制昵称，去对应 App 搜索框找对方主页"
+                      title="复制他的昵称，去小红书或知乎搜索主页私信他"
                       @click="copyNickname(lead)"
-                    >复制昵称去搜主页</button>
+                    >复制昵称找他</button>
                     <button
                       v-if="lead.status !== 'converted'"
                       type="button"
                       class="btn btn-sm btn-pri"
                       @click="convertLead(lead)"
-                    >转正式需求 →</button>
+                    >转入正式需求 →</button>
                     <button
                       v-else-if="lead.convertedDemandId"
                       type="button"
@@ -255,11 +281,11 @@
                 </div>
 
                 <div class="fp-lead-specs small">
-                  <b>{{ lead.modelText || '待沟通卡型' }}</b>
-                  <span v-if="lead.inheritedFromPost" class="muted">（继承自鱼塘帖）</span>
+                  <b>{{ lead.modelText || '待确认卡型' }}</b>
+                  <span v-if="lead.inheritedFromPost" class="muted">（按原帖型号识别）</span>
                   <span v-if="lead.machineCount">· {{ lead.machineCount }} 台</span>
                   <span v-else-if="lead.totalCards">· {{ lead.totalCards }} 卡</span>
-                  <span v-if="lead.rentMonths">· {{ lead.rentMonths }} 个月</span>
+                  <span v-if="lead.rentMonths">· 租 {{ lead.rentMonths }} 个月</span>
                   <span v-if="lead.budget">· 预算 ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
                   <span v-if="lead.phone" class="fp-contact-chip">电话：{{ lead.phone }}</span>
                   <span v-if="lead.wechat" class="fp-contact-chip">微信：{{ lead.wechat }}</span>
@@ -278,49 +304,67 @@
                       v-if="lead.status === 'fresh'"
                       type="button"
                       class="link-button small"
-                      @click="markLeadStatus(lead, 'contacted', `已标记「${lead.nickname}」为已搭话`)"
-                    >标为已搭话</button>
+                      @click="markLeadStatus(lead, 'contacted', `已将「${lead.nickname}」标为已联系`)"
+                    >标为已联系</button>
                     <button
                       v-if="lead.status !== 'archived' && lead.status !== 'converted'"
                       type="button"
                       class="link-button small muted"
                       @click="markLeadStatus(lead, 'archived', `已归档「${lead.nickname}」`)"
-                    >跳过归档</button>
+                    >暂不跟进（归档）</button>
                     <button
                       v-if="lead.status === 'archived' || lead.status === 'contacted'"
                       type="button"
                       class="link-button small"
-                      @click="markLeadStatus(lead, 'fresh', `已恢复「${lead.nickname}」到待搭话`)"
-                    >放回待搭话</button>
+                      @click="markLeadStatus(lead, 'fresh', `已将「${lead.nickname}」放回待联系`)"
+                    >放回待联系</button>
                   </div>
                 </div>
               </article>
             </div>
 
-            <div v-else class="empty compact-empty">
-              <strong>当前分组暂无潜客</strong>
-              <div class="small muted" style="margin-top:4px">可在左侧粘贴一段评论区或高校招采公告，点「本地秒洗入池」马上开工。</div>
+            <!-- 一眼看懂的引导空状态 -->
+            <div v-else class="fp-guide-empty">
+              <div class="fp-guide-title">目前「{{ statusTabLabel }}」里还没有买家</div>
+              <p class="fp-guide-desc">只需要简单 3 步就能把外网正在找卡的客户抓进来：</p>
+              <div class="fp-guide-steps">
+                <div class="fp-guide-step">
+                  <b>① 点上方入口搜帖子</b>
+                  <span>打开小红书找卡帖或学校招采公告</span>
+                </div>
+                <div class="fp-guide-step">
+                  <b>② 粘贴到左边输入框</b>
+                  <span>整段复制评论区或公告，不用手工删水贴</span>
+                </div>
+                <div class="fp-guide-step">
+                  <b>③ 自动生成回复话术</b>
+                  <span>直接复制防屏蔽评论与脱敏报价去联系</span>
+                </div>
+              </div>
+              <button v-if="leadStatusTab === 'fresh'" type="button" class="btn btn-pri fp-demo-btn" @click="runDemoShowcase">
+                一键载入演示评论，马上看看效果
+              </button>
             </div>
           </section>
 
-          <!-- 选中潜客：机房胶囊秒换 + 双招合规话术台 -->
-          <section v-if="activeLead" class="card fp-panel fp-outreach-panel">
+          <!-- 选中买家：现成两步联系话术 -->
+          <section v-if="activeLead" class="card fp-step-card fp-outreach-panel">
             <div class="fp-panel-head">
               <div>
-                <strong>双招搭话台 · 针对「{{ activeLead.nickname }}」</strong>
-                <div class="small muted">自动隐去机房真名与拿货底价，评论区 0 数字防吞评，私聊给区间活口价</div>
+                <strong class="fp-step-title">给「{{ activeLead.nickname }}」准备好的两步联系话术</strong>
+                <p class="fp-step-sub">已自动隐去机房真名与拿货底价；先在评论区用无数字话术搭上话，加到私信后再发区间参考价</p>
               </div>
               <button
                 v-if="activeLead.status === 'fresh'"
                 type="button"
                 class="btn btn-sm"
-                @click="markLeadStatus(activeLead, 'contacted', `已标记「${activeLead.nickname}」为已搭话`)"
-              >发完标为已搭话</button>
+                @click="markLeadStatus(activeLead, 'contacted', `已将「${activeLead.nickname}」标为已联系`)"
+              >发完标为已联系</button>
             </div>
 
             <!-- 机房胶囊快切 -->
             <div class="fp-res-capsules">
-              <span class="small muted">配货机房（点击秒换话术）：</span>
+              <span class="small muted">选择要拿来配货的自家货源（点一下自动切换话术）：</span>
               <button
                 v-for="res in candidateResources"
                 :key="res.id"
@@ -330,20 +374,20 @@
               >
                 {{ res.modelText || res.model }} · {{ shortRegion(res.region) }}（{{ res.rentableMachines || 0 }}台）
               </button>
-              <span v-if="!candidateResources.length" class="small muted">当前货盘暂无在架货源，已按通用节点口吻生成</span>
+              <span v-if="!candidateResources.length" class="small muted">货源库暂无在架机器，已按通用口吻生成</span>
             </div>
 
             <div class="fp-outreach-grid">
-              <!-- 第 1 招：评论区防吞评 -->
+              <!-- 第一步：评论区回复 -->
               <div class="fp-script-box">
                 <div class="fp-script-head">
                   <div>
-                    <strong>第 1 招 · 评论区防吞评回复</strong>
+                    <strong>① 先回帖子评论区</strong>
                     <span class="tag teal" style="margin-left:6px">{{ outreachPack.angle }}</span>
                   </div>
                   <div class="fp-inline-btns">
-                    <button type="button" class="btn btn-sm" @click="cycleVariant">换一句口吻</button>
-                    <button type="button" class="btn btn-sm btn-pri" @click="copyText(outreachPack.commentText, '已复制评论区防吞评话术')">复制评论</button>
+                    <button type="button" class="btn btn-sm" @click="cycleVariant">换个说法</button>
+                    <button type="button" class="btn btn-sm btn-pri" @click="copyText(outreachPack.commentText, '已复制评论回复，去帖子底下粘贴即可')">复制评论回复</button>
                   </div>
                 </div>
                 <div class="fp-angle-tabs">
@@ -356,23 +400,23 @@
                   >{{ ang.label }}</button>
                 </div>
                 <div class="fp-script-body">{{ outreachPack.commentText }}</div>
-                <div class="small muted">0 数字 · 0 联系方式 · 不触发平台折叠</div>
+                <div class="small muted">不含任何数字与微信号，不会被小红书/知乎吞评折叠</div>
               </div>
 
-              <!-- 第 2 招：主页/私聊区间活口报价 -->
+              <!-- 第二步：私信/微信活口报价 -->
               <div class="fp-script-box">
                 <div class="fp-script-head">
                   <div>
-                    <strong>第 2 招 · 主页 / 私聊活口报价</strong>
+                    <strong>② 加私信 / 微信后发参考价</strong>
                     <span class="tag blue" style="margin-left:6px">{{ outreachPack.liveRange }}</span>
                   </div>
-                  <button type="button" class="btn btn-sm btn-pri" @click="copyText(outreachPack.dmQuote, '已复制私聊活口报价')">复制私聊报价</button>
+                  <button type="button" class="btn btn-sm btn-pri" @click="copyText(outreachPack.dmQuote, '已复制私聊参考报价')">复制私聊报价</button>
                 </div>
                 <div class="fp-script-body pre-wrap">{{ outreachPack.dmQuote }}</div>
                 <div v-if="outreachPack.internalHint && state.role === 'boss'" class="fp-boss-hint small">
-                  仅自己可见：关联货源「{{ outreachPack.internalHint.supplierName }}」底价 ¥{{ outreachPack.internalHint.basePrice.toLocaleString('zh-CN') }}，按此区间预估单台月毛利约 ¥{{ outreachPack.internalHint.estMonthlySpread.toLocaleString('zh-CN') }}+
+                  内部核算（仅自己可见）：对应「{{ outreachPack.internalHint.supplierName }}」底价 ¥{{ outreachPack.internalHint.basePrice.toLocaleString('zh-CN') }}，预估单台月差价约 ¥{{ outreachPack.internalHint.estMonthlySpread.toLocaleString('zh-CN') }}+
                 </div>
-                <div v-else class="small muted">已自动隐藏上游机房名与内部底价</div>
+                <div v-else class="small muted">已自动隐藏上游机房名称与内部拿货底价</div>
               </div>
             </div>
           </section>
@@ -380,16 +424,19 @@
       </div>
     </div>
 
-    <!-- ==================== Tab 2：小红书 3 分钟出图 ==================== -->
+    <!-- ==================== 模式 2：自家好货 · 生成小红书图文 ==================== -->
     <div v-else class="fp-xhs-wrap">
-      <!-- 好货推荐条（纠偏 #1：扫描 state.deals 15天内到期在租机 + 新上架好货） -->
-      <section class="card fp-panel">
-        <div class="fp-panel-head">
-          <div>
-            <strong>一键挑好货出图（优先推 15 天内腾空在租机 + 货盘热销货）</strong>
-            <div class="small muted">点击下方任意货盘，自动套入脱敏区域与区间活口价，绝不泄露上游名称和拿货底价</div>
+      <!-- 第 1 步：挑一批好货 -->
+      <section class="card fp-step-card">
+        <div class="fp-step-head">
+          <div class="fp-step-title-row">
+            <span class="fp-step-num">1</span>
+            <div>
+              <strong class="fp-step-title">点选一批手头好货，自动填好宣传词</strong>
+              <p class="fp-step-sub">优先帮你挑出 15 天内即将到期空出来的在租机器和现货；自动隐去机房真名与拿货底价</p>
+            </div>
           </div>
-          <span class="small muted">共找到 {{ xhsSources.length }} 批可推好货</span>
+          <span class="small muted">共 {{ xhsSources.length }} 批好货可选</span>
         </div>
 
         <div v-if="xhsSources.length" class="fp-xhs-rec-row">
@@ -407,25 +454,32 @@
             <div class="small muted">{{ src.regionNode }} · {{ src.machines }} 台 · {{ src.invoiceType }}</div>
           </button>
         </div>
-        <div v-else class="small muted">货盘里暂无在架货源，可直接编辑下方文案并一键出图。</div>
+        <div v-else class="small muted">货源库里暂无在架机器，也可以直接在下方手动填写标题和要点生成高清配图。</div>
       </section>
 
-      <!-- 双栏：左 Canvas 1080x1440 预览与导出，右文案编辑与双层合规标红 -->
+      <!-- 下方双栏：左第 2 步封面图预览导出，右第 3 步标题正文与防限流自检 -->
       <div class="fp-xhs-grid">
-        <!-- 左栏：封面图实时预览 -->
-        <section class="card fp-panel fp-canvas-panel">
-          <div class="fp-panel-head">
-            <strong>封面图预览（1080 × 1440 高清 3:4）</strong>
-            <div class="fp-inline-btns">
-              <div class="mini-seg" role="tablist" aria-label="版式切换">
-                <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'memo' }]" @click="switchXhsTemplate('memo')">手机备忘录</button>
-                <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'saving' }]" @click="switchXhsTemplate('saving')">省钱算账表</button>
+        <!-- 左栏：第 2 步 -->
+        <section class="card fp-step-card fp-canvas-panel">
+          <div class="fp-step-head">
+            <div class="fp-step-title-row">
+              <span class="fp-step-num">2</span>
+              <div>
+                <strong class="fp-step-title">挑选封面样式并保存配图</strong>
+                <p class="fp-step-sub">小红书标准 3:4 高清竖图（1080 × 1440），可直接复制发群或存图发笔记</p>
               </div>
-              <div class="mini-seg" role="tablist" aria-label="配色切换">
-                <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'paper' }]" @click="xhsTheme = 'paper'">纸感白</button>
-                <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'teal' }]" @click="xhsTheme = 'teal'">深墨青</button>
-                <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'warm' }]" @click="xhsTheme = 'warm'">暖米卡</button>
-              </div>
+            </div>
+          </div>
+
+          <div class="fp-style-bar">
+            <div class="mini-seg" role="tablist" aria-label="版式切换">
+              <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'memo' }]" @click="switchXhsTemplate('memo')">手机备忘录风</button>
+              <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'saving' }]" @click="switchXhsTemplate('saving')">成本拆解表风</button>
+            </div>
+            <div class="mini-seg" role="tablist" aria-label="配色切换">
+              <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'paper' }]" @click="xhsTheme = 'paper'">清爽白底</button>
+              <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'teal' }]" @click="xhsTheme = 'teal'">深墨青底</button>
+              <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'warm' }]" @click="xhsTheme = 'warm'">暖米纸底</button>
             </div>
           </div>
 
@@ -434,24 +488,28 @@
           </div>
 
           <div class="fp-canvas-actions">
-            <button type="button" class="btn btn-pri" @click="copyCanvasImage">一键复制高清图到剪贴板</button>
-            <button type="button" class="btn" @click="downloadCanvasPng">下载高清 PNG</button>
+            <button type="button" class="btn btn-pri fp-main-btn" @click="copyCanvasImage">一键复制高清封面图</button>
+            <button type="button" class="btn fp-main-btn" @click="downloadCanvasPng">下载 PNG 图片</button>
           </div>
         </section>
 
-        <!-- 右栏：文案编辑 + 双层违禁/限流词标红替换 -->
-        <section class="card fp-panel fp-copy-panel">
-          <div class="fp-panel-head">
-            <strong>笔记文案 & 封面要点</strong>
-            <div class="fp-inline-btns">
-              <button type="button" class="btn btn-sm btn-pri" @click="copyXhsFullPost">复制标题 + 正文</button>
+        <!-- 右栏：第 3 步 -->
+        <section class="card fp-step-card fp-copy-panel">
+          <div class="fp-step-head">
+            <div class="fp-step-title-row">
+              <span class="fp-step-num">3</span>
+              <div>
+                <strong class="fp-step-title">核对并复制小红书标题与正文</strong>
+                <p class="fp-step-sub">改下面任意文字，左侧封面图会实时跟着变；发帖前自动帮你排查平台限流词</p>
+              </div>
             </div>
+            <button type="button" class="btn btn-pri" @click="copyXhsFullPost">一键复制标题 + 正文</button>
           </div>
 
           <!-- 双层合规检测条 -->
           <div :class="['fp-compliance-bar', xhsCompliance.isClean ? 'ok' : 'warn']">
             <div class="fp-compliance-left">
-              <strong>{{ xhsCompliance.isClean ? '合规自检通过 · 0 业务红线 / 0 公域限流词' : `检测到 ${xhsCompliance.allHits.length} 类风险词，发布前建议替换` }}</strong>
+              <strong>{{ xhsCompliance.isClean ? '✓ 文案安全通过 · 无敏感承诺词与平台限流词' : `发现 ${xhsCompliance.allHits.length} 处容易限流或违规的词，建议一键替换` }}</strong>
               <div v-if="!xhsCompliance.isClean" class="fp-compliance-tags">
                 <span
                   v-for="hit in xhsCompliance.allHits"
@@ -460,10 +518,10 @@
                 >{{ hit.label }}：{{ hit.matched.join('、') }}</span>
               </div>
             </div>
-            <button v-if="!xhsCompliance.isClean" type="button" class="btn btn-sm btn-pri" @click="fixAllXhsCopy">一键合规替换</button>
+            <button v-if="!xhsCompliance.isClean" type="button" class="btn btn-sm btn-pri" @click="fixAllXhsCopy">一键替换成安全词</button>
           </div>
 
-          <!-- 命中高亮可视化预览（仅在有风险词时显示） -->
+          <!-- 命中高亮可视化预览 -->
           <div v-if="!xhsCompliance.isClean" class="fp-highlight-preview">
             <template v-for="(seg, idx) in xhsHighlightSegments" :key="idx">
               <mark v-if="seg.layer !== 'normal'" :class="['fp-mark', seg.layer]">{{ seg.text }}</mark>
@@ -473,40 +531,40 @@
 
           <!-- 备选标题胶囊 -->
           <div v-if="xhsTitleCandidates.length" class="fp-title-picks">
-            <span class="small muted">换个标题：</span>
+            <span class="small muted">一键换标题：</span>
             <button
               v-for="(t, i) in xhsTitleCandidates"
               :key="i"
               type="button"
               class="chip-btn"
               @click="xhsDraft.title = t"
-            >备选 {{ i + 1 }}</button>
+            >推荐标题 {{ i + 1 }}</button>
           </div>
 
           <div class="fp-form-stack">
             <label class="field">
-              <span>小红书标题</span>
+              <span>小红书笔记标题</span>
               <input v-model="xhsDraft.title" class="input" />
             </label>
 
             <div class="fp-form-row-2">
               <label class="field">
-                <span>封面大标题（可换行）</span>
+                <span>图片上的大标题（可回车换行）</span>
                 <textarea v-model="xhsDraft.coverTitle" class="textarea" rows="2"></textarea>
               </label>
               <label class="field">
-                <span>封面副标题</span>
+                <span>图片上的副标题</span>
                 <textarea v-model="xhsDraft.coverSubtitle" class="textarea" rows="2"></textarea>
               </label>
             </div>
 
             <label class="field">
-              <span>封面核心要点（每行 1 条，建议 4~5 条）</span>
+              <span>图片上的核心卖点（每行写 1 条，最多显示 5 条）</span>
               <textarea v-model="xhsDraft.bulletsText" class="textarea" rows="4"></textarea>
             </label>
 
             <label class="field">
-              <span>笔记正文（可直接发小红书，已脱敏机房名与底价）</span>
+              <span>小红书笔记正文（已自动隐去机房名与拿货底价）</span>
               <textarea v-model="xhsDraft.body" class="textarea" rows="7"></textarea>
             </label>
           </div>
@@ -544,7 +602,8 @@ const radarEngine = ref('bing')
 const radarKeyword = ref('')
 const radarLinks = computed(() => buildFishpondRadarLinks(radarEngine.value, radarKeyword.value))
 
-// ==================== 常青鱼塘夹 ====================
+// ==================== 常看帖子收藏夹 ====================
+const showBookmarkDrawer = ref(false)
 const showAddPost = ref(false)
 const newPost = ref({ title: '', platform: '小红书', model: '', url: '' })
 const visiblePosts = computed(() => (props.state.fishpondPosts || []).filter(p => !props.state.settings?.hideDemo || !p.isDemo))
@@ -565,9 +624,9 @@ function submitNewPost() {
     selectedPostId.value = saved.id
     newPost.value = { title: '', platform: '小红书', model: '', url: '' }
     showAddPost.value = false
-    emit('notify', `已收藏鱼塘「${saved.title}」`)
+    emit('notify', `已收藏「${saved.title}」`)
   } catch (err) {
-    emit('notify', err?.message || '保存鱼塘帖失败')
+    emit('notify', err?.message || '保存收藏失败')
   }
 }
 
@@ -581,16 +640,16 @@ function patrolPost(post) {
     pasteBoxRef.value?.focus()
     pasteBoxRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   })
-  emit('notify', `已选中「${post.title}」，复制评论回到粘贴框即可秒洗`)
+  emit('notify', `已选中「${post.title}」，复制最新评论贴到第 2 步即可提取买家`)
 }
 
 function removePost(post) {
   props.api.deleteFishpondPost(post.id)
   if (selectedPostId.value === post.id) selectedPostId.value = ''
-  emit('notify', `已移除鱼塘「${post.title}」`)
+  emit('notify', `已删除收藏「${post.title}」`)
 }
 
-// ==================== 评论 / 招采清洗 ====================
+// ==================== 第 2 步：评论 / 招采提取 ====================
 const rawPasteText = ref('')
 const aiLoading = ref(false)
 const lastParseSummary = ref('')
@@ -628,35 +687,40 @@ function fillSampleTender() {
   ].join('\n')
 }
 
+function runDemoShowcase() {
+  fillSampleComments()
+  runLocalParse()
+}
+
 function runLocalParse() {
   if (!rawPasteText.value.trim()) {
-    emit('notify', '请先粘贴评论区文字或招采询价公告')
+    emit('notify', '请先把复制的评论区文字或招采公告粘贴到第 2 步输入框里')
     return
   }
   const parsed = parseFishpondInput(rawPasteText.value, { post: selectedPost.value, today: dateToday() })
   lastFilteredNoise.value = parsed.filteredNoise || []
   showNoiseModal.value = false
   if (!parsed.leads.length) {
-    lastParseSummary.value = `已检查 ${parsed.stats.totalBlocks} 条内容，滤除 ${parsed.stats.noiseCount} 条水贴，未发现明确租卡需求`
-    emit('notify', '未提取到有效租卡潜客，可点开已滤水贴复核')
+    lastParseSummary.value = `已检查 ${parsed.stats.totalBlocks} 条内容，自动剔除 ${parsed.stats.noiseCount} 条水贴，暂未发现明确租卡买家`
+    emit('notify', '这段文字里没发现明确找卡需求，可点开剔除记录核对')
     return
   }
   const saved = props.api.saveFishpondLeads(parsed.leads, { postId: selectedPost.value?.id || '' })
   lastParseSummary.value = parsed.mode === 'tender'
-    ? `识别为招采询价公告，已入池 ${saved.length} 条${saved.length === 0 ? '（库中已有同条记录已自动去重）' : ''}`
-    : `清洗完成：新入池 ${saved.length} 条潜客 · 滤除 ${parsed.stats.noiseCount} 条水贴/帖主自回`
+    ? `识别为招采询价公告，已加入买家名单 ${saved.length} 条${saved.length === 0 ? '（名单里已有同条记录，自动去重）' : ''}`
+    : `提取完成：新筛出 ${saved.length} 位意向买家 · 自动剔除 ${parsed.stats.noiseCount} 条水贴与自回`
   if (saved.length) {
     leadStatusTab.value = saved[0].status === 'archived' ? 'archived' : 'fresh'
     selectLead(saved[0])
-    emit('notify', `成功洗出 ${saved.length} 位潜客，已置顶帖主未回线索`)
+    emit('notify', `成功筛出 ${saved.length} 位意向买家，下方已自动备好联系话术`)
   } else {
-    emit('notify', '这批潜客已在鱼塘池中，已自动去重')
+    emit('notify', '这几位买家已经在右侧名单里了（已自动去重）')
   }
 }
 
 async function runAiParse() {
   if (!rawPasteText.value.trim()) {
-    emit('notify', '请先粘贴评论区文字或招采询价公告')
+    emit('notify', '请先把复制的评论区文字或招采公告粘贴到第 2 步输入框里')
     return
   }
   aiLoading.value = true
@@ -678,19 +742,19 @@ async function runAiParse() {
     const enriched = payload.leads.map((l) => ({
       ...l,
       postId: selectedPost.value?.id || '',
-      postTitle: selectedPost.value?.title || (l.sourceKind === 'tender' ? '招采公示' : 'AI 清洗评论区'),
+      postTitle: selectedPost.value?.title || (l.sourceKind === 'tender' ? '招采公示' : 'AI 识别评论区'),
       platform: selectedPost.value?.platform || (l.sourceKind === 'tender' ? '招采公示' : '小红书'),
       status: 'fresh',
       isDemo: false
     }))
     const saved = props.api.saveFishpondLeads(enriched, { postId: selectedPost.value?.id || '' })
-    lastParseSummary.value = `AI 精洗完成（${payload.latencyMs || 0}ms）：新入池 ${saved.length} 条潜客`
+    lastParseSummary.value = `AI 深度识别完成：新筛出 ${saved.length} 位意向买家`
     if (saved.length) {
       leadStatusTab.value = 'fresh'
       selectLead(saved[0])
-      emit('notify', `AI 精洗完成，新入池 ${saved.length} 位潜客`)
+      emit('notify', `AI 识别完成，新筛出 ${saved.length} 位意向买家`)
     } else {
-      emit('notify', 'AI 识别到的线索均已在池中（已自动去重）')
+      emit('notify', 'AI 识别到的买家均已在名单中（已自动去重）')
     }
   } catch {
     runLocalParse()
@@ -699,7 +763,7 @@ async function runAiParse() {
   }
 }
 
-// ==================== 潜客队列与 5 天自动归档 + 5 秒撤销 ====================
+// ==================== 第 3 步：买家名单、5 天自动归档与两步话术 ====================
 const leadStatusTab = ref('fresh')
 const activeLeadId = ref('')
 const selectedResourceId = ref('')
@@ -707,10 +771,16 @@ const outreachVariant = ref(0)
 const undoBanner = ref(null)
 let undoTimer = null
 
+const statusTabLabel = computed(() => ({
+  fresh: '待联系',
+  contacted: '已联系',
+  converted: '已转正式需求',
+  archived: '已归档'
+}[leadStatusTab.value] || '待联系'))
+
 function effectiveLeadStatus(lead) {
   if (!lead) return 'archived'
   if (lead.status === 'converted' || lead.status === 'contacted' || lead.status === 'archived') return lead.status
-  // 5 天自动归档判断
   if (lead.isExpired) return 'archived'
   if (lead.deadline && lead.deadline < dateToday()) return 'archived'
   if (Number(lead.daysAgo) > 5) return 'archived'
@@ -808,15 +878,15 @@ function executeUndo() {
   props.api.updateFishpondLeadStatus(leadId, prevStatus)
   clearTimeout(undoTimer)
   undoBanner.value = null
-  emit('notify', '已撤销上一步状态变更')
+  emit('notify', '已撤销刚才的操作')
 }
 
 function convertLead(lead) {
   try {
     const demand = props.api.convertFishpondLeadToDemand(lead.id)
-    emit('notify', `已转为正式客户需求「${demand.customerName}」，可前往撮合大厅配货`)
+    emit('notify', `已转入正式客户需求「${demand.customerName}」，可前往撮合大厅配货`)
   } catch (err) {
-    emit('notify', err?.message || '转为正式需求失败')
+    emit('notify', err?.message || '转入正式需求失败')
   }
 }
 
@@ -836,10 +906,10 @@ async function copyText(text, successMsg) {
 }
 
 function copyNickname(lead) {
-  copyText(lead.nickname || '', `已复制昵称「${lead.nickname}」，去 App 搜索框即可找对方主页`)
+  copyText(lead.nickname || '', `已复制昵称「${lead.nickname}」，去对应 App 搜索框找他主页即可`)
 }
 
-// ==================== Tab 2：小红书 3 分钟出图 ====================
+// ==================== 模式 2：自家好货 · 生成小红书图文 ====================
 const xhsTemplate = ref('memo')
 const xhsTheme = ref('paper')
 const selectedXhsSourceId = ref('')
@@ -859,8 +929,6 @@ const xhsSources = computed(() =>
     hideDemo: Boolean(props.state.settings?.hideDemo)
   })
 )
-
-const expiringRecCount = computed(() => xhsSources.value.filter(s => s.sourceType === 'expiring_lease').length)
 
 function applyXhsSource(src) {
   selectedXhsSourceId.value = src?.id || ''
@@ -899,7 +967,7 @@ function fixAllXhsCopy() {
   xhsDraft.value.coverSubtitle = sanitizePublicCopy(xhsDraft.value.coverSubtitle, { includePublic: true }).text
   xhsDraft.value.bulletsText = sanitizePublicCopy(xhsDraft.value.bulletsText, { includePublic: true }).text
   xhsDraft.value.body = sanitizePublicCopy(xhsDraft.value.body, { includePublic: true }).text
-  emit('notify', '已一键完成双层合规词替换，封面图已同步更新')
+  emit('notify', '已自动替换成安全合规词，封面图已同步更新')
 }
 
 function copyXhsFullPost() {
@@ -955,7 +1023,6 @@ function renderXhsCanvas() {
   ctx.fillStyle = p.bg
   ctx.fillRect(0, 0, W, H)
 
-  // 外框主卡片
   drawRoundedRect(ctx, 56, 56, W - 112, H - 112, 36)
   ctx.fillStyle = p.card
   ctx.fill()
@@ -963,9 +1030,7 @@ function renderXhsCanvas() {
   ctx.strokeStyle = p.border
   ctx.stroke()
 
-  // 顶部栏
   if (xhsTemplate.value === 'memo') {
-    // 手机备忘录顶部状态条
     ctx.fillStyle = p.accent
     ctx.font = '600 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
     ctx.fillText('‹ 算力排期备忘录', 108, 146)
@@ -980,7 +1045,6 @@ function renderXhsCanvas() {
     ctx.lineWidth = 2
     ctx.stroke()
   } else {
-    // 省钱算账表顶部标签
     drawRoundedRect(ctx, 104, 112, 310, 56, 28)
     ctx.fillStyle = p.accentBg
     ctx.fill()
@@ -993,7 +1057,6 @@ function renderXhsCanvas() {
     ctx.fillText(dateToday(), 820, 148)
   }
 
-  // 主标题
   ctx.fillStyle = p.ink
   ctx.font = '800 66px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
   const titleLines = wrapCanvasLines(ctx, xhsDraft.value.coverTitle || '算力租机实测参考', W - 216).slice(0, 3)
@@ -1003,7 +1066,6 @@ function renderXhsCanvas() {
     y += 88
   }
 
-  // 副标题胶囊
   y += 10
   drawRoundedRect(ctx, 108, y - 42, W - 216, 72, 16)
   ctx.fillStyle = p.accentBg
@@ -1014,7 +1076,6 @@ function renderXhsCanvas() {
   ctx.fillText(subText, 134, y + 6)
   y += 96
 
-  // 要点列表卡片
   const bullets = String(xhsDraft.value.bulletsText || '')
     .split(/\r?\n/)
     .map(s => s.trim())
@@ -1031,7 +1092,6 @@ function renderXhsCanvas() {
     ctx.strokeStyle = p.border
     ctx.stroke()
 
-    // 序号圆标
     ctx.beginPath()
     ctx.arc(154, y + boxH / 2, 22, 0, Math.PI * 2)
     ctx.fillStyle = p.accent
@@ -1051,7 +1111,6 @@ function renderXhsCanvas() {
     if (y > H - 220) break
   }
 
-  // 底部免责与引导语（0 联系方式 0 违禁词）
   ctx.fillStyle = p.sub
   ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
   ctx.fillText('供需直签 · 正规开票 · 实时核实排期，具体按租期配置沟通', 108, H - 108)
@@ -1064,14 +1123,14 @@ async function copyCanvasImage() {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
     if (!blob || typeof navigator.clipboard?.write !== 'function' || typeof window.ClipboardItem === 'undefined') {
       downloadCanvasPng()
-      emit('notify', '当前浏览器不支持直接复制图片，已为你自动下载高清 PNG')
+      emit('notify', '当前浏览器不支持直接复制图片，已为您自动下载高清 PNG')
       return
     }
     await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })])
     emit('notify', '已复制 1080×1440 高清封面图，可直接 Ctrl+V 发群或小红书')
   } catch {
     downloadCanvasPng()
-    emit('notify', '剪贴板写入受限，已自动为你下载高清 PNG')
+    emit('notify', '剪贴板写入受限，已自动为您下载高清 PNG')
   }
 }
 
@@ -1106,83 +1165,75 @@ onUnmounted(() => {
   gap: 16px;
 }
 .fishpond-page :deep(.page-hero-head) {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
-.fp-seg {
-  display: inline-flex;
-  padding: 4px;
-  border-radius: 10px;
-  background: #E8EFF2;
-  gap: 4px;
-}
-.fp-seg-btn {
-  border: 0;
-  background: transparent;
-  padding: 7px 16px;
-  border-radius: 7px;
-  font-size: 0.92rem;
-  font-weight: 500;
-  color: var(--ink-2);
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
-}
-.fp-seg-btn.active {
-  background: #FFFFFF;
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 4px rgba(15, 31, 38, 0.1);
-}
-.fp-seg-count {
-  font-size: 0.78rem;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #FCECE8;
-  color: #C43427;
-}
-.fp-seg-count.teal {
-  background: #E6F7F1;
-  color: #047857;
-}
+
 .fp-undo-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 14px;
+  padding: 10px 16px;
   border-radius: 10px;
   background: #FFFBEB;
   border: 1px solid #FCD34D;
   color: #92400E;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
 }
 
 .fp-patrol-wrap, .fp-xhs-wrap {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
-/* 通搜雷达 */
-.fp-radar-card {
-  padding: 14px 16px;
+/* 统一带编号的步骤卡片 */
+.fp-step-card {
+  padding: 18px 20px;
   display: grid;
-  gap: 12px;
+  gap: 14px;
 }
-.fp-radar-head {
+.fp-step-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   flex-wrap: wrap;
 }
-.fp-radar-title-wrap {
+.fp-step-title-row {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
 }
+.fp-step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #215F73 0%, #15404E 100%);
+  color: #FFFFFF;
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  box-shadow: 0 2px 6px rgba(21, 64, 78, 0.22);
+}
+.fp-step-title {
+  display: block;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.fp-step-sub {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+
+/* 第 1 步：搜索渠道入口 */
 .fp-radar-controls {
   display: flex;
   align-items: center;
@@ -1190,57 +1241,338 @@ onUnmounted(() => {
   flex-wrap: wrap;
 }
 .fp-kw-input {
-  width: 220px;
-  min-height: 32px;
+  width: 215px;
+  min-height: 34px;
   font-size: 0.86rem;
 }
 .fp-radar-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 .fp-radar-item {
-  display: grid;
-  gap: 5px;
-  padding: 11px 13px;
-  border-radius: 10px;
-  border: 1px solid #DCE5EA;
-  background: #FAFDFE;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #D5E1EB;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F8FBFD 100%);
   text-decoration: none;
   color: var(--ink);
-  transition: border-color 0.14s, background 0.14s;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
 .fp-radar-item:hover {
   border-color: var(--brand);
-  background: #F1F8FA;
+  background: #F2F9FC;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(19, 61, 75, 0.08);
 }
 .fp-radar-item-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
-.fp-radar-item p {
+.fp-radar-item-title {
+  display: block;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+}
+.fp-open-pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--brand);
+  background: #E7F2F6;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.fp-radar-desc {
   margin: 0;
-  line-height: 1.45;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.fp-radar-tag {
+  align-self: flex-start;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #0F6E51;
+  background: #E6F6F0;
+  padding: 2px 8px;
+  border-radius: 6px;
 }
 
-/* 主双栏 */
-.fp-main-grid {
-  display: grid;
-  grid-template-columns: minmax(320px, 37%) minmax(0, 63%);
-  gap: 14px;
-  align-items: start;
-}
-.fp-col-left, .fp-col-right {
-  display: grid;
-  gap: 14px;
-}
-.fp-panel {
+/* 可折叠常看热帖夹 */
+.fp-bookmark-drawer {
   padding: 14px 16px;
+  border-radius: 11px;
+  background: #F5F9FC;
+  border: 1px solid #D6E2EC;
   display: grid;
   gap: 12px;
 }
+.fp-bookmark-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fp-add-post-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #D5E1EA;
+}
+.fp-form-row-3 {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.2fr;
+  gap: 8px;
+}
+.fp-form-row-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fp-form-row-url .input { flex: 1; }
+.fp-form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.fp-post-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.fp-post-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #DCE6EE;
+  background: #FFFFFF;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+.fp-post-row:hover { border-color: #AAC3CF; }
+.fp-post-row.active { border-color: var(--brand); background: #EFF8FB; }
+.fp-post-main { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.fp-post-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fp-post-title { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-post-meta { display: flex; gap: 10px; flex-wrap: wrap; }
+.fp-post-ops { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.btn-pri-soft { background: #EBF5F8; color: var(--brand); border-color: #BFD8E0; }
+.fp-icon-del {
+  border: 0; background: transparent; color: var(--ink-3);
+  font-size: 1.1rem; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer;
+}
+.fp-icon-del:hover { background: #FDECE9; color: #C43427; }
+
+/* 主双栏：左第 2 步，右第 3 步 */
+.fp-main-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 40%) minmax(0, 60%);
+  gap: 16px;
+  align-items: start;
+}
+.fp-col-left {
+  align-content: start;
+}
+.fp-col-right {
+  display: grid;
+  gap: 16px;
+}
+.fp-sample-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #F4F8FB;
+  border: 1px solid #E1EAF1;
+}
+.fp-paste-area {
+  min-height: 185px;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+.fp-paste-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fp-main-btn {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-size: 0.92rem;
+}
+.fp-parse-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #EFF7FA;
+  border: 1px solid #D2E6EE;
+  color: var(--brand-ink);
+}
+.fp-noise-box {
+  max-height: 140px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #FAFBFB;
+  border: 1px dashed #D8E1E6;
+  font-size: 0.84rem;
+}
+.fp-noise-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+
+/* 第 3 步：买家列表与清晰引导空状态 */
+.fp-lead-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+.fp-status-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fp-lead-list { display: grid; gap: 10px; max-height: 430px; overflow-y: auto; padding-right: 2px; }
+.fp-lead-card {
+  border: 1px solid #D8E2EB;
+  border-radius: 12px;
+  background: #FFFFFF;
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.fp-lead-card:hover { border-color: #9EB9C5; }
+.fp-lead-card.active {
+  border-color: var(--brand);
+  background: #F4FAFC;
+  box-shadow: 0 3px 10px rgba(27, 77, 92, 0.08);
+}
+.fp-lead-card.urgent { border-left: 4px solid #D9483B; }
+.fp-lead-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fp-lead-title-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.fp-lead-nick { font-size: 0.98rem; color: var(--ink); }
+.fp-unreplied-pill {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+.fp-lead-quick-ops { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fp-lead-specs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--ink-2); }
+.fp-contact-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #EEF6FF;
+  color: #1D4ED8;
+  font-weight: 500;
+}
+.fp-lead-quote {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--ink-2);
+  background: #F7FAFC;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #E6EEF3;
+}
+.fp-lead-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fp-lead-state-btns { display: inline-flex; gap: 12px; }
+
+/* 30 秒看懂的引导空状态 */
+.fp-guide-empty {
+  padding: 24px 20px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #F8FBFD 0%, #F2F7FA 100%);
+  border: 1px dashed #C7D7E4;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.fp-guide-title {
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.fp-guide-desc {
+  margin: -6px 0 0;
+  font-size: 0.88rem;
+  color: var(--ink-3);
+}
+.fp-guide-steps {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  text-align: left;
+}
+.fp-guide-step {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #DCE6EF;
+  display: grid;
+  gap: 4px;
+}
+.fp-guide-step b {
+  font-size: 0.9rem;
+  color: var(--brand-ink);
+}
+.fp-guide-step span {
+  font-size: 0.82rem;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+.fp-demo-btn {
+  min-height: 40px;
+  padding: 0 22px;
+  border-radius: 10px;
+  font-size: 0.92rem;
+}
+
+/* 两步联系话术面板 */
+.fp-outreach-panel { background: #FCFEFE; }
 .fp-panel-head {
   display: flex;
   align-items: flex-start;
@@ -1254,153 +1586,6 @@ onUnmounted(() => {
   gap: 6px;
   flex-wrap: wrap;
 }
-.fp-add-post-form {
-  display: grid;
-  gap: 8px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  background: #F7FAFB;
-  border: 1px dashed #CBD9DF;
-}
-.fp-form-row-2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.fp-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.fp-post-list {
-  display: grid;
-  gap: 8px;
-  max-height: 240px;
-  overflow-y: auto;
-}
-.fp-post-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 9px 11px;
-  border-radius: 9px;
-  border: 1px solid #E3EBEF;
-  background: #FFFFFF;
-  cursor: pointer;
-  transition: border-color 0.14s, background 0.14s;
-}
-.fp-post-row:hover { border-color: #B4CCD4; }
-.fp-post-row.active { border-color: var(--brand); background: #F2F9FB; }
-.fp-post-main { min-width: 0; flex: 1; display: grid; gap: 4px; }
-.fp-post-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fp-post-title { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fp-post-meta { display: flex; gap: 10px; flex-wrap: wrap; }
-.fp-post-ops { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.btn-pri-soft { background: #EBF5F8; color: var(--brand); border-color: #BFD8E0; }
-.fp-icon-del {
-  border: 0; background: transparent; color: var(--ink-3);
-  font-size: 1.1rem; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer;
-}
-.fp-icon-del:hover { background: #FDECE9; color: #C43427; }
-
-.fp-paste-area {
-  min-height: 140px;
-  font-size: 0.9rem;
-  line-height: 1.6;
-}
-.fp-paste-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.fp-parse-hint {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: #F4F8FA;
-  color: var(--ink-2);
-}
-.fp-noise-box {
-  max-height: 140px;
-  overflow-y: auto;
-  display: grid;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #FAFBFB;
-  border: 1px dashed #D8E1E6;
-  font-size: 0.84rem;
-}
-.fp-noise-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-
-/* 潜客卡片 */
-.fp-status-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fp-lead-list { display: grid; gap: 10px; max-height: 410px; overflow-y: auto; padding-right: 2px; }
-.fp-lead-card {
-  border: 1px solid #DCE4E8;
-  border-radius: 11px;
-  background: #FFFFFF;
-  padding: 12px 14px;
-  display: grid;
-  gap: 7px;
-  cursor: pointer;
-  transition: border-color 0.14s, background 0.14s;
-}
-.fp-lead-card:hover { border-color: #AFC6CF; }
-.fp-lead-card.active { border-color: var(--brand); background: #F6FBFC; }
-.fp-lead-card.urgent { border-left: 3px solid #D9483B; }
-.fp-lead-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.fp-lead-title-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.fp-lead-nick { font-size: 0.96rem; color: var(--ink); }
-.fp-unreplied-pill {
-  font-size: 0.76rem;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #FEE2E2;
-  color: #B91C1C;
-}
-.fp-lead-quick-ops { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fp-lead-specs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--ink-2); }
-.fp-contact-chip {
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: #EEF6FF;
-  color: #1D4ED8;
-  font-weight: 500;
-}
-.fp-lead-quote {
-  margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.55;
-  color: var(--ink-2);
-  background: #F8FAFB;
-  padding: 7px 10px;
-  border-radius: 7px;
-}
-.fp-lead-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.fp-lead-state-btns { display: inline-flex; gap: 10px; }
-
-/* 双招话术面板 */
-.fp-outreach-panel { background: #FCFEFE; }
 .fp-res-capsules { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fp-outreach-grid {
   display: grid;
@@ -1409,11 +1594,11 @@ onUnmounted(() => {
 }
 .fp-script-box {
   border: 1px solid #DCE5EA;
-  border-radius: 10px;
+  border-radius: 11px;
   background: #FFFFFF;
-  padding: 12px 13px;
+  padding: 14px 15px;
   display: grid;
-  gap: 8px;
+  gap: 9px;
   align-content: start;
 }
 .fp-script-head {
@@ -1425,31 +1610,31 @@ onUnmounted(() => {
 }
 .fp-angle-tabs {
   display: inline-flex;
-  padding: 2px;
-  border-radius: 7px;
-  background: #EEF2F4;
-  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #EAF0F4;
+  gap: 3px;
   width: fit-content;
 }
 .fp-script-body {
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   line-height: 1.65;
   color: var(--ink);
-  background: #F7FAFB;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #E7EFF2;
+  background: #F6FAFC;
+  padding: 11px 13px;
+  border-radius: 9px;
+  border: 1px solid #E2ECF2;
 }
 .fp-script-body.pre-wrap { white-space: pre-wrap; }
 .fp-boss-hint {
-  padding: 6px 10px;
-  border-radius: 7px;
+  padding: 7px 11px;
+  border-radius: 8px;
   background: #F8FAFC;
   color: #475569;
   border: 1px dashed #CBD5E1;
 }
 
-/* 小红书出图 */
+/* 模式 2：小红书图文生成 */
 .fp-xhs-rec-row {
   display: flex;
   gap: 10px;
@@ -1458,32 +1643,44 @@ onUnmounted(() => {
 }
 .fp-xhs-source-pill {
   flex: 0 0 auto;
-  min-width: 220px;
+  min-width: 230px;
   text-align: left;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid #DCE5EA;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid #D8E3EC;
   background: #FFFFFF;
   display: grid;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
 }
 .fp-xhs-source-pill:hover { border-color: #9BBCC7; }
-.fp-xhs-source-pill.active { border-color: var(--brand); background: #F1F8FA; }
+.fp-xhs-source-pill.active {
+  border-color: var(--brand);
+  background: #F1F8FA;
+  box-shadow: 0 3px 10px rgba(27, 77, 92, 0.08);
+}
 .fp-xhs-source-top { display: flex; align-items: center; gap: 7px; }
 
 .fp-xhs-grid {
   display: grid;
   grid-template-columns: minmax(340px, 44%) minmax(0, 56%);
-  gap: 14px;
+  gap: 16px;
   align-items: start;
+}
+.fp-style-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .fp-canvas-stage {
   display: flex;
   justify-content: center;
-  padding: 12px;
+  padding: 14px;
   border-radius: 12px;
-  background: #EEF2F5;
+  background: #EDF2F6;
 }
 .fp-xhs-canvas {
   width: 100%;
@@ -1503,9 +1700,9 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-radius: 10px;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
 }
 .fp-compliance-bar.ok { background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; }
 .fp-compliance-bar.warn { background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; }
@@ -1525,34 +1722,57 @@ onUnmounted(() => {
 .fp-mark { padding: 0 3px; border-radius: 4px; font-weight: 600; }
 .fp-mark.business { background: #FEE2E2; color: #B91C1C; }
 .fp-mark.public { background: #FEF3C7; color: #B45309; }
-.fp-title-picks { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fp-form-stack { display: grid; gap: 10px; }
+.fp-title-picks { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.fp-form-stack { display: grid; gap: 12px; }
 
 .chip-btn {
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: #EEF2F4;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid #D4E0EA;
+  background: #FFFFFF;
   color: var(--ink-2);
-  font-size: 0.83rem;
+  font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
+  transition: all 0.14s ease;
 }
-.chip-btn:hover { background: #E3EAEE; color: var(--ink); }
-.chip-btn.chip-active { background: var(--brand); color: #FFFFFF; font-weight: 600; }
-.mini-seg { display: inline-flex; padding: 2px; border-radius: 6px; background: #EEF2F4; gap: 2px; }
+.chip-btn:hover { border-color: #9CB5C5; background: #F4F9FC; color: var(--brand-ink); }
+.chip-btn.chip-active { background: var(--brand); border-color: var(--brand); color: #FFFFFF; font-weight: 600; }
+.mini-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: #E4ECF2;
+  border: 1px solid #D3DFE9;
+  gap: 3px;
+}
 .mini-seg-btn {
-  border: 0; background: transparent; border-radius: 5px; padding: 3px 8px;
-  font-size: 0.8rem; color: var(--ink-3); cursor: pointer; white-space: nowrap;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
 }
-.mini-seg-btn.active { background: #FFFFFF; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.mini-seg-btn:hover { color: var(--ink); }
+.mini-seg-btn.active {
+  background: #FFFFFF;
+  color: var(--brand-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(15, 36, 46, 0.10);
+}
 
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
   .fp-radar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fp-main-grid, .fp-xhs-grid, .fp-outreach-grid { grid-template-columns: 1fr; }
+  .fp-main-grid, .fp-xhs-grid, .fp-outreach-grid, .fp-post-list, .fp-guide-steps { grid-template-columns: 1fr; }
+  .fp-form-row-3 { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .fp-radar-grid { grid-template-columns: 1fr; }
-  .fp-form-row-2 { grid-template-columns: 1fr; }
+  .fp-radar-grid, .fp-form-row-2 { grid-template-columns: 1fr; }
+  .fp-form-row-url { flex-wrap: wrap; }
 }
 </style>

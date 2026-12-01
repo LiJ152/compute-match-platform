@@ -90,7 +90,7 @@
               <span class="tag" :class="aiState.configured ? 'teal' : 'amber'">{{ aiState.configured ? `已配置 (${aiState.maskedKey})` : '未配置 Key' }}</span>
             </div>
             <p class="small muted" style="margin:0">
-              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「今天」首页用 AI 副驾驶生成微信回复与盘面建议，并支持每日定时抓取与解析全网每日行情。
+              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「工作台」首页用 AI 副驾驶生成微信回复与盘面建议，并支持每日定时抓取与解析全网每日行情。
             </p>
             <div v-if="!cloudMode" class="banner amber" style="margin:4px 0">
               <span>当前处于纯浏览器离线模式，需通过平台服务端（如 `http://127.0.0.1:3080`）登录运行才可调用 AI 代理接口。</span>

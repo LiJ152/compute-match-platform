@@ -10,12 +10,15 @@
       </template>
       <template #tabs>
         <button :class="['ph-tab', { active: activeView === 'partners' }]" type="button" @click="activeView = 'partners'">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           合作同行 <span class="ph-tab-count">{{ visibleIntermediaries.length }}</span>
         </button>
         <button :class="['ph-tab', { active: activeView === 'contacts' }]" type="button" @click="activeView = 'contacts'">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><circle cx="10" cy="11" r="2.5"/><path d="M6.5 16.5a4 4 0 0 1 7 0"/><path d="M16 9h3M16 13h3"/></svg>
           通讯录找人 <span class="ph-tab-count">{{ allContacts.length }}</span>
         </button>
         <button :class="['ph-tab', { active: activeView === 'settlements' }]" type="button" @click="activeView = 'settlements'">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
           返佣与撞单
           <span v-if="unsettledCount" class="ph-tab-badge amber">待付 {{ unsettledCount }}</span>
           <span v-if="conflicts.length" class="ph-tab-badge red">冲突 {{ conflicts.length }}</span>

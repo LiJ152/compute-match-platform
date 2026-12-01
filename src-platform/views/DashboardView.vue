@@ -1,9 +1,6 @@
 ﻿<template>
   <section class="page">
-    <PageHeader title="今天">
-      <template #badge>
-        <span class="ph-date-pill">{{ todayDateLabel }}</span>
-      </template>
+    <PageHeader title="工作台">
       <template #subtitle>{{ greetingSummary }}</template>
       <template #actions>
         <button class="btn ai-jump-btn" type="button" @click="jumpToAiCopilot">AI 微信回话</button>
@@ -65,7 +62,7 @@
             </span>
             <div class="cta-copy">
               <strong>来了新客户</strong>
-              <small>原位快填并自动配货</small>
+              <small>手工录需求配货</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>
@@ -76,7 +73,7 @@
             </span>
             <div class="cta-copy">
               <strong>来了新机房</strong>
-              <small>录底价并自动找客</small>
+              <small>手工录底价找客</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>
@@ -87,7 +84,7 @@
             </span>
             <div class="cta-copy">
               <strong>微信粘贴录单</strong>
-              <small>自动拆需求或货源</small>
+              <small>粘贴聊天秒拆单</small>
             </div>
             <span class="cta-arrow">→</span>
           </button>

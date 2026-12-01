@@ -244,7 +244,7 @@
                 v-model.trim="modelSearchQuery"
                 class="input model-search-input"
                 type="search"
-                placeholder="搜型号 / 整机代号 / 场景（如 H200、DGX、910B）"
+                placeholder="搜型号 / 整机 / 场景（如 H200、910B）"
               />
               <button
                 v-if="modelSearchQuery"
@@ -1978,9 +1978,17 @@ function money(n) {
 
 .builder-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.95fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.96fr);
   gap: 16px;
   align-items: start;
+}
+.builder-left,
+.builder-right,
+.summary-card,
+.summary-card :deep(.card-body),
+.summary-card .card-body,
+.summary-card .card-body > * {
+  min-width: 0;
 }
 .builder-right {
   position: sticky;
@@ -2004,8 +2012,8 @@ function money(n) {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 240px;
-  max-width: 340px;
+  flex: 1 1 280px;
+  max-width: 390px;
 }
 .model-search-input {
   height: 32px;

@@ -10,7 +10,7 @@
     <!-- ==================== 左侧固定深墨青导航栏 ==================== -->
     <aside class="side-rail" aria-label="主导航">
       <div class="rail-top">
-        <div class="rail-brand" title="回到今天" @click="go('dashboard')">
+        <div class="rail-brand" title="回到工作台" @click="go('dashboard')">
           <svg class="brand-glyph" viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
             <path d="M5 18L11.5 6H14.5L8 18H5Z" fill="#FFFFFF"/>
             <path d="M11 18L17.5 6H20L13.5 18H11Z" fill="#5EEAD4"/>
@@ -20,10 +20,10 @@
 
         <nav class="rail-nav">
 
-          <button :class="['rail-item', { active: navPage === 'dashboard' }]" type="button" title="今天" @click="go('dashboard')">
+          <button :class="['rail-item', { active: navPage === 'dashboard' }]" type="button" title="工作台" @click="go('dashboard')">
             <span class="rail-item-main">
-              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-              <span class="rail-label">今天</span>
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              <span class="rail-label">工作台</span>
             </span>
           </button>
 
@@ -95,22 +95,6 @@
             </button>
           </nav>
         </div>
-
-        <div class="rail-summary-card">
-          <div class="rail-summary-head">
-            <span>今日盘面</span>
-            <i class="led-dot" :class="lateCount ? 'amber' : 'green'"></i>
-          </div>
-          <div class="rail-summary-row">
-            <span>在谈商机</span>
-            <b class="num">{{ activeDealCount }} 单</b>
-          </div>
-          <div v-if="state.role === 'boss'" class="rail-summary-row">
-            <span>预计净利</span>
-            <b class="num rail-summary-profit">{{ sidebarNetIncomeText }}</b>
-          </div>
-          <button class="rail-quick-btn" type="button" title="打开空白表单手动录入需求或货源" @click="openRecord({ mode: 'manual', manualTab: 'demand' })">+ 手动录单</button>
-        </div>
       </div>
 
       <div class="rail-foot">
@@ -153,12 +137,11 @@
       <header class="workspace-topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
-            <div class="topbar-crumb">
-              <span class="topbar-crumb-root">算力工作台</span>
-              <span class="topbar-crumb-sep" aria-hidden="true">/</span>
-              <span class="topbar-crumb-curr">{{ pageMeta.title }}</span>
-            </div>
             <div id="topbar-slot-left" class="topbar-slot-left"></div>
+            <div class="topbar-date-chip">
+              <i class="led-dot green" aria-hidden="true"></i>
+              <span>{{ todayHeaderLabel }}</span>
+            </div>
           </div>
 
           <div class="header-actions">
@@ -523,7 +506,7 @@ const todayHeaderLabel = computed(() => {
   return `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`
 })
 const pageMeta = computed(() => ({
-  dashboard: { title: '今天', sub: '每日行动清单与快捷入口' },
+  dashboard: { title: '工作台', sub: '每日行动清单与快捷入口' },
   match: { title: '撮合大厅', sub: '左需右货单屏智能配货' },
   demands: { title: '需求全表', sub: '全部客户需求批量筛选与管理' },
   'demand-detail': { title: '需求详情', sub: '需求核验、跟进与配货跳转' },

@@ -87,10 +87,12 @@
               <span v-if="state.role === 'boss'" class="tag teal num">预计净赚 {{ money(dealNetProfit(deal)) }}</span>
               <span v-if="staleDaysOf(deal) >= 3" class="tag amber">沉睡 {{ staleDaysOf(deal) }} 天</span>
             </div>
+            <div class="deal-next-line" :title="deal.nextStep || stageLabel(deal.stage)">
+              {{ deal.nextStep || stageLabel(deal.stage) }}
+            </div>
             <div class="deal-due-row">
               <div class="deal-due">
                 <strong :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</strong>
-                <small>{{ deal.nextStep || stageLabel(deal.stage) }}</small>
               </div>
               <div class="deal-card-btns">
                 <button
@@ -633,6 +635,10 @@ function dropOnColumn(col) {
 .deal-card:hover { border-color: var(--brand); transform: translateY(-1px); }
 .deal-card.overdue { border-left: 3px solid var(--red); }
 .deal-title { font-size: .92rem; font-weight: 600; color: var(--ink); line-height: 1.35; }
+.deal-next-line {
+  font-size: .8rem; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .deal-sub { font-size: .86rem; color: var(--ink-2); }
 .deal-spec-line {
   font-size: .8rem; color: var(--ink-3); background: var(--surface-soft);
