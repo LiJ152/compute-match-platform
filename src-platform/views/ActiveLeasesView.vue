@@ -1,7 +1,7 @@
 <template>
   <section class="page">
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">管住已交付在租的客户与服务器：盯到期续租、收分期服务费、退租机器直接加回机房货源池。</span>
+      <span class="page-toolbar-hint">到期续租盯防 · 分期服务费催收 · 退租机器一键回流货源池</span>
       <div class="page-head-actions">
         <button class="btn btn-pri" type="button" @click="openBackfillModal">+ 补录在租老单</button>
       </div>

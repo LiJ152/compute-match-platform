@@ -1,7 +1,7 @@
 ﻿<template>
   <section class="page">
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">点客户名进详情页（可发群寻卡、记跟进）；「配货」直接去快速配货。</span>
+      <span class="page-toolbar-hint">点客户名进详情页（发群寻卡、记跟进） · 行内点「配货」直达撮合</span>
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>

@@ -4,7 +4,7 @@
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <button class="link-button" type="button" @click="$emit('navigate', 'deals')">‹ 返回商机看板</button>
         <span class="muted">·</span>
-        <span class="page-toolbar-hint">左选客户、右选机房，一屏立项直接开谈；服务费与收款在商机详情里按进度填即可。</span>
+        <span class="page-toolbar-hint">左选客户、右选机房一屏立项 · 服务费与收款在商机详情里按进度补充</span>
       </div>
       <div class="page-head-actions">
         <span v-if="selectedDemand?.isDemo" class="demo-pill">演示数据</span>

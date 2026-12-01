@@ -1,9 +1,9 @@
 ﻿<template>
   <section class="page">
     <!-- 1. 顶部业务概览微条 -->
-    <div class="dash-head-bar">
+    <div class="page-toolbar-head dash-head-bar">
       <strong class="dash-greeting">{{ greetingSummary }}</strong>
-      <div class="actions">
+      <div class="page-head-actions">
         <button class="btn btn-sm ai-jump-btn" type="button" @click="jumpToAiCopilot">AI 微信回话</button>
         <button class="btn btn-sm" type="button" @click="copyDailyBrief">复制今日战报</button>
         <button v-if="canSeeNetIncome" class="btn btn-sm" type="button" @click="exportCsv">导出对账单 (.csv)</button>
@@ -843,11 +843,10 @@ function money2(value) { return Number.isFinite(Number(value)) ? '¥' + Number(v
 
 <style scoped>
 .dash-head-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  margin-bottom: 18px; flex-wrap: wrap;
+  gap: 12px;
 }
 .dash-greeting {
-  font-size: 1.34rem; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; line-height: 1.3;
+  font-size: 1.08rem; font-weight: 700; color: var(--ink); letter-spacing: -0.015em; line-height: 1.35;
 }
 .ai-seg {
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px;

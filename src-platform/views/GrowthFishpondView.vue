@@ -1,7 +1,7 @@
 <template>
-  <section class="fishpond-page">
-    <!-- 顶部极简模式切换条（砍掉冗余大统计卡，首屏直出作业台） -->
-    <div class="fp-topbar">
+  <section class="page fishpond-page">
+    <!-- 顶部极简模式切换条（与全站工具条对齐） -->
+    <div class="page-toolbar-head fp-topbar">
       <div class="fp-seg" role="tablist" aria-label="拓客模式">
         <button
           type="button"
@@ -22,8 +22,8 @@
       </div>
 
       <div class="fp-topbar-right">
-        <span class="small muted">
-          {{ activeTab === 'patrol' ? '免翻搜寻热帖与招采公示 · 复制评论一键洗出真买方' : '挑临期腾空或新上架好货 · 3 分钟生成防限流高清封面与文案' }}
+        <span class="page-toolbar-hint">
+          {{ activeTab === 'patrol' ? '热帖与招采公示截流 · 复制评论洗出真买方' : '挑临期或新上架好货 · 3 分钟生成高清封面与文案' }}
         </span>
       </div>
     </div>
@@ -1105,18 +1105,11 @@ onUnmounted(() => {
 
 <style scoped>
 .fishpond-page {
-  max-width: 1460px;
-  margin: 0 auto;
-  padding: 18px 24px 36px;
   display: grid;
   gap: 14px;
 }
 .fp-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  margin-bottom: 0;
 }
 .fp-seg {
   display: inline-flex;

@@ -796,10 +796,9 @@ function money(value) {
 
 <style scoped>
 .view-pills {
-  display: inline-flex; padding: 4px; border-radius: 12px; gap: 3px;
-  background: #EFF3F6;
-  border: 1px solid rgba(27, 77, 92, 0.12);
-  box-shadow: inset 0 1px 2px rgba(16, 38, 46, 0.05);
+  display: inline-flex; padding: 4px; border-radius: 10px; gap: 3px;
+  background: #E2EAF0;
+  border: 1px solid rgba(27, 77, 92, 0.10);
 }
 .v-pill {
   border: 1px solid transparent; border-radius: 8px; background: transparent;

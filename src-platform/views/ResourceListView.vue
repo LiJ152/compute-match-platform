@@ -1,7 +1,7 @@
 ﻿<template>
   <section class="page">
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">管理手里可调度的机房与同行货盘，15 秒建档，行内一键出高清客户报价图发微信。</span>
+      <span class="page-toolbar-hint">可调度机房与同行货盘 · 行内一键生成客户高清报价图</span>
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>

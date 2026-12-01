@@ -1,7 +1,7 @@
 <template>
   <section class="page hall-page">
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">左蓝买方找卡，右绿卖方出货；点中任意一侧，另一侧自动按匹配度与价差重排。</span>
+      <span class="page-toolbar-hint">左蓝买方 · 右绿卖方，点选任意一侧自动按匹配度与价差重排</span>
       <div class="page-head-actions">
         <div class="actions" style="margin-right:6px;gap:10px">
           <button class="link-button" type="button" @click="$emit('navigate', 'demands')">需求全表</button>
@@ -698,13 +698,13 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 
 <style scoped>
 .page-toolbar-head .page-head-actions .link-button {
-  font-size: 0.94rem;
+  font-size: 0.88rem;
   padding: 4px 6px;
 }
 .page-toolbar-head .page-head-actions .btn {
-  min-height: 38px;
-  padding: 0 16px;
-  font-size: 0.92rem;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.88rem;
 }
 .hall-split {
   display: grid;
@@ -738,7 +738,7 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   padding: 12px;
   background: #F4F7FA;
   min-height: 360px;
-  max-height: calc(100vh - 290px);
+  max-height: calc(100vh - 220px);
   overflow-y: auto;
 }
 .hall-item {

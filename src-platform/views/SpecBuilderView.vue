@@ -2,7 +2,7 @@
   <section class="page spec-builder-page">
     <!-- 顶部工具提示条 -->
     <div class="page-toolbar-head">
-      <span class="page-toolbar-hint">按谈单场景一键配单，实时核算配置、显存与参考月租。</span>
+      <span class="page-toolbar-hint">按谈单场景一键配单 · 实时核算显存、电费与参考月租</span>
       <div class="page-head-actions">
         <button class="btn btn-sm" type="button" @click="$emit('navigate', 'match')">撮合大厅</button>
         <button class="btn btn-sm" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
@@ -1985,7 +1985,7 @@ function money(n) {
 }
 .builder-right {
   position: sticky;
-  top: 78px;
+  top: 68px;
 }
 .stack-sm {
   display: grid;
