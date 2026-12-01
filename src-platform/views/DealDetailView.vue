@@ -8,28 +8,37 @@
         <span v-if="deal.isDemo" class="demo-pill">演示数据</span>
       </div>
       <div class="deal-head-actions">
+        <div v-if="saveIndicator" class="autosave-pill" role="status">
+          <span>✓ {{ saveIndicator }}</span>
+          <button v-if="lastUndo" class="link-button" type="button" @click="undoLastAutoSave">撤销</button>
+        </div>
         <div class="actions">
           <button class="btn" type="button" @click="$emit('record', deal.id)">记一笔</button>
           <select v-if="resources.length > 1" v-model="selectedQuoteResourceId" class="select compact-input" style="width:auto" aria-label="选择报价货源">
             <option v-for="r in resources" :key="r.id" :value="r.id">{{ r.supplierName || '未命名货源' }}</option>
           </select>
           <button class="btn btn-orange" type="button" @click="showCustomerQuote = true">生成高清报价图</button>
-          <button class="btn btn-pri" type="button" :disabled="deal.status === '已关闭'" @click="advanceStage">推进阶段</button>
-        </div>
-        <span class="action-sep" aria-hidden="true"></span>
-        <div class="actions">
-          <button v-if="deal.status !== '已关闭'" class="btn btn-sm btn-danger" type="button" @click="showCloseModal = true">关闭商机</button>
-          <button v-else class="btn btn-sm" type="button" @click="reopenDeal">重新开启</button>
-          <template v-if="!confirmingDeleteDeal">
-            <button class="btn btn-sm btn-danger" type="button" @click="confirmingDeleteDeal = true">删除</button>
-          </template>
-          <template v-else>
-            <span class="small muted">确认删除？</span>
-            <button class="btn btn-sm btn-danger" type="button" @click="removeDeal">确认</button>
-            <button class="btn btn-sm" type="button" @click="confirmingDeleteDeal = false">取消</button>
-          </template>
+          <button class="btn head-more-btn more-trigger" type="button" aria-label="更多操作" :aria-expanded="showHeadMenu" @click.stop="toggleHeadMenu($event)">···</button>
         </div>
       </div>
+      <Teleport to="body">
+        <div v-if="showHeadMenu" class="deal-head-menu" :style="{ top: headMenuPos.top + 'px', left: headMenuPos.left + 'px' }" @click.stop>
+          <button v-if="deal.status !== '已关闭'" class="menu-item" type="button" @click="advanceStage(); showHeadMenu = false">手动推进到下一阶段</button>
+          <button v-if="deal.status !== '已关闭'" class="menu-item" type="button" @click="showCloseModal = true; showHeadMenu = false">关闭商机（没谈成）</button>
+          <button v-else class="menu-item" type="button" @click="reopenDeal(); showHeadMenu = false">重新开启商机</button>
+          <div class="menu-divider"></div>
+          <template v-if="!confirmingDeleteDeal">
+            <button class="menu-item danger" type="button" @click="confirmingDeleteDeal = true">删除这张单子</button>
+          </template>
+          <div v-else class="menu-confirm">
+            <span class="small text-red">删除后无法恢复，确认删除？</span>
+            <div style="display:flex;gap:6px;justify-content:flex-end">
+              <button class="btn btn-sm" type="button" @click="confirmingDeleteDeal = false">取消</button>
+              <button class="btn btn-sm btn-danger" type="button" @click="removeDeal">确认删除</button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
     </div>
 
     <div v-if="deal.status === '已关闭'" class="banner red">
@@ -48,7 +57,7 @@
       关联需求缺失。此撮合单仍可补充跟进与报价，需求关系需要修复后才能用于完整匹配。
     </div>
 
-    <div class="stage-line card" aria-label="撮合阶段">
+    <div class="stage-line stage-line-compact card" aria-label="撮合阶段">
       <button
         v-for="(stage, idx) in stages"
         :key="stage"
@@ -181,18 +190,35 @@
                   <small>书面依据：{{ evidenceLabel(currentQuote(side.key).evidenceId) }}</small>
                 </div>
                 <div v-else class="empty compact-empty">暂无报价版本</div>
-                <details v-if="canEdit" class="add-form" :open="!currentQuote(side.key) && side.key === 'upstream'">
-                  <summary>{{ currentQuote(side.key) ? `改价：添加${side.label}报价新版本` : `录入首版${side.label}报价` }}</summary>
-                  <QuoteFormFields v-model="quoteForms[side.key]" :can-see-tax="canSeeNet" :evidence-options="evidenceOptions" style="margin-bottom:8px" />
-                  <button class="btn btn-pri btn-sm" @click="addQuote(side.key)">保存新版本</button>
-                </details>
-                <div class="quote-history">
-                  <small class="muted">历史版本</small>
+                <div v-if="canEdit" class="quick-quote-box">
+                  <div class="small muted" style="margin-bottom:6px">{{ currentQuote(side.key) ? `改价：录入${side.label}新报价（旧版本自动保留）` : `录入首版${side.label}报价` }}</div>
+                  <div class="quick-quote-row">
+                    <input v-model="quoteForms[side.key].amount" class="input num" type="number" min="0" step="0.01" placeholder="金额（元）" @keydown.enter.prevent="addQuote(side.key)" />
+                    <select v-model="quoteForms[side.key].unit" class="select" aria-label="计价单位">
+                      <option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option>
+                    </select>
+                    <input v-model="quoteForms[side.key].validUntil" class="input" type="date" title="报价有效期（可不填）" aria-label="报价有效期" />
+                    <button class="btn btn-pri btn-sm" type="button" @click="addQuote(side.key)">保存</button>
+                  </div>
+                  <details class="fin-more" style="margin-top:6px">
+                    <summary>更多：含税口径、发票、税率、依据与改价原因</summary>
+                    <div class="form-grid cols-3">
+                      <label class="field">价格模式<select v-model="quoteForms[side.key].priceMode" class="select"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
+                      <label class="field">发票类型<select v-model="quoteForms[side.key].invoiceType" class="select"><option>待补</option><option>专票</option><option>普票</option><option>无票</option></select></label>
+                      <label v-if="canSeeNet" class="field">税率 %<input v-model="quoteForms[side.key].taxRate" class="input" type="number" min="0" step="0.01" /></label>
+                      <label class="field">确认来源<select v-model="quoteForms[side.key].sourceType" class="select"><option value="书面证明">书面证明</option><option value="人工确认">人工确认（待书面）</option><option value="公开来源">公开来源（待核验）</option></select></label>
+                      <label v-if="evidenceOptions.length" class="field">关联凭据<select v-model="quoteForms[side.key].evidenceId" class="select"><option value="">待书面</option><option v-for="item in evidenceOptions" :key="item.id" :value="item.id">{{ item.sourceType }} · {{ item.note || item.kind }}</option></select></label>
+                      <label class="field span-3">改价原因<input v-model="quoteForms[side.key].changeReason" class="input" placeholder="如：机房让利 / 客户还价" /></label>
+                    </div>
+                  </details>
+                </div>
+                <details v-if="quoteHistory(side.key).length > 1" class="quote-history fin-more">
+                  <summary>查看历史 {{ quoteHistory(side.key).length }} 版</summary>
                   <div v-for="item in quoteHistory(side.key)" :key="item.id" class="history-row">
                     <span class="num">v{{ item.version }} · {{ moneyQuote(item.amount) }} {{ item.unit }}</span>
                     <span>{{ item.status }} · {{ item.validUntil || '有效期待补' }}</span>
                   </div>
-                </div>
+                </details>
               </div>
             </div>
           </div>
@@ -237,8 +263,8 @@
       <div v-show="activeTab === 'poc'" class="stack">
         <section class="card">
           <div class="card-h">
-            <b>试机 / PoC 验收小卡</b>
-            <span class="tag" :class="pocTone(pocForm.status)">{{ pocForm.status || '未安排' }}</span>
+            <b>试机验收与防跳单报备</b>
+            <span class="small muted">改完自动保存</span>
           </div>
           <div class="card-body">
             <div class="poc-status-row">
@@ -254,55 +280,44 @@
               <button v-if="pocForm.status === '验收通过'" class="btn btn-sm btn-pri" type="button" style="margin-left:auto" @click="activeTab = 'finance'">下一步：去签约算账 →</button>
             </div>
             <div class="form-grid cols-3">
-              <label class="field">试机开始<input v-model="pocForm.startAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field">试机截止<input v-model="pocForm.endAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field">机房运维对接人<input v-model="pocForm.opsContact" class="input" :disabled="!canEdit" placeholder="如：陈工（运维）" /></label>
-              <label class="field span-2">测试账号 / 环境说明<input v-model="pocForm.accountNote" class="input" :disabled="!canEdit" placeholder="如：2小时 SSH 压测窗口" /></label>
-              <label class="field span-3">压测与验卡结论<input v-model="pocForm.resultNote" class="input" :disabled="!canEdit" placeholder="记录 NCCL 带宽、有无掉卡、客户确认结果" /></label>
-            </div>
-            <div class="form-grid cols-2" style="margin-top:8px;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px dashed var(--line)">
-              <label class="checkline"><input v-model="pocForm.checklist.accountReady" type="checkbox" :disabled="!canEdit" />测试账号与窗口已就绪</label>
-              <label class="checkline"><input v-model="pocForm.checklist.gpuVramVerified" type="checkbox" :disabled="!canEdit" />卡型与显存核验通过</label>
-              <label class="checkline"><input v-model="pocForm.checklist.bandwidthMeasured" type="checkbox" :disabled="!canEdit" />IB / RoCE 带宽实测达标</label>
-              <label class="checkline"><input v-model="pocForm.checklist.customerSigned" type="checkbox" :disabled="!canEdit" />客户已确认试机验收</label>
-            </div>
-            <button v-if="canEdit" class="btn btn-sm" style="margin-top:10px" @click="savePoc()">保存试机细节</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-h"><b>防跳单报备留痕</b><span>保护期与报备对象记录</span></div>
-          <div class="card-body">
-            <div class="form-grid cols-3">
-              <label class="field">首次推荐日期<input v-model="regForm.firstRecommendedAt" class="input" type="date" :disabled="!canEdit" /></label>
-              <label class="field">报备对象（上游对接人）<input v-model="regForm.reportedTo" class="input" :disabled="!canEdit" placeholder="如：王经理 / A智算" /></label>
-              <label class="field">保护期（天）<input v-model.number="regForm.protectionDays" class="input" type="number" min="0" :disabled="!canEdit" /></label>
-              <label class="field span-3">报备备注<input v-model="regForm.note" class="input" :disabled="!canEdit" placeholder="如：微信群已书面报备客户名称与需求" /></label>
-            </div>
-            <button v-if="canEdit" class="btn btn-sm" style="margin-top:8px" @click="saveRegistration">保存报备留痕</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="card-h"><b>客户意向事件</b><span>要报价 · 看机房 · 试机独立留痕</span></div>
-          <div class="card-body">
-            <div v-for="ev in allIntentEvents" :key="ev.id" class="intermediary-row">
-              <div>
-                <b>{{ ev.type }}</b>
-                <span class="tag" :class="ev.scope === 'demand' ? 'gray' : 'blue'" style="margin-left:5px">{{ ev.scope === 'demand' ? '来自需求' : '本撮合单' }}</span>
-                <small>提出 {{ ev.proposedAt || '未记' }}<template v-if="ev.scheduledAt"> · 预约 {{ ev.scheduledAt }}</template><template v-if="ev.note"> · {{ ev.note }}</template></small>
+              <div class="field">
+                <span class="field-line">试机开始<button v-if="canEdit" type="button" class="link-button mini-link" @click="pocForm.startAt = todayStr(); autoSavePoc()">今天</button></span>
+                <input v-model="pocForm.startAt" class="input" type="date" :disabled="!canEdit" @change="autoSavePoc" />
               </div>
-              <select class="select compact-input" :value="ev.status" @change="changeIntentStatus(ev, $event.target.value)">
-                <option v-for="s in intentStatuses" :key="s">{{ s }}</option>
-              </select>
+              <div class="field">
+                <span class="field-line">试机截止
+                  <span v-if="canEdit" style="display:inline-flex;gap:4px">
+                    <button type="button" class="link-button mini-link" @click="setPocEndAfter(1)">+1天</button>
+                    <button type="button" class="link-button mini-link" @click="setPocEndAfter(3)">+3天</button>
+                  </span>
+                </span>
+                <input v-model="pocForm.endAt" class="input" type="date" :disabled="!canEdit" @change="autoSavePoc" />
+              </div>
+              <label class="field">机房运维对接人<input v-model="pocForm.opsContact" class="input" :disabled="!canEdit" placeholder="如：陈工（运维）" @change="autoSavePoc" /></label>
+              <label class="field span-2">测试账号 / 环境说明<input v-model="pocForm.accountNote" class="input" :disabled="!canEdit" placeholder="如：2小时 SSH 压测窗口" @change="autoSavePoc" /></label>
+              <label class="field">压测与验卡结论<input v-model="pocForm.resultNote" class="input" :disabled="!canEdit" placeholder="如 NCCL 带宽达标、无掉卡" @change="autoSavePoc" /></label>
             </div>
-            <div v-if="!allIntentEvents.length" class="empty compact-empty">暂无客户要报价、看机房或试机意向记录</div>
-            <div v-if="canEdit" class="add-intermediary form-grid cols-3">
-              <label class="field">意向事项<select v-model="intentForm.type" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select></label>
-              <label class="field">当前状态<select v-model="intentForm.status" class="select"><option v-for="s in intentStatuses" :key="s">{{ s }}</option></select></label>
-              <label class="field">预约日期<input v-model="intentForm.scheduledAt" class="input" type="date" /></label>
-              <label class="field span-2">沟通依据 / 备注<input v-model="intentForm.note" class="input" placeholder="如 客户提出需要看新疆机房/要含税报价单" /></label>
-              <div style="display:flex;align-items:flex-end"><button class="btn btn-sm" @click="addIntent">登记意向</button></div>
+            <div class="poc-check-grid">
+              <label class="checkline"><input v-model="pocForm.checklist.accountReady" type="checkbox" :disabled="!canEdit" @change="autoSavePoc" />测试账号与窗口已就绪</label>
+              <label class="checkline"><input v-model="pocForm.checklist.gpuVramVerified" type="checkbox" :disabled="!canEdit" @change="autoSavePoc" />卡型与显存核验通过</label>
+              <label class="checkline"><input v-model="pocForm.checklist.bandwidthMeasured" type="checkbox" :disabled="!canEdit" @change="autoSavePoc" />IB / RoCE 带宽实测达标</label>
+              <label class="checkline"><input v-model="pocForm.checklist.customerSigned" type="checkbox" :disabled="!canEdit" @change="autoSavePoc" />客户已确认试机验收</label>
+            </div>
+
+            <div class="sub-divider"></div>
+            <div class="sub-title"><b>防跳单报备留痕</b><span class="small muted">保护期会同步到服务费约定</span></div>
+            <div class="form-grid cols-3">
+              <label class="field">首次推荐日期<input v-model="regForm.firstRecommendedAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveRegistration" /></label>
+              <label class="field">报备对象（上游对接人）<input v-model="regForm.reportedTo" class="input" :disabled="!canEdit" placeholder="如：王经理 / A智算" @change="autoSaveRegistration" /></label>
+              <div class="field">
+                <span class="field-line">保护期（天）
+                  <span v-if="canEdit" style="display:inline-flex;gap:4px">
+                    <button v-for="d in [30, 60, 90]" :key="d" type="button" class="link-button mini-link" @click="regForm.protectionDays = d; autoSaveRegistration()">{{ d }}</button>
+                  </span>
+                </span>
+                <input v-model.number="regForm.protectionDays" class="input" type="number" min="0" :disabled="!canEdit" @change="autoSaveRegistration" />
+              </div>
+              <label class="field span-3">报备备注<input v-model="regForm.note" class="input" :disabled="!canEdit" placeholder="如：微信群已书面报备客户名称与需求" @change="autoSaveRegistration" /></label>
             </div>
           </div>
         </section>
@@ -357,7 +372,7 @@
         <section class="card">
           <div class="card-h">
             <b>三步搞定签约收款</b>
-            <span>每完成一步自动打勾，商机阶段自动推进</span>
+            <span>改完自动保存 · 完成的步骤自动收起</span>
           </div>
           <div class="card-body fin-steps">
             <!-- 第 1 步：签合同 -->
@@ -365,25 +380,49 @@
               <div class="fin-step-head">
                 <i class="fin-step-no">{{ finStepDone.contract ? '✓' : '1' }}</i>
                 <b>签合同</b>
-                <span class="small muted">供需双方直接签，这里只记关键信息</span>
+                <span v-if="finStepDone.contract && !expandedSteps.contract" class="fin-step-summary">{{ contractStepSummary }}</span>
+                <span v-else class="small muted">供需双方直接签，这里只记关键信息</span>
+                <button v-if="finStepDone.contract && canEdit" class="link-button fin-step-toggle" type="button" @click="expandedSteps.contract = !expandedSteps.contract">{{ expandedSteps.contract ? '收起' : '修改' }}</button>
               </div>
               <div class="fin-step-body">
-                <div class="form-grid cols-4">
-                  <label class="field">合同编号<input v-model="contract.number" class="input" :disabled="!canEdit" placeholder="没有编号可填「已签」" /></label>
-                  <div class="field">
-                    <span class="field-line">签约日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.signedAt = todayStr()">今天</button></span>
-                    <input v-model="contract.signedAt" class="input" type="date" :disabled="!canEdit" />
+                <template v-if="!finStepDone.contract || expandedSteps.contract">
+                  <div v-if="canEdit && !contract.signedAt" class="fin-quick-row">
+                    <button class="btn btn-sm btn-pri" type="button" @click="signTodayAndStart">今天签约并起租</button>
+                    <span class="small muted">一次填好签约日和起租日，日期不对再改</span>
                   </div>
-                  <div class="field">
-                    <span class="field-line">起租日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.leaseStartAt = contract.signedAt || todayStr()">同签约日</button></span>
-                    <input v-model="contract.leaseStartAt" class="input" type="date" :disabled="!canEdit" />
+                  <div class="form-grid cols-4">
+                    <label class="field">合同编号（选填）<input v-model="contract.number" class="input" :disabled="!canEdit" placeholder="没有可留空" @change="autoSaveFinance" /></label>
+                    <div class="field">
+                      <span class="field-line">签约日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.signedAt = todayStr(); autoSaveFinance()">今天</button></span>
+                      <input v-model="contract.signedAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveFinance" />
+                    </div>
+                    <div class="field">
+                      <span class="field-line">起租日期<button v-if="canEdit" type="button" class="link-button mini-link" @click="contract.leaseStartAt = contract.signedAt || todayStr(); autoSaveFinance()">同签约日</button></span>
+                      <input v-model="contract.leaseStartAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveFinance" />
+                    </div>
+                    <div class="field">
+                      <span>租期（月）</span>
+                      <input v-model.number="contract.leaseMonths" class="input" type="number" min="1" :disabled="!canEdit" placeholder="如 12" @change="autoSaveFinance" />
+                    </div>
                   </div>
-                  <label class="field">租期（月）<input v-model.number="contract.leaseMonths" class="input" type="number" min="1" :disabled="!canEdit" placeholder="如 12" /></label>
-                </div>
-                <div class="fin-inline-meta">
-                  到期日：<b>{{ computedLeaseEnd || '填起租日期和租期后自动算' }}</b>
-                  <span class="muted"> · 到期前 15 天首页会自动提醒您谈续租</span>
-                </div>
+                  <div v-if="canEdit" class="fin-chip-row">
+                    <span class="small muted">常用租期：</span>
+                    <button v-for="m in [3, 6, 12, 24]" :key="m" type="button" :class="['qv-pill', { active: Number(contract.leaseMonths) === m }]" @click="contract.leaseMonths = m; autoSaveFinance()">{{ m }} 个月</button>
+                  </div>
+                  <div class="fin-inline-meta">
+                    到期日：<b>{{ computedLeaseEnd || '填起租日期和租期后自动算' }}</b>
+                    <span class="muted"> · 到期前 30 天首页会自动提醒您谈续租</span>
+                  </div>
+                  <details class="fin-more">
+                    <summary>更多：签约主体、验收日期与交付记录</summary>
+                    <div class="form-grid">
+                      <label class="field">需求方签约主体<input v-model="contract.customerEntity" class="input" :disabled="!canEdit" placeholder="默认客户名称" @change="autoSaveFinance" /></label>
+                      <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="默认机房名称" @change="autoSaveFinance" /></label>
+                      <label class="field">验收日期<input v-model="delivery.acceptedAt" class="input" type="date" :disabled="!canEdit" @change="autoSaveFinance" /></label>
+                      <label class="field">交付与验收记录<input v-model="delivery.note" class="input" :disabled="!canEdit" placeholder="如：12/2 开机，客户书面验收" @change="autoSaveFinance" /></label>
+                    </div>
+                  </details>
+                </template>
                 <div class="fin-delivery">
                   <span class="small muted">机器交付：</span>
                   <button
@@ -414,15 +453,6 @@
                     @click="toggleResourceCreditTag('invoiceCooperation', '开票配合高')"
                   >开票配合</button>
                 </div>
-                <details class="fin-more">
-                  <summary>更多：签约主体、验收日期与交付记录</summary>
-                  <div class="form-grid">
-                    <label class="field">需求方签约主体<input v-model="contract.customerEntity" class="input" :disabled="!canEdit" placeholder="默认客户名称" /></label>
-                    <label class="field">供给方签约主体<input v-model="contract.supplierEntity" class="input" :disabled="!canEdit" placeholder="默认机房名称" /></label>
-                    <label class="field">验收日期<input v-model="delivery.acceptedAt" class="input" type="date" :disabled="!canEdit" /></label>
-                    <label class="field">交付与验收记录<input v-model="delivery.note" class="input" :disabled="!canEdit" placeholder="如：12/2 开机，客户书面验收" /></label>
-                  </div>
-                </details>
               </div>
             </div>
 
@@ -431,21 +461,20 @@
               <div class="fin-step-head">
                 <i class="fin-step-no">{{ finStepDone.fee ? '✓' : '2' }}</i>
                 <b>定服务费</b>
-                <span class="small muted">平台只单收居间服务费</span>
+                <span v-if="finStepDone.fee && !expandedSteps.fee" class="fin-step-summary">服务费 {{ money(liveFeeAmount) }} · {{ feeForm.payer || '客户' }}付 · {{ feeForm.invoiceType || '发票待补' }}</span>
+                <span v-else class="small muted">平台只单收居间服务费</span>
+                <button v-if="finStepDone.fee && canEdit" class="link-button fin-step-toggle" type="button" @click="expandedSteps.fee = !expandedSteps.fee">{{ expandedSteps.fee ? '收起' : '修改' }}</button>
               </div>
-              <div class="fin-step-body">
+              <div v-if="!finStepDone.fee || expandedSteps.fee" class="fin-step-body">
                 <div class="fin-fee-row">
                   <label class="field fin-fee-amount">
-                    <span class="field-line">
-                      服务费总额（含税，元）
-                      <span v-if="feePrefilled" class="tag teal">已按报价差价自动预填，可直接改</span>
-                    </span>
-                    <input v-model="feeForm.amount" class="input fin-fee-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="填这单您总共收多少" @input="feePrefilled = false" />
+                    <span>服务费总额（含税，元）</span>
+                    <input v-model="feeForm.amount" class="input fin-fee-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="填这单您总共收多少" @change="autoSaveFinance" />
                   </label>
                   <div class="field">
                     <span>谁付给您</span>
                     <div class="fin-pills">
-                      <button v-for="p in ['客户', '上游', '双方']" :key="p" type="button" :class="['qv-pill', { active: feeForm.payer === p }]" :disabled="!canEdit" @click="feeForm.payer = p">{{ p }}付</button>
+                      <button v-for="p in ['客户', '上游', '双方']" :key="p" type="button" :class="['qv-pill', { active: feeForm.payer === p }]" :disabled="!canEdit" @click="feeForm.payer = p; autoSaveFinance()">{{ p }}付</button>
                     </div>
                   </div>
                 </div>
@@ -456,12 +485,12 @@
                 <details class="fin-more">
                   <summary>更多：税率、发票、保护期、收费条件</summary>
                   <div class="form-grid cols-3">
-                    <label class="field">计价方式<select v-model="feeForm.priceMode" class="select" :disabled="!canEdit"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
-                    <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" /></label>
-                    <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
-                    <label class="field">客户保护期（天）<input v-model.number="feeForm.protectionDays" class="input" type="number" min="0" placeholder="如 90" :disabled="!canEdit" /></label>
-                    <label class="field span-2">服务费触发条件<input v-model="feeForm.trigger" class="input" placeholder="如 供需直签主合同且首付款到账后 5 个工作日" :disabled="!canEdit" /></label>
-                    <label class="field">结算状态（一般自动更新）<select v-model="feeForm.status" class="select" :disabled="!canEdit"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
+                    <label class="field">计价方式<select v-model="feeForm.priceMode" class="select" :disabled="!canEdit" @change="autoSaveFinance"><option>含税</option><option>未税</option><option>未税+加点</option></select></label>
+                    <label v-if="canSeeNet" class="field">税率 %（待财务确认）<input v-model="feeForm.taxRate" class="input" type="number" min="0" step="0.01" :disabled="!canEdit" @change="autoSaveFinance" /></label>
+                    <label class="field">发票类型<select v-model="feeForm.invoiceType" class="select" :disabled="!canEdit" @change="autoSaveFinance"><option>待补</option><option>专票</option><option>普票</option><option>对方无需</option></select></label>
+                    <label class="field">客户保护期（天）<input v-model.number="feeForm.protectionDays" class="input" type="number" min="0" placeholder="如 90" :disabled="!canEdit" @change="autoSaveFinance" /></label>
+                    <label class="field span-2">服务费触发条件<input v-model="feeForm.trigger" class="input" placeholder="如 供需直签主合同且首付款到账后 5 个工作日" :disabled="!canEdit" @change="autoSaveFinance" /></label>
+                    <label class="field">结算状态（一般自动更新）<select v-model="feeForm.status" class="select" :disabled="!canEdit" @change="autoSaveFinance"><option>未约定</option><option>已约定·待结算</option><option>部分结算</option><option>已结清</option><option>异常·争议</option></select></label>
                   </div>
                 </details>
               </div>
@@ -472,9 +501,11 @@
               <div class="fin-step-head">
                 <i class="fin-step-no">{{ finStepDone.paid ? '✓' : '3' }}</i>
                 <b>收服务费</b>
-                <span class="small muted">{{ feeForm.nodes.length ? settledNodeSummary : '选一种收法，自动生成收款计划' }}</span>
+                <span v-if="finStepDone.paid && !expandedSteps.paid" class="fin-step-summary">已全部到账 · {{ settledNodeSummary }}</span>
+                <span v-else class="small muted">{{ feeForm.nodes.length ? settledNodeSummary : '选一种收法，自动生成收款计划' }}</span>
+                <button v-if="finStepDone.paid && canEdit" class="link-button fin-step-toggle" type="button" @click="expandedSteps.paid = !expandedSteps.paid">{{ expandedSteps.paid ? '收起' : '查看明细' }}</button>
               </div>
-              <div class="fin-step-body">
+              <div v-if="!finStepDone.paid || expandedSteps.paid" class="fin-step-body">
                 <div v-if="!feeForm.nodes.length" class="fin-plan">
                   <span class="small">怎么收？</span>
                   <button class="btn btn-sm" type="button" :disabled="!canEdit" @click="generateFeePlan('once')">一次收齐</button>
@@ -483,16 +514,34 @@
                   <button v-if="canEdit" class="link-button" type="button" @click="addFeeNode">自己加一笔</button>
                 </div>
                 <div v-else class="fin-nodes">
-                  <div v-for="(node, index) in feeForm.nodes" :key="node.id || index" class="fin-node" :class="{ paid: node.status === '已收付', late: isNodeLate(node) }">
-                    <input v-model="node.name" class="input compact-input fin-node-name" :disabled="!canEdit" placeholder="款项名称" />
-                    <input v-model="node.plannedAt" class="input compact-input" type="date" :disabled="!canEdit" />
-                    <input v-model="node.amount" class="input compact-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="金额" />
-                    <button class="btn btn-sm" :class="node.status === '已收付' ? 'btn-done' : 'btn-pri'" type="button" :disabled="!canEdit" @click="toggleNodePaid(node)">{{ node.status === '已收付' ? '✓ 已到账' : '标记到账' }}</button>
-                    <button class="btn btn-sm" :class="{ 'btn-done': node.invoiceStatus === '已开' }" type="button" :disabled="!canEdit" @click="toggleNodeInvoice(node)">{{ node.invoiceStatus === '已开' ? '✓ 已开票' : '标记开票' }}</button>
-                    <button v-if="canEdit" class="link-button danger" type="button" @click="removeFeeNode(index)">删除</button>
+                  <div v-for="(node, index) in feeForm.nodes" :key="node.id || index" class="fin-node-row" :class="{ paid: node.status === '已收付', late: isNodeLate(node) }">
+                    <template v-if="editingNodeIndex === index">
+                      <input v-model="node.name" class="input compact-input" :disabled="!canEdit" placeholder="款项名称" />
+                      <input v-model="node.plannedAt" class="input compact-input" type="date" :disabled="!canEdit" />
+                      <input v-model="node.amount" class="input compact-input num" type="number" min="0" step="0.01" :disabled="!canEdit" placeholder="金额" />
+                      <div class="node-edit-actions">
+                        <button class="link-button danger" type="button" @click="removeFeeNode(index)">删除这笔</button>
+                        <button class="btn btn-sm btn-pri" type="button" @click="finishEditNode">完成</button>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div class="node-main">
+                        <b>{{ node.name || `第 ${index + 1} 笔` }}</b>
+                        <span class="small" :class="isNodeLate(node) ? 'text-red' : 'muted'">{{ node.plannedAt || '日期待定' }}{{ isNodeLate(node) ? ' · 已逾期' : '' }}</span>
+                      </div>
+                      <strong class="num node-amount">{{ money(node.amount) }}</strong>
+                      <div class="node-actions">
+                        <button class="node-check" :class="{ on: node.status === '已收付' }" type="button" :disabled="!canEdit" @click="toggleNodePaid(node)">{{ node.status === '已收付' ? '✓ 已到账' : '到账' }}</button>
+                        <button class="node-check" :class="{ on: node.invoiceStatus === '已开' }" type="button" :disabled="!canEdit" @click="toggleNodeInvoice(node)">{{ node.invoiceStatus === '已开' ? '✓ 已开票' : '开票' }}</button>
+                        <button v-if="canEdit" class="node-more-btn node-more-trigger" type="button" title="修改或删除这笔" @click.stop="editingNodeIndex = index">···</button>
+                      </div>
+                    </template>
                   </div>
                   <div class="fin-nodes-foot">
-                    <button v-if="canEdit" class="link-button" type="button" @click="addFeeNode">+ 再加一笔</button>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                      <button v-if="canEdit" class="link-button" type="button" @click="addFeeNode">+ 再加一笔</button>
+                      <button v-if="canEdit && unpaidNodeCount > 1" class="link-button" type="button" @click="markAllNodesPaid">全部标记到账</button>
+                    </div>
                     <span class="small" :class="planSumMismatch ? 'text-amber' : 'muted'">
                       计划合计 ¥{{ planSum.toLocaleString('zh-CN') }}<template v-if="planSumMismatch">，和服务费 ¥{{ Number(liveFeeAmount).toLocaleString('zh-CN') }} 对不上，请核对</template>
                     </span>
@@ -573,14 +622,6 @@
             </div>
           </div>
         </section>
-
-        <div v-if="canEdit && finFormDirty" class="fin-save-bar">
-          <span>有改动还没保存（到手净赚已按新数字实时算好）</span>
-          <div class="actions">
-            <button class="btn btn-sm" type="button" @click="resetFinanceForms">撤销改动</button>
-            <button class="btn btn-sm btn-pri" type="button" @click="saveFinanceAll()">保存</button>
-          </div>
-        </div>
       </div>
 
       <!-- 页签 4：跟进与证据 -->
@@ -626,6 +667,10 @@
                 </button>
                 <input v-model="followupNext" class="input compact-next" placeholder="下一步行动（可选）" @keydown.enter.prevent="saveFollowup" />
               </div>
+              <div v-if="quickPhrases.length" class="phrase-chip-row">
+                <span class="small muted">常用话术（点击复制）：</span>
+                <button v-for="qp in quickPhrases" :key="qp.id || qp.title" class="qv-pill" type="button" style="padding:3px 10px;font-size:12px" @click="copyQuickPhrase(qp)">{{ qp.title }}</button>
+              </div>
             </div>
             <div v-for="item in timeline" :key="item.id || item.at" class="timeline-item">
               <time>{{ formatDate(item.at) }}</time><div>{{ item.content || item.t }}<small>{{ item.by || '演示用户' }} · {{ item.channel || '系统' }}</small></div>
@@ -634,19 +679,38 @@
         </section>
 
         <section class="card">
-          <div class="card-h"><b>微信截图与书面证据留档</b><span>Ctrl+V 直接粘贴聊天截图防扯皮</span></div>
-          <div class="card-body">
-            <ScreenshotEvidencePanel entity-type="deal" :entity-id="deal.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
-          </div>
+          <details class="card-details" :open="dealEvidenceCount > 0">
+            <summary class="card-h"><b>微信截图与书面证据留档{{ dealEvidenceCount ? `（${dealEvidenceCount}）` : '' }}</b><span>{{ dealEvidenceCount ? 'Ctrl+V 直接粘贴聊天截图防扯皮' : '暂无截图 · 点开粘贴留档' }}</span></summary>
+            <div class="card-body">
+              <ScreenshotEvidencePanel entity-type="deal" :entity-id="deal.id" :state="state" :api="api" @notify="$emit('notify', $event)" />
+            </div>
+          </details>
         </section>
 
         <section class="card">
-          <div class="card-h"><b>常用微信快捷话术</b><span class="muted small">点击一键复制</span></div>
-          <div class="card-body" style="display:flex;gap:6px;flex-wrap:wrap">
-            <button v-for="qp in quickPhrases" :key="qp.id || qp.title" class="qv-pill" type="button" style="padding:4px 10px;font-size:12px" @click="copyQuickPhrase(qp)">
-              {{ qp.title }}
-            </button>
-          </div>
+          <details class="card-details" :open="allIntentEvents.length > 0">
+            <summary class="card-h"><b>客户意向事件{{ allIntentEvents.length ? `（${allIntentEvents.length}）` : '' }}</b><span>要报价 · 看机房 · 试机单独留痕</span></summary>
+            <div class="card-body">
+              <div v-for="ev in allIntentEvents" :key="ev.id" class="intermediary-row">
+                <div>
+                  <b>{{ ev.type }}</b>
+                  <span class="tag" :class="ev.scope === 'demand' ? 'gray' : 'blue'" style="margin-left:5px">{{ ev.scope === 'demand' ? '来自需求' : '本撮合单' }}</span>
+                  <small>提出 {{ ev.proposedAt || '未记' }}<template v-if="ev.scheduledAt"> · 预约 {{ ev.scheduledAt }}</template><template v-if="ev.note"> · {{ ev.note }}</template></small>
+                </div>
+                <select class="select compact-input" :value="ev.status" @change="changeIntentStatus(ev, $event.target.value)">
+                  <option v-for="s in intentStatuses" :key="s">{{ s }}</option>
+                </select>
+              </div>
+              <div v-if="!allIntentEvents.length" class="empty compact-empty">暂无客户要报价、看机房或试机意向记录</div>
+              <div v-if="canEdit" class="add-intermediary form-grid cols-3">
+                <label class="field">意向事项<select v-model="intentForm.type" class="select"><option>要报价</option><option>看机房</option><option>试机</option></select></label>
+                <label class="field">当前状态<select v-model="intentForm.status" class="select"><option v-for="s in intentStatuses" :key="s">{{ s }}</option></select></label>
+                <label class="field">预约日期<input v-model="intentForm.scheduledAt" class="input" type="date" /></label>
+                <label class="field span-2">沟通依据 / 备注<input v-model="intentForm.note" class="input" placeholder="如 客户提出需要看新疆机房/要含税报价单" /></label>
+                <div style="display:flex;align-items:flex-end"><button class="btn btn-sm" @click="addIntent">登记意向</button></div>
+              </div>
+            </div>
+          </details>
         </section>
       </div>
     </div>
@@ -682,8 +746,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS, formatLocalDate } from '../data.js'
-import QuoteFormFields from '../components/QuoteFormFields.vue'
+import { INTERMEDIARY_FEE_STATUSES, FEE_UNITS, QUOTE_UNITS, formatLocalDate } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from '../components/ScreenshotEvidencePanel.vue'
 import PriceUnitConverter from '../components/PriceUnitConverter.vue'
@@ -816,6 +879,11 @@ const showTaxDetail = ref(false)
 const feePrefilled = ref(false)
 const showIntermediaryForm = ref(false)
 const finBaseline = ref('')
+const pocBaseline = ref('')
+const regBaseline = ref('')
+const nodeMenuIndex = ref(-1)
+const editingNodeIndex = ref(-1)
+const expandedSteps = reactive({ contract: false, fee: false, paid: false })
 const DELIVERY_STEPS = ['待交付', '交付中', '已验收']
 const POC_STEPS = ['未安排', '预约中', '试机中', '验收通过', '未通过']
 function todayStr() { return formatLocalDate() }
@@ -961,7 +1029,7 @@ const spreadSuggestedFee = computed(() => {
 function applySpreadFee() {
   if (!spreadSuggestedFee.value) return
   feeForm.amount = spreadSuggestedFee.value.amount
-  emit('notify', `已按对客与底价差价（${spreadSuggestedFee.value.desc}）试算填入服务费，记得点保存`)
+  saveFinanceAll(`已按对客与底价差价（${spreadSuggestedFee.value.desc}）填入服务费并自动保存`)
 }
 const priceInverted = computed(() => {
   const up = currentQuote('upstream')
@@ -1021,7 +1089,8 @@ watch(deal, item => {
   }
   feePrefilled.value = false
   finBaseline.value = finSnapshot()
-  maybePrefillFee()
+  pocBaseline.value = JSON.stringify(pocForm)
+  regBaseline.value = JSON.stringify(regForm)
 }, { immediate: true })
 
 function finSnapshot() {
@@ -1042,7 +1111,6 @@ function maybePrefillFee() {
   feeForm.amount = s.amount
   feePrefilled.value = true
 }
-watch(activeTab, () => maybePrefillFee())
 const dealTabsBarRef = ref(null)
 watch(activeTab, async () => {
   await nextTick()
@@ -1087,7 +1155,7 @@ function deriveFeeStatus(amount, nodes, manual) {
   if (manual === '已结清' || manual === '部分结算') return manual
   return Number(amount) > 0 ? '已约定·待结算' : '未约定'
 }
-function saveFinanceAll(msg = '') {
+function saveFinanceAll(msg = '', { silent = false } = {}) {
   if (!deal.value) return false
   try {
     let amount = null
@@ -1112,6 +1180,7 @@ function saveFinanceAll(msg = '') {
     if (!contract.customerEntity && demand.value?.customerName) contract.customerEntity = demand.value.customerName
     if (!contract.supplierEntity && resources.value[0]?.supplierName) contract.supplierEntity = resources.value[0].supplierName
     const dealId = deal.value.id
+    rememberUndo()
     props.api.saveDeal({ ...deal.value, contract: { ...contract, leaseEndAt: computedLeaseEnd.value }, delivery: { ...delivery } })
     props.api.saveFee(dealId, fee)
     if (feeForm.protectionDays !== '' && feeForm.protectionDays != null) {
@@ -1119,12 +1188,69 @@ function saveFinanceAll(msg = '') {
       props.api.saveDealRegistration(dealId, { ...regForm, protectionDays: Number(feeForm.protectionDays) })
     }
     feePrefilled.value = false
-    emit('notify', msg || '已保存，到手净赚与商机阶段已同步更新')
+    finBaseline.value = finSnapshot()
+    markSaved()
+    if (!silent) emit('notify', msg || '已保存，到手净赚与商机阶段已同步更新')
     return true
   } catch (error) {
     emit('notify', error.message || '保存失败')
     return false
   }
+}
+
+// 改完自动保存 + 一键撤销刚才的修改
+const saveIndicator = ref('')
+const lastUndo = ref(null)
+let saveIndicatorTimer = 0
+function markSaved(text = '') {
+  const t = new Date()
+  saveIndicator.value = text || `已自动保存 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
+  clearTimeout(saveIndicatorTimer)
+  saveIndicatorTimer = setTimeout(() => { saveIndicator.value = ''; lastUndo.value = null }, 15000)
+}
+function rememberUndo() {
+  if (!deal.value) return
+  lastUndo.value = {
+    dealId: deal.value.id,
+    contract: JSON.parse(JSON.stringify(deal.value.contract || {})),
+    delivery: JSON.parse(JSON.stringify(deal.value.delivery || {})),
+    fee: JSON.parse(JSON.stringify(deal.value.fee || {})),
+    poc: deal.value.poc ? JSON.parse(JSON.stringify(deal.value.poc)) : null,
+    registration: deal.value.registration ? JSON.parse(JSON.stringify(deal.value.registration)) : null
+  }
+}
+function restoreObject(current, snap) {
+  // 保存时会合并旧字段，撤销时要把「改动后新增的字段」显式清空，才能真正回到改之前
+  const out = {}
+  Object.keys(current || {}).forEach(k => { out[k] = '' })
+  return { ...out, ...(snap || {}) }
+}
+function undoLastAutoSave() {
+  const snap = lastUndo.value
+  if (!snap || !deal.value || snap.dealId !== deal.value.id) return
+  try {
+    props.api.saveDeal({
+      ...deal.value,
+      contract: restoreObject(deal.value.contract, snap.contract),
+      delivery: restoreObject(deal.value.delivery, snap.delivery)
+    })
+    const feeBack = restoreObject(deal.value.fee, snap.fee)
+    if (!Array.isArray(feeBack.nodes)) feeBack.nodes = []
+    if (feeBack.amount === '') feeBack.amount = null
+    ;['taxRate', 'taxRateSnapshot', 'taxConfirmationSnapshot', 'id', 'updatedAt'].forEach(k => { if (feeBack[k] === '') delete feeBack[k] })
+    if (!feeBack.status) feeBack.status = '未约定'
+    props.api.saveFee(snap.dealId, feeBack)
+    if (snap.poc) props.api.saveDealPoc(snap.dealId, snap.poc)
+    if (snap.registration) props.api.saveDealRegistration(snap.dealId, snap.registration)
+    lastUndo.value = null
+    saveIndicator.value = '已撤销刚才的修改'
+    emit('notify', '已撤销刚才的修改')
+  } catch (e) { emit('notify', e.message || '撤销失败') }
+}
+function autoSaveFinance() {
+  if (!deal.value || !canEdit.value) return
+  if (finSnapshot() === finBaseline.value) return
+  saveFinanceAll('', { silent: true })
 }
 function resetFinanceForms() {
   const item = deal.value
@@ -1181,7 +1307,38 @@ function toggleNodeInvoice(node) {
 }
 function removeFeeNode(index) {
   feeForm.nodes.splice(index, 1)
+  editingNodeIndex.value = -1
+  autoSaveFinance()
 }
+function finishEditNode() {
+  editingNodeIndex.value = -1
+  autoSaveFinance()
+}
+const unpaidNodeCount = computed(() => (feeForm.nodes || []).filter(n => n.status !== '已收付').length)
+function markAllNodesPaid() {
+  if (finClickLocked()) return
+  const today = todayStr()
+  ;(feeForm.nodes || []).forEach(n => {
+    if (n.status !== '已收付') { n.status = '已收付'; n.paidAt = today }
+  })
+  saveFinanceAll('已将全部收款标记为到账')
+}
+function signTodayAndStart() {
+  const today = todayStr()
+  contract.signedAt = today
+  if (!contract.leaseStartAt) contract.leaseStartAt = today
+  if (!contract.leaseMonths && demand.value?.rentMonths > 0) contract.leaseMonths = demand.value.rentMonths
+  saveFinanceAll('已记录今天签约并起租')
+}
+const contractStepSummary = computed(() => {
+  const parts = []
+  if (contract.number) parts.push(`合同 ${contract.number}`)
+  if (contract.signedAt) parts.push(`${contract.signedAt} 签约`)
+  if (contract.leaseStartAt) parts.push(`${contract.leaseStartAt} 起租`)
+  if (contract.leaseMonths) parts.push(`${contract.leaseMonths} 个月`)
+  if (computedLeaseEnd.value) parts.push(`到期 ${computedLeaseEnd.value}`)
+  return parts.join(' · ') || '已签约'
+})
 function setDeliveryStatus(s) {
   delivery.status = s
   if (s === '已验收') {
@@ -1213,6 +1370,15 @@ function setPocStatus(s) {
   if ((s === '预约中' || s === '试机中') && !pocForm.startAt) pocForm.startAt = todayStr()
   if (s === '验收通过') pocForm.checklist.customerSigned = true
   savePoc(s === '验收通过' ? '试机验收通过，已自动进入「谈判」阶段，下一步去「签约算账」' : `试机进度已更新为「${s}」`)
+}
+function setPocEndAfter(days) {
+  const base = pocForm.startAt || todayStr()
+  const d = new Date(base + 'T00:00:00')
+  if (Number.isNaN(d.getTime())) return
+  d.setDate(d.getDate() + days)
+  pocForm.endAt = formatLocalDate(d)
+  if (!pocForm.startAt) pocForm.startAt = base
+  autoSavePoc()
 }
 
 function currentQuote(side) { return [...(deal.value?.quotes || [])].filter(item => item.side === side && !item.supersededAt).sort((a, b) => b.version - a.version)[0] }
@@ -1252,14 +1418,23 @@ function addQuote(side) {
 function pocTone(status) {
   return status === '验收通过' ? 'teal' : status === '未通过' ? 'red' : status === '试机中' || status === '预约中' ? 'amber' : 'gray'
 }
-function savePoc(msg = '') {
+function savePoc(msg = '', { silent = false } = {}) {
   try {
+    rememberUndo()
     props.api.saveDealPoc(deal.value.id, { ...pocForm, checklist: { ...pocForm.checklist } })
-    emit('notify', msg || '试机记录已保存')
+    pocBaseline.value = JSON.stringify(pocForm)
+    markSaved()
+    if (!silent) emit('notify', msg || '试机记录已保存')
   } catch (e) { emit('notify', e.message || '保存失败') }
 }
-function saveRegistration() {
+function autoSavePoc() {
+  if (!deal.value || !canEdit.value) return
+  if (JSON.stringify(pocForm) === pocBaseline.value) return
+  savePoc('', { silent: true })
+}
+function saveRegistration({ silent = false } = {}) {
   try {
+    rememberUndo()
     props.api.saveDealRegistration(deal.value.id, { ...regForm })
     if (regForm.protectionDays !== '' && regForm.protectionDays != null) {
       feeForm.protectionDays = Number(regForm.protectionDays)
@@ -1267,8 +1442,15 @@ function saveRegistration() {
         props.api.saveFee(deal.value.id, { ...deal.value.fee, protectionDays: Number(regForm.protectionDays) })
       }
     }
-    emit('notify', '防跳单报备留痕已保存（已同步保护期）')
+    regBaseline.value = JSON.stringify(regForm)
+    markSaved()
+    if (!silent) emit('notify', '防跳单报备留痕已保存（已同步保护期）')
   } catch (e) { emit('notify', e.message || '报备保存失败') }
+}
+function autoSaveRegistration() {
+  if (!deal.value || !canEdit.value) return
+  if (JSON.stringify(regForm) === regBaseline.value) return
+  saveRegistration({ silent: true })
 }
 function saveContract() {
   const leaseEndAt = computedLeaseEnd.value
@@ -1276,7 +1458,8 @@ function saveContract() {
   emit('notify', '签约与交付记录已保存')
 }
 function addFeeNode() {
-  feeForm.nodes.push({ id: props.api.makeId('node'), name: '收付节点', plannedAt: '', amount: '', status: '未到期', invoiceStatus: '未开' })
+  feeForm.nodes.push({ id: props.api.makeId('node'), name: `第 ${feeForm.nodes.length + 1} 笔`, plannedAt: todayStr(), amount: '', status: '未到期', invoiceStatus: '未开' })
+  editingNodeIndex.value = feeForm.nodes.length - 1
 }
 function saveFee() {
   try {
@@ -1385,6 +1568,7 @@ function saveIntermediaryFeeEntry() {
   } catch (error) { emit('notify', error.message) }
 }
 const quickPhrases = computed(() => props.state.settings?.quickPhrases?.length ? props.state.settings.quickPhrases : (props.api.DEFAULT_QUICK_PHRASES || []))
+const dealEvidenceCount = computed(() => (props.state.evidence || []).filter(e => e.entityType === 'deal' && e.entityId === deal.value?.id).length)
 async function copyQuickPhrase(qp) {
   try {
     await navigator.clipboard?.writeText(qp.content)
@@ -1578,16 +1762,45 @@ async function copyIntermediarySettlement(entry) {
     emit('notify', `已复制「${partner.name || '合作同行'}」核对单（已隐藏底价与净利）`)
   } catch { emit('notify', '复制失败，请检查浏览器剪贴板权限') }
 }
+// 顶部「···」更多菜单
+const showHeadMenu = ref(false)
+const headMenuPos = reactive({ top: 0, left: 0 })
+function toggleHeadMenu(event) {
+  if (showHeadMenu.value) { showHeadMenu.value = false; return }
+  const rect = event.currentTarget.getBoundingClientRect()
+  headMenuPos.top = Math.min(window.innerHeight - 200, rect.bottom + 6)
+  headMenuPos.left = Math.max(12, Math.min(window.innerWidth - 232, rect.right - 220))
+  confirmingDeleteDeal.value = false
+  showHeadMenu.value = true
+}
+function closeHeadMenu() { showHeadMenu.value = false }
+function onDetailDocClick(e) {
+  if (showHeadMenu.value && !e.target.closest('.more-trigger')) showHeadMenu.value = false
+  if (nodeMenuIndex.value !== -1 && !e.target.closest('.node-more-trigger')) nodeMenuIndex.value = -1
+}
+
 function onDetailEsc(e) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (showHeadMenu.value) {
+    e.preventDefault(); e.stopImmediatePropagation(); showHeadMenu.value = false; return
+  }
   if (showCloseModal.value) {
     e.preventDefault()
     e.stopImmediatePropagation()
     showCloseModal.value = false
   }
 }
-onMounted(() => window.addEventListener('keydown', onDetailEsc, true))
-onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
+onMounted(() => {
+  window.addEventListener('keydown', onDetailEsc, true)
+  window.addEventListener('click', onDetailDocClick)
+  window.addEventListener('scroll', closeHeadMenu, true)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', onDetailEsc, true)
+  window.removeEventListener('click', onDetailDocClick)
+  window.removeEventListener('scroll', closeHeadMenu, true)
+  clearTimeout(saveIndicatorTimer)
+})
 </script>
 
 <style scoped>
@@ -1934,4 +2147,90 @@ onUnmounted(() => window.removeEventListener('keydown', onDetailEsc, true))
 .evidence-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size:.88rem; }
 .evidence-row small { grid-column: 1 / -1; color: var(--ink-3); font-size:.86rem; }
 @media(max-width: 1399px) { .detail-layout { grid-template-columns: minmax(0,1fr) 280px; } }
+
+/* ===== 顶部：自动保存提示 + 更多菜单 ===== */
+.autosave-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 4px 10px; border-radius: 999px;
+  background: #ECFDF5; border: 1px solid #BCE3CE; color: #15805B; font-size: 0.8rem;
+}
+.autosave-pill .link-button { font-size: 0.8rem; }
+.head-more-btn { min-width: 38px; padding: 0 10px; font-weight: 700; letter-spacing: 1px; }
+.deal-head-menu {
+  position: fixed; z-index: 120; width: 220px; padding: 6px;
+  border-radius: 10px; background: #FFFFFF; border: 1px solid var(--line);
+  box-shadow: var(--shadow-float); display: grid; gap: 2px;
+}
+.menu-item {
+  border: 0; background: transparent; padding: 8px 10px; border-radius: 7px;
+  text-align: left; font-size: 0.86rem; color: var(--ink); cursor: pointer;
+}
+.menu-item:hover { background: var(--surface-soft); color: var(--brand); }
+.menu-item.danger { color: #C43427; }
+.menu-item.danger:hover { background: #FDECE9; color: #C43427; }
+.menu-divider { height: 1px; background: var(--line-soft); margin: 4px; }
+.menu-confirm { display: grid; gap: 8px; padding: 6px 8px; }
+
+/* ===== 阶段条压缩为一行细进度 ===== */
+.stage-line.stage-line-compact { padding: 9px 10px 7px; margin: 8px 0 10px; }
+.stage-line-compact .stage-node { gap: 3px; font-size: 0.78rem; }
+.stage-line-compact .stage-dot { width: 12px; height: 12px; }
+.stage-line-compact .stage-node:before { top: 6px; }
+
+/* ===== ① 一行改价 ===== */
+.quick-quote-box { margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: var(--surface-soft); border: 1px dashed var(--line); }
+.quick-quote-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.quote-history summary { font-size: 0.82rem; }
+
+/* ===== ② 试机报备合并卡 ===== */
+.poc-check-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px;
+  margin-top: 10px; padding: 8px 10px; border-radius: var(--r-sm);
+  background: var(--surface-soft); border: 1px dashed var(--line);
+}
+.sub-divider { height: 1px; background: var(--line-soft); margin: 16px 0 12px; }
+.sub-title { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.sub-title b { font-size: 0.94rem; color: var(--ink); }
+
+/* ===== ③ 三步收起摘要 + 点选 ===== */
+.fin-step-summary { font-size: 0.86rem; color: #15805B; font-weight: 500; }
+.fin-step-toggle { margin-left: auto; font-size: 0.84rem; }
+.fin-quick-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.fin-chip-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.fin-node-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 10px; align-items: center;
+  padding: 9px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-soft); background: #FFFFFF;
+}
+.fin-node-row:has(input) { grid-template-columns: minmax(120px, 1.2fr) 150px 130px auto; }
+.fin-node-row.paid { background: #F1F9F5; border-color: #BFE2D4; }
+.fin-node-row.late { border-color: #F2BEB9; background: #FFF7F6; }
+.node-main { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.node-main b { font-size: 0.9rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-amount { text-align: right; font-size: 0.94rem; color: var(--ink); }
+.node-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.node-check {
+  padding: 4px 10px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
+  font-size: 0.8rem; color: var(--ink-2); cursor: pointer; white-space: nowrap;
+}
+.node-check:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.node-check.on { background: #E7F6EE; border-color: #A7DCC2; color: #15805B; font-weight: 600; }
+.node-more-btn {
+  width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--ink-3); font-weight: 700; cursor: pointer;
+}
+.node-more-btn:hover { background: var(--surface-soft); border-color: var(--line); color: var(--ink); }
+.node-edit-actions { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; }
+
+/* ===== ④ 话术并入跟进 + 折叠卡片 ===== */
+.phrase-chip-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-soft); }
+.card-details > summary { cursor: pointer; list-style: none; }
+.card-details > summary::-webkit-details-marker { display: none; }
+.card-details > summary b::before { content: '▸ '; color: var(--ink-3); }
+.card-details[open] > summary b::before { content: '▾ '; }
+
+@media (max-width: 760px) {
+  .quick-quote-row { grid-template-columns: 1fr 1fr; }
+  .fin-node-row, .fin-node-row:has(input) { grid-template-columns: 1fr 1fr; }
+  .poc-check-grid { grid-template-columns: 1fr; }
+}
 </style>
