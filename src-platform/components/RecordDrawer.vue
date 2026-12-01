@@ -2683,12 +2683,6 @@ function goMatchHallFromBatch() {
   overflow: hidden;
   overscroll-behavior: contain;
   animation: modalPopIn 0.16s ease-out backwards;
-  transition: width 0.2s ease;
-}
-.record-modal.manual-single {
-  width: min(780px, 94vw);
-  height: auto;
-  max-height: min(790px, 90vh);
 }
 .record-header {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -2714,6 +2708,16 @@ function goMatchHallFromBatch() {
 }
 .record-workspace.single-pane {
   grid-template-columns: minmax(0, 1fr);
+}
+.record-workspace.single-pane .record-pane-right {
+  padding: 20px 32px;
+  background: #FAFBFB;
+}
+.record-workspace.single-pane .record-pane-right > * {
+  width: 100%;
+  max-width: 840px;
+  margin-left: auto;
+  margin-right: auto;
 }
 .record-pane-left {
   display: flex; flex-direction: column; gap: 10px;
