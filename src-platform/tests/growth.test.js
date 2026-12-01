@@ -1,0 +1,527 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import {
+  RADAR_ENGINES,
+  OUTREACH_ANGLES,
+  scanCopyCompliance,
+  sanitizePublicCopy,
+  splitCopyHighlightSegments,
+  buildFishpondRadarLinks,
+  parseFishpondInput,
+  formatRangeLivePrice,
+  buildFishpondOutreachTexts,
+  getXhsRecommendedSources,
+  buildXhsCopyPack,
+  resolveChineseRelativeDate,
+  matchActiveDealFromPrivateChat,
+  evaluateBatchResourcePriceTruth
+} from "../store/growth.js";
+import { decodeChatFileBuffer, analyzeGroupChat } from "../chatparse.js";
+import {
+  state,
+  saveFishpondPost,
+  deleteFishpondPost,
+  touchFishpondPostChecked,
+  saveFishpondLeads,
+  updateFishpondLeadStatus,
+  convertFishpondLeadToDemand,
+  exportBackupData,
+  importBackupData,
+  resetDemo,
+  reseedDemoState
+} from "../data.js";
+import { createPlatformServer } from "../../server/index.mjs";
+
+test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规替换，且新旧 .vue 源码零业务违禁词", () => {
+  const dirty = "这批 H200 可以提前锁货并保证现货，全网最低价，加微信 vx123456 私信我！";
+  const scan = scanCopyCompliance(dirty);
+  assert.equal(scan.isClean, false);
+  assert.equal(scan.hasBusinessRisk, true);
+  assert.equal(scan.hasPublicRisk, true);
+  assert.ok(scan.businessHits.length >= 2);
+  assert.ok(scan.publicHits.length >= 2);
+
+  const segments = splitCopyHighlightSegments(dirty);
+  assert.ok(segments.some((s) => s.layer === "business"));
+  assert.ok(segments.some((s) => s.layer === "public"));
+
+  const fixed = sanitizePublicCopy(dirty, { includePublic: true });
+  assert.ok(fixed.businessFixed >= 2);
+  assert.ok(fixed.publicFixed >= 2);
+  assert.equal(scanCopyCompliance(fixed.text).isClean, true);
+  assert.ok(!/(锁货|锁库存|锁量|锁定|保证现货)/.test(fixed.text));
+
+  const forbiddenRe = /(锁货|锁库存|锁量|锁定|保证现货)/;
+  for (const rel of [
+    "../views/GrowthFishpondView.vue",
+    "../components/RecordDrawer.vue",
+    "../App.vue"
+  ]) {
+    const src = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    assert.ok(!forbiddenRe.test(src), `${rel} 不得出现任何业务红线违禁词`);
+  }
+});
+
+test("2. 通搜雷达支持必应(默认免翻) / 百度 / Google 三引擎切换且覆盖高校政企招采", () => {
+  assert.equal(RADAR_ENGINES.length, 3);
+  const bingLinks = buildFishpondRadarLinks("bing", "H200");
+  assert.equal(bingLinks.length, 4);
+  assert.match(bingLinks[0].url, /^https:\/\/cn\.bing\.com\/search\?q=/);
+  assert.ok(decodeURIComponent(bingLinks[0].url).includes("site:edu.cn"));
+  assert.ok(decodeURIComponent(bingLinks[0].url).includes("site:gov.cn"));
+  assert.ok(decodeURIComponent(bingLinks[0].url).includes("H200"));
+
+  const baiduLinks = buildFishpondRadarLinks("baidu", "910B");
+  assert.match(baiduLinks[0].url, /^https:\/\/www\.baidu\.com\/s\?wd=/);
+  // 百度查询自动去掉复杂 OR 括号语法
+  assert.ok(!decodeURIComponent(baiduLinks[0].url).includes(" OR "));
+
+  const googleLinks = buildFishpondRadarLinks("google");
+  assert.match(googleLinks[0].url, /^https:\/\/www\.google\.com\/search\?q=/);
+});
+
+test("3. 鱼塘评论区清洗：过滤水贴与帖主自回、标红帖主未回置顶、继承鱼塘卡型、超过5天自动归档", () => {
+  const sample = [
+    "路人甲",
+    "蹲一个",
+    "1小时前 广东 回复",
+    "",
+    "已回潜客A",
+    "想租 2 台八卡整机跑半年微调，含税包电大概什么价？",
+    "昨天 10:00 北京 回复",
+    "",
+    "作者(作者)",
+    "回复 @已回潜客A 已私你报价参考",
+    "昨天 11:00 上海 回复",
+    "",
+    "未回高意向B",
+    "急找 4 台整机租 6 个月，预算 55 万左右，要求专票支持远程试机",
+    "2小时前 深圳 回复",
+    "",
+    "一周前老评论C",
+    "请问八卡整机月租多少钱",
+    "7天前 浙江 回复"
+  ].join("\n");
+
+  const parsed = parseFishpondInput(sample, {
+    post: { id: "fp1", title: "H200避坑帖", platform: "小红书", model: "H200 8卡整机" },
+    today: "2026-12-01"
+  });
+
+  assert.equal(parsed.mode, "comments");
+  assert.equal(parsed.leads.length, 3);
+  assert.ok(parsed.filteredNoise.some((n) => n.reason.includes("水贴")));
+  assert.ok(parsed.filteredNoise.some((n) => n.reason.includes("帖主自回")));
+
+  // 帖主未回的高意向买方必须置顶第一位，且继承了鱼塘帖型号
+  assert.equal(parsed.leads[0].nickname, "未回高意向B");
+  assert.equal(parsed.leads[0].hostReplied, false);
+  assert.equal(parsed.leads[0].modelText, "H200 8卡整机");
+  assert.equal(parsed.leads[0].inheritedFromPost, true);
+  assert.equal(parsed.leads[0].status, "fresh");
+
+  // 被作者回复的评论标记 hostReplied: true
+  const leadA = parsed.leads.find((l) => l.nickname === "已回潜客A");
+  assert.equal(leadA.hostReplied, true);
+  assert.equal(leadA.status, "fresh");
+
+  // 7 天前的老评论自动归档
+  const leadC = parsed.leads.find((l) => l.nickname === "一周前老评论C");
+  assert.equal(leadC.status, "archived");
+});
+
+test("4. 招采询价公告清洗：提取采购单位、配置、预算、截止倒计时、老师电话邮箱及过期归档", () => {
+  const activeTender = [
+    "【询价公告】某重点大学人工智能学院多模态训练算力服务器租赁项目",
+    "采购单位：华东某大学人工智能研究院",
+    "采购需求：昇腾 910B 八卡训练服务器 2 台，租期 6 个月，要求 13% 专票。",
+    "预算金额：18.5 万元/月",
+    "报价截止时间：2026-12-08",
+    "联系人：陈老师 电话：021-65880123 邮箱：chen@demo-edu.cn"
+  ].join("\n");
+
+  const r1 = parseFishpondInput(activeTender, { today: "2026-12-01" });
+  assert.equal(r1.mode, "tender");
+  assert.equal(r1.leads.length, 1);
+  assert.equal(r1.leads[0].nickname, "华东某大学人工智能研究院");
+  assert.equal(r1.leads[0].budget, 185000);
+  assert.equal(r1.leads[0].deadline, "2026-12-08");
+  assert.equal(r1.leads[0].daysLeft, 7);
+  assert.equal(r1.leads[0].isExpired, false);
+  assert.equal(r1.leads[0].status, "fresh");
+  assert.equal(r1.leads[0].phone, "021-65880123");
+  assert.equal(r1.leads[0].email, "chen@demo-edu.cn");
+
+  const expiredTender = activeTender.replace("2026-12-08", "2026-11-25");
+  const r2 = parseFishpondInput(expiredTender, { today: "2026-12-01" });
+  assert.equal(r2.leads[0].isExpired, true);
+  assert.equal(r2.leads[0].status, "archived");
+});
+
+test("5. 双招防吞评话术：3套不同口吻(0数字0联系方式0违禁词) + 私聊活口价隐去供应商与底价 + 非boss严格脱敏", () => {
+  const resource = {
+    supplierName: "绝密克拉玛依自营机房",
+    modelText: "H200 8卡整机",
+    region: { province: "新疆维吾尔自治区", city: "克拉玛依市" },
+    clusterNetwork: "IB 组网（多机互联）",
+    feeInclusions: { electricityIncluded: true },
+    trialSupported: true,
+    quotes: [{ amount: 138000, unit: "元 / 台 / 月", status: "有效" }]
+  };
+  const lead = { nickname: "算法张工", modelText: "H200 8卡整机", sourceKind: "comment" };
+
+  assert.equal(OUTREACH_ANGLES.length, 3);
+  const comments = new Set();
+  for (let i = 0; i < 3; i++) {
+    const pack = buildFishpondOutreachTexts({ lead, resource, role: "boss", variantIndex: i });
+    assert.ok(!/\d/.test(pack.commentText), `评论话术 ${i} 不得包含数字`);
+    assert.equal(scanCopyCompliance(pack.commentText).isClean, true);
+    assert.ok(!pack.commentText.includes("绝密克拉玛依"));
+    assert.ok(!pack.dmQuote.includes("绝密克拉玛依"));
+    assert.ok(!pack.dmQuote.includes("138000") && !pack.dmQuote.includes("13.8"));
+    assert.ok(pack.internalHint && pack.internalHint.basePrice === 138000);
+    comments.add(pack.commentText);
+  }
+  assert.equal(comments.size, 3, "3 套切入角度话术必须互不相同");
+
+  const nonBoss = buildFishpondOutreachTexts({ lead, resource, role: "me", variantIndex: 0 });
+  assert.equal(nonBoss.internalHint, null, "非 boss 视角严格隐藏底价与毛利参考");
+
+  const liveRange = formatRangeLivePrice(138000, { marginRate: 0.08 });
+  assert.match(liveRange, /万 ~ .*万/);
+  assert.ok(!liveRange.includes("13.8"));
+});
+
+test("6. 小红书推荐好货(纠偏#1)：精准扫描 state.deals 中 15 天内到期未退租在租机 + 新上架货源，文案双层合规", () => {
+  const mockState = {
+    resources: [
+      {
+        id: "r1",
+        supplierName: "保密机房甲",
+        modelText: "H200 8卡整机",
+        region: { province: "新疆维吾尔自治区", city: "克拉玛依市" },
+        rentableMachines: 4,
+        listingStatus: "上架",
+        verifiedStatus: "已书面核验",
+        quotes: [{ amount: 138000, unit: "元 / 台 / 月", status: "有效" }]
+      }
+    ],
+    deals: [
+      {
+        id: "d_expiring",
+        title: "某客户 · H200 8卡整机",
+        primaryResourceId: "r1",
+        status: "进行中",
+        stage: 8,
+        delivery: { status: "已验收" },
+        contract: { leaseEndAt: "2026-12-10", quantity: 2, unitPrice: 145000 }
+      },
+      {
+        id: "d_far",
+        title: "远期客户 · H200",
+        primaryResourceId: "r1",
+        status: "进行中",
+        stage: 8,
+        delivery: { status: "已验收" },
+        contract: { leaseEndAt: "2027-03-01", quantity: 2, unitPrice: 145000 }
+      },
+      {
+        id: "d_retired",
+        title: "已退租客户 · H200",
+        primaryResourceId: "r1",
+        status: "进行中",
+        leaseState: "retired",
+        stage: 8,
+        delivery: { status: "已验收" },
+        contract: { leaseEndAt: "2026-12-05", quantity: 2, unitPrice: 145000 }
+      }
+    ]
+  };
+
+  const recs = getXhsRecommendedSources(mockState, { today: "2026-12-01" });
+  assert.equal(recs.length, 2);
+  assert.equal(recs[0].sourceType, "expiring_lease");
+  assert.equal(recs[0].dealId, "d_expiring");
+  assert.equal(recs[0].daysUntilFree, 9);
+  assert.equal(recs[1].sourceType, "inventory");
+
+  for (const tpl of ["memo", "saving"]) {
+    const pack = buildXhsCopyPack({ source: recs[0], template: tpl });
+    assert.equal(pack.compliance.isClean, true);
+    assert.ok(!pack.body.includes("保密机房甲"));
+    assert.ok(!pack.body.includes("138000"));
+    assert.ok(pack.coverBullets.length >= 4);
+  }
+});
+
+test("7. 1对1微信私聊认老单(纠偏#6防误认) + 中文相对日期换算 + 客户还价调用黄金公式反推最高上游底价", () => {
+  // 相对日期换算（基准 2026-12-01 周二）
+  assert.equal(resolveChineseRelativeDate("我们下周三再确认合同", "2026-12-01").date, "2026-12-09");
+  assert.equal(resolveChineseRelativeDate("明天下午给你回信", "2026-12-01").date, "2026-12-02");
+  assert.equal(resolveChineseRelativeDate("3天后看试机结果", "2026-12-01").date, "2026-12-04");
+  assert.equal(resolveChineseRelativeDate("12月18日签字", "2026-12-01").date, "2026-12-18");
+
+  const mockState = {
+    taxConfig: undefined,
+    demands: [
+      {
+        id: "dem1",
+        customerName: "深圳智语大模型科技",
+        modelText: "H200 8卡整机",
+        machineCount: 2,
+        rentMonths: 6,
+        contacts: [{ name: "刘总", phone: "13600136001", wechat: "sz_liuvp" }]
+      }
+    ],
+    resources: [
+      { id: "res1", supplierName: "克拉玛依机房", quotes: [{ amount: 138000, unit: "元 / 台 / 月" }] }
+    ],
+    deals: [
+      {
+        id: "deal1",
+        title: "深圳智语大模型科技 · H200 8卡整机",
+        demandId: "dem1",
+        primaryResourceId: "res1",
+        stage: 4,
+        status: "进行中",
+        quotes: [{ side: "upstream", amount: 138000 }],
+        contract: { quantity: 2, rentMonths: 6 },
+        fee: { taxRate: 6 },
+        profit: { netIncome: 24000 },
+        intermediaryFees: []
+      }
+    ]
+  };
+
+  // 严防误认：只提相同卡型 H200 且是新客户「王总」，绝不能误认成刘总老单
+  const falsePositive = matchActiveDealFromPrivateChat("王总：你好，我这边想租 2 台 H200 八卡整机，预算 14 万以内", mockState, { today: "2026-12-01" });
+  assert.equal(falsePositive, null, "仅同卡型绝不可误认老单");
+
+  // 精准命中：刘总发来还价和下周三跟进
+  const hit = matchActiveDealFromPrivateChat(
+    "刘总：试机吞吐挺稳的，不过老板说价格能不能压到 14.2 万/台/月？下周三我们定下来",
+    mockState,
+    { today: "2026-12-01", role: "boss" }
+  );
+  assert.ok(hit);
+  assert.equal(hit.dealId, "deal1");
+  assert.equal(hit.nextFollowUpDate, "2026-12-09");
+  assert.equal(hit.counterOfferPrice, 142000);
+  assert.ok(hit.counterOfferAnalysis);
+  assert.ok(hit.counterOfferAnalysis.maxAcceptableUpstreamPrice > 135000 && hit.counterOfferAnalysis.maxAcceptableUpstreamPrice < 142000);
+  assert.equal(hit.counterOfferAnalysis.currentUpstreamPrice, 138000);
+
+  // 非 boss 视角严禁暴露上游底价反推
+  const nonBossHit = matchActiveDealFromPrivateChat(
+    "刘总：价格能不能压到 14.2 万/台/月？下周三定",
+    mockState,
+    { today: "2026-12-01", role: "me" }
+  );
+  assert.ok(nonBossHit);
+  assert.equal(nonBossHit.counterOfferAnalysis, null);
+});
+
+test("8. GB18030 防乱码解码 + 群聊四向洗客（踢单卡学生散客 / 带客同行对缝 / 13%拆穿未税假低价）", () => {
+  // GB18030 编码「测试算力」字节序列: B2 E2 CA D4 CB E3 C1 A6
+  const gbkBytes = new Uint8Array([0xb2, 0xe2, 0xca, 0xd4, 0xcb, 0xe3, 0xc1, 0xa6]);
+  assert.equal(decodeChatFileBuffer(gbkBytes), "测试算力");
+
+  // UTF-8 with BOM
+  const utf8Bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("H200八卡整机")]);
+  assert.equal(decodeChatFileBuffer(utf8Bom), "H200八卡整机");
+
+  // 13% 同口径拆穿未税假低价
+  const truth = evaluateBatchResourcePriceTruth({ quoteAmount: 120000, priceMode: "未税", invoiceType: "专票" });
+  assert.equal(truth.isUntaxed, true);
+  assert.equal(truth.taxIncludedEquivalent, 135600);
+  assert.equal(truth.hiddenTaxCost, 15600);
+  assert.match(truth.warningLabel, /135,600/);
+
+  const groupSample = [
+    "大四学生小陈 09:50",
+    "大佬们，跑毕业设计想按小时租单卡 4090 跑一下，两块多一小时有吗",
+    "",
+    "华南渠道老林 09:55",
+    "手头有终端客户急寻 2 台 H200 8卡整机，租 6 个月，预算 14.5w/台/月，欢迎机房老板带价同行对缝，vx: lin_channel",
+    "",
+    "低价放盘老吴 10:00",
+    "宁夏 H200 8卡 4台现货，12.2万/台/月 未税，需要的私 vx: wu_gpu"
+  ].join("\n");
+
+  const res = analyzeGroupChat(groupSample, { sourceGroup: "算力大群" });
+  assert.equal(res.stats.retailNoiseCount, 1);
+  assert.ok(res.noiseItems.some((n) => n.reason.includes("单卡短时散客")));
+
+  const dem = res.items.find((i) => i.kind === "demand");
+  assert.ok(dem);
+  assert.equal(dem.isClientCarryingPeer, true);
+  assert.ok(dem.peerMatchText && !/(锁货|锁库存|锁量|锁定|保证现货)/.test(dem.peerMatchText));
+
+  const resItem = res.items.find((i) => i.kind === "resource");
+  assert.ok(resItem);
+  assert.equal(resItem.priceTruth.isUntaxed, true);
+  assert.equal(resItem.priceTruth.taxIncludedEquivalent, Math.round(122000 * 1.13));
+});
+
+test("9. 鱼塘帖子与潜客 CRUD、去重、转正式需求、备份恢复与清除演示闭环", () => {
+  reseedDemoState();
+  assert.ok(state.fishpondPosts.length >= 2);
+  assert.ok(state.fishpondLeads.length >= 3);
+
+  const post = saveFishpondPost({ title: "测试新鱼塘帖", platform: "知乎", model: "H100 8卡", url: "https://www.zhihu.com" });
+  assert.ok(post.id.startsWith("fpost_"));
+  const touched = touchFishpondPostChecked(post.id);
+  assert.ok(touched.lastCheckedAt && touched.lastCheckedAt.length === 10);
+
+  const leadPayload = {
+    sourceKind: "comment",
+    postId: post.id,
+    platform: "知乎",
+    nickname: "北京模型团队赵工",
+    modelText: "H100 8卡",
+    machineCount: 2,
+    rentMonths: 6,
+    budget: 260000,
+    rawText: "求 2 台 H100 八卡整机租半年，预算 26 万",
+    isDemo: false
+  };
+  const saved1 = saveFishpondLeads([leadPayload]);
+  const saved2 = saveFishpondLeads([leadPayload]);
+  assert.equal(saved1.length, 1);
+  assert.equal(saved2.length, 0, "重复粘贴同潜客应自动去重");
+
+  const updated = updateFishpondLeadStatus(saved1[0].id, "contacted");
+  assert.equal(updated.status, "contacted");
+
+  const demand = convertFishpondLeadToDemand(saved1[0].id);
+  assert.equal(demand.customerName, "北京模型团队赵工");
+  assert.equal(demand.machineCount, 2);
+  const demandAgain = convertFishpondLeadToDemand(saved1[0].id);
+  assert.equal(demandAgain.id, demand.id, "重复点击转正式需求应返回已有需求不重复建单");
+
+  // 备份与恢复包含 fishpondPosts 和 fishpondLeads
+  const backup = exportBackupData({ includeDemo: false });
+  assert.ok(backup.state.fishpondPosts.some((p) => p.id === post.id));
+  assert.ok(backup.state.fishpondLeads.some((l) => l.id === saved1[0].id));
+
+  deleteFishpondPost(post.id);
+  assert.ok(!state.fishpondPosts.some((p) => p.id === post.id));
+
+  importBackupData(backup);
+  assert.ok(state.fishpondPosts.some((p) => p.id === post.id));
+
+  // resetDemo 只清演示数据，不误删真实鱼塘数据
+  resetDemo();
+  assert.ok(state.fishpondPosts.every((p) => !p.isDemo));
+  assert.ok(state.fishpondPosts.some((p) => p.id === post.id));
+  assert.ok(state.fishpondLeads.some((l) => l.id === saved1[0].id));
+});
+
+test("10. 服务端 /api/ai/chat 新增 fishpond_parse 与 followup_summary 分支及违禁词强脱敏", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-growth-test-"));
+  const mockAiServer = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      const parsed = JSON.parse(body || "{}");
+      const userPrompt = String(parsed?.messages?.[1]?.content || "");
+      let content = "{}";
+      if (userPrompt.includes("待清洗原文")) {
+        content = JSON.stringify({
+          leads: [{
+            sourceKind: "comment",
+            nickname: "上海AI团队",
+            modelText: "H200 8卡",
+            machineCount: 2,
+            rentMonths: 6,
+            hostReplied: false,
+            needLevel: "high",
+            summary: "想提前锁货2台H200并保证现货"
+          }]
+        });
+      } else {
+        content = JSON.stringify({
+          summary: "客户想锁货两台并压价到14.2万",
+          nextStep: "下周三确认保证现货排期",
+          nextDate: "2026-12-09",
+          counterOfferPrice: 142000
+        });
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+    });
+  });
+
+  await new Promise((resolve) => mockAiServer.listen(0, "127.0.0.1", resolve));
+  const aiPort = mockAiServer.address().port;
+
+  const platformServer = createPlatformServer({
+    dataDir: tmpDir,
+    adminUser: "admin",
+    adminPass: "TestPass@2026"
+  });
+  await new Promise((resolve) => platformServer.listen(0, "127.0.0.1", resolve));
+  const port = platformServer.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "TestPass@2026" })
+    });
+    assert.equal(loginRes.status, 200);
+    const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+    const cfgRes = await fetch(`${baseUrl}/api/ai/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        baseUrl: `http://127.0.0.1:${aiPort}`,
+        model: "deepseek-chat",
+        apiKey: "sk-test-mock-key"
+      })
+    });
+    assert.equal(cfgRes.status, 200);
+
+    const fpRes = await fetch(`${baseUrl}/api/ai/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        task: "fishpond_parse",
+        input: "上海AI团队：想租2台H200半年",
+        context: { post: { title: "测试帖", platform: "小红书", model: "H200 8卡" } }
+      })
+    });
+    assert.equal(fpRes.status, 200);
+    const fpData = await fpRes.json();
+    assert.equal(fpData.ok, true);
+    assert.equal(fpData.leads.length, 1);
+    assert.ok(!/(锁货|保证现货)/.test(fpData.leads[0].summary));
+
+    const fuRes = await fetch(`${baseUrl}/api/ai/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        task: "followup_summary",
+        input: "刘总：14.2万能做吗，下周三签",
+        context: { today: "2026-12-01", dealTitle: "测试商机" }
+      })
+    });
+    assert.equal(fuRes.status, 200);
+    const fuData = await fuRes.json();
+    assert.equal(fuData.ok, true);
+    assert.equal(fuData.data.nextDate, "2026-12-09");
+    assert.equal(fuData.data.counterOfferPrice, 142000);
+    assert.ok(!/(锁货|保证现货)/.test(fuData.data.summary));
+    assert.ok(!/(锁货|保证现货)/.test(fuData.data.nextStep));
+  } finally {
+    await new Promise((resolve) => platformServer.close(resolve));
+    await new Promise((resolve) => mockAiServer.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

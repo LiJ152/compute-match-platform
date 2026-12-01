@@ -52,6 +52,23 @@ import {
   buildRigShareText,
   buildRigCompareText
 } from "./store/spec-kb.js";
+import {
+  RADAR_ENGINES,
+  OUTREACH_ANGLES,
+  scanCopyCompliance,
+  sanitizePublicCopy,
+  splitCopyHighlightSegments,
+  buildFishpondRadarLinks,
+  parseFishpondInput,
+  formatRangeLivePrice,
+  buildFishpondOutreachTexts,
+  getXhsRecommendedSources,
+  buildXhsCopyPack,
+  resolveChineseRelativeDate,
+  matchActiveDealFromPrivateChat,
+  evaluateBatchResourcePriceTruth,
+  buildPeerMatchmakingText
+} from "./store/growth.js";
 
 export {
   REGION_CATALOG, REGION_TREE, REGION_STATS, XINJIANG_BINGTUAN_CITIES,
@@ -68,7 +85,12 @@ export {
   buildInternalSettlementText, buildIntermediarySettlementText, buildDealFollowUpText,
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
-  evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText
+  evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
+  RADAR_ENGINES, OUTREACH_ANGLES, scanCopyCompliance, sanitizePublicCopy,
+  splitCopyHighlightSegments, buildFishpondRadarLinks, parseFishpondInput,
+  formatRangeLivePrice, buildFishpondOutreachTexts, getXhsRecommendedSources,
+  buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
+  evaluateBatchResourcePriceTruth, buildPeerMatchmakingText
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -101,6 +123,8 @@ function emptyState() {
     fieldHistory: [],
     contacts: [],
     quoteDispatchLogs: [],
+    fishpondPosts: [],
+    fishpondLeads: [],
     settings: {
       demoBanner: true,
       migratedFrom: null,
@@ -265,7 +289,7 @@ function migrateLegacy(legacy) {
 function normalizeLoaded(value) {
   const base = emptyState();
   const result = { ...base, ...value };
-  ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs"].forEach((key) => {
+  ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs", "fishpondPosts", "fishpondLeads"].forEach((key) => {
     result[key] = Array.isArray(value[key]) ? value[key] : [];
   });
   const savedCatalogVersion = Number(value.settings?.catalogVersion) || 1;
@@ -2125,7 +2149,7 @@ export function reseedDemoState() {
   return state;
 }
 
-const BACKUP_COLLECTION_KEYS = ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs"];
+const BACKUP_COLLECTION_KEYS = ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs", "fishpondPosts", "fishpondLeads"];
 
 export function exportBackupData({ includeDemo = true } = {}) {
   const snapshot = clone(state);
@@ -2515,6 +2539,173 @@ export function buildFinancialCsv({ includeDemo = false, role } = {}) {
   return "\uFEFF" + rows.join("\r\n");
 }
 
+export function saveFishpondPost(input = {}) {
+  if (!Array.isArray(state.fishpondPosts)) state.fishpondPosts = [];
+  const title = String(input.title || "").trim();
+  if (!title) throw new Error("请填写鱼塘帖标题。");
+  const old = input.id ? state.fishpondPosts.find((p) => p.id === input.id) : null;
+  const time = now();
+  const entry = {
+    id: old?.id || input.id || makeId("fpost"),
+    title: title.slice(0, 120),
+    platform: String(input.platform || old?.platform || "小红书").trim(),
+    url: String(input.url ?? old?.url ?? "").trim(),
+    model: String(input.model ?? old?.model ?? "").trim(),
+    note: String(input.note ?? old?.note ?? "").trim(),
+    lastCheckedAt: input.lastCheckedAt ?? old?.lastCheckedAt ?? "",
+    isDemo: input.isDemo ?? old?.isDemo ?? false,
+    createdAt: old?.createdAt || time,
+    updatedAt: time
+  };
+  if (old) {
+    const idx = state.fishpondPosts.findIndex((p) => p.id === old.id);
+    if (idx !== -1) state.fishpondPosts.splice(idx, 1, entry);
+  } else {
+    state.fishpondPosts.unshift(entry);
+  }
+  persist();
+  return entry;
+}
+
+export function deleteFishpondPost(id) {
+  state.fishpondPosts = (state.fishpondPosts || []).filter((p) => p.id !== id);
+  persist();
+  return true;
+}
+
+export function touchFishpondPostChecked(id) {
+  const post = (state.fishpondPosts || []).find((p) => p.id === id);
+  if (!post) return null;
+  post.lastCheckedAt = dateToday();
+  post.updatedAt = now();
+  persist();
+  return post;
+}
+
+export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
+  if (!Array.isArray(state.fishpondLeads)) state.fishpondLeads = [];
+  const list = Array.isArray(leads) ? leads : [leads];
+  const saved = [];
+  const time = now();
+  const todayStr = dateToday();
+
+  const normSig = (item) => [
+    String(item.sourceKind || "comment"),
+    String(item.postId || postId || ""),
+    String(item.nickname || "").trim().toLowerCase(),
+    String(item.rawText || item.summary || "").trim().toLowerCase().slice(0, 48)
+  ].join("|");
+
+  const existingSigs = new Set(state.fishpondLeads.map(normSig));
+
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = {
+      id: raw.id || makeId("flead"),
+      sourceKind: raw.sourceKind || "comment",
+      postId: raw.postId || postId || "",
+      postTitle: String(raw.postTitle || "").trim(),
+      platform: String(raw.platform || "小红书").trim(),
+      nickname: String(raw.nickname || raw.contactName || "潜客").trim(),
+      contactName: String(raw.contactName || raw.nickname || "").trim(),
+      phone: String(raw.phone || "").trim(),
+      wechat: String(raw.wechat || "").trim(),
+      email: String(raw.email || "").trim(),
+      modelText: String(raw.modelText || "").trim() || "待沟通卡型",
+      inheritedFromPost: Boolean(raw.inheritedFromPost),
+      machineCount: raw.machineCount != null && Number(raw.machineCount) > 0 ? Number(raw.machineCount) : null,
+      totalCards: raw.totalCards != null && Number(raw.totalCards) > 0 ? Number(raw.totalCards) : null,
+      rentMonths: raw.rentMonths != null && Number(raw.rentMonths) > 0 ? Number(raw.rentMonths) : null,
+      budget: raw.budget != null && Number(raw.budget) > 0 ? Number(raw.budget) : null,
+      deadline: String(raw.deadline || "").trim(),
+      daysLeft: raw.daysLeft ?? null,
+      isExpired: Boolean(raw.isExpired),
+      hostReplied: Boolean(raw.hostReplied),
+      daysAgo: Number(raw.daysAgo) || 0,
+      metaTime: String(raw.metaTime || "").trim(),
+      needLevel: raw.needLevel || "normal",
+      status: raw.status || "fresh",
+      rawText: String(raw.rawText || "").trim(),
+      summary: String(raw.summary || raw.rawText || "").trim().slice(0, 140),
+      sourceGroup: String(raw.sourceGroup || "").trim(),
+      convertedDemandId: String(raw.convertedDemandId || ""),
+      capturedDate: raw.capturedDate || todayStr,
+      isDemo: Boolean(raw.isDemo),
+      createdAt: raw.createdAt || time,
+      updatedAt: time
+    };
+    const sig = normSig(item);
+    if (existingSigs.has(sig)) continue;
+    existingSigs.add(sig);
+    state.fishpondLeads.unshift(item);
+    saved.push(item);
+  }
+  if (saved.length) persist();
+  return saved;
+}
+
+export function updateFishpondLeadStatus(id, status, patch = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === id);
+  if (!lead) return null;
+  if (status) lead.status = status;
+  if (patch && typeof patch === "object") {
+    Object.assign(lead, patch);
+  }
+  lead.updatedAt = now();
+  persist();
+  return lead;
+}
+
+export function deleteFishpondLead(id) {
+  state.fishpondLeads = (state.fishpondLeads || []).filter((l) => l.id !== id);
+  persist();
+  return true;
+}
+
+export function convertFishpondLeadToDemand(leadId, overrides = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === leadId);
+  if (!lead) throw new Error("找不到该鱼塘潜客线索。");
+  if (lead.convertedDemandId) {
+    const existing = state.demands.find((d) => d.id === lead.convertedDemandId);
+    if (existing) return existing;
+  }
+  const sourceLabel = lead.sourceKind === "tender"
+    ? "公开采购"
+    : (lead.sourceKind === "group_warm" ? "聊天文本" : "社媒鱼塘");
+  const contacts = [];
+  if (lead.contactName || lead.nickname || lead.phone || lead.wechat || lead.email) {
+    contacts.push({
+      name: lead.contactName || lead.nickname || "联系人",
+      phone: lead.phone || "",
+      wechat: lead.wechat || "",
+      preferredChannel: lead.phone ? "电话" : "微信"
+    });
+  }
+  const demand = saveDemand({
+    customerName: overrides.customerName || lead.nickname || lead.contactName || "鱼塘潜客",
+    source: sourceLabel,
+    sourceGroup: lead.sourceGroup || lead.platform || "",
+    modelText: overrides.modelText || lead.modelText || "",
+    machineCount: overrides.machineCount ?? lead.machineCount ?? null,
+    totalCards: overrides.totalCards ?? lead.totalCards ?? null,
+    rentMonths: overrides.rentMonths ?? lead.rentMonths ?? null,
+    budget: overrides.budget ?? lead.budget ?? null,
+    budgetPeriod: "月",
+    budgetTaxIncluded: true,
+    bidDeadline: lead.deadline || "",
+    invoiceRequirement: lead.sourceKind === "tender" ? "专票" : "不限",
+    purpose: overrides.purpose || [lead.platform ? `来自${lead.platform}` : "", lead.summary || lead.rawText].filter(Boolean).join("：").slice(0, 140),
+    contacts,
+    status: "待核验",
+    isDemo: Boolean(lead.isDemo)
+  });
+  lead.status = "converted";
+  lead.convertedDemandId = demand.id;
+  lead.updatedAt = now();
+  persist();
+  return demand;
+}
+
 export { calculateProfit };
 
 export const platformData = {
@@ -2600,5 +2791,12 @@ export const platformData = {
   formatFieldValue,
   getDealProfit,
   getStockStatus,
-  getQuoteStatus
+  getQuoteStatus,
+  saveFishpondPost,
+  deleteFishpondPost,
+  touchFishpondPostChecked,
+  saveFishpondLeads,
+  updateFishpondLeadStatus,
+  deleteFishpondLead,
+  convertFishpondLeadToDemand
 };

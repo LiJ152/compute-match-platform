@@ -1,5 +1,27 @@
 // 聊天记录与详细设备参数导入分析：本地规则提取，生成待人工确认草稿（正式版可替换为大模型解析，接口不变）
 import { DEFAULT_MODEL_CATALOG, REGION_TREE } from "./data.js";
+import { evaluateBatchResourcePriceTruth, buildPeerMatchmakingText } from "./store/growth.js";
+
+export { evaluateBatchResourcePriceTruth };
+
+export function decodeChatFileBuffer(input) {
+  if (!input) return "";
+  const bytes = input instanceof Uint8Array
+    ? input
+    : (input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer || input));
+  if (!bytes.byteLength) return "";
+  let text = "";
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    try {
+      text = new TextDecoder("gb18030").decode(bytes);
+    } catch {
+      text = new TextDecoder("utf-8").decode(bytes);
+    }
+  }
+  return text.replace(/^\uFEFF/, "");
+}
 
 export const DEMO = `王经理：技嘉 H200 八卡整机剩 2 台，价格还是 13.8 万/台/月，年付
 我：刘总那边要 2 台，租 12 个月，预算 15 万以内，人在深圳
@@ -799,6 +821,21 @@ function splitMultiModelBlock(bodyText) {
   });
 }
 
+const CLIENT_CARRYING_PEER_RE = /(?:带客|手里有客户|手头有客户|帮客户找|替客户找|下游客户|渠道合作|同行对缝|居间合作|有终端客户|寻源.*客户|帮下游|客户渠道|有单.*对缝|带单)/;
+
+function isRetailSingleCardStudentNoise(text, { isResourceCue = false, machines = null, cards = null, rentMonths = null, budget = null } = {}) {
+  if (isResourceCue) return false;
+  const raw = String(text || "");
+  // 企业整机/多卡/月租/万元预算绝不误杀
+  if ((machines && machines >= 1) || (cards && cards >= 4) || (rentMonths && rentMonths >= 1) || (budget && budget >= 5000)) {
+    return false;
+  }
+  if (/整机|裸金属|8卡|八卡|4卡|四卡|机房|专票|万|w\b/i.test(raw)) return false;
+  const hasSingleCard = /(?:单卡|1\s*卡|一\s*卡|1\s*张|一\s*张|2\s*卡|两\s*张)/.test(raw);
+  const hasShortTermOrStudent = /(?:小时|按时|租几小时|租一天|租两天|租一晚|包天|毕设|毕业设计|作业|学生|autodl|跑个实验|跑一下|几块钱|一块多|两块多)/i.test(raw);
+  return (hasSingleCard && hasShortTermOrStudent) || (/(?:毕设|毕业设计|写作业|学生党|autodl)/i.test(raw) && !/批量|集群|机柜/.test(raw));
+}
+
 function buildPeerCardLead(block, sanitizedText, hasForbidden, options = {}) {
   const { phone, wechat, qq } = extractExtraContactFields(sanitizedText, block.qq);
   const brands = findBrands(sanitizedText);
@@ -821,6 +858,20 @@ function buildPeerCardLead(block, sanitizedText, hasForbidden, options = {}) {
     phone || "",
     qq ? `QQ ${qq}` : ""
   ].filter(Boolean);
+  const isClientCarryingPeer = channelRole === "下游带客同行" || CLIENT_CARRYING_PEER_RE.test(sanitizedText);
+  const intermediary = {
+    name: speakerName,
+    type: /科技|智算|数据|网络|云计算|信息|有限|公司/.test(`${block.speaker} ${sanitizedText}`) ? "公司" : "个人",
+    channelRole,
+    contact: contactParts.join(" · "),
+    contactName: block.speaker || "",
+    phone,
+    wechat,
+    qq,
+    specialtyTags,
+    notes: sanitizedText.replace(/\s+/g, " ").slice(0, 160),
+    sourceGroup: String(options.sourceGroup || "").trim()
+  };
 
   return {
     kind: "intermediary",
@@ -828,20 +879,10 @@ function buildPeerCardLead(block, sanitizedText, hasForbidden, options = {}) {
     time: block.time || "",
     rawText: sanitizedText,
     hasForbiddenWords: hasForbidden,
+    isClientCarryingPeer,
+    peerMatchText: buildPeerMatchmakingText({ intermediary, speaker: block.speaker }),
     repeatCount: 1,
-    intermediary: {
-      name: speakerName,
-      type: /科技|智算|数据|网络|云计算|信息|有限|公司/.test(`${block.speaker} ${sanitizedText}`) ? "公司" : "个人",
-      channelRole,
-      contact: contactParts.join(" · "),
-      contactName: block.speaker || "",
-      phone,
-      wechat,
-      qq,
-      specialtyTags,
-      notes: sanitizedText.replace(/\s+/g, " ").slice(0, 160),
-      sourceGroup: String(options.sourceGroup || "").trim()
-    }
+    intermediary
   };
 }
 
@@ -886,8 +927,9 @@ export function analyzeGroupChat(text, options = {}) {
     mergedBlocks.push({ ...seg });
   }
 
-  // 第三层：拆分“一贴多卖”、识别找卡需求 / 机房放盘 / 同行名片，剔除无关闲聊
+  // 第三层：拆分“一贴多卖”、识别找卡需求 / 机房放盘 / 同行名片，剔除无关闲聊与单卡短时散客
   const rawLeads = [];
+  let retailNoiseCount = 0;
   const demandCueRe = /(?:求租|急寻|急找|急需|求购|采购|预算|要租|想租|想买|找我要|客户要|这边要|那边要|询价|哪位.*有|(?:^|[\s，,；;])(?:收|找)\s*[0-9一二两三四五六七八九十]*\s*(?:台|卡|批)?\s*(?:[A-Za-z0-9]|昇腾|寒武纪|沐曦)|有.*(?:现货|资源|机器).*(?:滴滴|私|联系))/i;
   const resourceCueRe = /(?:现货|可租|可供|出租|空出|放盘|手头有|手里有|库存|剩\s*[0-9一二两三四五六七八九十]|自有机房|一手|特价|降价|下调|(?:^|[\s，,；;])(?:出|放)\s*(?:[0-9一二两三四五六七八九十]+\s*(?:台|卡)|一批|几台|[A-Za-z]))/i;
 
@@ -912,6 +954,7 @@ export function analyzeGroupChat(text, options = {}) {
 
     const subTexts = splitMultiModelBlock(sanitized);
     let producedFromBlock = 0;
+    let filteredAsRetail = false;
 
     for (const subText of subTexts) {
       const parsed = analyzeChat(subText, options);
@@ -928,6 +971,19 @@ export function analyzeGroupChat(text, options = {}) {
       const hasModel = Boolean(parsed.catalogMatch?.model || parsed.demandDraft?.modelText || parsed.resourceDraft?.modelText || MODEL_RE.test(subText));
       const hasQty = Boolean(parsed.demandDraft?.machineCount || parsed.demandDraft?.totalCards || parsed.resourceDraft?.rentableMachines || parsed.stockQty || subMachines || subCards);
       const needsRoleConfirm = !isDemandCue && !isResourceCue && !priceValue && !budget;
+
+      // 踢除单卡小时级学生散客（归入 noiseItems 可展开防误杀）
+      if (isRetailSingleCardStudentNoise(subText, { isResourceCue, machines: subMachines, cards: subCards, rentMonths: subMonths, budget })) {
+        retailNoiseCount += 1;
+        filteredAsRetail = true;
+        noiseItems.push({
+          speaker: block.speaker || "群成员",
+          time: block.time || "",
+          text: subText.replace(/\s+/g, " ").slice(0, 80),
+          reason: "单卡短时散客（可展开防误杀）"
+        });
+        continue;
+      }
 
       // 纯同行自我介绍/递名片（无具体批次台数和报价）
       if (subTexts.length === 1 && hasPeerCue && !priceValue && !budget && !hasQty) {
@@ -991,6 +1047,7 @@ export function analyzeGroupChat(text, options = {}) {
           finalBudget = Math.round(finalBudget * machines);
         }
         const firstLineSummary = subLines[0]?.slice(0, 80) || "";
+        const isClientCarryingPeer = CLIENT_CARRYING_PEER_RE.test(subText) || /居间|中介|渠道/.test(block.speaker || "");
         rawLeads.push({
           kind: "demand",
           speaker: block.speaker || customerName,
@@ -998,6 +1055,10 @@ export function analyzeGroupChat(text, options = {}) {
           rawText: subText,
           hasForbiddenWords: hasForbidden || parsed.hasForbiddenWords,
           needsRoleConfirm,
+          isClientCarryingPeer,
+          peerMatchText: isClientCarryingPeer
+            ? buildPeerMatchmakingText({ name: block.speaker || customerName, channelRole: "下游带客同行", specialtyTags: baseDem.modelText || baseDem.model || "算力需求" })
+            : "",
           repeatCount: 1,
           demand: {
             ...baseDem,
@@ -1054,6 +1115,21 @@ export function analyzeGroupChat(text, options = {}) {
         const supplierName = explicitSupplier || block.speaker || baseRes.supplierName || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内机房货源");
         const resolvedMachines = baseRes.rentableMachines ?? subMachines ?? parsed.stockQty ?? null;
         const resolvedStockQty = baseRes.stockQty ?? subMachines ?? parsed.stockQty ?? null;
+        const resourceObj = {
+          ...baseRes,
+          supplierName,
+          rentableMachines: resolvedMachines,
+          stockQty: resolvedStockQty,
+          quoteAmount: priceValue ?? baseRes.quoteAmount ?? null,
+          quoteUnit: (!baseRes.quoteUnit || baseRes.quoteUnit === "待补单位")
+            ? (quoteUnit === "待补单位" ? "元 / 台 / 月" : quoteUnit)
+            : baseRes.quoteUnit,
+          taxMentioned: Boolean(parsed.businessConditions?.taxMentioned),
+          region: itemLineRegion,
+          contacts,
+          sourceTier: /自有机房|一手直签/.test(subText) ? "一手直签" : "同行转介",
+          sourceGroup
+        };
         rawLeads.push({
           kind: "resource",
           speaker: block.speaker || supplierName,
@@ -1061,22 +1137,9 @@ export function analyzeGroupChat(text, options = {}) {
           rawText: subText,
           hasForbiddenWords: hasForbidden || parsed.hasForbiddenWords,
           needsRoleConfirm,
+          priceTruth: evaluateBatchResourcePriceTruth(resourceObj),
           repeatCount: 1,
-          resource: {
-            ...baseRes,
-            supplierName,
-            rentableMachines: resolvedMachines,
-            stockQty: resolvedStockQty,
-            quoteAmount: priceValue ?? baseRes.quoteAmount ?? null,
-            quoteUnit: (!baseRes.quoteUnit || baseRes.quoteUnit === "待补单位")
-              ? (quoteUnit === "待补单位" ? "元 / 台 / 月" : quoteUnit)
-              : baseRes.quoteUnit,
-            taxMentioned: Boolean(parsed.businessConditions?.taxMentioned),
-            region: itemLineRegion,
-            contacts,
-            sourceTier: /自有机房|一手直签/.test(subText) ? "一手直签" : "同行转介",
-            sourceGroup
-          }
+          resource: resourceObj
         });
         producedFromBlock += 1;
       } else if (hasPeerCue || ((extraContact.wechat || extraContact.phone || extraContact.qq) && hasComputeTopic)) {
@@ -1085,7 +1148,7 @@ export function analyzeGroupChat(text, options = {}) {
       }
     }
 
-    if (!producedFromBlock) {
+    if (!producedFromBlock && !filteredAsRetail) {
       noiseItems.push({
         speaker: block.speaker || "群成员",
         time: block.time || "",
@@ -1129,6 +1192,8 @@ export function analyzeGroupChat(text, options = {}) {
   const demandCount = items.filter((i) => i.kind === "demand").length;
   const resourceCount = items.filter((i) => i.kind === "resource").length;
   const intermediaryCount = items.filter((i) => i.kind === "intermediary").length;
+  const clientPeerCount = items.filter((i) => i.isClientCarryingPeer).length;
+  const untaxedTrapCount = items.filter((i) => i.kind === "resource" && i.priceTruth?.isUntaxed).length;
 
   return {
     items,
@@ -1139,11 +1204,14 @@ export function analyzeGroupChat(text, options = {}) {
       totalRawMessages,
       processedMessages: cappedSegments.length,
       noiseCount: noiseItems.length,
+      retailNoiseCount,
       inBatchDupCount,
       leadCount: items.length,
       demandCount,
       resourceCount,
-      intermediaryCount
+      intermediaryCount,
+      clientPeerCount,
+      untaxedTrapCount
     }
   };
 }

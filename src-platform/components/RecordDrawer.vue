@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="record-modal-backdrop" @click.self="$emit('close')">
     <aside
       class="record-modal"
@@ -161,15 +161,38 @@
             />
           </div>
 
-          <div class="editor-shell">
+          <div
+            class="editor-shell"
+            :class="{ 'drop-active': batchDragOver && entryMode === 'batch' }"
+            @dragover.prevent="onEditorDragOver"
+            @dragleave="batchDragOver = false"
+            @drop.prevent="onEditorDrop"
+          >
             <div class="editor-shell-head">
-              <button class="paste-pill" type="button" @click="pasteAndPrepare">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="8" y="2" width="8" height="4" rx="1"/>
-                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
-                </svg>
-                读取剪贴板
-              </button>
+              <div class="editor-head-left">
+                <button class="paste-pill" type="button" @click="pasteAndPrepare">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="8" y="2" width="8" height="4" rx="1"/>
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                  </svg>
+                  读取剪贴板
+                </button>
+                <button
+                  v-if="entryMode === 'batch'"
+                  class="paste-pill"
+                  type="button"
+                  title="支持一次多选或直接拖入多个微信/QQ导出的 .txt 聊天记录，自动防乱码"
+                  @click="triggerTxtUpload"
+                >导入 .txt</button>
+                <input
+                  ref="txtFileInputRef"
+                  type="file"
+                  accept=".txt,text/plain"
+                  multiple
+                  style="display:none"
+                  @change="onTxtFileSelected"
+                />
+              </div>
               <div class="editor-quick-pills">
                 <template v-if="entryMode === 'batch'">
                   <button class="chip-btn" type="button" @click="loadGroupDemo">群聊示例</button>
@@ -188,8 +211,8 @@
               class="editor-textarea"
               spellcheck="false"
               :placeholder="entryMode === 'batch'
-                ? '直接把微信群 / QQ群多选复制的几十上百条聊天记录贴进来\n\n自动滤除表情包与闲聊，将找卡需求、机房放盘、一贴多卖和同行名片拆成独立卡片'
-                : '粘贴微信聊天记录或机房参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）\n\n若一次贴入多人群聊记录，也会自动切换为群聊批量筛选'"
+                ? '直接把微信群 / QQ群多选复制的几十上百条聊天记录贴进来，或直接把导出的多个 .txt 文件拖到这里（自动识别 UTF-8 / GB18030 防乱码）\n\n自动踢掉表情水贴与单卡短时散客，标出带客同行与未税假低价'
+                : '粘贴微信聊天记录、1对1跟进私聊或机房参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）\n\n若粘贴的是正在谈的老客户私聊，会自动认出对应商机供一键记进展'"
               @keydown.ctrl.enter.prevent="onMainParseTrigger"
               @keydown.meta.enter.prevent="onMainParseTrigger"
             ></textarea>
@@ -202,7 +225,7 @@
 
           <div class="pane-left-subbar">
             <template v-if="entryMode === 'batch'">
-              <span class="small muted">自动合并同人连发 · 过滤水贴</span>
+              <span class="small muted">支持拖入多份 .txt · 踢单卡散客 · 拆未税假低价</span>
               <button class="btn btn-sm" type="button" :disabled="aiParsing" title="不调用 AI，按本地规则瞬间筛完" @click="prepareBatch(false)">本地秒筛（不耗 AI）</button>
             </template>
             <template v-else>
@@ -232,21 +255,21 @@
           <template v-if="entryMode === 'batch'">
             <div v-if="!batchResult" class="right-empty-guide">
               <div class="guide-head">
-                <strong>把群里大段聊天原封不动贴到左边</strong>
-                <span class="muted small">自动剔除表情包、群欢迎语与“+1/收到”，拆成可勾选卡片并当场试算能否配单</span>
+                <strong>把群里大段聊天贴到左边，或直接拖入多份微信 .txt 导出记录</strong>
+                <span class="muted small">自动剔除水贴和单卡小时散客，标出带客同行对缝话术、拆穿未税假低价，半熟买方可先存鱼塘</span>
               </div>
               <div class="guide-preview-grid cols-3-cards">
                 <div class="guide-preview-card blue">
                   <div class="guide-card-top"><span class="guide-dot blue"></span><b>找卡需求</b></div>
-                  <p>提取买方、机型、台数、预算与微信电话，提示库内几家机房可接</p>
+                  <p>提取买方、机型、台数与预算；半熟问价客可一键先存鱼塘不污染主账本</p>
                 </div>
                 <div class="guide-preview-card green">
                   <div class="guide-card-top"><span class="guide-dot green"></span><b>机房放盘</b></div>
-                  <p>支持一贴多卖自动拆卡，重复刷屏自动跳过，改价支持一键更新老货源</p>
+                  <p>一贴多卖自动拆卡，未税报价自动按 13% 专票折算真实含税成本</p>
                 </div>
                 <div class="guide-preview-card">
-                  <div class="guide-card-top"><span class="guide-dot gray"></span><b>同行名片</b></div>
-                  <p>群内自我介绍与渠道名片顺手归入「人脉同行」，不污染货源台账</p>
+                  <div class="guide-card-top"><span class="guide-dot gray"></span><b>带客同行</b></div>
+                  <p>高亮识别带客同行，一键复制防跳单对缝保护话术并归档「人脉同行」</p>
                 </div>
               </div>
             </div>
@@ -259,7 +282,7 @@
                     {{ batchParseSource === 'ai' ? `AI 精筛 · ${batchLatencyMs}ms` : '本地秒筛' }}
                   </span>
                   <span class="small">
-                    共识别 <b>{{ batchResult.stats.processedMessages }}</b> 条群消息 · 已滤除 <b>{{ batchResult.stats.noiseCount }}</b> 条闲聊水贴 · 筛出 <b>{{ batchLeads.length }}</b> 条线索
+                    共识别 <b>{{ batchResult.stats.processedMessages }}</b> 条 · 滤除 <b>{{ batchResult.stats.noiseCount }}</b> 条<template v-if="batchResult.stats.retailNoiseCount">（含 {{ batchResult.stats.retailNoiseCount }} 条单卡散客）</template> · 筛出 <b>{{ batchLeads.length }}</b> 条线索
                   </span>
                 </div>
                 <button
@@ -267,7 +290,7 @@
                   type="button"
                   class="link-button small"
                   @click="showNoiseList = !showNoiseList"
-                >{{ showNoiseList ? '收起已滤闲聊 ▴' : `查看已滤闲聊 (${batchResult.noiseItems.length})` }}</button>
+                >{{ showNoiseList ? '收起已滤闲聊 ▴' : `查看已滤闲聊/散客 (${batchResult.noiseItems.length})` }}</button>
               </div>
 
               <div v-if="batchResult.truncated" class="banner" style="margin-bottom:10px">
@@ -285,7 +308,7 @@
 
               <div v-if="!batchLeads.length" class="empty compact-empty" style="margin-top:12px">
                 <strong>这段群聊里没有筛出有效的找卡、放盘或同行名片</strong>
-                <div class="small muted" style="margin-top:4px">可点上方「查看已滤闲聊」核对原文，或粘贴另一段群聊记录。</div>
+                <div class="small muted" style="margin-top:4px">可点上方「查看已滤闲聊/散客」核对原文，或粘贴另一段群聊记录。</div>
               </div>
 
               <template v-else>
@@ -325,6 +348,8 @@
                           </span>
                           <strong class="batch-lead-title">{{ getLeadTitle(lead) }}</strong>
 
+                          <span v-if="lead.isClientCarryingPeer" class="lead-state-pill peer-highlight">带客同行</span>
+
                           <!-- 查重与改价状态提示 -->
                           <span v-if="!lead.dupInfo" class="lead-state-pill fresh">新线索</span>
                           <span v-else-if="lead.dupInfo.priceChanged && lead.dupInfo.qtyChanged" class="lead-state-pill changed">
@@ -355,6 +380,17 @@
                         <div class="batch-lead-sub">
                           <span>{{ getLeadSpecLine(lead) }}</span>
                           <span v-if="getLeadContactLine(lead)" class="muted">· {{ getLeadContactLine(lead) }}</span>
+                        </div>
+
+                        <!-- 未税假低价 13% 同口径拆穿条 -->
+                        <div v-if="lead.kind === 'resource' && lead.priceTruth?.isUntaxed" class="batch-truth-warn">
+                          {{ lead.priceTruth.warningLabel }}
+                        </div>
+
+                        <!-- 带客同行一键复制对缝话术 -->
+                        <div v-if="lead.isClientCarryingPeer && lead.peerMatchText" class="batch-peer-bar">
+                          <span class="small muted">带客同行可对缝合作</span>
+                          <button type="button" class="link-button small" @click="copyBatchPeerText(lead)">复制对缝保护话术</button>
                         </div>
 
                         <!-- 撞单处理动作小切换（仅在库内已有匹配且被勾选时显示） -->
@@ -454,6 +490,52 @@
 
           <!-- ==================== 单条粘贴 / 手填模式右栏（保持原有逻辑不变） ==================== -->
           <template v-else>
+          <!-- 1对1微信私聊精准认出在谈老单（不挡正常录新单） -->
+          <div v-if="entryMode === 'paste' && matchedActiveDeal && !dismissedMatchedDeal && !dealId" class="matched-deal-card">
+            <div class="matched-deal-head">
+              <div class="matched-deal-title">
+                <span class="tag teal">已认出在谈商机</span>
+                <strong>{{ matchedActiveDeal.dealTitle }}</strong>
+                <span class="small muted">{{ matchedActiveDeal.reasons.join(' · ') }}</span>
+              </div>
+              <button type="button" class="link-button small muted" @click="dismissedMatchedDeal = true">不是这单 · 忽略</button>
+            </div>
+
+            <div class="matched-deal-body">
+              <div class="matched-deal-row">
+                <label class="field" style="flex:1">
+                  <span>一句话进展（可直接改）</span>
+                  <input v-model="matchedFollowUpNote" class="input" placeholder="简述本次微信沟通进展" />
+                </label>
+                <div class="field" style="width:190px;flex-shrink:0">
+                  <span>下次跟进日期<template v-if="matchedActiveDeal.matchedDateWord">（{{ matchedActiveDeal.matchedDateWord }}）</template></span>
+                  <DatePicker v-model="matchedFollowUpDate" preset="followup" aria-label="下次跟进日期" />
+                </div>
+              </div>
+
+              <div v-if="matchedActiveDeal.counterOfferAnalysis && state.role === 'boss'" class="matched-reverse-box">
+                <div>
+                  <strong>客户还价反推上游底价：</strong>
+                  <span>客户意向 <b>¥{{ matchedActiveDeal.counterOfferAnalysis.customerOfferPrice.toLocaleString('zh-CN') }}</b>/台/月（{{ matchedActiveDeal.counterOfferAnalysis.unitCount }}台 × {{ matchedActiveDeal.counterOfferAnalysis.rentMonths }}月）</span>
+                  <span>→ 保底税后净赚 ¥{{ matchedActiveDeal.counterOfferAnalysis.targetMinNetIncome.toLocaleString('zh-CN') }}，上游最高可接 <b>¥{{ matchedActiveDeal.counterOfferAnalysis.maxAcceptableUpstreamPrice.toLocaleString('zh-CN') }}</b></span>
+                </div>
+                <div v-if="matchedActiveDeal.counterOfferAnalysis.currentUpstreamPrice > 0" class="small" :class="matchedActiveDeal.counterOfferAnalysis.feasibleWithCurrentUpstream ? 'text-teal' : 'text-red'">
+                  {{ matchedActiveDeal.counterOfferAnalysis.feasibleWithCurrentUpstream
+                    ? `当前机房底价 ¥${matchedActiveDeal.counterOfferAnalysis.currentUpstreamPrice.toLocaleString('zh-CN')}，空间够用可直接接`
+                    : `当前机房底价 ¥${matchedActiveDeal.counterOfferAnalysis.currentUpstreamPrice.toLocaleString('zh-CN')}，需向上游再砍 ¥${Math.ceil(matchedActiveDeal.counterOfferAnalysis.gapToUpstream).toLocaleString('zh-CN')}/台/月` }}
+                </div>
+              </div>
+
+              <div class="matched-deal-actions">
+                <button type="button" class="btn btn-sm btn-pri" @click="commitMatchedDealFollowUp">一键记入该商机时间线 →</button>
+                <button type="button" class="btn btn-sm" :disabled="aiFollowUpLoading" @click="polishMatchedFollowUpWithAi">
+                  {{ aiFollowUpLoading ? 'AI 提炼中…' : 'AI 提炼进展' }}
+                </button>
+                <button type="button" class="link-button small" @click="bindMatchedDealFull">切到完整商机同步</button>
+              </div>
+            </div>
+          </div>
+
           <!-- 粘贴模式下的入库方式栏 -->
           <div v-if="entryMode === 'paste'" class="save-mode-bar">
             <span class="save-mode-label">入库方式</span>
@@ -902,6 +984,13 @@
           <button v-if="batchResult || sourceText" class="btn" type="button" @click="resetToInput">清空重来</button>
           <button class="btn" type="button" @click="$emit('close')">取消</button>
           <button
+            v-if="checkedBatchDemandCount > 0 && api.saveFishpondLeads"
+            class="btn"
+            type="button"
+            title="把勾选的买方线索先放进「找客鱼塘」，聊响后再转正式需求，不污染正式需求全表"
+            @click="saveCheckedDemandsToFishpond"
+          >半熟买方先存鱼塘（{{ checkedBatchDemandCount }}）</button>
+          <button
             class="btn btn-pri"
             type="button"
             :disabled="!checkedBatchLeads.length"
@@ -947,10 +1036,11 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { DEMO, SPEC_DEMO, GROUP_DEMO, analyzeChat, detectGroupChatPaste, analyzeGroupChat } from '../chatparse.js'
+import { DEMO, SPEC_DEMO, GROUP_DEMO, analyzeChat, detectGroupChatPaste, analyzeGroupChat, decodeChatFileBuffer, evaluateBatchResourcePriceTruth } from '../chatparse.js'
 import {
   CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES,
-  CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, QUOTE_UNITS, getMergedBenchmarks
+  CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, QUOTE_UNITS, getMergedBenchmarks,
+  matchActiveDealFromPrivateChat, dateToday
 } from '../data.js'
 import RegionPicker from './RegionPicker.vue'
 import PriceUnitConverter from './PriceUnitConverter.vue'
@@ -1028,6 +1118,14 @@ const batchFilter = ref('all')
 const showNoiseList = ref(false)
 const expandedLeadId = ref('')
 const batchSavedSummary = ref(null)
+const txtFileInputRef = ref(null)
+const batchDragOver = ref(false)
+
+// 单条私聊精准认在谈老单快捷状态
+const dismissedMatchedDeal = ref(false)
+const matchedFollowUpNote = ref('')
+const matchedFollowUpDate = ref('')
+const aiFollowUpLoading = ref(false)
 
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
 
@@ -2033,6 +2131,11 @@ function refreshBatchMeta(resetDefaults = false) {
 
   // 第一遍：先计算每条线索的查重状态与默认入库动作（防止后面统计可配数时把已在库的老记录算重）
   for (const lead of batchLeads.value) {
+    if (lead.kind === 'resource' && lead.resource) {
+      lead.priceTruth = evaluateBatchResourcePriceTruth(lead.resource)
+    } else {
+      lead.priceTruth = null
+    }
     const payload = lead[lead.kind] || {}
     const dupList = props.api.findDuplicateRecords
       ? props.api.findDuplicateRecords(lead.kind, payload, { hideDemo })
@@ -2694,6 +2797,194 @@ function goMatchHallFromBatch() {
   const rId = batchSavedSummary.value?.firstResourceId || ''
   emit('saved-and-match', { message: '已进入撮合大厅', demandId: dId, resourceId: dId ? '' : rId })
 }
+
+// ==================== 拓客升级：多 .txt 防乱码 / 半熟买方存鱼塘 / 私聊认老单 ====================
+const checkedBatchDemandCount = computed(() =>
+  checkedBatchLeads.value.filter(l => l.kind === 'demand').length
+)
+
+function triggerTxtUpload() {
+  txtFileInputRef.value?.click()
+}
+
+function onEditorDragOver() {
+  if (entryMode.value === 'batch') batchDragOver.value = true
+}
+
+async function onEditorDrop(event) {
+  batchDragOver.value = false
+  if (entryMode.value !== 'batch') return
+  const files = [...(event.dataTransfer?.files || [])].filter(f => /\.txt$/i.test(f.name) || f.type === 'text/plain')
+  if (!files.length) {
+    emit('notify', '请拖入 .txt 格式的微信/QQ群导出聊天记录')
+    return
+  }
+  await loadChatTxtFiles(files)
+}
+
+async function onTxtFileSelected(event) {
+  const files = [...(event.target?.files || [])]
+  if (event.target) event.target.value = ''
+  if (!files.length) return
+  await loadChatTxtFiles(files)
+}
+
+async function loadChatTxtFiles(files) {
+  try {
+    const chunks = []
+    for (const file of files) {
+      const buf = await file.arrayBuffer()
+      const decoded = decodeChatFileBuffer(buf).trim()
+      if (decoded) chunks.push(decoded)
+    }
+    if (!chunks.length) {
+      emit('notify', '所选 .txt 文件内容为空')
+      return
+    }
+    if (!sourceGroup.value.trim() && files.length === 1) {
+      sourceGroup.value = files[0].name.replace(/\.txt$/i, '').slice(0, 30)
+    }
+    sourceText.value = sourceText.value.trim()
+      ? `${sourceText.value.trim()}\n\n${chunks.join('\n\n')}`
+      : chunks.join('\n\n')
+    prepareBatch(false)
+    emit('notify', `已无乱码读入 ${chunks.length} 份 .txt 记录并完成初筛`)
+  } catch {
+    emit('notify', '读取 .txt 文件失败，请检查文件权限后重试')
+  }
+}
+
+async function copyBatchPeerText(lead) {
+  if (!lead?.peerMatchText) return
+  try {
+    await navigator.clipboard.writeText(lead.peerMatchText)
+    emit('notify', '已复制带客同行对缝保护话术')
+  } catch {
+    emit('notify', '复制失败，请手动复制')
+  }
+}
+
+function saveCheckedDemandsToFishpond() {
+  const demandLeads = checkedBatchLeads.value.filter(l => l.kind === 'demand' && l.demand)
+  if (!demandLeads.length || !props.api.saveFishpondLeads) return
+  const cleanGroup = sourceGroup.value.trim()
+  const payload = demandLeads.map(l => {
+    const d = l.demand
+    const c = (d.contacts || [])[0] || {}
+    return {
+      sourceKind: 'group_warm',
+      platform: cleanGroup ? `微信群·${cleanGroup}` : '微信群聊',
+      postTitle: cleanGroup ? `群聊「${cleanGroup}」` : '群聊批量筛分流',
+      nickname: d.customerName || l.speaker || '群内问价买方',
+      contactName: c.name || d.customerName || l.speaker || '',
+      phone: c.phone || '',
+      wechat: c.wechat || '',
+      modelText: d.modelText || d.model || '待沟通卡型',
+      machineCount: d.machineCount || null,
+      totalCards: d.totalCards || null,
+      rentMonths: d.rentMonths || null,
+      budget: d.budget || null,
+      hostReplied: false,
+      needLevel: d.budget || d.machineCount ? 'high' : 'normal',
+      status: 'fresh',
+      sourceGroup: cleanGroup,
+      rawText: l.rawText || d.purpose || '',
+      summary: `${d.customerName || l.speaker || '群内买方'} · ${d.modelText || d.model || '待定型号'}${d.machineCount ? ' · ' + d.machineCount + '台' : ''}${d.budget ? ' · 预算¥' + Number(d.budget).toLocaleString('zh-CN') : ''}`,
+      isDemo: false
+    }
+  })
+  const saved = props.api.saveFishpondLeads(payload)
+  // 把已转入鱼塘的买方卡片取消勾选，避免重复塞进正式需求全表
+  for (const l of demandLeads) l.checked = false
+  emit('notify', `已把 ${saved.length || demandLeads.length} 位半熟买方先存进「找客鱼塘」，未污染正式需求全表`)
+}
+
+const matchedActiveDeal = computed(() => {
+  if (entryMode.value !== 'paste' || targetMode.value !== 'new' || dealId.value) return null
+  if (!sourceText.value.trim() || detectGroupChatPaste(sourceText.value)) return null
+  return matchActiveDealFromPrivateChat(sourceText.value, props.state, {
+    today: dateToday(),
+    role: props.state.role
+  })
+})
+
+watch(matchedActiveDeal, (hit, prev) => {
+  if (!hit) {
+    dismissedMatchedDeal.value = false
+    return
+  }
+  if (!prev || hit.dealId !== prev.dealId) {
+    dismissedMatchedDeal.value = false
+  }
+  matchedFollowUpNote.value = hit.progressSummary || ''
+  matchedFollowUpDate.value = hit.nextFollowUpDate || ''
+}, { immediate: true })
+
+async function polishMatchedFollowUpWithAi() {
+  if (!matchedActiveDeal.value || !sourceText.value.trim()) return
+  aiFollowUpLoading.value = true
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        task: 'followup_summary',
+        input: sourceText.value.trim(),
+        context: { today: dateToday(), dealTitle: matchedActiveDeal.value.dealTitle }
+      })
+    })
+    const payload = await res.json().catch(() => ({}))
+    if (!res.ok || !payload.data) {
+      emit('notify', res.status === 400 ? '未配置 AI Key，已保留本地提炼进展' : 'AI 暂不可用，已保留本地提炼进展')
+      return
+    }
+    if (payload.data.summary) matchedFollowUpNote.value = payload.data.summary
+    if (payload.data.nextDate) matchedFollowUpDate.value = payload.data.nextDate
+    emit('notify', `AI 已提炼进展摘要（${payload.latencyMs || 0}ms）`)
+  } catch {
+    emit('notify', '网络暂不可用，已保留本地提炼进展')
+  } finally {
+    aiFollowUpLoading.value = false
+  }
+}
+
+function commitMatchedDealFollowUp() {
+  const hit = matchedActiveDeal.value
+  if (!hit) return
+  const targetDeal = props.state.deals.find(d => d.id === hit.dealId)
+  if (!targetDeal) {
+    emit('notify', '未找到对应商机，请刷新重试')
+    return
+  }
+  const content = String(matchedFollowUpNote.value || hit.progressSummary || '').trim()
+  if (!content) {
+    emit('notify', '请填写一句话进展内容')
+    return
+  }
+  props.api.addFollowUp('deal', hit.dealId, {
+    content,
+    channel: '微信私聊',
+    nextFollowUpAt: matchedFollowUpDate.value || '',
+    by: targetDeal.owner || '',
+    origin: '私聊快记'
+  })
+  if (matchedFollowUpDate.value) {
+    props.api.saveDeal({
+      ...cloneJson(targetDeal),
+      nextStepDue: matchedFollowUpDate.value,
+      nextFollowUpAt: matchedFollowUpDate.value
+    })
+  }
+  emit('saved', `已记入商机「${hit.dealTitle}」时间线${matchedFollowUpDate.value ? '，下次跟进 ' + matchedFollowUpDate.value : ''}`)
+}
+
+function bindMatchedDealFull() {
+  if (!matchedActiveDeal.value) return
+  dealId.value = matchedActiveDeal.value.dealId
+  showDealLink.value = true
+  if (!draft.value) prepare(true)
+  emit('notify', `已关联商机「${matchedActiveDeal.value.dealTitle}」`)
+}
 </script>
 
 <style scoped>
@@ -3044,6 +3335,41 @@ function goMatchHallFromBatch() {
   font-size: 0.82rem; line-height: 1.55; color: var(--ink-2); background: #F8FAFC;
   padding: 7px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-word;
 }
+.editor-head-left { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.editor-shell.drop-active {
+  border-color: var(--brand);
+  background: #F0F8FA;
+  box-shadow: 0 0 0 3px rgba(19, 78, 94, 0.14);
+}
+.lead-state-pill.peer-highlight {
+  background: #EEF2FF; color: #3730A3; border: 1px solid #C7D2FE;
+}
+.batch-truth-warn {
+  font-size: 0.81rem; font-weight: 600; color: #B45309;
+  background: #FFFBEB; border: 1px solid #FDE68A;
+  padding: 4px 9px; border-radius: 7px; width: fit-content;
+}
+.batch-peer-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  font-size: 0.82rem; padding: 4px 9px; border-radius: 7px;
+  background: #F5F7FF; border: 1px solid #DDE3FD; width: fit-content;
+}
+.matched-deal-card {
+  margin-bottom: 12px; padding: 11px 14px; border-radius: 11px;
+  background: #F2FBF8; border: 1px solid #A7E3CA;
+  display: grid; gap: 9px;
+}
+.matched-deal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.matched-deal-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.matched-deal-body { display: grid; gap: 8px; }
+.matched-deal-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.matched-reverse-box {
+  padding: 8px 10px; border-radius: 8px; background: #FFFFFF; border: 1px dashed #B8DEC9;
+  font-size: 0.84rem; line-height: 1.55; display: grid; gap: 3px;
+}
+.matched-deal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 @media (max-width: 880px) {
   .record-modal { height: 92vh; }

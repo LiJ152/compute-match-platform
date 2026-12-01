@@ -58,6 +58,14 @@
               <span class="rail-label">人脉同行</span>
             </span>
           </button>
+
+          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 位鲜活潜客待搭话` : '找客鱼塘'" @click="go('fishpond')">
+            <span class="rail-item-main">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+              <span class="rail-label">找客鱼塘</span>
+            </span>
+            <span v-if="freshFishpondLeadCount" class="rail-badge" :title="`${freshFishpondLeadCount} 位鲜活潜客待搭话`">{{ freshFishpondLeadCount }}</span>
+          </button>
         </nav>
 
         <div class="rail-group">
@@ -317,7 +325,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { isSuccessToastText } from './motion.js'
-import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, deleteFishpondLead, convertFishpondLeadToDemand } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DealBoardView from './views/DealBoardView.vue'
@@ -353,6 +361,7 @@ const DealDetailView = safeAsyncComponent(() => import('./views/DealDetailView.v
 const NewDealView = safeAsyncComponent(() => import('./views/NewDealView.vue'))
 const ActiveLeasesView = safeAsyncComponent(() => import('./views/ActiveLeasesView.vue'))
 const IntermediaryView = safeAsyncComponent(() => import('./views/IntermediaryView.vue'))
+const GrowthFishpondView = safeAsyncComponent(() => import('./views/GrowthFishpondView.vue'))
 const SpecBuilderView = safeAsyncComponent(() => import('./views/SpecBuilderView.vue'))
 const RecordDrawer = safeAsyncComponent(() => import('./components/RecordDrawer.vue'))
 const GlobalSettingsModal = safeAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
@@ -400,6 +409,7 @@ const navPage = computed(() => {
   if (p.startsWith('/demands')) return 'demands'
   if (p.startsWith('/resources')) return 'resources'
   if (p.startsWith('/intermediaries')) return 'intermediaries'
+  if (p.startsWith('/fishpond')) return 'fishpond'
   if (p.startsWith('/spec-kb')) return 'spec-kb'
   if (p.startsWith('/dashboard')) return 'dashboard'
   const pg = page.value
@@ -420,7 +430,8 @@ const api = {
   buildFinancialCsv: (opts = {}) => buildFinancialCsv({ role: state.role, ...opts }),
   calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData,
   computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched,
-  findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES
+  findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES,
+  saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, deleteFishpondLead, convertFishpondLeadToDemand
 }
 
 const currentView = computed(() => ({
@@ -434,12 +445,29 @@ const currentView = computed(() => ({
   match: MatchHallView,
   'new-deal': NewDealView,
   intermediaries: IntermediaryView,
+  fishpond: GrowthFishpondView,
   'spec-kb': SpecBuilderView,
 })[page.value] || DashboardView)
 
 const visibleDemands = computed(() => state.demands.filter(item => !state.settings.hideDemo || !item.isDemo))
 const visibleResources = computed(() => state.resources.filter(item => !state.settings.hideDemo || !item.isDemo))
 const visibleDeals = computed(() => state.deals.filter(item => !state.settings.hideDemo || !item.isDemo))
+const freshFishpondLeadCount = computed(() => {
+  const todayStr = formatLocalDate()
+  const todayMs = new Date(todayStr + 'T00:00:00').getTime()
+  return (state.fishpondLeads || []).filter(item => {
+    if (state.settings.hideDemo && item.isDemo) return false
+    if (item.status && item.status !== 'fresh') return false
+    if (item.isExpired) return false
+    if (item.deadline && item.deadline < todayStr) return false
+    if (Number(item.daysAgo) > 5) return false
+    if (item.capturedDate) {
+      const capMs = new Date(item.capturedDate + 'T00:00:00').getTime()
+      if (Math.floor((todayMs - capMs) / 86_400_000) > 5) return false
+    }
+    return true
+  }).length
+})
 function isDealFullySettled(deal) {
   if (deal?.fee?.status !== '已结清') return false
   const settled = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])
@@ -500,6 +528,7 @@ const pageMeta = computed(() => ({
   leases: { title: '在租台账', sub: '已交付在租客户、到期续租盯防与分期收款' },
   'new-deal': { title: '新建商机', sub: '从撮合结果立项建单' },
   intermediaries: { title: '人脉同行', sub: '居间人、上下游通讯录管理' },
+  fishpond: { title: '找客鱼塘', sub: '全网招采/热帖蹲评截流与小红书 3 分钟出图' },
   'spec-kb': { title: '算力装机库', sub: '主流服务器标配知识库与装机式租金测算' }
 })[page.value] || { title: '工作台', sub: '算力整合平台' })
 

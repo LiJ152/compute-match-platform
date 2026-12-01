@@ -1330,6 +1330,86 @@ export function createPlatformServer(options = {}) {
               .filter(Boolean);
             return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, points });
           }
+          if (task === "fishpond_parse") {
+            if (!input) return sendJson(res, 400, { error: "请先粘贴评论区内容或招采询价公告" });
+            const postCtx = context.post && typeof context.post === "object" ? context.post : null;
+            const sys = [
+              "你是算力居间工作台的潜客线索清洗助手。请从用户粘贴的社媒评论区或高校/政企算力招采询价文本中，提取真正有 GPU/NPU 算力租赁意向的潜客。",
+              "规则：",
+              "1. 剔除纯水贴（如“蹲/666/求资料/收藏”）和帖主自回，但记录对应评论是否已被帖主回复（hostReplied）。",
+              "2. 每条线索提取：sourceKind（comment 或 tender）、nickname、contactName、phone、email、modelText（若评论未写卡型可继承所属帖型号）、machineCount（纯数字或null）、rentMonths（纯数字或null）、budget（元纯数字或null）、deadline（YYYY-MM-DD或空）、hostReplied（布尔）、needLevel（high/normal）、summary（≤70字真实需求摘要）。",
+              "3. 严禁编造联系方式或价格，严禁出现“锁货、锁库存、锁量、锁定、保证现货”等表述。",
+              '严格返回 JSON：{ "leads": [ ... ] }'
+            ].join("\n");
+            const userMsg = [
+              postCtx ? `所属鱼塘帖背景：${JSON.stringify({ title: postCtx.title || "", platform: postCtx.platform || "", model: postCtx.model || "" })}` : "",
+              `待清洗原文：\n${input.slice(0, 12000)}`
+            ].filter(Boolean).join("\n\n");
+            const rawText = await callDeepSeek({
+              ...cfg,
+              temperature: 0.15,
+              jsonMode: true,
+              messages: [{ role: "system", content: sys }, { role: "user", content: userMsg }]
+            });
+            const data = JSON.parse(rawText);
+            const leads = (Array.isArray(data.leads) ? data.leads : [])
+              .filter((item) => item && typeof item === "object")
+              .slice(0, 30)
+              .map((item) => ({
+                sourceKind: item.sourceKind === "tender" ? "tender" : "comment",
+                nickname: sanitizeForbiddenText(String(item.nickname || item.contactName || "潜客").trim()).slice(0, 60),
+                contactName: sanitizeForbiddenText(String(item.contactName || item.nickname || "").trim()).slice(0, 40),
+                phone: String(item.phone || "").trim().slice(0, 32),
+                email: String(item.email || "").trim().slice(0, 80),
+                modelText: sanitizeForbiddenText(String(item.modelText || postCtx?.model || "").trim()).slice(0, 80),
+                machineCount: Number(item.machineCount) > 0 ? Math.round(Number(item.machineCount)) : null,
+                rentMonths: Number(item.rentMonths) > 0 ? Math.round(Number(item.rentMonths)) : null,
+                budget: Number(item.budget) > 0 ? Math.round(Number(item.budget)) : null,
+                deadline: /^\d{4}-\d{2}-\d{2}$/.test(String(item.deadline || "").trim()) ? String(item.deadline).trim() : "",
+                hostReplied: Boolean(item.hostReplied),
+                needLevel: item.needLevel === "high" ? "high" : "normal",
+                summary: sanitizeForbiddenText(String(item.summary || "").trim()).slice(0, 120),
+                rawText: sanitizeForbiddenText(String(item.rawText || item.summary || "").trim()).slice(0, 300)
+              }))
+              .filter((item) => item.summary || item.modelText);
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, leads });
+          }
+          if (task === "followup_summary") {
+            if (!input) return sendJson(res, 400, { error: "请先粘贴微信私聊记录" });
+            const sys = [
+              "你是算力居间经纪人的跟进记录提炼助手。请将 1 对 1 微信私聊记录提炼成一句清晰的商机进展，并识别约定跟进日期与客户还价。",
+              "规则：",
+              "1. summary：≤80 字的一句话进展（客观写清客户态度、卡点、还价或试机结论）。",
+              "2. nextStep：≤40 字建议下一步动作。",
+              "3. nextDate：如有明确或相对日期（按 today 换算），输出 YYYY-MM-DD，否则空字符串。",
+              "4. counterOfferPrice：如果客户明确还价或提出心理单价，折算为元纯数字，否则 null。",
+              "5. 严禁出现“锁货、锁库存、锁量、锁定、保证现货”等表述。",
+              '严格返回 JSON：{ "summary": "", "nextStep": "", "nextDate": "", "counterOfferPrice": null }'
+            ].join("\n");
+            const userMsg = [
+              `今天日期：${String(context.today || "").slice(0, 10)}`,
+              context.dealTitle ? `关联商机：${String(context.dealTitle).slice(0, 80)}` : "",
+              `私聊原文：\n${input.slice(0, 6000)}`
+            ].filter(Boolean).join("\n");
+            const rawText = await callDeepSeek({
+              ...cfg,
+              temperature: 0.2,
+              jsonMode: true,
+              messages: [{ role: "system", content: sys }, { role: "user", content: userMsg }]
+            });
+            const data = JSON.parse(rawText);
+            return sendJson(res, 200, {
+              ok: true,
+              model: cfg.model,
+              latencyMs: Date.now() - started,
+              data: {
+                summary: sanitizeForbiddenText(String(data.summary || "").trim()).slice(0, 140),
+                nextStep: sanitizeForbiddenText(String(data.nextStep || "").trim()).slice(0, 80),
+                nextDate: /^\d{4}-\d{2}-\d{2}$/.test(String(data.nextDate || "").trim()) ? String(data.nextDate).trim() : "",
+                counterOfferPrice: Number(data.counterOfferPrice) > 0 ? Math.round(Number(data.counterOfferPrice)) : null
+              }
+            });
+          }
           return sendJson(res, 400, { error: "不支持的 AI 任务类型" });
         } catch (err) {
           return sendJson(res, 502, { error: err?.name === "AbortError" ? "DeepSeek 请求超时，请稍后重试" : (err?.message || "DeepSeek 调用失败") });

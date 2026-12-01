@@ -60,7 +60,7 @@ button { cursor: pointer; }
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 12px 10px 10px;
+  padding: 10px 10px 8px;
   font-family: "Google Sans", "Google Sans Text", "Segoe UI Variable", "Noto Sans SC", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -74,7 +74,7 @@ button { cursor: pointer; }
   scrollbar-width: none;
 }
 .side-rail::-webkit-scrollbar { display: none; }
-.rail-top { display: flex; flex-direction: column; gap: 11px; }
+.rail-top { display: flex; flex-direction: column; gap: 8px; }
 .rail-brand {
   display: flex; align-items: center; gap: 9px; padding: 4px 10px;
   cursor: pointer; border-radius: 8px; transition: background 0.14s ease;
@@ -84,14 +84,14 @@ button { cursor: pointer; }
 .rail-brand-title {
   font-size: 1.05rem; font-weight: 500; color: #F5F9FA; letter-spacing: 0.03em; white-space: nowrap;
 }
-.rail-nav { display: flex; flex-direction: column; gap: 3px; }
+.rail-nav { display: flex; flex-direction: column; gap: 2px; }
 .rail-foot {
   display: flex; flex-direction: column; gap: 2px;
-  padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.09);
+  padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 .rail-item {
   position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 8px 12px; border: 0; border-radius: 9px; background: transparent;
+  padding: 6.5px 12px; border: 0; border-radius: 9px; background: transparent;
   color: rgba(232, 242, 246, 0.84); font-size: 0.92rem; font-weight: 400; letter-spacing: 0.015em; text-align: left;
   white-space: nowrap; transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
