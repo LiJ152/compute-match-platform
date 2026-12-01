@@ -859,7 +859,7 @@ async function pollCloudRev() {
     }
   } catch {}
 }
-// ==================== 侧栏同色聚光点阵 + 丝滑水墨尾迹与涟漪引擎（静止自动 0 耗电休眠） ====================
+// ==================== 侧栏同色背景聚光点阵 + 柔和光晕与轻涟漪（静止自动 0 耗电休眠） ====================
 const glowRef = ref(null)
 const fxCanvasRef = ref(null)
 let glowRaf = 0
@@ -870,7 +870,6 @@ let glowTargetY = -400
 let pointerActive = false
 let lastRippleX = -999
 let lastRippleY = -999
-const trailPoints = []
 const ripples = []
 
 function syncFxCanvasSize() {
@@ -888,21 +887,21 @@ function syncFxCanvasSize() {
 
 function spawnRipple(localX, localY, strong = false) {
   if (localX < 0 || localY < 0) return
-  if (ripples.length > 10) ripples.shift()
+  if (ripples.length > 8) ripples.shift()
   ripples.push({
     x: localX,
     y: localY,
-    r: strong ? 8 : 5,
-    maxR: strong ? 115 : 78,
-    alpha: strong ? 0.28 : 0.18
+    r: strong ? 10 : 6,
+    maxR: strong ? 120 : 84,
+    alpha: strong ? 0.22 : 0.14
   })
 }
 
 function stepAmbientGlow() {
   const dx = glowTargetX - glowCurrX
   const dy = glowTargetY - glowCurrY
-  glowCurrX += dx * 0.14
-  glowCurrY += dy * 0.14
+  glowCurrX += dx * 0.12
+  glowCurrY += dy * 0.12
 
   const el = glowRef.value
   let localX = -400
@@ -924,50 +923,29 @@ function stepAmbientGlow() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, cvs.width / dpr, cvs.height / dpr)
 
-      // 1. 柔和侧栏同色跟随光晕
+      // 1. 背景层柔和侧栏同色跟随光晕
       if (pointerActive && localX > -120) {
-        const g = ctx.createRadialGradient(localX, localY, 0, localX, localY, 175)
-        g.addColorStop(0, 'rgba(19, 48, 58, 0.085)')
-        g.addColorStop(0.5, 'rgba(27, 77, 92, 0.035)')
+        const g = ctx.createRadialGradient(localX, localY, 0, localX, localY, 220)
+        g.addColorStop(0, 'rgba(19, 48, 58, 0.08)')
+        g.addColorStop(0.55, 'rgba(27, 77, 92, 0.032)')
         g.addColorStop(1, 'rgba(19, 48, 58, 0)')
         ctx.fillStyle = g
         ctx.beginPath()
-        ctx.arc(localX, localY, 175, 0, Math.PI * 2)
+        ctx.arc(localX, localY, 220, 0, Math.PI * 2)
         ctx.fill()
       }
 
-      // 2. 丝滑水墨流光尾迹
-      for (let i = trailPoints.length - 1; i >= 0; i--) {
-        trailPoints[i].life -= 0.055
-        if (trailPoints[i].life <= 0) trailPoints.splice(i, 1)
-      }
-      if (trailPoints.length > 1) {
-        ctx.lineCap = 'round'
-        ctx.lineJoin = 'round'
-        for (let i = 1; i < trailPoints.length; i++) {
-          const p0 = trailPoints[i - 1]
-          const p1 = trailPoints[i]
-          const life = p1.life
-          ctx.strokeStyle = `rgba(27, 77, 92, ${(life * 0.18).toFixed(3)})`
-          ctx.lineWidth = Math.max(1.2, life * 7)
-          ctx.beginPath()
-          ctx.moveTo(p0.x, p0.y)
-          ctx.lineTo(p1.x, p1.y)
-          ctx.stroke()
-        }
-      }
-
-      // 3. 灵动同心水波涟漪
+      // 2. 背景层轻柔水波涟漪
       for (let i = ripples.length - 1; i >= 0; i--) {
         const rp = ripples[i]
-        rp.r += (rp.maxR - rp.r) * 0.085 + 0.9
-        rp.alpha *= 0.935
-        if (rp.alpha < 0.008 || rp.r >= rp.maxR) {
+        rp.r += (rp.maxR - rp.r) * 0.08 + 0.8
+        rp.alpha *= 0.94
+        if (rp.alpha < 0.006 || rp.r >= rp.maxR) {
           ripples.splice(i, 1)
           continue
         }
         ctx.strokeStyle = `rgba(19, 48, 58, ${rp.alpha.toFixed(3)})`
-        ctx.lineWidth = 1.35
+        ctx.lineWidth = 1.2
         ctx.beginPath()
         ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2)
         ctx.stroke()
@@ -975,7 +953,7 @@ function stepAmbientGlow() {
     }
   }
 
-  const stillMoving = Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35 || trailPoints.length > 0 || ripples.length > 0
+  const stillMoving = Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35 || ripples.length > 0
   if (stillMoving) {
     glowRaf = window.requestAnimationFrame(stepAmbientGlow)
   } else {
@@ -1004,17 +982,10 @@ function onAmbientPointerMove(e) {
     const rect = el.getBoundingClientRect()
     const lx = e.clientX - rect.left
     const ly = e.clientY - rect.top
-    if (lx >= 0 && ly >= 0) {
-      const prev = trailPoints[trailPoints.length - 1]
-      if (!prev || Math.hypot(lx - prev.x, ly - prev.y) > 4) {
-        if (trailPoints.length > 22) trailPoints.shift()
-        trailPoints.push({ x: lx, y: ly, life: 1 })
-      }
-      if (Math.hypot(lx - lastRippleX, ly - lastRippleY) > 110) {
-        lastRippleX = lx
-        lastRippleY = ly
-        spawnRipple(lx, ly, false)
-      }
+    if (lx >= 0 && ly >= 0 && Math.hypot(lx - lastRippleX, ly - lastRippleY) > 130) {
+      lastRippleX = lx
+      lastRippleY = ly
+      spawnRipple(lx, ly, false)
     }
   }
   ensureGlowLoop()

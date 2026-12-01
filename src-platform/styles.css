@@ -190,7 +190,7 @@ button { cursor: pointer; }
   width: calc(100vw - 248px);
   height: 100vh;
   pointer-events: none;
-  z-index: 22;
+  z-index: 0;
 }
 .app-layout.rail-collapsed .ambient-cursor-glow,
 .app-layout.rail-collapsed .ambient-fx-canvas { left: 68px; }
