@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createPlatformServer, normalizeAiParseResult } from "../../server/index.mjs";
+import { createPlatformServer, normalizeAiParseResult, normalizeAiBatchParseResult } from "../../server/index.mjs";
 
 test("云端服务端：鉴权门禁、原子持久化、每日快照与密码修改全链路", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-srv-"));
@@ -609,4 +609,67 @@ test("回归：每日行情定时任务当日最多失败重试 3 次，达上�
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("群聊 AI 批量精拆归一化：同时清洗需求、货源与同行名片并剔除高风险承诺词", () => {
+  const res = normalizeAiBatchParseResult({
+    items: [
+      {
+        kind: "resource",
+        speaker: "张总",
+        resource: {
+          supplierName: "宁夏智算（保证现货）",
+          modelText: "H200 8卡",
+          rentableMachines: 4,
+          quoteAmount: "13.2w",
+          quoteUnit: "元/台/月",
+          priceMode: "不含税",
+          invoiceType: "增值税专用发票",
+          contactWechat: "vx: zhang888",
+          contactQq: "QQ: 28910023"
+        }
+      },
+      {
+        kind: "demand",
+        speaker: "陈经理",
+        demand: {
+          customerName: "陈经理",
+          modelText: "H200 8卡",
+          machineCount: 2,
+          budget: "28.4万",
+          budgetTaxIncluded: "含税",
+          contactPhone: "138-0013-6688"
+        }
+      },
+      {
+        kind: "intermediary",
+        speaker: "老周",
+        intermediary: {
+          name: "老周算力渠道",
+          channelRole: "一手上游机房",
+          contactWechat: "wx: zhou_gpu",
+          notes: "长期合作可锁量"
+        }
+      }
+    ]
+  });
+
+  assert.equal(res.items.length, 3);
+  assert.equal(res.items[0].kind, "resource");
+  assert.equal(res.items[0].resource.quoteAmount, 132000);
+  assert.equal(res.items[0].resource.priceMode, "未税");
+  assert.equal(res.items[0].resource.invoiceType, "专票");
+  assert.equal(res.items[0].resource.contactWechat, "zhang888");
+  assert.equal(res.items[0].resource.contactQq, "28910023");
+  assert.ok(!res.items[0].resource.supplierName.includes("保证现货"));
+
+  assert.equal(res.items[1].kind, "demand");
+  assert.equal(res.items[1].demand.budget, 284000);
+  assert.equal(res.items[1].demand.budgetTaxIncluded, true);
+  assert.equal(res.items[1].demand.contactPhone, "13800136688");
+
+  assert.equal(res.items[2].kind, "intermediary");
+  assert.equal(res.items[2].intermediary.channelRole, "上游找货同行");
+  assert.equal(res.items[2].intermediary.wechat, "zhou_gpu");
+  assert.ok(!res.items[2].intermediary.notes.includes("锁量"));
 });

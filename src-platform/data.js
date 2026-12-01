@@ -728,6 +728,7 @@ const FIELD_LABELS = {
   serviceType: "业务线",
   purpose: "用途",
   source: "需求来源",
+  sourceGroup: "来源群聊",
   intermediaryId: "介绍中介",
   owner: "负责人",
   customerBrand: "客户口径品牌",
@@ -1258,51 +1259,222 @@ export function findDuplicateRecords(kind, draft = {}, {
   excludeId = "",
   hideDemo = false,
   demands = state.demands,
-  resources = state.resources
+  resources = state.resources,
+  intermediaries = state.intermediaries
 } = {}) {
   const results = [];
+  const extractWays = (contacts = [], obj = {}) => {
+    const phones = new Set();
+    const wechats = new Set();
+    const qqs = new Set();
+    if (obj.phone) phones.add(String(obj.phone).trim());
+    if (obj.wechat) wechats.add(normStr(obj.wechat));
+    if (obj.qq) qqs.add(String(obj.qq).trim());
+    for (const c of (contacts || [])) {
+      if (!c || typeof c !== "object") continue;
+      if (c.phone) phones.add(String(c.phone).trim());
+      if (c.wechat) wechats.add(normStr(c.wechat));
+      if (c.qq) qqs.add(String(c.qq).trim());
+    }
+    return { phones, wechats, qqs };
+  };
+  const hasSameContactWay = (a, b) => {
+    for (const p of a.phones) { if (p && b.phones.has(p)) return true; }
+    for (const w of a.wechats) { if (w && w.length >= 4 && b.wechats.has(w)) return true; }
+    for (const q of a.qqs) { if (q && q.length >= 5 && b.qqs.has(q)) return true; }
+    return false;
+  };
+
   if (kind === "demand") {
     const name = normStr(draft.customerName);
-    if (name.length < 2) return [];
+    const draftWays = extractWays(draft.contacts, draft);
+    if (name.length < 2 && !draftWays.phones.size && !draftWays.wechats.size && !draftWays.qqs.size) return [];
     const model = normStr(draft.modelText || draft.model);
     for (const d of (demands || [])) {
       if (d.id === excludeId || (hideDemo && d.isDemo)) continue;
       const targetName = normStr(d.customerName);
-      if (!targetName) continue;
-      if (targetName === name || targetName.includes(name) || name.includes(targetName)) {
+      const targetWays = extractWays(d.contacts, d);
+      const nameHit = name.length >= 2 && targetName && (targetName === name || targetName.includes(name) || name.includes(targetName));
+      const contactHit = hasSameContactWay(draftWays, targetWays);
+      if (nameHit || contactHit) {
         const targetModel = normStr(d.modelText || d.model);
-        const sameModel = model && targetModel && (targetModel.includes(model) || model.includes(targetModel));
+        const sameModel = Boolean(model && targetModel && (targetModel.includes(model) || model.includes(targetModel)));
+        const curBudget = Number(d.budget) || 0;
+        const nextBudget = Number(draft.budget) || 0;
+        const priceChanged = Boolean(sameModel && nextBudget > 0 && curBudget > 0 && nextBudget !== curBudget);
+        const exactSame = Boolean(sameModel && (!nextBudget || nextBudget === curBudget));
         results.push({
           id: d.id,
           title: d.customerName,
           subtitle: d.modelText || d.model || d.serviceType || "待补型号",
-          reason: sameModel ? "同客户 + 相似型号" : "客户名称相似"
+          reason: sameModel ? "同客户 + 相似型号" : (contactHit && !nameHit ? "同联系方式" : "客户名称相似"),
+          sameModel,
+          priceChanged,
+          exactSame,
+          currentAmount: curBudget || null,
+          priority: sameModel ? 0 : 1
         });
       }
     }
+    results.sort((a, b) => (a.priority ?? 1) - (b.priority ?? 1));
   } else if (kind === "resource") {
     const supplier = normStr(draft.supplierName);
-    if (supplier.length < 2) return [];
+    const draftWays = extractWays(draft.contacts, draft);
+    if (supplier.length < 2 && !draftWays.phones.size && !draftWays.wechats.size && !draftWays.qqs.size) return [];
     const model = normStr(draft.modelText || draft.model);
     for (const r of (resources || [])) {
       if (r.id === excludeId || (hideDemo && r.isDemo)) continue;
       const targetSupplier = normStr(r.supplierName);
-      if (!targetSupplier) continue;
-      if (targetSupplier === supplier || targetSupplier.includes(supplier) || supplier.includes(targetSupplier)) {
+      const targetWays = extractWays(r.contacts, r);
+      const nameHit = supplier.length >= 2 && targetSupplier && (targetSupplier === supplier || targetSupplier.includes(supplier) || supplier.includes(targetSupplier));
+      const contactHit = hasSameContactWay(draftWays, targetWays);
+      if (nameHit || contactHit) {
         const targetModel = normStr(r.modelText || r.model);
-        const sameModel = model && targetModel && (targetModel.includes(model) || model.includes(targetModel));
+        const sameModel = Boolean(model && targetModel && (targetModel.includes(model) || model.includes(targetModel)));
+        const latestQuote = [...(r.quotes || [])].reverse().find((q) => !q.supersededAt && q.status !== "已被新版本取代");
+        const curQuoteAmt = Number(latestQuote?.amount) || 0;
+        const nextQuoteAmt = Number(draft.quoteAmount) || 0;
+        const priceChanged = Boolean(sameModel && nextQuoteAmt > 0 && (curQuoteAmt === 0 || nextQuoteAmt !== curQuoteAmt));
+        const exactSame = Boolean(sameModel && (!nextQuoteAmt || nextQuoteAmt === curQuoteAmt));
         results.push({
           id: r.id,
           title: r.supplierName,
           subtitle: r.modelText || r.model || r.serviceType || "待补型号",
-          reason: sameModel ? "同供应方 + 同型号" : "供应方名称相似",
+          reason: sameModel ? "同供应方 + 同型号" : (contactHit && !nameHit ? "同联系方式" : "供应方名称相似"),
+          sameModel,
+          priceChanged,
+          exactSame,
+          currentAmount: curQuoteAmt || null,
           priority: sameModel ? 0 : 1
+        });
+      }
+    }
+    results.sort((a, b) => (a.priority ?? 1) - (b.priority ?? 1));
+  } else if (kind === "intermediary") {
+    const name = normStr(draft.name);
+    const draftWays = extractWays([], draft);
+    if (name.length < 2 && !draftWays.phones.size && !draftWays.wechats.size && !draftWays.qqs.size) return [];
+    for (const p of (intermediaries || [])) {
+      if (p.id === excludeId || (hideDemo && p.isDemo)) continue;
+      const targetName = normStr(p.name);
+      const targetContactText = normStr(p.contact || "");
+      const targetWays = extractWays([], p);
+      const wayInText = [...draftWays.phones, ...draftWays.wechats, ...draftWays.qqs].some((w) => w && w.length >= 4 && targetContactText.includes(w));
+      const nameHit = name.length >= 2 && targetName && (targetName === name || targetName.includes(name) || name.includes(targetName));
+      const contactHit = hasSameContactWay(draftWays, targetWays) || wayInText;
+      if (nameHit || contactHit) {
+        results.push({
+          id: p.id,
+          title: p.name,
+          subtitle: p.channelRole || p.contact || "合作同行",
+          reason: contactHit ? "同联系方式" : "同行名称相似",
+          sameModel: true,
+          priceChanged: false,
+          exactSame: true,
+          priority: contactHit ? 0 : 1
         });
       }
     }
     results.sort((a, b) => (a.priority ?? 1) - (b.priority ?? 1));
   }
   return results.slice(0, 5);
+}
+
+export function mergeBatchLeadIntoExisting(kind, targetId, draft = {}, { sourceGroup = "" } = {}) {
+  const cleanGroup = String(sourceGroup || draft.sourceGroup || "").trim();
+  const mergeContactList = (oldContacts = [], newContacts = []) => {
+    const merged = clone(oldContacts || []);
+    for (const nc of (newContacts || [])) {
+      if (!nc || typeof nc !== "object") continue;
+      const phone = String(nc.phone || "").trim();
+      const wechat = String(nc.wechat || "").trim();
+      const qq = String(nc.qq || "").trim();
+      const name = String(nc.name || "").trim();
+      if (!phone && !wechat && !qq && (!name || name === "联系人")) continue;
+      if (!merged.length) {
+        merged.push({ name: name || "联系人", phone, wechat, qq, preferredChannel: nc.preferredChannel || "微信" });
+      } else {
+        const first = merged[0];
+        if (phone && !first.phone) first.phone = phone;
+        if (wechat && !first.wechat) first.wechat = wechat;
+        if (qq && !first.qq) first.qq = qq;
+        if (name && name !== "联系人" && (!first.name || first.name === "联系人")) first.name = name;
+      }
+    }
+    return merged;
+  };
+
+  if (kind === "resource") {
+    const old = state.resources.find((r) => r.id === targetId);
+    if (!old) return null;
+    const next = clone(old);
+    if (draft.model && !next.model) next.model = draft.model;
+    if (draft.vram && !next.vram) next.vram = draft.vram;
+    if (Number(draft.rentableMachines) > 0) {
+      next.rentableMachines = Number(draft.rentableMachines);
+      const cpm = Math.max(1, Number(draft.cardsPerMachine || next.cardsPerMachine) || 8);
+      next.rentableCards = next.rentableMachines * cpm;
+      next.stock = { ...(next.stock || {}), qty: next.rentableMachines };
+    }
+    if (draft.paymentMethod && draft.paymentMethod !== "待确认") next.paymentMethod = draft.paymentMethod;
+    if (draft.deliveryMode && draft.deliveryMode !== "待确认") next.deliveryMode = draft.deliveryMode;
+    if (cleanGroup) next.sourceGroup = cleanGroup;
+    next.contacts = mergeContactList(next.contacts, draft.contacts);
+
+    if (Number(draft.quoteAmount) > 0) {
+      const nowIso = now();
+      next.quotes = clone(next.quotes || []);
+      next.quotes.forEach((q) => {
+        if (!q.supersededAt && q.status !== "已过期") {
+          q.status = "已被新版本取代";
+          q.supersededAt = nowIso;
+        }
+      });
+      const maxVer = next.quotes.reduce((m, q) => Math.max(m, Number(q.version) || 0), 0);
+      next.quotes.push({
+        id: makeId("quote"),
+        amount: Number(draft.quoteAmount),
+        unit: draft.quoteUnit || "元 / 台 / 月",
+        priceMode: draft.priceMode || "含税",
+        taxRate: draft.taxRate ?? (state.taxConfig.defaults.serverRental ?? 13),
+        invoiceType: draft.invoiceType || "待补",
+        sourceType: "人工确认",
+        validUntil: draft.validUntil || "",
+        version: maxVer + 1,
+        status: "草稿",
+        createdAt: nowIso
+      });
+    }
+    return saveResource(next);
+  }
+
+  if (kind === "demand") {
+    const old = state.demands.find((d) => d.id === targetId);
+    if (!old) return null;
+    const next = clone(old);
+    if (Number(draft.machineCount) > 0) next.machineCount = Number(draft.machineCount);
+    if (Number(draft.totalCards) > 0) next.totalCards = Number(draft.totalCards);
+    if (Number(draft.rentMonths) > 0) next.rentMonths = Number(draft.rentMonths);
+    if (Number(draft.budget) > 0) next.budget = Number(draft.budget);
+    if (draft.invoiceRequirement && draft.invoiceRequirement !== "不限") next.invoiceRequirement = draft.invoiceRequirement;
+    if (cleanGroup) next.sourceGroup = cleanGroup;
+    next.contacts = mergeContactList(next.contacts, draft.contacts);
+    return saveDemand(next);
+  }
+
+  if (kind === "intermediary") {
+    const old = state.intermediaries.find((p) => p.id === targetId);
+    if (!old) return null;
+    const next = clone(old);
+    if (draft.phone && !next.phone) next.phone = draft.phone;
+    if (draft.wechat && !next.wechat) next.wechat = draft.wechat;
+    if (draft.qq && !next.qq) next.qq = draft.qq;
+    if (draft.contact && !next.contact) next.contact = draft.contact;
+    if (draft.specialtyTags && !next.specialtyTags) next.specialtyTags = draft.specialtyTags;
+    if (cleanGroup) next.sourceGroup = cleanGroup;
+    return saveIntermediary(next);
+  }
+  return null;
 }
 
 export function getEntityProfile(query = {}, { hideDemo = false, dataState = state } = {}) {
@@ -2283,6 +2455,7 @@ export const platformData = {
   getStaleDeals,
   isDemandUntouched,
   findDuplicateRecords,
+  mergeBatchLeadIntoExisting,
   getEntityProfile,
   buildDailyBriefText,
   convertComputeUnitPrices,

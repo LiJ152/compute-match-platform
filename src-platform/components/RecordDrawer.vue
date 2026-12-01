@@ -2,7 +2,7 @@
   <div class="record-modal-backdrop" @click.self="$emit('close')">
     <aside
       class="record-modal"
-      :class="{ 'manual-single': entryMode === 'manual' || Boolean(matchPreview) }"
+      :class="{ 'manual-single': entryMode === 'manual' || Boolean(matchPreview) || Boolean(batchSavedSummary) }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="record-title"
@@ -25,12 +25,18 @@
         </div>
 
         <div class="record-header-actions">
-          <div v-if="!matchPreview && !quickPickOnly" class="mode-seg" role="tablist" aria-label="录入方式">
+          <div v-if="!matchPreview && !batchSavedSummary && !quickPickOnly" class="mode-seg" role="tablist" aria-label="录入方式">
             <button
               :class="['mode-seg-btn', { active: entryMode === 'paste' }]"
               type="button"
-              @click="switchEntryMode('paste')"
-            >粘贴自动拆</button>
+              @click="switchEntryMode('paste', true)"
+            >单条粘贴拆</button>
+            <button
+              v-if="!dealId"
+              :class="['mode-seg-btn', { active: entryMode === 'batch' }]"
+              type="button"
+              @click="switchEntryMode('batch')"
+            >群聊批量筛</button>
             <button
               :class="['mode-seg-btn', { active: entryMode === 'manual' }]"
               type="button"
@@ -38,7 +44,7 @@
             >直接手填</button>
           </div>
           <button
-            v-if="!matchPreview"
+            v-if="!matchPreview && !batchSavedSummary"
             class="btn btn-sm"
             :class="{ 'btn-pri-soft': showConverter }"
             type="button"
@@ -48,8 +54,56 @@
         </div>
       </header>
 
-      <!-- ==================== 状态二：入库后同屏智能配货推荐 ==================== -->
-      <div v-if="matchPreview" class="match-result-workspace">
+      <!-- ==================== 状态二 B：群聊批量入库成功 & 可配对商机直通车 ==================== -->
+      <div v-if="batchSavedSummary" class="match-result-workspace">
+        <div class="match-saved-banner">
+          <div class="match-saved-left">
+            <span class="tag teal">✓ 批量处理完成</span>
+            <strong>{{ batchSavedSummary.title }}</strong>
+            <span v-if="batchSavedSummary.subtitle" class="muted small">{{ batchSavedSummary.subtitle }}</span>
+          </div>
+          <button class="link-button" type="button" @click="continueNextBatch">＋ 继续筛下一个群</button>
+        </div>
+
+        <div class="match-rec-head">
+          <div>
+            <strong>本次群聊线索擦出的现成商机配对（{{ batchSavedSummary.pairs.length }} 组）</strong>
+            <p class="muted small" style="margin:2px 0 0">包含刚入库线索与库内老记录的互补配对，也包含同一批群聊里一买一卖直接对上的组合。</p>
+          </div>
+          <button class="btn btn-sm" type="button" @click="goMatchHallFromBatch">去撮合大厅细挑 →</button>
+        </div>
+
+        <div v-if="batchSavedSummary.pairs.length" class="match-rec-list">
+          <article v-for="pair in batchSavedSummary.pairs" :key="pair.key" class="match-rec-card">
+            <div class="match-rec-main">
+              <div class="match-rec-top">
+                <span class="tag blue">买方</span>
+                <strong>{{ pair.demandName }}</strong>
+                <span class="muted">↔</span>
+                <span class="tag green">卖方</span>
+                <strong>{{ pair.resourceName }}</strong>
+                <span class="tag" :class="pair.conclusion === '符合' ? 'teal' : 'amber'">{{ pair.conclusion }}</span>
+              </div>
+              <div class="match-rec-meta">
+                <span>{{ pair.specSummary }}</span>
+                <span v-if="pair.spreadHint" class="small" :class="/超出/.test(pair.spreadHint) ? 'text-red' : 'text-teal'">· {{ pair.spreadHint }}</span>
+              </div>
+            </div>
+            <div class="match-rec-actions">
+              <button class="btn btn-sm" type="button" @click="createDealFromRecommendation(pair, false)">直接立项</button>
+              <button class="btn btn-sm btn-pri" type="button" @click="createDealFromRecommendation(pair, true)">立项并发报价 →</button>
+            </div>
+          </article>
+        </div>
+
+        <div v-else class="empty" style="margin-top:10px">
+          <strong>所选群聊线索已全部入库</strong>
+          <div class="small muted" style="margin-top:4px">当前暂未撞上同型号现成对手盘，后续有新货源或新客户进来时会自动纳入匹配。</div>
+        </div>
+      </div>
+
+      <!-- ==================== 状态二 A：单条入库后同屏智能配货推荐 ==================== -->
+      <div v-else-if="matchPreview" class="match-result-workspace">
         <div class="match-saved-banner">
           <div class="match-saved-left">
             <span class="tag teal">✓ 已入库</span>
@@ -95,10 +149,20 @@
         </div>
       </div>
 
-      <!-- ==================== 状态一：粘贴拆单 / 手填表单工作台 ==================== -->
+      <!-- ==================== 状态一：粘贴拆单 / 群聊批量筛 / 手填表单工作台 ==================== -->
       <div v-else class="record-workspace" :class="{ 'single-pane': entryMode === 'manual' }">
-        <!-- 左栏：仅在「粘贴自动拆」模式下显示 -->
-        <section v-if="entryMode === 'paste'" class="record-pane-left" aria-label="原文输入区">
+        <!-- 左栏：在「单条粘贴拆」或「群聊批量筛」模式下显示 -->
+        <section v-if="entryMode === 'paste' || entryMode === 'batch'" class="record-pane-left" aria-label="原文输入区">
+          <div v-if="entryMode === 'batch'" class="group-source-bar">
+            <span class="group-source-label">来源群名</span>
+            <input
+              v-model="sourceGroup"
+              class="input group-source-input"
+              placeholder="选填，如：华南算力交流3群（自动记住，方便回群找人）"
+              @change="saveIntakePrefs({ sourceGroup: sourceGroup.trim() })"
+            />
+          </div>
+
           <div class="editor-shell">
             <div class="editor-shell-head">
               <button class="paste-pill" type="button" @click="pasteAndPrepare">
@@ -109,46 +173,258 @@
                 读取剪贴板
               </button>
               <div class="editor-quick-pills">
-                <button class="chip-btn" type="button" @click="sourceText = DEMO">聊天示例</button>
-                <button class="chip-btn" type="button" @click="sourceText = SPEC_DEMO">配置表示例</button>
-                <button v-if="sourceText" class="chip-btn danger-chip" type="button" @click="sourceText = ''">清空</button>
+                <template v-if="entryMode === 'batch'">
+                  <button class="chip-btn" type="button" @click="loadGroupDemo">群聊示例</button>
+                </template>
+                <template v-else>
+                  <button class="chip-btn" type="button" @click="sourceText = DEMO">聊天示例</button>
+                  <button class="chip-btn" type="button" @click="sourceText = SPEC_DEMO">配置表示例</button>
+                  <button v-if="!dealId" class="chip-btn" type="button" @click="loadGroupDemo">群聊示例</button>
+                </template>
+                <button v-if="sourceText" class="chip-btn danger-chip" type="button" @click="clearSourceText">清空</button>
               </div>
             </div>
             <textarea
               ref="textareaRef"
               v-model="sourceText"
               class="editor-textarea"
-              placeholder="粘贴微信聊天记录或机房参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）&#10;&#10;支持客户找卡、机房放盘，或同时包含供需双方信息"
-              @keydown.ctrl.enter.prevent="smartParse"
-              @keydown.meta.enter.prevent="smartParse"
+              :placeholder="entryMode === 'batch'
+                ? '直接把微信群 / QQ群多选复制的几十上百条聊天记录贴进来\n\n自动滤除表情包与闲聊，将找卡需求、机房放盘、一贴多卖和同行名片拆成独立卡片'
+                : '粘贴微信聊天记录或机房参数配置单（品牌、型号、CPU、内存、存储、IB/RoCE、付款方式、报价等）\n\n若一次贴入多人群聊记录，也会自动切换为群聊批量筛选'"
+              @keydown.ctrl.enter.prevent="onMainParseTrigger"
+              @keydown.meta.enter.prevent="onMainParseTrigger"
             ></textarea>
           </div>
 
-          <button class="btn btn-pri parse-main-btn" type="button" :disabled="aiParsing" @click="smartParse">
-            <span>{{ aiParsing ? '智能拆单中…' : '智能拆单' }}</span>
+          <button class="btn btn-pri parse-main-btn" type="button" :disabled="aiParsing" @click="onMainParseTrigger">
+            <span>{{ aiParsing ? (entryMode === 'batch' ? '智能筛群聊中…' : '智能拆单中…') : (entryMode === 'batch' ? '智能筛群聊线索' : '智能拆单') }}</span>
             <kbd class="kbd-hint">Ctrl+Enter</kbd>
           </button>
 
           <div class="pane-left-subbar">
-            <div class="deal-link-box" v-if="targetMode === 'new'">
-              <button v-if="!showDealLink" class="link-button subbar-link" type="button" @click="showDealLink = true">
-                ＋ 同步写入在谈商机
-              </button>
-              <div v-else class="deal-link-inline">
-                <select v-model="dealId" class="select select-sm">
-                  <option value="">不关联在谈商机</option>
-                  <option v-for="deal in state.deals" :key="deal.id" :value="deal.id">{{ deal.title }}（{{ String(deal.createdAt || '').slice(0, 10) || '编号 ' + String(deal.id).slice(-4) }}{{ deal.status === '已关闭' ? ' · 已关闭' : '' }}）</option>
-                </select>
-                <button class="link-button" type="button" @click="dealId = ''; showDealLink = false">取消</button>
+            <template v-if="entryMode === 'batch'">
+              <span class="small muted">自动合并同人连发 · 过滤水贴</span>
+              <button class="btn btn-sm" type="button" :disabled="aiParsing" title="不调用 AI，按本地规则瞬间筛完" @click="prepareBatch(false)">本地秒筛（不耗 AI）</button>
+            </template>
+            <template v-else>
+              <div class="deal-link-box" v-if="targetMode === 'new'">
+                <button v-if="!showDealLink" class="link-button subbar-link" type="button" @click="showDealLink = true">
+                  ＋ 同步写入在谈商机
+                </button>
+                <div v-else class="deal-link-inline">
+                  <select v-model="dealId" class="select select-sm">
+                    <option value="">不关联在谈商机</option>
+                    <option v-for="deal in state.deals" :key="deal.id" :value="deal.id">{{ deal.title }}（{{ String(deal.createdAt || '').slice(0, 10) || '编号 ' + String(deal.id).slice(-4) }}{{ deal.status === '已关闭' ? ' · 已关闭' : '' }}）</option>
+                  </select>
+                  <button class="link-button" type="button" @click="dealId = ''; showDealLink = false">取消</button>
+                </div>
               </div>
-            </div>
-            <div v-else class="small muted">当前为补充老记录模式</div>
-            <button class="btn btn-sm" type="button" :disabled="aiParsing" title="不调用 AI，按本地规则瞬间拆单" @click="prepare()">本地规则秒拆（不耗 AI）</button>
+              <div v-else class="small muted">当前为补充老记录模式</div>
+              <button class="btn btn-sm" type="button" :disabled="aiParsing" title="不调用 AI，按本地规则瞬间拆单" @click="prepare()">本地规则秒拆（不耗 AI）</button>
+            </template>
           </div>
         </section>
 
-        <!-- 右栏 / 主栏：手填切换条 + 核对编辑表单 -->
+        <!-- 右栏 / 主栏：群聊批量清单 或 单条核对编辑表单 -->
         <section class="record-pane-right" aria-label="草稿核对区">
+          <PriceUnitConverter v-if="showConverter && entryMode === 'batch'" :open-by-default="true" style="margin-bottom:12px" @notify="$emit('notify', $event)" />
+
+          <!-- ==================== 群聊批量筛模式右栏 ==================== -->
+          <template v-if="entryMode === 'batch'">
+            <div v-if="!batchResult" class="right-empty-guide">
+              <div class="guide-head">
+                <strong>把群里大段聊天原封不动贴到左边</strong>
+                <span class="muted small">自动剔除表情包、群欢迎语与“+1/收到”，拆成可勾选卡片并当场试算能否配单</span>
+              </div>
+              <div class="guide-preview-grid cols-3-cards">
+                <div class="guide-preview-card blue">
+                  <div class="guide-card-top"><span class="guide-dot blue"></span><b>找卡需求</b></div>
+                  <p>提取买方、机型、台数、预算与微信电话，提示库内几家机房可接</p>
+                </div>
+                <div class="guide-preview-card green">
+                  <div class="guide-card-top"><span class="guide-dot green"></span><b>机房放盘</b></div>
+                  <p>支持一贴多卖自动拆卡，重复刷屏自动跳过，改价支持一键更新老货源</p>
+                </div>
+                <div class="guide-preview-card">
+                  <div class="guide-card-top"><span class="guide-dot gray"></span><b>同行名片</b></div>
+                  <p>群内自我介绍与渠道名片顺手归入「人脉同行」，不污染货源台账</p>
+                </div>
+              </div>
+            </div>
+
+            <template v-else>
+              <!-- 筛查统计条 -->
+              <div class="batch-summary-bar">
+                <div class="batch-summary-left">
+                  <span class="tag" :class="batchParseSource === 'ai' ? 'blue' : 'muted'">
+                    {{ batchParseSource === 'ai' ? `AI 精筛 · ${batchLatencyMs}ms` : '本地秒筛' }}
+                  </span>
+                  <span class="small">
+                    共识别 <b>{{ batchResult.stats.processedMessages }}</b> 条群消息 · 已滤除 <b>{{ batchResult.stats.noiseCount }}</b> 条闲聊水贴 · 筛出 <b>{{ batchLeads.length }}</b> 条线索
+                  </span>
+                </div>
+                <button
+                  v-if="batchResult.noiseItems.length"
+                  type="button"
+                  class="link-button small"
+                  @click="showNoiseList = !showNoiseList"
+                >{{ showNoiseList ? '收起已滤闲聊 ▴' : `查看已滤闲聊 (${batchResult.noiseItems.length})` }}</button>
+              </div>
+
+              <div v-if="batchResult.truncated" class="banner" style="margin-bottom:10px">
+                <span>本次共粘贴 {{ batchResult.stats.totalRawMessages }} 条群消息，已优先筛出前 {{ batchResult.maxMessages }} 条；剩余内容可分下一批粘贴。</span>
+              </div>
+
+              <!-- 折叠查看被过滤的噪音（防误杀） -->
+              <div v-if="showNoiseList && batchResult.noiseItems.length" class="noise-drawer-box">
+                <div v-for="(n, idx) in batchResult.noiseItems" :key="idx" class="noise-row">
+                  <span class="noise-reason">{{ n.reason }}</span>
+                  <strong class="noise-speaker">{{ n.speaker }}</strong>
+                  <span class="noise-text">{{ n.text }}</span>
+                </div>
+              </div>
+
+              <div v-if="!batchLeads.length" class="empty compact-empty" style="margin-top:12px">
+                <strong>这段群聊里没有筛出有效的找卡、放盘或同行名片</strong>
+                <div class="small muted" style="margin-top:4px">可点上方「查看已滤闲聊」核对原文，或粘贴另一段群聊记录。</div>
+              </div>
+
+              <template v-else>
+                <!-- 分类快筛与全选栏 -->
+                <div class="batch-filter-bar">
+                  <div class="batch-filter-pills" role="tablist" aria-label="线索分类筛选">
+                    <button type="button" :class="['chip-btn', { 'chip-active': batchFilter === 'all' }]" @click="batchFilter = 'all'">全部 {{ batchLeads.length }}</button>
+                    <button v-if="batchCounts.demand" type="button" :class="['chip-btn', { 'chip-active': batchFilter === 'demand' }]" @click="batchFilter = 'demand'">找卡需求 {{ batchCounts.demand }}</button>
+                    <button v-if="batchCounts.resource" type="button" :class="['chip-btn', { 'chip-active': batchFilter === 'resource' }]" @click="batchFilter = 'resource'">机房放盘 {{ batchCounts.resource }}</button>
+                    <button v-if="batchCounts.intermediary" type="button" :class="['chip-btn', { 'chip-active': batchFilter === 'intermediary' }]" @click="batchFilter = 'intermediary'">同行名片 {{ batchCounts.intermediary }}</button>
+                    <button v-if="batchCounts.matchable" type="button" :class="['chip-btn match-chip', { 'chip-active': batchFilter === 'matchable' }]" @click="batchFilter = 'matchable'">能现成配单 {{ batchCounts.matchable }}</button>
+                  </div>
+                  <div class="batch-select-actions">
+                    <button type="button" class="link-button small" @click="selectRecommendedBatchLeads">全选有效</button>
+                    <span class="muted">·</span>
+                    <button type="button" class="link-button small" @click="clearBatchSelection">全不选</button>
+                  </div>
+                </div>
+
+                <!-- 线索卡片列表 -->
+                <div class="batch-card-list">
+                  <article
+                    v-for="lead in filteredBatchLeads"
+                    :key="lead.id"
+                    class="batch-lead-card"
+                    :class="{ unchecked: !lead.checked }"
+                  >
+                    <div class="batch-lead-main">
+                      <label class="batch-check-wrap">
+                        <input v-model="lead.checked" type="checkbox" />
+                      </label>
+
+                      <div class="batch-lead-content">
+                        <div class="batch-lead-top">
+                          <span class="tag" :class="lead.kind === 'demand' ? 'blue' : lead.kind === 'resource' ? 'green' : 'gray'">
+                            {{ lead.kind === 'demand' ? '找卡需求' : lead.kind === 'resource' ? '机房放盘' : '同行名片' }}
+                          </span>
+                          <strong class="batch-lead-title">{{ getLeadTitle(lead) }}</strong>
+
+                          <!-- 查重与改价状态提示 -->
+                          <span v-if="!lead.dupInfo" class="lead-state-pill fresh">新线索</span>
+                          <span v-else-if="lead.dupInfo.priceChanged" class="lead-state-pill changed">
+                            库内已有 · {{ lead.kind === 'demand' ? '预算变动' : '报价更新' }}{{ lead.dupInfo.currentAmount ? `（原 ¥${Number(lead.dupInfo.currentAmount).toLocaleString('zh-CN')}）` : '' }}
+                          </span>
+                          <span v-else-if="lead.dupInfo.exactSame" class="lead-state-pill repeat">
+                            库内已有 · 重复刷屏
+                          </span>
+                          <span v-else class="lead-state-pill similar">
+                            库内已有同主体
+                          </span>
+
+                          <span v-if="lead.repeatCount > 1" class="muted small">群内连刷×{{ lead.repeatCount }}已合并</span>
+
+                          <!-- 当场试算配货火花提示 -->
+                          <span v-if="lead.matchInfo" class="lead-match-badge">
+                            {{ lead.matchInfo.label }}
+                          </span>
+                        </div>
+
+                        <div class="batch-lead-sub">
+                          <span>{{ getLeadSpecLine(lead) }}</span>
+                          <span v-if="getLeadContactLine(lead)" class="muted">· {{ getLeadContactLine(lead) }}</span>
+                        </div>
+
+                        <!-- 撞单处理动作小切换（仅在库内已有匹配且被勾选时显示） -->
+                        <div v-if="lead.dupInfo && lead.checked && lead.dupInfo.sameModel" class="batch-dup-action-row">
+                          <span class="small muted">入库方式：</span>
+                          <button
+                            type="button"
+                            :class="['mini-seg-btn', { active: lead.saveAction === 'update' }]"
+                            @click="lead.saveAction = 'update'"
+                          >更新老记录「{{ lead.dupInfo.title }}」</button>
+                          <button
+                            type="button"
+                            :class="['mini-seg-btn', { active: lead.saveAction === 'create' }]"
+                            @click="lead.saveAction = 'create'"
+                          >另存为新记录</button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        class="link-button small batch-edit-toggle"
+                        @click="expandedLeadId = expandedLeadId === lead.id ? '' : lead.id"
+                      >{{ expandedLeadId === lead.id ? '收起 ▴' : '微调 ▾' }}</button>
+                    </div>
+
+                    <!-- 点开微调区 -->
+                    <div v-if="expandedLeadId === lead.id" class="batch-lead-editor">
+                      <template v-if="lead.kind === 'demand'">
+                        <div class="form-grid cols-3">
+                          <label class="field"><span>客户称呼</span><input v-model="lead.demand.customerName" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>显卡规格</span><input v-model="lead.demand.modelText" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>需要台数</span><input v-model.number="lead.demand.machineCount" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>整单月预算（元）</span><input v-model.number="lead.demand.budget" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>租期（月）</span><input v-model.number="lead.demand.rentMonths" type="number" min="0" class="input" /></label>
+                          <label class="field"><span>微信 / 手机号</span><input :value="getLeadContactWayInput(lead)" class="input" placeholder="微信号或11位手机号" @input="setLeadContactWayInput(lead, $event.target.value)" /></label>
+                        </div>
+                      </template>
+
+                      <template v-else-if="lead.kind === 'resource'">
+                        <div class="form-grid cols-3">
+                          <label class="field"><span>供应方名称</span><input v-model="lead.resource.supplierName" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>显卡规格</span><input v-model="lead.resource.modelText" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>可租台数</span><input v-model.number="lead.resource.rentableMachines" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>上游底价（元）</span><input v-model.number="lead.resource.quoteAmount" type="number" min="0" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>计价单位</span><select v-model="lead.resource.quoteUnit" class="select"><option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option></select></label>
+                          <label class="field"><span>微信 / 手机号</span><input :value="getLeadContactWayInput(lead)" class="input" placeholder="微信号或11位手机号" @input="setLeadContactWayInput(lead, $event.target.value)" /></label>
+                        </div>
+                      </template>
+
+                      <template v-else>
+                        <div class="form-grid cols-3">
+                          <label class="field"><span>同行称呼 / 公司</span><input v-model="lead.intermediary.name" class="input" @input="refreshBatchMeta" /></label>
+                          <label class="field"><span>合作角色</span>
+                            <select v-model="lead.intermediary.channelRole" class="select">
+                              <option value="上游找货同行">上游找货 · 卖方</option>
+                              <option value="下游带客同行">下游带客 · 买方</option>
+                              <option value="双向合作同行">双向合作</option>
+                            </select>
+                          </label>
+                          <label class="field"><span>主营标签</span><input v-model="lead.intermediary.specialtyTags" class="input" placeholder="如：H200, 内蒙" /></label>
+                          <label class="field"><span>微信号</span><input v-model="lead.intermediary.wechat" class="input" @input="syncIntermediaryContactStr(lead)" /></label>
+                          <label class="field"><span>手机号</span><input v-model="lead.intermediary.phone" class="input" @input="syncIntermediaryContactStr(lead)" /></label>
+                          <label class="field"><span>备注</span><input v-model="lead.intermediary.notes" class="input" /></label>
+                        </div>
+                      </template>
+
+                      <div class="batch-raw-quote">原话：{{ lead.rawText }}</div>
+                    </div>
+                  </article>
+                </div>
+              </template>
+            </template>
+          </template>
+
+          <!-- ==================== 单条粘贴 / 手填模式右栏（保持原有逻辑不变） ==================== -->
+          <template v-else>
           <!-- 粘贴模式下的入库方式栏 -->
           <div v-if="entryMode === 'paste'" class="save-mode-bar">
             <span class="save-mode-label">入库方式</span>
@@ -564,20 +840,38 @@
               </template>
             </template>
           </template>
+          </template>
         </section>
       </div>
 
       <!-- 底部全局保存栏 -->
       <footer class="record-footer">
         <div class="footer-status">
-          <span class="status-dot" :class="{ ready: Boolean(draft || matchPreview) }"></span>
+          <span class="status-dot" :class="{ ready: Boolean(draft || matchPreview || batchSavedSummary || checkedBatchLeads.length) }"></span>
           <span class="drawer-save-meta">{{ footerMetaText }}</span>
         </div>
 
-        <div v-if="matchPreview" class="drawer-save-actions">
+        <div v-if="batchSavedSummary" class="drawer-save-actions">
+          <button class="btn" type="button" @click="continueNextBatch">继续筛下一个群</button>
+          <button class="btn" type="button" @click="goMatchHallFromBatch">去撮合大厅细挑 →</button>
+          <button class="btn btn-pri" type="button" @click="$emit('close')">完成关闭</button>
+        </div>
+
+        <div v-else-if="matchPreview" class="drawer-save-actions">
           <button class="btn" type="button" @click="continueNextRecord">继续录下一单</button>
           <button class="btn" type="button" @click="goMatchHall">去撮合大厅细挑 →</button>
           <button class="btn btn-pri" type="button" @click="$emit('close')">完成关闭</button>
+        </div>
+
+        <div v-else-if="entryMode === 'batch'" class="drawer-save-actions">
+          <button v-if="batchResult || sourceText" class="btn" type="button" @click="resetToInput">清空重来</button>
+          <button class="btn" type="button" @click="$emit('close')">取消</button>
+          <button
+            class="btn btn-pri"
+            type="button"
+            :disabled="!checkedBatchLeads.length"
+            @click="saveBatchLeads"
+          >批量入库已勾选（{{ checkedBatchLeads.length }} 条） →</button>
         </div>
 
         <div v-else class="drawer-save-actions">
@@ -618,7 +912,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { DEMO, SPEC_DEMO, analyzeChat } from '../chatparse.js'
+import { DEMO, SPEC_DEMO, GROUP_DEMO, analyzeChat, detectGroupChatPaste, analyzeGroupChat } from '../chatparse.js'
 import {
   CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES,
   CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS, DEMAND_PAYMENT_PREFS, QUOTE_UNITS
@@ -657,12 +951,20 @@ function saveIntakePrefs(patch) {
 }
 
 const prefs = loadIntakePrefs()
-const entryMode = ref(props.initialMode === 'manual' ? 'manual' : 'paste')
+const resolveInitialMode = () => {
+  if (props.initialMode === 'manual') return 'manual'
+  if (props.initialMode === 'batch') return 'batch'
+  if (props.initialText && !props.dealId && detectGroupChatPaste(props.initialText)) return 'batch'
+  return 'paste'
+}
+const entryMode = ref(resolveInitialMode())
 const manualTab = ref(['demand', 'resource', 'both'].includes(props.initialManualTab) ? props.initialManualTab : 'demand')
 const targetMode = ref('new')
 const targetResourceId = ref('')
 const targetDemandId = ref('')
 const sourceText = ref(props.initialText || '')
+const sourceGroup = ref(prefs.sourceGroup || '')
+const manualSingleOverride = ref(false)
 const dealId = ref(props.dealId)
 const draft = ref(null)
 const aiParsing = ref(false)
@@ -679,6 +981,16 @@ const resourceNameInputRef = ref(null)
 const budgetScope = ref(prefs.budgetScope === 'total' ? 'total' : 'single')
 const unitBudgetInput = ref(null)
 const matchPreview = ref(null)
+
+// 群聊批量筛选状态
+const batchResult = ref(null)
+const batchLeads = ref([])
+const batchParseSource = ref('')
+const batchLatencyMs = ref(0)
+const batchFilter = ref('all')
+const showNoiseList = ref(false)
+const expandedLeadId = ref('')
+const batchSavedSummary = ref(null)
 
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
 
@@ -765,9 +1077,13 @@ function syncUnitBudgetFromDraft() {
   unitBudgetInput.value = Math.round(b / machines)
 }
 
-function switchEntryMode(mode) {
+function switchEntryMode(mode, explicitSingle = false) {
+  if (mode === 'paste' && explicitSingle && entryMode.value === 'batch' && sourceText.value.trim()) {
+    manualSingleOverride.value = true
+  }
   entryMode.value = mode
   matchPreview.value = null
+  batchSavedSummary.value = null
   if (mode === 'manual') {
     targetMode.value = 'new'
     ensureManualDraft()
@@ -790,13 +1106,19 @@ function setManualTab(tab) {
 }
 
 watch(() => [props.initialMode, props.initialManualTab], ([m, t]) => {
-  entryMode.value = m === 'manual' ? 'manual' : 'paste'
+  entryMode.value = m === 'manual' ? 'manual' : (m === 'batch' ? 'batch' : (props.initialText && !props.dealId && detectGroupChatPaste(props.initialText) ? 'batch' : 'paste'))
   manualTab.value = ['demand', 'resource', 'both'].includes(t) ? t : 'demand'
   if (entryMode.value === 'manual') ensureManualDraft()
 }, { immediate: true })
 
+watch(sourceText, (next, prev) => {
+  if (next !== prev) manualSingleOverride.value = false
+})
+
 const headerTitle = computed(() => {
+  if (batchSavedSummary.value) return '批量入库完成 · 商机配对'
   if (matchPreview.value) return '入库成功 · 智能配货'
+  if (entryMode.value === 'batch') return '群聊批量筛线索'
   if (entryMode.value === 'manual') {
     if (manualTab.value === 'resource') return '录新机房货源'
     if (manualTab.value === 'both') return '供需一起录单'
@@ -805,9 +1127,11 @@ const headerTitle = computed(() => {
   return '万能录单'
 })
 const headerSubtitle = computed(() => {
+  if (batchSavedSummary.value) return '刚入库的群线索已自动和库内供需做完碰撞，有合适组合可直接开谈'
   if (matchPreview.value) return '同屏直接挑最合适的供需立项，不用再切页面'
+  if (entryMode.value === 'batch') return '一次贴入微信/QQ群多条记录，自动滤除闲聊、拆成独立卡片并防重'
   if (entryMode.value === 'manual') return '核心 5 项直出，填完直接看匹配或立项'
-  return '贴一段微信聊天或机房配置表，也可右上角切换直接手填'
+  return '贴一段微信聊天或机房配置表，也可右上角切换群聊批量筛或直接手填'
 })
 
 const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(i => !props.state.settings?.hideDemo || !i.isDemo))
@@ -873,8 +1197,20 @@ const canSaveCurrent = computed(() => {
   return false
 })
 
+const checkedBatchLeads = computed(() => batchLeads.value.filter(l => l.checked))
+
 const footerMetaText = computed(() => {
+  if (batchSavedSummary.value) return `已批量入库，筛出 ${batchSavedSummary.value.pairs.length} 组可立项配对`
   if (matchPreview.value) return `已入库，已为你找出 ${matchRecommendations.value.length} 条推荐匹配`
+  if (entryMode.value === 'batch') {
+    if (!batchResult.value) return '左侧粘贴多条群聊记录，点「智能筛群聊线索」或「本地秒筛」'
+    if (!checkedBatchLeads.value.length) return '请勾选至少 1 条需要入库的线索卡片'
+    const updCount = checkedBatchLeads.value.filter(l => l.saveAction === 'update' && l.dupTargetId).length
+    const newCount = checkedBatchLeads.value.length - updCount
+    return updCount > 0
+      ? `已选 ${checkedBatchLeads.value.length} 条（新入库 ${newCount} · 更新老记录 ${updCount}）`
+      : `已选 ${checkedBatchLeads.value.length} 条新线索待入库`
+  }
   if (!draft.value) return '左侧拆单或右上角切换「直接手填」后即可保存'
   if (entryMode.value === 'paste' && targetMode.value === 'resource') return '将增量补到所选老货源'
   if (entryMode.value === 'paste' && targetMode.value === 'demand') return '将增量补到所选老需求'
@@ -987,6 +1323,7 @@ function switchToBackfill(mode, id) {
 
 function resetToInput() {
   sourceText.value = ''
+  manualSingleOverride.value = false
   draft.value = null
   parseSource.value = ''
   parseLatencyMs.value = 0
@@ -994,23 +1331,71 @@ function resetToInput() {
   resourceExtraOpen.value = false
   unitBudgetInput.value = null
   matchPreview.value = null
+  batchResult.value = null
+  batchLeads.value = []
+  batchParseSource.value = ''
+  batchLatencyMs.value = 0
+  batchFilter.value = 'all'
+  showNoiseList.value = false
+  expandedLeadId.value = ''
+  batchSavedSummary.value = null
   if (entryMode.value === 'manual') ensureManualDraft()
   else nextTick(() => textareaRef.value?.focus())
 }
 
+function clearSourceText() {
+  sourceText.value = ''
+  if (entryMode.value === 'batch') {
+    batchResult.value = null
+    batchLeads.value = []
+    expandedLeadId.value = ''
+    showNoiseList.value = false
+  }
+}
+
+function loadGroupDemo() {
+  entryMode.value = 'batch'
+  manualSingleOverride.value = false
+  sourceText.value = GROUP_DEMO
+  prepareBatch(false)
+}
+
+function onMainParseTrigger() {
+  if (!sourceText.value.trim()) {
+    emit('notify', entryMode.value === 'batch' ? '请先在左侧粘贴群聊记录' : '请先在左侧粘贴沟通内容或参数表')
+    return
+  }
+  if (entryMode.value === 'batch') {
+    smartBatchParse()
+    return
+  }
+  if (!dealId.value && targetMode.value === 'new' && !manualSingleOverride.value && detectGroupChatPaste(sourceText.value)) {
+    entryMode.value = 'batch'
+    smartBatchParse()
+    return
+  }
+  smartParse()
+}
+
 watch(() => props.dealId, value => {
   dealId.value = value || ''
-  if (value) showDealLink.value = true
+  if (value) {
+    showDealLink.value = true
+    if (entryMode.value === 'batch') entryMode.value = 'paste'
+  }
 })
 watch(() => props.initialText, value => {
   if (value) {
     sourceText.value = value
-    if (props.autoParse) smartParse()
+    if (!props.dealId && detectGroupChatPaste(value)) {
+      entryMode.value = 'batch'
+    }
+    if (props.autoParse) onMainParseTrigger()
   }
 })
 onMounted(() => {
   if (props.initialText && props.autoParse) {
-    smartParse()
+    onMainParseTrigger()
   } else if (entryMode.value === 'manual') {
     ensureManualDraft()
     nextTick(() => {
@@ -1030,7 +1415,7 @@ async function pasteAndPrepare() {
       return
     }
     sourceText.value = text
-    smartParse()
+    onMainParseTrigger()
   } catch {
     emit('notify', '浏览器未授权读取剪贴板，请直接 Ctrl+V 粘贴到文本框')
   }
@@ -1038,6 +1423,11 @@ async function pasteAndPrepare() {
 
 function prepare(isFallback = false) {
   if (!sourceText.value.trim()) { emit('notify', '请先在左侧粘贴沟通内容或参数表'); return }
+  if (!isFallback && !dealId.value && targetMode.value === 'new' && !manualSingleOverride.value && detectGroupChatPaste(sourceText.value)) {
+    entryMode.value = 'batch'
+    prepareBatch(false)
+    return
+  }
   const parsed = analyzeChat(sourceText.value)
   draft.value = {
     ...parsed,
@@ -1553,6 +1943,570 @@ function setResourceContactWay(val) {
     setResourceContactField('phone', '')
   }
 }
+
+// ==================== 群聊批量筛线索核心逻辑 ====================
+const batchCounts = computed(() => {
+  let demand = 0; let resource = 0; let intermediary = 0; let matchable = 0
+  for (const l of batchLeads.value) {
+    if (l.kind === 'demand') demand += 1
+    else if (l.kind === 'resource') resource += 1
+    else intermediary += 1
+    if (l.matchInfo) matchable += 1
+  }
+  return { demand, resource, intermediary, matchable }
+})
+
+const filteredBatchLeads = computed(() => {
+  if (batchFilter.value === 'demand') return batchLeads.value.filter(l => l.kind === 'demand')
+  if (batchFilter.value === 'resource') return batchLeads.value.filter(l => l.kind === 'resource')
+  if (batchFilter.value === 'intermediary') return batchLeads.value.filter(l => l.kind === 'intermediary')
+  if (batchFilter.value === 'matchable') return batchLeads.value.filter(l => Boolean(l.matchInfo))
+  return batchLeads.value
+})
+
+function refreshBatchMeta(resetDefaults = false) {
+  const hideDemo = Boolean(props.state.settings?.hideDemo)
+  const activeResources = props.state.resources.filter(r => (!hideDemo || !r.isDemo) && !['已下架', '下架', '已租出', '已售出'].includes(r.listingStatus || ''))
+  const activeDemands = props.state.demands.filter(d => (!hideDemo || !d.isDemo) && d.status !== '无效·暂停' && d.status !== '已转撮合单')
+
+  // 同批群聊内的待入库线索也参与互配预判（同一群里一买一卖也能当场发现）
+  const virtualBatchResources = batchLeads.value
+    .filter(l => l.kind === 'resource' && (l.resource?.model || l.resource?.modelText))
+    .map(l => ({
+      ...l.resource,
+      id: `virt_${l.id}`,
+      quotes: Number(l.resource.quoteAmount) > 0 ? [{ amount: Number(l.resource.quoteAmount), unit: l.resource.quoteUnit || '元 / 台 / 月', status: '草稿' }] : []
+    }))
+  const virtualBatchDemands = batchLeads.value
+    .filter(l => l.kind === 'demand' && (l.demand?.model || l.demand?.modelText))
+    .map(l => ({ ...l.demand, id: `virt_${l.id}` }))
+
+  for (const lead of batchLeads.value) {
+    const payload = lead[lead.kind] || {}
+    const dupList = props.api.findDuplicateRecords
+      ? props.api.findDuplicateRecords(lead.kind, payload, { hideDemo })
+      : []
+    const topDup = dupList[0] || null
+    lead.dupInfo = topDup
+    lead.dupTargetId = topDup?.id || ''
+
+    if (resetDefaults) {
+      if (!topDup) {
+        lead.checked = true
+        lead.saveAction = 'create'
+      } else if (topDup.priceChanged) {
+        lead.checked = true
+        lead.saveAction = 'update'
+      } else if (topDup.exactSame) {
+        lead.checked = false
+        lead.saveAction = 'update'
+      } else {
+        lead.checked = true
+        lead.saveAction = 'create'
+      }
+    } else if (topDup?.sameModel && !lead.saveAction) {
+      lead.saveAction = 'update'
+    }
+
+    if (lead.kind === 'demand' && (payload.model || payload.modelText)) {
+      const libHits = activeResources.filter(r => {
+        const res = props.api.evaluateMatch(payload, r, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        return !res.hardReasons?.length && ['符合', '部分符合', '待补资料'].includes(res.conclusion)
+      }).length
+      const batchHits = virtualBatchResources.filter(r => {
+        const res = props.api.evaluateMatch(payload, r, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        return !res.hardReasons?.length && ['符合', '部分符合', '待补资料'].includes(res.conclusion)
+      }).length
+      const totalHits = libHits + batchHits
+      lead.matchInfo = totalHits > 0
+        ? { count: totalHits, label: batchHits > 0 && libHits === 0 ? `同群有 ${batchHits} 批货源可配` : `可配 ${totalHits} 批现成货源` }
+        : null
+    } else if (lead.kind === 'resource' && (payload.model || payload.modelText)) {
+      const tempRes = {
+        ...payload,
+        quotes: Number(payload.quoteAmount) > 0 ? [{ amount: Number(payload.quoteAmount), unit: payload.quoteUnit || '元 / 台 / 月', status: '草稿' }] : []
+      }
+      const libHits = activeDemands.filter(d => {
+        const res = props.api.evaluateMatch(d, tempRes, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        return !res.hardReasons?.length && ['符合', '部分符合', '待补资料'].includes(res.conclusion)
+      }).length
+      const batchHits = virtualBatchDemands.filter(d => {
+        const res = props.api.evaluateMatch(d, tempRes, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        return !res.hardReasons?.length && ['符合', '部分符合', '待补资料'].includes(res.conclusion)
+      }).length
+      const totalHits = libHits + batchHits
+      lead.matchInfo = totalHits > 0
+        ? { count: totalHits, label: batchHits > 0 && libHits === 0 ? `同群有 ${batchHits} 位买方找此卡` : `可接 ${totalHits} 位待配客户` }
+        : null
+    } else {
+      lead.matchInfo = null
+    }
+  }
+}
+
+function hydrateBatchResult(parsed, source = 'local', latency = 0) {
+  batchResult.value = parsed
+  batchLeads.value = cloneJson(parsed.items || []).map((item, idx) => ({
+    ...item,
+    id: item.id || `lead_${idx + 1}`,
+    checked: true,
+    saveAction: 'create',
+    dupInfo: null,
+    dupTargetId: '',
+    matchInfo: null
+  }))
+  batchFilter.value = 'all'
+  expandedLeadId.value = ''
+  showNoiseList.value = false
+  batchParseSource.value = source
+  batchLatencyMs.value = latency
+  refreshBatchMeta(true)
+}
+
+function prepareBatch(isFallback = false) {
+  if (!sourceText.value.trim()) {
+    emit('notify', '请先在左侧粘贴群聊记录')
+    return
+  }
+  const cleanGroup = sourceGroup.value.trim()
+  if (cleanGroup) saveIntakePrefs({ sourceGroup: cleanGroup })
+  const parsed = analyzeGroupChat(sourceText.value, { sourceGroup: cleanGroup })
+  hydrateBatchResult(parsed, 'local', 0)
+  if (!isFallback) {
+    emit('notify', parsed.items.length
+      ? `已筛出 ${parsed.items.length} 条有效线索，滤除 ${parsed.stats.noiseCount} 条闲聊`
+      : '未在这段群聊中筛出算力供需线索')
+  }
+}
+
+function buildLeadFromAiItem(aiItem, idx, cleanGroup) {
+  const speaker = aiItem.speaker || ''
+  if (aiItem.kind === 'demand' && aiItem.demand) {
+    const d = aiItem.demand
+    const fallback = analyzeChat(`${speaker ? speaker + '：' : ''}${d.modelText || d.model || ''} ${d.region || ''}`)
+    const contacts = (d.contactName || d.contactPhone || d.contactWechat || d.contactQq || speaker)
+      ? [{
+          name: d.contactName || speaker || '客户联系人',
+          phone: d.contactPhone || '',
+          wechat: d.contactWechat || '',
+          qq: d.contactQq || '',
+          preferredChannel: d.contactWechat ? '微信' : (d.contactQq ? 'QQ' : '微信')
+        }]
+      : []
+    const machines = d.machineCount ?? null
+    const unitCards = inferCardsPerMachine(d.modelText || d.model)
+    return {
+      id: `ai_lead_${idx + 1}`,
+      kind: 'demand',
+      speaker: speaker || d.customerName,
+      time: '',
+      rawText: [speaker, d.modelText || d.model, d.purpose].filter(Boolean).join(' · '),
+      repeatCount: 1,
+      demand: {
+        customerName: d.customerName || speaker || '群内找卡客户',
+        source: 'AI解析',
+        sourceGroup: cleanGroup,
+        customerBrand: d.customerBrand || fallback.demandDraft?.customerBrand || '',
+        category: fallback.catalogMatch?.category || 'GPU',
+        brand: fallback.catalogMatch?.brand || '',
+        productLine: fallback.catalogMatch?.productLine || '',
+        modelText: d.modelText || d.model || '',
+        model: fallback.catalogMatch?.model || d.model || '',
+        serviceType: '服务器租赁',
+        machineCount: machines,
+        cardsPerMachine: machines ? unitCards : null,
+        totalCards: d.totalCards ?? (machines ? machines * unitCards : null),
+        rentMonths: d.rentMonths ?? null,
+        budget: d.budget ?? null,
+        budgetPeriod: d.budgetPeriod || '月',
+        budgetTaxIncluded: typeof d.budgetTaxIncluded === 'boolean' ? d.budgetTaxIncluded : true,
+        region: fallback.demandDraft?.region || d.region || '',
+        networkNeed: d.networkNeed || '待确认',
+        invoiceRequirement: d.invoiceRequirement || '不限',
+        paymentPreference: d.paymentPreference || '待确认',
+        purpose: d.purpose || (cleanGroup ? `来自群聊「${cleanGroup}」` : ''),
+        contacts,
+        status: '待核验'
+      }
+    }
+  }
+  if (aiItem.kind === 'resource' && aiItem.resource) {
+    const r = aiItem.resource
+    const fallback = analyzeChat(`${speaker ? speaker + '：' : ''}${r.modelText || r.model || ''} ${r.region || ''}`)
+    const contacts = (r.contactName || r.contactPhone || r.contactWechat || r.contactQq || speaker)
+      ? [{
+          name: r.contactName || speaker || '供应方联系人',
+          phone: r.contactPhone || '',
+          wechat: r.contactWechat || '',
+          qq: r.contactQq || ''
+        }]
+      : []
+    return {
+      id: `ai_lead_${idx + 1}`,
+      kind: 'resource',
+      speaker: speaker || r.supplierName,
+      time: '',
+      rawText: [speaker, r.modelText || r.model, r.region].filter(Boolean).join(' · '),
+      repeatCount: 1,
+      resource: {
+        supplierName: r.supplierName || speaker || '群内机房货源',
+        sourceTier: '同行转介',
+        sourceGroup: cleanGroup,
+        machineBrand: r.machineBrand || fallback.resourceDraft?.machineBrand || '',
+        category: fallback.catalogMatch?.category || 'GPU',
+        brand: fallback.catalogMatch?.brand || '',
+        productLine: fallback.catalogMatch?.productLine || '',
+        modelText: r.modelText || r.model || '',
+        model: fallback.catalogMatch?.model || r.model || '',
+        vram: r.vram || fallback.catalogMatch?.vram || '',
+        cardsPerMachine: r.cardsPerMachine ?? inferCardsPerMachine(r.modelText || r.model),
+        rentableMachines: r.rentableMachines ?? null,
+        stockQty: r.rentableMachines ?? null,
+        region: fallback.resourceDraft?.region || r.region || '',
+        quoteAmount: r.quoteAmount ?? null,
+        quoteUnit: r.quoteUnit || '元 / 台 / 月',
+        priceMode: r.priceMode || '含税',
+        taxRate: r.taxRate ?? null,
+        invoiceType: r.invoiceType || '专票',
+        deliveryMode: r.deliveryMode || '待确认',
+        clusterNetwork: r.clusterNetwork || '待确认',
+        paymentMethod: r.paymentMethod || '待确认',
+        rentTerm: r.rentTerm || '',
+        trialSupported: Boolean(r.trialSupported),
+        feeInclusions: {
+          electricityIncluded: Boolean(r.electricityIncluded),
+          bandwidthIncluded: Boolean(r.bandwidthIncluded)
+        },
+        machineSpec: { cpu: '', memory: '', storage: '', bandwidth: '' },
+        contacts
+      }
+    }
+  }
+  if (aiItem.kind === 'intermediary' && aiItem.intermediary) {
+    const p = aiItem.intermediary
+    return {
+      id: `ai_lead_${idx + 1}`,
+      kind: 'intermediary',
+      speaker: speaker || p.name,
+      time: '',
+      rawText: p.notes || p.name,
+      repeatCount: 1,
+      intermediary: {
+        ...p,
+        sourceGroup: cleanGroup
+      }
+    }
+  }
+  return null
+}
+
+async function smartBatchParse() {
+  if (!sourceText.value.trim()) {
+    emit('notify', '请先在左侧粘贴群聊记录')
+    return
+  }
+  const cleanGroup = sourceGroup.value.trim()
+  if (cleanGroup) saveIntakePrefs({ sourceGroup: cleanGroup })
+  const localParsed = analyzeGroupChat(sourceText.value, { sourceGroup: cleanGroup })
+
+  // 如果整段全是表情包/水贴，无需浪费 AI 请求
+  if (!localParsed.items.length && localParsed.stats.noiseCount >= localParsed.stats.processedMessages) {
+    hydrateBatchResult(localParsed, 'local', 0)
+    emit('notify', `已滤除 ${localParsed.stats.noiseCount} 条闲聊水贴，未发现算力供需线索`)
+    return
+  }
+
+  aiParsing.value = true
+  try {
+    const condensedInput = localParsed.items.length
+      ? localParsed.items.map(it => `${it.speaker ? it.speaker + '：' : ''}${it.rawText}`).join('\n\n')
+      : sourceText.value.trim().slice(0, 12000)
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task: 'parse_batch', input: condensedInput })
+    })
+    const payload = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      hydrateBatchResult(localParsed, 'local', 0)
+      emit('notify', res.status === 400 ? '未配置 AI Key，已按本地规则秒筛完成' : 'AI 暂不可用，已自动使用本地秒筛结果')
+      return
+    }
+    const rawAiItems = Array.isArray(payload.data?.items) ? payload.data.items : []
+    const builtAiItems = rawAiItems
+      .map((item, idx) => buildLeadFromAiItem(item, idx, cleanGroup))
+      .filter(Boolean)
+
+    if (!builtAiItems.length) {
+      hydrateBatchResult(localParsed, 'local', 0)
+      emit('notify', '已按本地规则完成群聊筛查')
+      return
+    }
+
+    // 将原话回填给对应发言人卡片，保留本地噪音统计
+    builtAiItems.forEach((aiLead, i) => {
+      const matchedLocal = localParsed.items.find(l => l.speaker && l.speaker === aiLead.speaker) || localParsed.items[i]
+      if (matchedLocal?.rawText) aiLead.rawText = matchedLocal.rawText
+    })
+    hydrateBatchResult({
+      ...localParsed,
+      items: builtAiItems,
+      stats: {
+        ...localParsed.stats,
+        leadCount: builtAiItems.length,
+        demandCount: builtAiItems.filter(i => i.kind === 'demand').length,
+        resourceCount: builtAiItems.filter(i => i.kind === 'resource').length,
+        intermediaryCount: builtAiItems.filter(i => i.kind === 'intermediary').length
+      }
+    }, 'ai', Number(payload.latencyMs) || 0)
+    emit('notify', `智能筛查完成：筛出 ${builtAiItems.length} 条线索，滤除 ${localParsed.stats.noiseCount} 条闲聊`)
+  } catch {
+    hydrateBatchResult(localParsed, 'local', 0)
+    emit('notify', '网络暂不可用，已自动按本地规则秒筛完成')
+  } finally {
+    aiParsing.value = false
+  }
+}
+
+function selectRecommendedBatchLeads() {
+  for (const lead of batchLeads.value) {
+    lead.checked = !(lead.dupInfo && lead.dupInfo.exactSame)
+  }
+}
+function clearBatchSelection() {
+  for (const lead of batchLeads.value) lead.checked = false
+}
+
+function getLeadTitle(lead) {
+  if (lead.kind === 'demand') return lead.demand?.customerName || '未命名客户'
+  if (lead.kind === 'resource') return lead.resource?.supplierName || '未命名供应方'
+  return lead.intermediary?.name || '未命名同行'
+}
+
+function getLeadSpecLine(lead) {
+  if (lead.kind === 'demand') {
+    const d = lead.demand || {}
+    const qty = d.machineCount ? `${d.machineCount} 台` : (d.totalCards ? `${d.totalCards} 卡` : '数量待补')
+    const bud = d.budget ? `预算 ¥${Number(d.budget).toLocaleString('zh-CN')}/${d.budgetPeriod || '月'}` : '预算待聊'
+    const reg = regionDisplay(d.region)
+    return [d.modelText || d.model || '型号待补', qty, bud, reg].filter(Boolean).join(' · ')
+  }
+  if (lead.kind === 'resource') {
+    const r = lead.resource || {}
+    const qty = r.rentableMachines ? `可租 ${r.rentableMachines} 台` : '台数待确认'
+    const price = r.quoteAmount ? `¥${Number(r.quoteAmount).toLocaleString('zh-CN')} ${r.quoteUnit || '元 / 台 / 月'}（${r.priceMode || '含税'}）` : '待报价'
+    const reg = regionDisplay(r.region)
+    return [r.modelText || r.model || '型号待补', qty, price, reg].filter(Boolean).join(' · ')
+  }
+  const p = lead.intermediary || {}
+  return [p.channelRole || '双向合作同行', p.specialtyTags || '算力渠道对接'].filter(Boolean).join(' · ')
+}
+
+function getLeadContactLine(lead) {
+  const groupTag = sourceGroup.value.trim() ? `来源：${sourceGroup.value.trim()}` : ''
+  if (lead.kind === 'intermediary') {
+    const p = lead.intermediary || {}
+    const way = [p.wechat ? `微信 ${p.wechat}` : '', p.phone || '', p.qq ? `QQ ${p.qq}` : ''].filter(Boolean).join(' / ')
+    return [way, groupTag].filter(Boolean).join(' · ')
+  }
+  const obj = lead[lead.kind] || {}
+  const c = (obj.contacts || [])[0] || {}
+  const way = [c.wechat ? `微信 ${c.wechat}` : '', c.phone || '', c.qq ? `QQ ${c.qq}` : ''].filter(Boolean).join(' / ')
+  return [way || (lead.speaker ? `群昵称：${lead.speaker}` : ''), groupTag].filter(Boolean).join(' · ')
+}
+
+function getLeadContactWayInput(lead) {
+  const obj = lead[lead.kind]
+  const c = obj?.contacts?.[0] || {}
+  return c.wechat || c.phone || c.qq || ''
+}
+function setLeadContactWayInput(lead, val) {
+  const obj = lead[lead.kind]
+  if (!obj) return
+  if (!Array.isArray(obj.contacts) || !obj.contacts.length) {
+    obj.contacts = [{ name: lead.speaker || '联系人', phone: '', wechat: '', qq: '', preferredChannel: '微信' }]
+  }
+  const trimmed = String(val || '').trim()
+  if (/^1[3-9]\d{9}$/.test(trimmed)) {
+    obj.contacts[0].phone = trimmed
+    obj.contacts[0].wechat = ''
+  } else {
+    obj.contacts[0].wechat = trimmed
+    obj.contacts[0].phone = ''
+  }
+  refreshBatchMeta(false)
+}
+function syncIntermediaryContactStr(lead) {
+  const p = lead.intermediary
+  if (!p) return
+  p.contact = [p.contactName || p.name || '', p.wechat ? `微信 ${p.wechat}` : '', p.phone || '', p.qq ? `QQ ${p.qq}` : ''].filter(Boolean).join(' · ')
+  refreshBatchMeta(false)
+}
+
+function saveBatchLeads() {
+  const toSave = checkedBatchLeads.value
+  if (!toSave.length) {
+    emit('notify', '请至少勾选 1 条要入库的线索')
+    return
+  }
+  try {
+    const cleanGroup = sourceGroup.value.trim()
+    if (cleanGroup) saveIntakePrefs({ sourceGroup: cleanGroup })
+
+    let createdDemands = 0
+    let createdResources = 0
+    let createdPeers = 0
+    let updatedRecords = 0
+    const touchedDemandIds = new Set()
+    const touchedResourceIds = new Set()
+
+    for (const lead of toSave) {
+      if (lead.saveAction === 'update' && lead.dupTargetId && props.api.mergeBatchLeadIntoExisting) {
+        const merged = props.api.mergeBatchLeadIntoExisting(lead.kind, lead.dupTargetId, lead[lead.kind], { sourceGroup: cleanGroup })
+        if (merged) {
+          updatedRecords += 1
+          if (lead.kind === 'demand') touchedDemandIds.add(merged.id)
+          if (lead.kind === 'resource') touchedResourceIds.add(merged.id)
+          continue
+        }
+      }
+
+      if (lead.kind === 'demand' && lead.demand) {
+        const dPayload = cloneJson(lead.demand)
+        delete dPayload.unitBudgetHint
+        dPayload.customerName = String(dPayload.customerName || lead.speaker || '群内找卡客户').trim()
+        dPayload.contacts = cleanContacts(dPayload.contacts)
+        if (cleanGroup) {
+          dPayload.sourceGroup = cleanGroup
+          if (!dPayload.purpose) dPayload.purpose = `来自群聊「${cleanGroup}」`
+        }
+        const saved = props.api.saveDemand({ ...dPayload, isDemo: false, status: '待核验' })
+        createdDemands += 1
+        touchedDemandIds.add(saved.id)
+        emit('record-created', { demandId: saved.id, resourceId: '', demand: saved, resource: null })
+      } else if (lead.kind === 'resource' && lead.resource) {
+        const r = cloneJson(lead.resource)
+        r.supplierName = String(r.supplierName || lead.speaker || '群内机房货源').trim()
+        r.contacts = cleanContacts(r.contacts)
+        const quotes = Number(r.quoteAmount) > 0 ? [{
+          id: props.api.makeId('quote_'),
+          amount: Number(r.quoteAmount),
+          unit: r.quoteUnit || '元 / 台 / 月',
+          priceMode: r.priceMode || '含税',
+          taxRate: r.taxRate ?? (props.state.taxConfig.defaults.serverRental ?? 13),
+          invoiceType: r.invoiceType || '专票',
+          sourceType: '人工确认',
+          validUntil: r.validUntil || '',
+          version: 1,
+          status: '草稿',
+          createdAt: new Date().toISOString()
+        }] : []
+        const stockQty = r.stockQty ?? r.rentableMachines ?? 0
+        const rentableMachines = r.rentableMachines
+        const cardsPerMachine = Math.max(1, Number(r.cardsPerMachine) || 8)
+        const rentableCards = rentableMachines > 0 ? rentableMachines * cardsPerMachine : 0
+        const noteStr = cleanGroup ? `来自群聊「${cleanGroup}」，待书面确认` : '群聊筛选导入，待书面确认'
+        delete r.quoteAmount; delete r.quoteUnit; delete r.stockQty; delete r.priceMode; delete r.taxRate; delete r.validUntil
+        const saved = props.api.saveResource({
+          ...r,
+          sourceGroup: cleanGroup || r.sourceGroup || '',
+          rentableCards,
+          listingStatus: '上架',
+          stock: { qty: Number(stockQty) || 0, confirmedAt: '', validUntil: '', note: noteStr, status: '' },
+          stockConfirmMethod: '待确认',
+          quotes,
+          isDemo: false
+        })
+        createdResources += 1
+        touchedResourceIds.add(saved.id)
+        emit('record-created', { demandId: '', resourceId: saved.id, demand: null, resource: saved })
+      } else if (lead.kind === 'intermediary' && lead.intermediary) {
+        const p = cloneJson(lead.intermediary)
+        const name = String(p.name || lead.speaker || '群内同行').trim()
+        const noteParts = [cleanGroup ? `来源群：${cleanGroup}` : '', p.notes || ''].filter(Boolean)
+        props.api.saveIntermediary({
+          name,
+          type: p.type || '个人',
+          channelRole: p.channelRole || '双向合作同行',
+          contact: p.contact || [p.contactName || '', p.wechat ? `微信 ${p.wechat}` : '', p.phone || '', p.qq ? `QQ ${p.qq}` : ''].filter(Boolean).join(' · '),
+          phone: p.phone || '',
+          wechat: p.wechat || '',
+          qq: p.qq || '',
+          specialtyTags: p.specialtyTags || '',
+          notes: noteParts.join(' · '),
+          sourceGroup: cleanGroup,
+          reliability: '合作良好',
+          isDemo: false
+        })
+        createdPeers += 1
+      }
+    }
+
+    // 汇总所有刚刚触达的需求/货源与现存库内的最佳配对组合
+    const hideDemo = Boolean(props.state.settings?.hideDemo)
+    const activeResources = props.state.resources.filter(r => (!hideDemo || !r.isDemo) && !['已下架', '下架', '已租出', '已售出'].includes(r.listingStatus || ''))
+    const activeDemands = props.state.demands.filter(d => (!hideDemo || !d.isDemo) && d.status !== '无效·暂停' && d.status !== '已转撮合单')
+    const rank = { '符合': 0, '部分符合': 1, '待补资料': 2, '不符合': 3 }
+    const pairMap = new Map()
+
+    for (const d of activeDemands) {
+      for (const r of activeResources) {
+        if (!touchedDemandIds.has(d.id) && !touchedResourceIds.has(r.id)) continue
+        if (!(d.model || d.modelText) || !(r.model || r.modelText)) continue
+        const evalRes = props.api.evaluateMatch(d, r, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
+        if (evalRes.hardReasons?.length || evalRes.conclusion === '不符合') continue
+        const key = `${d.id}:${r.id}`
+        if (pairMap.has(key)) continue
+        const q = [...(r.quotes || [])].reverse().find(x => !x.supersededAt && x.status !== '已被新版本取代' && Number(x.amount) > 0)
+        pairMap.set(key, {
+          key,
+          demand: d,
+          resource: r,
+          evalRes,
+          conclusion: evalRes.conclusion,
+          demandName: d.customerName || '买方客户',
+          resourceName: r.supplierName || '卖方机房',
+          specSummary: `${d.modelText || d.model} · 需 ${d.machineCount ? d.machineCount + ' 台' : (d.totalCards ? d.totalCards + ' 卡' : '待定')} ↔ 可租 ${r.rentableMachines || 0} 台${q?.amount ? `（底价 ¥${Number(q.amount).toLocaleString('zh-CN')}）` : ''}`,
+          spreadHint: props.api.computeSpreadHint ? props.api.computeSpreadHint(d, r) : '',
+          scoreRank: rank[evalRes.conclusion] ?? 9
+        })
+      }
+    }
+
+    const pairs = [...pairMap.values()]
+      .sort((a, b) => a.scoreRank - b.scoreRank)
+      .slice(0, 6)
+
+    const summaryParts = []
+    if (createdDemands) summaryParts.push(`新增 ${createdDemands} 条找卡需求`)
+    if (createdResources) summaryParts.push(`新增 ${createdResources} 条机房货源`)
+    if (createdPeers) summaryParts.push(`归档 ${createdPeers} 位同行名片`)
+    if (updatedRecords) summaryParts.push(`更新 ${updatedRecords} 条老记录`)
+
+    batchSavedSummary.value = {
+      title: summaryParts.join('、') || '已完成入库',
+      subtitle: cleanGroup ? `来源群：${cleanGroup}` : '',
+      pairs,
+      firstDemandId: [...touchedDemandIds][0] || '',
+      firstResourceId: [...touchedResourceIds][0] || ''
+    }
+    emit('notify', `批量处理完成：${summaryParts.join('、')}`)
+  } catch (error) {
+    emit('notify', error.message || '批量入库失败，请检查必填项')
+  }
+}
+
+function continueNextBatch() {
+  batchSavedSummary.value = null
+  resetToInput()
+  entryMode.value = 'batch'
+}
+
+function goMatchHallFromBatch() {
+  const dId = batchSavedSummary.value?.firstDemandId || ''
+  const rId = batchSavedSummary.value?.firstResourceId || ''
+  emit('saved-and-match', { message: '已进入撮合大厅', demandId: dId, resourceId: dId ? '' : rId })
+}
 </script>
 
 <style scoped>
@@ -1817,12 +2771,88 @@ function setResourceContactWay(val) {
 .drawer-save-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .static-field { min-height: 32px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.85rem; }
 
+/* 群聊批量筛线索工作区样式 */
+.group-source-bar {
+  display: flex; align-items: center; gap: 8px;
+  background: #FFFFFF; border: 1px solid #DCE4E8; border-radius: 10px;
+  padding: 5px 10px;
+}
+.group-source-label { font-size: 0.78rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.group-source-input { border: 0 !important; box-shadow: none !important; min-height: 26px !important; padding: 2px 4px !important; font-size: 0.82rem; flex: 1; background: transparent; }
+.guide-preview-grid.cols-3-cards { max-width: 560px; grid-template-columns: repeat(3, 1fr); }
+.guide-dot.gray { background: #64748B; }
+
+.batch-summary-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px; margin-bottom: 10px;
+  border-radius: 10px; background: #F6F8F9; border: 1px solid #E5ECEF;
+}
+.batch-summary-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.noise-drawer-box {
+  max-height: 136px; overflow-y: auto;
+  margin-bottom: 10px; padding: 8px 12px;
+  border-radius: 9px; background: #FAFBFB; border: 1px dashed #D8E1E6;
+  display: grid; gap: 5px; font-size: 0.78rem;
+}
+.noise-row { display: flex; align-items: baseline; gap: 8px; color: var(--ink-3); }
+.noise-reason { padding: 1px 6px; border-radius: 4px; background: #EEF2F4; color: var(--ink-2); font-size: 0.72rem; flex-shrink: 0; }
+.noise-speaker { color: var(--ink-2); flex-shrink: 0; }
+.noise-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.batch-filter-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.batch-filter-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip-btn.chip-active { background: var(--brand); color: #FFFFFF; font-weight: 600; }
+.chip-btn.match-chip:not(.chip-active) { background: #ECFDF5; color: #047857; border-color: #A7F3D0; }
+.batch-select-actions { display: inline-flex; align-items: center; gap: 6px; }
+
+.batch-card-list { display: grid; gap: 9px; }
+.batch-lead-card {
+  border: 1px solid #DCE4E8; border-radius: 11px; background: #FFFFFF;
+  padding: 11px 13px; transition: border-color 0.14s, opacity 0.14s;
+}
+.batch-lead-card:hover { border-color: #B8C9D1; }
+.batch-lead-card.unchecked { opacity: 0.62; background: #FAFBFB; }
+.batch-lead-main { display: flex; align-items: flex-start; gap: 10px; }
+.batch-check-wrap { padding-top: 3px; cursor: pointer; flex-shrink: 0; }
+.batch-lead-content { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.batch-lead-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.batch-lead-title { font-size: 0.92rem; color: var(--ink); }
+.batch-lead-sub { font-size: 0.82rem; color: var(--ink-2); line-height: 1.45; word-break: break-word; }
+.batch-edit-toggle { flex-shrink: 0; white-space: nowrap; padding-top: 2px; }
+
+.lead-state-pill {
+  font-size: 0.73rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+}
+.lead-state-pill.fresh { background: #EEF6FF; color: #1D4ED8; }
+.lead-state-pill.changed { background: #FEF3C7; color: #B45309; }
+.lead-state-pill.repeat { background: #F1F5F9; color: #64748B; }
+.lead-state-pill.similar { background: #F3F4F6; color: #475569; }
+
+.lead-match-badge {
+  font-size: 0.74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; white-space: nowrap;
+}
+.batch-dup-action-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px;
+}
+.batch-lead-editor {
+  margin-top: 10px; padding-top: 10px; border-top: 1px dashed #E5ECEF;
+  display: grid; gap: 8px;
+}
+.batch-raw-quote {
+  font-size: 0.76rem; color: var(--ink-3); background: #F8FAFC;
+  padding: 6px 9px; border-radius: 6px; white-space: pre-wrap; word-break: break-word;
+}
+
 @media (max-width: 880px) {
   .record-modal { height: 92vh; }
   .record-workspace { grid-template-columns: 1fr; overflow-y: auto; }
   .record-pane-left { border-right: 0; border-bottom: 1px solid var(--line); }
   .editor-textarea { min-height: 140px; }
   .record-pane-right { overflow-y: visible; }
-  .guide-preview-grid { grid-template-columns: 1fr; }
+  .guide-preview-grid, .guide-preview-grid.cols-3-cards { grid-template-columns: 1fr; }
 }
 </style>

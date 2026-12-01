@@ -303,7 +303,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
-import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DealBoardView from './views/DealBoardView.vue'
@@ -405,7 +405,7 @@ const api = {
   buildFinancialCsv: (opts = {}) => buildFinancialCsv({ role: state.role, ...opts }),
   calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData,
   computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched,
-  findDuplicateRecords, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES
+  findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES
 }
 
 const currentView = computed(() => ({
@@ -501,15 +501,15 @@ const searchResults = computed(() => {
   }
 
   for (const item of visibleDemands.value) {
-    const contactText = (item.contacts || []).map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat].filter(Boolean).join(' ')).join(' ')
-    const hay = [item.customerName, item.modelText, item.model, item.region?.province, item.region?.city, item.purpose, contactText].join(' ').toLowerCase()
+    const contactText = (item.contacts || []).map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat, c.qq].filter(Boolean).join(' ')).join(' ')
+    const hay = [item.customerName, item.modelText, item.model, item.region?.province, item.region?.city, item.purpose, item.sourceGroup, contactText].join(' ').toLowerCase()
     if (hay.includes(needle)) {
       push({ id: item.id, type: 'demand', typeLabel: '需求', title: item.customerName || '未命名客户', subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
     }
   }
   for (const item of visibleResources.value) {
-    const contactText = (item.contacts || []).map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat].filter(Boolean).join(' ')).join(' ')
-    const hay = [item.supplierName, item.modelText, item.model, item.region?.province, item.region?.city, item.stock?.note, contactText].join(' ').toLowerCase()
+    const contactText = (item.contacts || []).map(c => typeof c === 'string' ? c : [c.name, c.phone, c.wechat, c.qq].filter(Boolean).join(' ')).join(' ')
+    const hay = [item.supplierName, item.modelText, item.model, item.region?.province, item.region?.city, item.stock?.note, item.sourceGroup, contactText].join(' ').toLowerCase()
     if (hay.includes(needle)) {
       push({ id: item.id, type: 'resource', typeLabel: '货源', title: item.supplierName || '未命名机房', subtitle: item.modelText || item.model || item.serviceType || '待补型号' })
     }
@@ -525,7 +525,7 @@ const searchResults = computed(() => {
   }
   for (const p of state.intermediaries) {
     if (state.settings?.hideDemo && p.isDemo) continue
-    const hay = [p.name, p.contact, p.specialtyTags, p.notes].join(' ').toLowerCase()
+    const hay = [p.name, p.contact, p.specialtyTags, p.notes, p.sourceGroup].join(' ').toLowerCase()
     if (hay.includes(needle)) {
       push({ id: p.id, type: 'intermediary', typeLabel: '同行', title: p.name, subtitle: p.contact || p.channelRole || '同行渠道', profileQuery: { intermediaryId: p.id, company: p.name } })
     }

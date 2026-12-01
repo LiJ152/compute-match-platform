@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEMO, SPEC_DEMO, analyzeChat } from "../chatparse.js";
+import { DEMO, SPEC_DEMO, GROUP_DEMO, analyzeChat, detectGroupChatPaste, analyzeGroupChat } from "../chatparse.js";
 
 test("演示聊天：同时提取资源草稿与需求草稿，品牌/数量/价格/地域正确", () => {
   const r = analyzeChat(DEMO);
@@ -134,4 +134,77 @@ test("回归：供需混合文本主客说话人与地域严格隔离，不串�
   assert.equal(mixed.demandDraft.region.city, "深圳市");
   assert.equal(mixed.resourceDraft.supplierName, "陈工");
   assert.equal(mixed.resourceDraft.region.city, "中卫市");
+});
+
+test("群聊自动识别：单条配置与单人对话不误触发，多人群聊与多编号货盘准确触发", () => {
+  assert.equal(detectGroupChatPaste(DEMO), false);
+  assert.equal(detectGroupChatPaste(SPEC_DEMO), false);
+  assert.equal(detectGroupChatPaste(GROUP_DEMO), true);
+  assert.equal(detectGroupChatPaste("1. 宁夏 H200 8卡 4台 13.5w\n2. 内蒙 A800 8卡 8台 5.8w\n需要的私"), true);
+});
+
+test("群聊批量筛线索：过滤表情水贴、同人连发合并、一贴多卖拆卡、单台预算折算与同行名片归档", () => {
+  const res = analyzeGroupChat(GROUP_DEMO, { sourceGroup: "华南算力3群" });
+  assert.equal(res.stats.noiseCount, 4);
+  assert.equal(res.stats.resourceCount, 2);
+  assert.equal(res.stats.demandCount, 1);
+  assert.equal(res.stats.intermediaryCount, 1);
+  assert.equal(res.items.length, 4);
+
+  const resources = res.items.filter((i) => i.kind === "resource");
+  assert.equal(resources[0].resource.supplierName, "张总-西北智算");
+  assert.match(resources[0].resource.modelText, /H200/);
+  assert.equal(resources[0].resource.rentableMachines, 4);
+  assert.equal(resources[0].resource.quoteAmount, 132000);
+  assert.equal(resources[0].resource.region.city, "中卫市");
+  // 连发补充的第二条「押一付一 + vx: zhang_idc88」与QQ头同时继承到两张拆卡上
+  assert.equal(resources[0].resource.paymentMethod, "押一付一");
+  assert.equal(resources[0].resource.contacts[0].wechat, "zhang_idc88");
+  assert.equal(resources[0].resource.contacts[0].qq, "28910023");
+  assert.equal(resources[0].resource.sourceGroup, "华南算力3群");
+
+  assert.match(resources[1].resource.modelText, /A800/);
+  assert.equal(resources[1].resource.rentableMachines, 8);
+  assert.equal(resources[1].resource.quoteAmount, 56000);
+  assert.equal(resources[1].resource.region.city, "乌兰察布市");
+  assert.equal(resources[1].resource.paymentMethod, "押一付一");
+  assert.equal(resources[1].resource.contacts[0].wechat, "zhang_idc88");
+
+  const demandItem = res.items.find((i) => i.kind === "demand");
+  assert.ok(demandItem);
+  assert.equal(demandItem.demand.customerName, "陈经理-深圳AI");
+  assert.equal(demandItem.demand.machineCount, 2);
+  assert.equal(demandItem.demand.rentMonths, 6);
+  // 14.2 万/台/月 × 2 台 = 整单月总预算 284000
+  assert.equal(demandItem.demand.budget, 284000);
+  assert.equal(demandItem.demand.invoiceRequirement, "专票");
+  assert.equal(demandItem.demand.contacts[0].phone, "13800136688");
+  assert.equal(demandItem.demand.sourceGroup, "华南算力3群");
+
+  const peerItem = res.items.find((i) => i.kind === "intermediary");
+  assert.ok(peerItem);
+  assert.equal(peerItem.intermediary.name, "算力居间老周");
+  assert.equal(peerItem.intermediary.channelRole, "双向合作同行");
+  assert.equal(peerItem.intermediary.wechat, "zhou_gpu");
+  assert.equal(peerItem.intermediary.sourceGroup, "华南算力3群");
+});
+
+test("群聊去重与上限保护：同批刷屏自动合并计数、违禁词脱敏且超长群聊按上限截断", () => {
+  const spamText = [
+    "老王 10:01\n出宁夏 H200 8卡 4台，13.2w/月，可锁货",
+    "群友甲 10:02\n[表情]",
+    "老王 10:05\n出宁夏 H200 8卡 4台，13.2w/月，可锁货"
+  ].join("\n\n");
+  const r = analyzeGroupChat(spamText);
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].repeatCount, 2);
+  assert.equal(r.stats.inBatchDupCount, 1);
+  assert.equal(r.items[0].hasForbiddenWords, true);
+  assert.doesNotMatch(r.items[0].rawText, /锁货/);
+
+  const many = Array.from({ length: 15 }, (_, i) => `群友${i} 10:${String(i).padStart(2, "0")}\n收到`).join("\n");
+  const capped = analyzeGroupChat(many, { maxMessages: 10 });
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.stats.totalRawMessages, 15);
+  assert.equal(capped.stats.processedMessages, 10);
 });

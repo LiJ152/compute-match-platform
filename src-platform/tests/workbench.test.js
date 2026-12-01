@@ -316,3 +316,68 @@ test("在租台账闭环：无违禁词、租期到期日计算、退租回流�
   const returned = saveResource({ ...res, rentableMachines: res.rentableMachines + 2, rentableCards: (res.rentableMachines + 2) * 8 });
   assert.equal(returned.rentableMachines, 4);
 });
+
+test("群聊撞单改价识别与老记录一键增量合并：区分重复刷屏与报价变动并保留来源群名", async () => {
+  const { saveResource, saveDemand, saveIntermediary, findDuplicateRecords, mergeBatchLeadIntoExisting } = await import("../data.js");
+
+  const existingRes = saveResource({
+    supplierName: "西北云算机房",
+    modelText: "H200 8卡",
+    cardsPerMachine: 8,
+    rentableMachines: 4,
+    contacts: [{ name: "张总", wechat: "zhang_nw88", phone: "" }],
+    quotes: [{ id: "q_init", amount: 138000, unit: "元 / 台 / 月", priceMode: "含税", invoiceType: "专票", version: 1, status: "草稿" }]
+  });
+
+  // 1) 同微信号、同型号、同价格 -> 判定为重复刷屏 (exactSame: true, priceChanged: false)
+  const sameDup = findDuplicateRecords("resource", {
+    supplierName: "算力张总",
+    modelText: "H200 8卡",
+    quoteAmount: 138000,
+    contacts: [{ name: "张总", wechat: "zhang_nw88" }]
+  });
+  assert.ok(sameDup.length >= 1);
+  assert.equal(sameDup[0].id, existingRes.id);
+  assert.equal(sameDup[0].exactSame, true);
+  assert.equal(sameDup[0].priceChanged, false);
+
+  // 2) 同微信号、同型号、降价至 132000 -> 判定为报价变动 (priceChanged: true)
+  const changedDup = findDuplicateRecords("resource", {
+    supplierName: "算力张总",
+    modelText: "H200 8卡",
+    quoteAmount: 132000,
+    contacts: [{ name: "张总", wechat: "zhang_nw88", phone: "13900139999" }]
+  });
+  assert.equal(changedDup[0].id, existingRes.id);
+  assert.equal(changedDup[0].priceChanged, true);
+  assert.equal(changedDup[0].currentAmount, 138000);
+
+  // 3) 一键更新老货源：旧报价标记取代、新增 v2 报价、补齐手机号并记录来源群名
+  const updatedRes = mergeBatchLeadIntoExisting("resource", existingRes.id, {
+    rentableMachines: 6,
+    cardsPerMachine: 8,
+    quoteAmount: 132000,
+    quoteUnit: "元 / 台 / 月",
+    priceMode: "含税",
+    invoiceType: "专票",
+    contacts: [{ name: "张总", wechat: "zhang_nw88", phone: "13900139999" }]
+  }, { sourceGroup: "京津冀算力群" });
+  assert.equal(updatedRes.rentableMachines, 6);
+  assert.equal(updatedRes.sourceGroup, "京津冀算力群");
+  assert.equal(updatedRes.contacts[0].phone, "13900139999");
+  assert.equal(updatedRes.quotes.length, 2);
+  assert.equal(updatedRes.quotes[0].status, "已被新版本取代");
+  assert.equal(updatedRes.quotes[1].amount, 132000);
+  assert.equal(updatedRes.quotes[1].version, 2);
+
+  // 4) 同行名片按微信号查重与增量补齐
+  const peer = saveIntermediary({ name: "华东老周", channelRole: "双向合作同行", wechat: "zhou_gpu88" });
+  const peerDup = findDuplicateRecords("intermediary", { name: "老周渠道", wechat: "zhou_gpu88" });
+  assert.equal(peerDup[0].id, peer.id);
+
+  const dem = saveDemand({ customerName: "深智大模型", modelText: "H200 8卡", machineCount: 2, budget: 260000 });
+  const mergedDem = mergeBatchLeadIntoExisting("demand", dem.id, { budget: 280000, rentMonths: 6 }, { sourceGroup: "华南算力群" });
+  assert.equal(mergedDem.budget, 280000);
+  assert.equal(mergedDem.rentMonths, 6);
+  assert.equal(mergedDem.sourceGroup, "华南算力群");
+});

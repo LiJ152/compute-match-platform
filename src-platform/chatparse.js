@@ -18,6 +18,32 @@ CPU：双路 Intel Xeon 8468
 费用包含：含电费、含基础100M公网带宽，支持远程试机与看机房
 报价有效至：2026-12-31`;
 
+export const GROUP_DEMO = `群主 09:58
+欢迎新朋友进群，群内禁发无关广告
+
+阿强 09:59
+[动画表情]
+
+李四 10:00
+收到 +1
+
+张总-西北智算(28910023) 10:03
+本周期机房空出几批好货（含税专票包电，支持远程试机）：
+1. 宁夏中卫 H200 8卡 × 4台，13.2w/台/月
+2. 内蒙乌兰察布 A800 80G 8卡 × 8台，5.6w/台/月
+
+张总-西北智算(28910023) 10:04
+上面两批押一付一即可，需要的同行私聊 vx: zhang_idc88
+
+陈经理-深圳AI 10:08
+急寻深圳或周边 2台 H200 8卡整机，租 6 个月，预算 14.2 万/台/月以内，要专票，有的老板滴滴 13800136688
+
+算力居间老周 10:12
+大家好，我是华东老周，长期主营江浙沪与西北一手算力机房渠道对接，也帮下游大模型团队寻源，欢迎同行加微信 zhou_gpu 合作互通！
+
+阿强 10:15
+牛逼 老板大气`;
+
 const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 const CHIP_BRANDS = ["NVIDIA", "AMD", "Intel", "华为昇腾", "寒武纪", "海光", "沐曦", "摩尔线程", "天数智芯", "燧原", "壁仞", "昆仑芯", "平头哥", "景嘉微", "象帝先"];
 const SERVER_BRANDS = ["浪潮", "新华三", "联想", "中科曙光", "超聚变", "中兴", "华为", "宝德", "同方", "长城", "技嘉", "华硕", "微星", "戴尔", "慧与", "超微", "七彩虹", "索泰", "影驰", "映众", "耕升", "PNY", "丽台"];
@@ -267,32 +293,71 @@ function extractQuoteAndBudgetByLines(lines) {
   let priceValue = null;
   let quoteUnit = "待补单位";
   let budget = null;
-  const quoteRe = /(?:报价|价格|单价|出价|还是|月租|租金)\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/;
-  const budgetRe = /预算\D{0,8}(\d+(?:\.\d+)?)\s*(万|元|块)?/;
-  const unitRe = /(万|元)?\s*\/\s*(台|卡|柜)\s*\/\s*(月|小时|时|年)/;
+  let budgetIsPerMachine = false;
+  const toMoneyMul = (u) => (/^[万wW]$/.test(String(u || "")) ? 10000 : 1);
+  const quoteRe = /(?:报价|价格|单价|出价|还是|月租|租金|底价|特价)\D{0,8}(\d+(?:\.\d+)?)\s*(万|w|W|元|块)?/;
+  const budgetRe = /(?:预算|心理价|目标价)\D{0,8}(\d+(?:\.\d+)?)\s*(万|w|W|元|块)?/;
+  const unitRe = /(万|w|W|元|块)?\s*\/\s*(台|卡|柜)\s*\/\s*(月|小时|时|年)/i;
+  const shortMonthUnitRe = /(万|w|W|元|块)?\s*\/\s*(月|小时|时|年)/i;
+  const shortWanPriceRe = /(?<![a-zA-Z0-9.])(\d+(?:\.\d+)?)\s*(万|w|W)(?:\s*\/\s*(?:(台|卡|柜)\s*\/\s*)?(月|小时|时|年)|(?=\s*(?:每月|含税|未税|不含税|专票|普票|包电|押一|起租|$|[，,。；;）)\s])))/;
+  const shortYuanUnitPriceRe = /(?<![a-zA-Z0-9.])(\d{2,7}(?:\.\d+)?)\s*(?:元|块)?\s*\/\s*(台|卡|柜)\s*\/\s*(月|小时|时|年)/;
+
+  const parseLineUnit = (line) => {
+    const um = line.match(unitRe);
+    if (um) return `元 / ${um[2]} / ${um[3] === "时" ? "小时" : um[3]}`;
+    const sm = line.match(shortMonthUnitRe);
+    if (sm) {
+      const period = sm[2] === "时" ? "小时" : sm[2];
+      return period === "小时" ? "元 / 卡 / 小时" : `元 / 台 / ${period}`;
+    }
+    return "";
+  };
 
   for (const line of lines) {
-    const isDemandLine = /预算|求购|想租|想买|需要|客户|这边要/.test(line) && !/(?:报价|单价|出价|机房|供应|现货|可供|剩)/.test(line);
+    const isDemandLine = /预算|求购|求租|急寻|急找|想租|想买|需要|客户|这边要|那边要|收\s*\d/.test(line)
+      && !/(?:报价|单价|底价|机房位置|供应|现货|可供|可租|空出|剩)/.test(line);
     if (budget === null) {
-      const bm = line.match(budgetRe);
-      if (bm) budget = Number(bm[1]) * (bm[2] === "万" ? 10000 : 1);
+      const bm = line.match(budgetRe)
+        || (isDemandLine ? line.match(/(?<![a-zA-Z0-9.])(\d+(?:\.\d+)?)\s*(万|w|W)\s*(?:\/\s*台\s*\/\s*月|\/\s*月|以内|以下|左右)/i) : null);
+      if (bm) {
+        budget = Math.round(Number(bm[1]) * toMoneyMul(bm[2]));
+        if (/\/\s*台/.test(line) || /单台预算/.test(line)) budgetIsPerMachine = true;
+      }
     }
     if (priceValue === null && !isDemandLine) {
       const pm = line.match(quoteRe);
       if (pm) {
-        priceValue = Number(pm[1]) * (pm[2] === "万" ? 10000 : 1);
-        const um = line.match(unitRe);
-        if (um) quoteUnit = `元 / ${um[2]} / ${um[3] === "时" ? "小时" : um[3]}`;
+        priceValue = Math.round(Number(pm[1]) * toMoneyMul(pm[2]));
+        const u = parseLineUnit(line);
+        if (u) quoteUnit = u;
+      } else {
+        const sw = line.match(shortWanPriceRe);
+        // 排除 350W / 2000W 电源功耗误判
+        const isWattage = sw && Number(sw[1]) >= 120 && sw[2] === "W" && !sw[4] && /(?:电源|功耗|TDP|瓦)/i.test(line);
+        if (sw && !isWattage && Number(sw[1]) > 0 && Number(sw[1]) < 500) {
+          priceValue = Math.round(Number(sw[1]) * 10000);
+          if (sw[3] && sw[4]) quoteUnit = `元 / ${sw[3]} / ${sw[4] === "时" ? "小时" : sw[4]}`;
+          else {
+            const u = parseLineUnit(line);
+            quoteUnit = u || "元 / 台 / 月";
+          }
+        } else {
+          const sy = line.match(shortYuanUnitPriceRe);
+          if (sy) {
+            priceValue = Math.round(Number(sy[1]));
+            quoteUnit = `元 / ${sy[2]} / ${sy[3] === "时" ? "小时" : sy[3]}`;
+          }
+        }
       }
     }
   }
 
   if (quoteUnit === "待补单位") {
     const allText = lines.join("\n");
-    const um = allText.match(unitRe);
-    if (um) quoteUnit = `元 / ${um[2]} / ${um[3] === "时" ? "小时" : um[3]}`;
+    const u = parseLineUnit(allText);
+    if (u) quoteUnit = u;
   }
-  return { priceValue, quoteUnit, budget };
+  return { priceValue, quoteUnit, budget, budgetIsPerMachine };
 }
 
 export function analyzeChat(text, options = {}) {
@@ -443,5 +508,589 @@ export function analyzeChat(text, options = {}) {
     complianceWarning: hasForbidden ? "原文包含高风险承诺词，已自动脱敏为「排期确认」" : "",
     demandDraft,
     resourceDraft
+  };
+}
+
+const GROUP_SPEAKER_SKIP_RE = /^(我|本人|对方|客户|需求|报价|底价|单价|月租|租金|预算|配置|CPU|处理器|内存|RAM|系统内存|存储|硬盘|数据盘|系统盘|网络|跨节点网络|网卡|互联|机房|机房位置|机房区域|机房地址|所在地区|位置|地址|城市|可租|可租数量|可供数量|数量|台数|卡数|费用|费用包含|包含费用|GPU|GPU型号|整机|整机品牌|型号|规格|型号规格|地域|区域|地区|付款|付款方式|交付|交付状态|交期|起租|租期|有效期|报价有效至|备注|说明|补充说明|联系|联系人|微信|微信号|电话|手机|手机号|QQ|qq|企鹅|wx|vx|时间|日期|标题|主题|要求|含税|算力|显存|状态|货源|渠道|优势|主营|业务)$/i;
+
+const MEDIA_PLACEHOLDER_RE = /\[(?:图片|表情|动画表情|语音|视频|文件|位置|转账|红包|微信红包|QQ红包|名片|个人名片|链接|小程序|聊天记录|合并转发的聊天记录|群公告)\]/g;
+
+const SYSTEM_NOISE_RE = /(?:邀请.+加入了群聊|加入了群聊|通过扫描.+二维码加入群聊|撤回了一条消息|拍了拍|修改群名为|欢迎新朋友|欢迎新进群|群内禁发|禁发无关广告|请遵守群规|开启了群聊邀请确认)/;
+
+const WATER_REPLY_RE = /^(?:[16+]+|\+1|收到|好的|好嘞|明白|谢谢|感谢|多谢|老板大气|大气|牛逼|牛+|赞+|顶+|帮顶|路过|看看|围观|蹲|同求|同问|私|已私|私你|私你了|私聊|滴滴|dd|DD|mark|Mark|早|早安|早上好|中午好|下午好|晚上好|哈哈哈+|嘿嘿|嗯+|哦+|ok|OK|👌|👍|🌹|🤝|🙏|💪|🎉|🔥|❤️|[\s，,。.！!？?~～、…👍🌹🤝🙏💪🎉🔥❤️👌])+$/u;
+
+const COMPUTE_TOPIC_RE = /(?:算力|GPU|NPU|显卡|智算|机房|服务器|裸金属|整机|八卡|8卡|4卡|单卡|节点|集群|卡时|训推|预训练|微调|推理|大模型|IB\b|RoCE|NVLink|显存|含电|包电|试机)/i;
+
+const PEER_CARD_SIGNAL_RE = /(?:大家好|各位老板好|新进群|报到|自我介绍|递个名片|认识一下|长期主营|主营|专注.*(?:算力|寻源|机房|调货|渠道)|欢迎同行|同行.*(?:对接|合作|交流|互通)|渠道对接|加我备用|合作共赢)/;
+
+function cleanSpeakerName(rawName) {
+  let s = String(rawName || "").trim();
+  let qq = "";
+  const qqMatch = s.match(/[（(](\d{5,12})[)）]\s*$/);
+  if (qqMatch) {
+    qq = qqMatch[1];
+    s = s.slice(0, qqMatch.index).trim();
+  }
+  s = s
+    .replace(/<[^>]+>\s*$/, "")
+    .replace(/^(?:[\[【][^\]】]{1,10}[\]】]\s*)+/, "")
+    .replace(/^@\s*/, "")
+    .trim();
+  return { speaker: s, qq };
+}
+
+function parseTimeToMinutes(timeStr) {
+  const m = String(timeStr || "").match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function parseGroupHeaderLine(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed) return null;
+
+  // 1) 电脑端微信 / QQ 标准头：昵称(可选QQ) [日期/昨天/上午] HH:MM(:SS)
+  const stdMatch = trimmed.match(
+    /^(.{1,36}?)\s+(?:(?:\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?|\d{1,2}[-/月]\d{1,2}日?|昨天|前天|今天)\s+)?(?:(?:凌晨|早上|上午|中午|下午|晚上)\s*)?(\d{1,2}:\d{2}(?::\d{2})?)$/
+  );
+  if (stdMatch) {
+    const { speaker, qq } = cleanSpeakerName(stdMatch[1]);
+    if (speaker && speaker.length <= 24 && !GROUP_SPEAKER_SKIP_RE.test(speaker) && !/(?:报价|预算|有效|起租)/.test(speaker)) {
+      return { speaker, qq, time: stdMatch[2], minutes: parseTimeToMinutes(stdMatch[2]), inlineBody: "" };
+    }
+  }
+
+  // 2) 时间在前：[2026-12-01 10:21:05] 昵称(: 内容)
+  const timeFirstMatch = trimmed.match(
+    /^[(\[【]?(?:(?:\d{4}[-/]\d{1,2}[-/]\d{1,2})\s+)?(\d{1,2}:\d{2}(?::\d{2})?)[)\]】]?\s+([^\s:：]{1,24}?)(?:\s*[:：]\s*(.*))?$/
+  );
+  if (timeFirstMatch) {
+    const { speaker, qq } = cleanSpeakerName(timeFirstMatch[2]);
+    if (speaker && !GROUP_SPEAKER_SKIP_RE.test(speaker)) {
+      return { speaker, qq, time: timeFirstMatch[1], minutes: parseTimeToMinutes(timeFirstMatch[1]), inlineBody: (timeFirstMatch[3] || "").trim() };
+    }
+  }
+
+  return null;
+}
+
+function parseInlineSpeakerLine(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed || /^(?:\d+[.、)）]|[-•▪①②③④⑤]|[\[【])/.test(trimmed)) return null;
+  const m = trimmed.match(/^([^\s:：0-9][^\s:：]{0,19}?)\s*[:：]\s*(.+)$/);
+  if (!m) return null;
+  const { speaker, qq } = cleanSpeakerName(m[1]);
+  if (!speaker || GROUP_SPEAKER_SKIP_RE.test(speaker) || /^\d+$/.test(speaker)) return null;
+  MODEL_RE.lastIndex = 0;
+  if (MODEL_RE.test(speaker)) return null;
+  return { speaker, qq, time: "", minutes: null, inlineBody: m[2].trim() };
+}
+
+export function detectGroupChatPaste(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return false;
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 3) return false;
+
+  let timedHeaderCount = 0;
+  const inlineSpeakers = new Set();
+  let modelBulletLines = 0;
+
+  for (const line of lines) {
+    const h = parseGroupHeaderLine(line);
+    if (h) {
+      timedHeaderCount += 1;
+      continue;
+    }
+    const inl = parseInlineSpeakerLine(line);
+    if (inl && !/^(?:我|本人)$/.test(inl.speaker)) {
+      inlineSpeakers.add(inl.speaker);
+    }
+    MODEL_RE.lastIndex = 0;
+    if (/^(?:\d+[.、)）]|[-•▪①②③④⑤])/.test(line) && MODEL_RE.test(line)) {
+      modelBulletLines += 1;
+    }
+  }
+
+  if (timedHeaderCount >= 2) return true;
+  if (modelBulletLines >= 2) return true;
+  if (inlineSpeakers.size >= 3) return true;
+  if (inlineSpeakers.size >= 2 && lines.length >= 5) return true;
+  return false;
+}
+
+function segmentGroupMessages(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/);
+  const hasTimedHeaders = lines.some((l) => Boolean(parseGroupHeaderLine(l)));
+  const rawBlocks = [];
+  let current = null;
+
+  const flush = () => {
+    if (!current) return;
+    const body = current.lines.join("\n").trim();
+    if (body || current.speaker) {
+      rawBlocks.push({
+        speaker: current.speaker || "",
+        qq: current.qq || "",
+        time: current.time || "",
+        minutes: current.minutes,
+        body
+      });
+    }
+    current = null;
+  };
+
+  if (hasTimedHeaders) {
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      const header = parseGroupHeaderLine(trimmed);
+      if (header) {
+        flush();
+        current = {
+          speaker: header.speaker,
+          qq: header.qq,
+          time: header.time,
+          minutes: header.minutes,
+          lines: header.inlineBody ? [header.inlineBody] : []
+        };
+        continue;
+      }
+      if (!trimmed) {
+        if (current && current.lines.length) current.lines.push("");
+        continue;
+      }
+      if (!current) {
+        const inl = parseInlineSpeakerLine(trimmed);
+        if (inl) {
+          current = { speaker: inl.speaker, qq: inl.qq, time: "", minutes: null, lines: [inl.inlineBody] };
+        } else {
+          current = { speaker: "", qq: "", time: "", minutes: null, lines: [trimmed] };
+        }
+      } else {
+        current.lines.push(trimmed);
+      }
+    }
+    flush();
+    return rawBlocks.filter((b) => b.body);
+  }
+
+  // 无时间头时：优先识别行首「昵称：」分段；若无说话人则按空行切分独立广告块
+  const inlineCount = lines.filter((l) => Boolean(parseInlineSpeakerLine(l))).length;
+  if (inlineCount >= 2) {
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) continue;
+      const inl = parseInlineSpeakerLine(trimmed);
+      if (inl) {
+        flush();
+        current = { speaker: inl.speaker, qq: inl.qq, time: "", minutes: null, lines: [inl.inlineBody] };
+      } else if (current) {
+        current.lines.push(trimmed);
+      } else {
+        current = { speaker: "", qq: "", time: "", minutes: null, lines: [trimmed] };
+      }
+    }
+    flush();
+    return rawBlocks.filter((b) => b.body);
+  }
+
+  return String(rawText || "")
+    .split(/\n\s*\n+/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean)
+    .map((body) => ({ speaker: "", qq: "", time: "", minutes: null, body }));
+}
+
+function classifyImmediateNoise(body) {
+  const raw = String(body || "").trim();
+  if (!raw) return "空消息";
+  const withoutMedia = raw.replace(MEDIA_PLACEHOLDER_RE, "").trim();
+  if (!withoutMedia) return "表情/图片/语音";
+  if (SYSTEM_NOISE_RE.test(withoutMedia) && withoutMedia.length <= 60) return "群系统/欢迎提示";
+  if (WATER_REPLY_RE.test(withoutMedia)) return "日常寒暄/水贴";
+  return null;
+}
+
+function isSupplementToPrevious(currBody, prevBody) {
+  const curr = String(currBody || "").trim();
+  const prev = String(prevBody || "").trim();
+  if (!curr || !prev) return false;
+  if (/^(?:上面|以上|这批|上面两批|补充|另外补充|忘说了|更正|机房在|位置在|坐标|需要.*(?:私|加|联系)|联系|加我|微信号?|vx|wx|电话|手机)/i.test(curr)) {
+    return true;
+  }
+  MODEL_RE.lastIndex = 0;
+  const currHasModel = MODEL_RE.test(curr);
+  MODEL_RE.lastIndex = 0;
+  const prevHasModel = MODEL_RE.test(prev);
+  if (!currHasModel && prevHasModel && curr.length <= 120) return true;
+  if (!prevHasModel && currHasModel && prev.length <= 40) return true;
+  return false;
+}
+
+function extractExtraContactFields(text, fallbackQq = "") {
+  const raw = String(text || "");
+  const phoneMatch = raw.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})(?!\d)/);
+  const phone = phoneMatch ? phoneMatch[1].replace(/[\s-]+/g, "") : "";
+  const wxMatch = raw.match(/(?:vx|wx|wechat|微信号|微信|V|v)\s*[:：]?\s*([a-zA-Z][a-zA-Z0-9_-]{3,31}|[a-zA-Z0-9_-]{5,32})/i);
+  let wechat = wxMatch ? wxMatch[1].trim() : "";
+  if (/^(?:同号|手机同号|电话同号|同步)$/i.test(wechat)) wechat = phone;
+  if (!wechat && /微信同号|vx同号|wx同号|微电同号/i.test(raw) && phone) wechat = phone;
+  const qqMatch = raw.match(/(?:qq|QQ|企鹅)\s*[:：]?\s*(\d{5,12})/);
+  const qq = qqMatch ? qqMatch[1] : fallbackQq;
+  return { phone, wechat, qq };
+}
+
+function splitMultiModelBlock(bodyText) {
+  const lines = String(bodyText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return [bodyText];
+
+  // 排除标准单机多行配置表（如 GPU型号：... / CPU：... / 报价：...）
+  const kvSpecLineCount = lines.filter((l) => /^(?:整机品牌|GPU型号|CPU|处理器|内存|存储|硬盘|网络|机房位置|可租数量|费用包含|报价有效至)\s*[:：]/i.test(l)).length;
+  if (kvSpecLineCount >= 3) return [bodyText];
+
+  const itemIndices = [];
+  lines.forEach((line, idx) => {
+    MODEL_RE.lastIndex = 0;
+    const hasModel = MODEL_RE.test(line);
+    if (!hasModel) return;
+    const isBullet = /^(?:\d+[.、)）]|[-•▪①②③④⑤⑥⑦⑧⑨⑩])/.test(line);
+    const hasQtyOrPrice = /(?:\d+\s*(?:台|卡)|[0-9.]+\s*(?:万|w|W|元|块)|现货|可租|求租|急寻|预算)/.test(line);
+    if (isBullet || hasQtyOrPrice) {
+      itemIndices.push(idx);
+    }
+  });
+
+  if (itemIndices.length < 2) return [bodyText];
+
+  const itemSet = new Set(itemIndices);
+  const sharedLines = lines.filter((_, idx) => !itemSet.has(idx));
+  return itemIndices.map((idx) => {
+    const itemLine = lines[idx].replace(/^(?:\d+[.、)）]|[-•▪①②③④⑤⑥⑦⑧⑨⑩])\s*/, "");
+    return [itemLine, ...sharedLines].join("\n");
+  });
+}
+
+function buildPeerCardLead(block, sanitizedText, hasForbidden, options = {}) {
+  const { phone, wechat, qq } = extractExtraContactFields(sanitizedText, block.qq);
+  const brands = findBrands(sanitizedText);
+  MODEL_RE.lastIndex = 0;
+  const models = [...new Set((sanitizedText.match(MODEL_RE) || []).map((m) => m.replace(/\s+/g, " ").toUpperCase()))];
+  const reg = findRegion(sanitizedText);
+  const regTag = reg ? (reg.city || reg.province || "").replace(/(?:省|市|自治区|维吾尔|回族|壮族)$/g, "") : "";
+  const specialtyTags = [...new Set([...brands.slice(0, 3), ...models.slice(0, 3), regTag].filter(Boolean))].join(", ");
+
+  const hasUp = /机房|一手|上游|货源|自有|算力中心|放盘|供应/.test(sanitizedText);
+  const hasDown = /下游|客户|带客|寻源|采购|终端/.test(sanitizedText);
+  const channelRole = hasUp && !hasDown ? "上游找货同行" : (!hasUp && hasDown ? "下游带客同行" : "双向合作同行");
+  const speakerName = block.speaker || (wechat ? `微信 ${wechat}` : phone ? `手机 ${phone.slice(-4)}` : "群内同行");
+  const contactParts = [
+    block.speaker || "",
+    wechat ? `微信 ${wechat}` : "",
+    phone || "",
+    qq ? `QQ ${qq}` : ""
+  ].filter(Boolean);
+
+  return {
+    kind: "intermediary",
+    speaker: block.speaker || "",
+    time: block.time || "",
+    rawText: sanitizedText,
+    hasForbiddenWords: hasForbidden,
+    repeatCount: 1,
+    intermediary: {
+      name: speakerName,
+      type: /科技|智算|数据|网络|云计算|信息|有限|公司/.test(`${block.speaker} ${sanitizedText}`) ? "公司" : "个人",
+      channelRole,
+      contact: contactParts.join(" · "),
+      contactName: block.speaker || "",
+      phone,
+      wechat,
+      qq,
+      specialtyTags,
+      notes: sanitizedText.replace(/\s+/g, " ").slice(0, 160),
+      sourceGroup: String(options.sourceGroup || "").trim()
+    }
+  };
+}
+
+export function analyzeGroupChat(text, options = {}) {
+  const maxMessages = Math.max(10, Number(options.maxMessages) || 200);
+  const sourceGroup = String(options.sourceGroup || "").trim();
+  const rawSegments = segmentGroupMessages(text);
+  const totalRawMessages = rawSegments.length;
+  const truncated = totalRawMessages > maxMessages;
+  const cappedSegments = truncated ? rawSegments.slice(0, maxMessages) : rawSegments;
+
+  const noiseItems = [];
+  const step1Survivors = [];
+
+  // 第一层：先剔除明显表情包、系统提示与水贴（避免打断同人连发合并）
+  for (const seg of cappedSegments) {
+    const cleanBody = String(seg.body || "").replace(MEDIA_PLACEHOLDER_RE, "").trim();
+    const noiseReason = classifyImmediateNoise(seg.body);
+    if (noiseReason) {
+      noiseItems.push({
+        speaker: seg.speaker || "群成员",
+        time: seg.time || "",
+        text: String(seg.body || "").replace(/\s+/g, " ").slice(0, 80),
+        reason: noiseReason
+      });
+      continue;
+    }
+    step1Survivors.push({ ...seg, body: cleanBody || seg.body });
+  }
+
+  // 第二层：同人短时间连发补充自动拼合
+  const mergedBlocks = [];
+  for (const seg of step1Survivors) {
+    const prev = mergedBlocks[mergedBlocks.length - 1];
+    const sameSpeaker = Boolean(seg.speaker && prev?.speaker && seg.speaker === prev.speaker);
+    const timeOk = !prev || seg.minutes == null || prev.minutes == null || Math.abs(seg.minutes - prev.minutes) <= 10;
+    if (sameSpeaker && timeOk && isSupplementToPrevious(seg.body, prev.body)) {
+      prev.body = `${prev.body}\n${seg.body}`;
+      if (!prev.qq && seg.qq) prev.qq = seg.qq;
+      continue;
+    }
+    mergedBlocks.push({ ...seg });
+  }
+
+  // 第三层：拆分“一贴多卖”、识别找卡需求 / 机房放盘 / 同行名片，剔除无关闲聊
+  const rawLeads = [];
+  const demandCueRe = /(?:求租|急寻|急找|急需|求购|采购|预算|要租|想租|想买|找我要|客户要|这边要|那边要|询价|哪位.*有|(?:^|[\s，,；;])(?:收|找)\s*[0-9一二两三四五六七八九十]*\s*(?:台|卡|批)?\s*(?:[A-Za-z0-9]|昇腾|寒武纪|沐曦)|有.*(?:现货|资源|机器).*(?:滴滴|私|联系))/i;
+  const resourceCueRe = /(?:现货|可租|可供|出租|空出|放盘|手头有|手里有|库存|剩\s*[0-9一二两三四五六七八九十]|自有机房|一手|特价|降价|下调|(?:^|[\s，,；;])(?:出|放)\s*(?:[0-9一二两三四五六七八九十]+\s*(?:台|卡)|一批|几台|[A-Za-z]))/i;
+
+  for (const block of mergedBlocks) {
+    const { sanitized, hasForbidden } = sanitizeForbiddenPromises(block.body);
+    const extraContact = extractExtraContactFields(sanitized, block.qq);
+    MODEL_RE.lastIndex = 0;
+    const hasAnyModel = MODEL_RE.test(sanitized);
+    const hasBrands = findBrands(sanitized).length > 0;
+    const hasComputeTopic = hasAnyModel || hasBrands || COMPUTE_TOPIC_RE.test(sanitized);
+    const hasPeerCue = PEER_CARD_SIGNAL_RE.test(sanitized);
+
+    if (!hasComputeTopic && !hasPeerCue) {
+      noiseItems.push({
+        speaker: block.speaker || "群成员",
+        time: block.time || "",
+        text: sanitized.replace(/\s+/g, " ").slice(0, 80),
+        reason: "非算力供需闲聊"
+      });
+      continue;
+    }
+
+    const subTexts = splitMultiModelBlock(sanitized);
+    let producedFromBlock = 0;
+
+    for (const subText of subTexts) {
+      const parsed = analyzeChat(subText, options);
+      const subLines = subText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const { priceValue, quoteUnit, budget, budgetIsPerMachine } = extractQuoteAndBudgetByLines(subLines);
+      const isDemandCue = demandCueRe.test(subText);
+      const isResourceCue = resourceCueRe.test(subText);
+      const hasQty = Boolean(parsed.demandDraft?.machineCount || parsed.demandDraft?.totalCards || parsed.resourceDraft?.rentableMachines || parsed.stockQty);
+
+      // 纯同行自我介绍/递名片（无具体批次台数和报价）
+      if (subTexts.length === 1 && hasPeerCue && !priceValue && !budget && !hasQty) {
+        rawLeads.push(buildPeerCardLead(block, sanitized, hasForbidden, { sourceGroup }));
+        producedFromBlock += 1;
+        continue;
+      }
+
+      const buildContactArr = (existingContacts = [], fallbackLabel = "联系人") => {
+        const baseC = existingContacts[0] || {};
+        const name = (baseC.name && baseC.name !== "联系人") ? baseC.name : (block.speaker || fallbackLabel);
+        const phone = extraContact.phone || baseC.phone || "";
+        const wechat = extraContact.wechat || baseC.wechat || "";
+        const qq = extraContact.qq || baseC.qq || "";
+        if (!block.speaker && !phone && !wechat && !qq && !existingContacts.length) return [];
+        return [{ name, phone, wechat, qq, preferredChannel: wechat ? "微信" : (qq ? "QQ" : "微信") }];
+      };
+
+      // 优先判断买方需求 vs 卖方放盘
+      const treatAsDemand = isDemandCue && (!isResourceCue || Boolean(budget));
+      const treatAsResource = !treatAsDemand && (
+        Boolean(parsed.resourceDraft)
+        || isResourceCue
+        || (Boolean(parsed.catalogMatch?.model || parsed.demandDraft?.modelText) && (Number(priceValue) > 0 || hasQty))
+      );
+
+      if (treatAsDemand) {
+        const baseDem = parsed.demandDraft || {
+          customerName: "",
+          customerBrand: findBrands(subText)[0] || "",
+          customerBrandCustom: "",
+          modelText: parsed.catalogMatch?.model || "",
+          category: parsed.catalogMatch?.category || "GPU",
+          brand: parsed.catalogMatch?.brand || "",
+          productLine: parsed.catalogMatch?.productLine || "",
+          model: parsed.catalogMatch?.model || "",
+          serviceType: /卡时/.test(subText) ? "卡时服务" : "服务器租赁",
+          purpose: "",
+          networkNeed: /\bIB\b|RoCE|多机互联/i.test(subText) ? "需多机高速互联（IB / RoCE）" : "待确认",
+          paymentPreference: "待确认",
+          invoiceRequirement: parsed.businessConditions?.invoiceType === "专票" || parsed.businessConditions?.invoiceType === "普票" ? parsed.businessConditions.invoiceType : "不限",
+          totalCards: null,
+          cardsPerMachine: null,
+          machineCount: null,
+          rentMonths: null,
+          budget: null,
+          budgetPeriod: "月",
+          budgetTaxIncluded: parsed.businessConditions?.priceMode !== "未税",
+          region: findRegion(subText),
+          contacts: [],
+          source: "聊天文本"
+        };
+        const contacts = buildContactArr(baseDem.contacts, "客户联系人");
+        const customerName = baseDem.customerName || block.speaker || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内找卡客户");
+        let finalBudget = budget ?? baseDem.budget ?? null;
+        const machines = Number(baseDem.machineCount) || 0;
+        if (budgetIsPerMachine && finalBudget > 0 && machines > 1) {
+          finalBudget = Math.round(finalBudget * machines);
+        }
+        const firstLineSummary = subLines[0]?.slice(0, 80) || "";
+        rawLeads.push({
+          kind: "demand",
+          speaker: block.speaker || customerName,
+          time: block.time || "",
+          rawText: subText,
+          hasForbiddenWords: hasForbidden || parsed.hasForbiddenWords,
+          repeatCount: 1,
+          demand: {
+            ...baseDem,
+            customerName,
+            budget: finalBudget,
+            unitBudgetHint: budgetIsPerMachine && budget > 0 ? budget : null,
+            region: baseDem.region || findRegion(subText),
+            contacts,
+            source: "聊天文本",
+            sourceGroup,
+            purpose: baseDem.purpose || (sourceGroup ? `来自群聊「${sourceGroup}」` : firstLineSummary)
+          }
+        });
+        producedFromBlock += 1;
+      } else if (treatAsResource) {
+        // 对于一贴多卖单行，按该行自身重新定位地域以免串到其他行
+        const itemLineRegion = findRegion(subLines[0] || "") || parsed.resourceDraft?.region || findRegion(subText);
+        const baseRes = parsed.resourceDraft || {
+          supplierName: "",
+          machineBrand: findBrands(subText)[0] || "",
+          machineBrandCustom: "",
+          modelText: parsed.demandDraft?.modelText || parsed.catalogMatch?.model || "",
+          category: parsed.catalogMatch?.category || "GPU",
+          brand: parsed.catalogMatch?.brand || "",
+          productLine: parsed.catalogMatch?.productLine || "",
+          model: parsed.catalogMatch?.model || "",
+          vram: parsed.catalogMatch?.vram || "",
+          serviceType: /卡时/.test(subText) ? "卡时服务" : "服务器租赁",
+          rentableMachines: parsed.demandDraft?.machineCount || parsed.stockQty || null,
+          cardsPerMachine: parsed.demandDraft?.cardsPerMachine || 8,
+          stockQty: parsed.stockQty ?? parsed.demandDraft?.machineCount ?? null,
+          quoteAmount: priceValue,
+          quoteUnit: quoteUnit === "待补单位" ? "元 / 台 / 月" : quoteUnit,
+          priceMode: parsed.businessConditions?.priceMode || "含税",
+          taxRate: parsed.businessConditions?.taxRate ?? null,
+          invoiceType: parsed.businessConditions?.invoiceType || "专票",
+          validUntil: parsed.businessConditions?.validUntil || "",
+          paymentMethod: parsed.businessConditions?.paymentMethod || "待确认",
+          deliveryMode: parsed.businessConditions?.deliveryMode || "待确认",
+          clusterNetwork: parsed.businessConditions?.clusterNetwork || "待确认",
+          feeInclusions: parsed.businessConditions?.feeInclusions || { electricityIncluded: false, bandwidthIncluded: false },
+          minRentalUnit: parsed.businessConditions?.minRentalUnit || "",
+          rentTerm: parsed.businessConditions?.rentTerm || "",
+          trialSupported: Boolean(parsed.businessConditions?.trialSupported),
+          siteVisitAllowed: Boolean(parsed.businessConditions?.siteVisitAllowed),
+          machineSpec: parsed.machineSpec || { cpu: "", memory: "", storage: "", bandwidth: "" },
+          contacts: [],
+          region: itemLineRegion
+        };
+        const contacts = buildContactArr(baseRes.contacts, "供应方联系人");
+        const supplierName = baseRes.supplierName || block.speaker || (contacts[0]?.wechat ? `微信 ${contacts[0].wechat}` : "群内机房货源");
+        rawLeads.push({
+          kind: "resource",
+          speaker: block.speaker || supplierName,
+          time: block.time || "",
+          rawText: subText,
+          hasForbiddenWords: hasForbidden || parsed.hasForbiddenWords,
+          repeatCount: 1,
+          resource: {
+            ...baseRes,
+            supplierName,
+            quoteAmount: priceValue ?? baseRes.quoteAmount ?? null,
+            quoteUnit: (!baseRes.quoteUnit || baseRes.quoteUnit === "待补单位")
+              ? (quoteUnit === "待补单位" ? "元 / 台 / 月" : quoteUnit)
+              : baseRes.quoteUnit,
+            region: itemLineRegion,
+            contacts,
+            sourceTier: /自有机房|一手直签/.test(subText) ? "一手直签" : "同行转介",
+            sourceGroup
+          }
+        });
+        producedFromBlock += 1;
+      } else if (hasPeerCue || ((extraContact.wechat || extraContact.phone || extraContact.qq) && hasComputeTopic)) {
+        rawLeads.push(buildPeerCardLead(block, sanitized, hasForbidden, { sourceGroup }));
+        producedFromBlock += 1;
+      }
+    }
+
+    if (!producedFromBlock) {
+      noiseItems.push({
+        speaker: block.speaker || "群成员",
+        time: block.time || "",
+        text: sanitized.replace(/\s+/g, " ").slice(0, 80),
+        reason: "未含明确机型或供需条件"
+      });
+    }
+  }
+
+  // 第四层：本次粘贴内重复刷屏合并去重
+  const items = [];
+  const sigMap = new Map();
+  let inBatchDupCount = 0;
+
+  const normKey = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, "");
+  for (const lead of rawLeads) {
+    let sig = "";
+    if (lead.kind === "demand") {
+      const d = lead.demand;
+      sig = `dem|${normKey(d.customerName)}|${normKey(d.model || d.modelText)}|${d.machineCount || d.totalCards || ""}|${d.budget || ""}`;
+    } else if (lead.kind === "resource") {
+      const r = lead.resource;
+      const regStr = typeof r.region === "string" ? r.region : (r.region?.city || r.region?.province || "");
+      sig = `res|${normKey(r.supplierName)}|${normKey(r.model || r.modelText)}|${normKey(regStr)}|${r.rentableMachines || ""}|${r.quoteAmount || ""}`;
+    } else {
+      const p = lead.intermediary;
+      sig = `int|${normKey(p.name)}|${normKey(p.wechat || p.phone || p.qq)}`;
+    }
+
+    if (sigMap.has(sig)) {
+      const existing = sigMap.get(sig);
+      existing.repeatCount = (existing.repeatCount || 1) + 1;
+      inBatchDupCount += 1;
+    } else {
+      const withId = { ...lead, id: `lead_${items.length + 1}` };
+      sigMap.set(sig, withId);
+      items.push(withId);
+    }
+  }
+
+  const demandCount = items.filter((i) => i.kind === "demand").length;
+  const resourceCount = items.filter((i) => i.kind === "resource").length;
+  const intermediaryCount = items.filter((i) => i.kind === "intermediary").length;
+
+  return {
+    items,
+    noiseItems,
+    truncated,
+    maxMessages,
+    stats: {
+      totalRawMessages,
+      processedMessages: cappedSegments.length,
+      noiseCount: noiseItems.length,
+      inBatchDupCount,
+      leadCount: items.length,
+      demandCount,
+      resourceCount,
+      intermediaryCount
+    }
   };
 }

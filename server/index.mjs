@@ -135,6 +135,77 @@ export function normalizeAiParseResult(data) {
   }
   return out;
 }
+
+const VALID_CHANNEL_ROLES = new Set(["上游找货同行", "下游带客同行", "双向合作同行"]);
+
+export function normalizeAiBatchParseResult(data) {
+  const rawList = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+  const items = [];
+  for (const entry of rawList.slice(0, 60)) {
+    if (!entry || typeof entry !== "object") continue;
+    const speaker = sanitizeForbiddenText(entry.speaker || "");
+    const rawKind = String(entry.kind || "").trim().toLowerCase();
+
+    if ((rawKind === "demand" || (!rawKind && entry.demand)) && entry.demand && typeof entry.demand === "object") {
+      const norm = normalizeAiParseResult({ demand: entry.demand }).demand;
+      if (!norm) continue;
+      norm.customerName = sanitizeForbiddenText(norm.customerName || speaker || "群内找卡客户");
+      norm.modelText = sanitizeForbiddenText(norm.modelText || norm.model || "");
+      norm.purpose = sanitizeForbiddenText(norm.purpose || "");
+      if (norm.contactQq) norm.contactQq = String(norm.contactQq).replace(/\D+/g, "");
+      items.push({ kind: "demand", speaker: speaker || norm.customerName, demand: norm });
+      continue;
+    }
+
+    if ((rawKind === "resource" || (!rawKind && entry.resource)) && entry.resource && typeof entry.resource === "object") {
+      const norm = normalizeAiParseResult({ resource: entry.resource }).resource;
+      if (!norm) continue;
+      norm.supplierName = sanitizeForbiddenText(norm.supplierName || speaker || "群内机房货源");
+      norm.modelText = sanitizeForbiddenText(norm.modelText || norm.model || "");
+      if (norm.rentTerm) norm.rentTerm = sanitizeForbiddenText(norm.rentTerm);
+      if (norm.contactQq) norm.contactQq = String(norm.contactQq).replace(/\D+/g, "");
+      items.push({ kind: "resource", speaker: speaker || norm.supplierName, resource: norm });
+      continue;
+    }
+
+    if ((rawKind === "intermediary" || rawKind === "card" || (!rawKind && entry.intermediary)) && entry.intermediary && typeof entry.intermediary === "object") {
+      const p = { ...entry.intermediary };
+      const name = sanitizeForbiddenText(p.name || p.contactName || speaker || "群内同行");
+      const rawRole = String(p.channelRole || "").trim();
+      const channelRole = VALID_CHANNEL_ROLES.has(rawRole)
+        ? rawRole
+        : (/机房|上游|一手/.test(rawRole) && !/下游|客户/.test(rawRole)
+          ? "上游找货同行"
+          : (/下游|客户|带客/.test(rawRole) && !/机房|上游/.test(rawRole) ? "下游带客同行" : "双向合作同行"));
+      const phone = p.contactPhone ? normalizeAiPhone(p.contactPhone) : (p.phone ? normalizeAiPhone(p.phone) : "");
+      const wechat = p.contactWechat ? normalizeAiWechat(p.contactWechat) : (p.wechat ? normalizeAiWechat(p.wechat) : "");
+      const qq = String(p.contactQq || p.qq || "").replace(/\D+/g, "");
+      const contactParts = [
+        sanitizeForbiddenText(p.contactName || speaker || ""),
+        wechat ? `微信 ${wechat}` : "",
+        phone || "",
+        qq ? `QQ ${qq}` : ""
+      ].filter(Boolean);
+      items.push({
+        kind: "intermediary",
+        speaker: speaker || name,
+        intermediary: {
+          name,
+          type: ["公司", "个体工商户", "个人"].includes(p.type) ? p.type : "个人",
+          channelRole,
+          contact: contactParts.join(" · "),
+          contactName: sanitizeForbiddenText(p.contactName || speaker || ""),
+          phone,
+          wechat,
+          qq,
+          specialtyTags: sanitizeForbiddenText(p.specialtyTags || ""),
+          notes: sanitizeForbiddenText(p.notes || "").slice(0, 160)
+        }
+      });
+    }
+  }
+  return { items };
+}
 const MARKET_MODEL_CATALOG = [
   { key: "h200_sxm_141g", model: "H200 SXM 141G" },
   { key: "b200_180g", model: "B200 180G" },
@@ -1122,6 +1193,36 @@ export function createPlatformServer(options = {}) {
               messages: [{ role: "system", content: sys }, { role: "user", content: input }]
             });
             const data = normalizeAiParseResult(JSON.parse(rawText));
+            return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, data });
+          }
+          if (task === "parse_batch") {
+            if (!input) return sendJson(res, 400, { error: "请先粘贴要筛选的群聊记录" });
+            const trimmedInput = input.slice(0, 14000);
+            const sys = [
+              "你是中国 GPU/NPU 算力租赁纯居间撮合平台的群聊批量淘金助手。",
+              "用户粘贴了一段已经过初筛的微信/QQ算力群聊天片段。请自动忽略纯闲聊水贴，将里面所有有价值的线索拆分成独立条目数组返回。",
+              "若同一个人一条消息挂了多种不同型号的卡（一贴多卖），必须拆成多条独立的 resource 条目，并共用该发言人的称呼与联系方式。",
+              "若某条消息是没有具体台数和报价的同行自我介绍/递名片，提取为 kind: \"intermediary\"。",
+              "严格返回合法 JSON 对象，格式：",
+              "{",
+              '  "items": [',
+              '    { "kind": "demand", "speaker": "发言人群昵称", "demand": { "customerName": "", "customerBrand": "NVIDIA|华为昇腾|AMD|其他|", "modelText": "", "model": "", "machineCount": 数字或null, "totalCards": 数字或null, "rentMonths": 数字或null, "budget": 数字或null, "budgetPeriod": "月|年|总额", "budgetTaxIncluded": true/false, "region": "", "networkNeed": "需多机高速互联（IB / RoCE）|单机即可|待确认", "invoiceRequirement": "专票|普票|不限", "paymentPreference": "押一付三|月结|预付|待确认", "purpose": "", "contactName": "", "contactPhone": "", "contactWechat": "", "contactQq": "" } },',
+              '    { "kind": "resource", "speaker": "发言人群昵称", "resource": { "supplierName": "", "machineBrand": "", "modelText": "", "model": "", "vram": "", "cardsPerMachine": 数字或null, "rentableMachines": 数字或null, "region": "", "quoteAmount": 数字或null, "quoteUnit": "元 / 台 / 月|元 / 卡 / 月|元 / 卡 / 小时|元 / 柜 / 月", "priceMode": "含税|未税", "taxRate": 数字或null, "invoiceType": "专票|普票|无票|待补", "deliveryMode": "现货即时开机|3天内交付|1周内交付|期货排期|待确认", "clusterNetwork": "IB 组网（多机互联）|RoCE 组网|普通以太网|待确认", "paymentMethod": "", "rentTerm": "", "trialSupported": true/false, "electricityIncluded": true/false, "bandwidthIncluded": true/false, "contactName": "", "contactPhone": "", "contactWechat": "", "contactQq": "" } },',
+              '    { "kind": "intermediary", "speaker": "发言人群昵称", "intermediary": { "name": "", "type": "公司|个人", "channelRole": "上游找货同行|下游带客同行|双向合作同行", "contactName": "", "contactPhone": "", "contactWechat": "", "contactQq": "", "specialtyTags": "", "notes": "" } }',
+              "  ]",
+              "}",
+              "关键规则：",
+              "1. 金额遇到“13.5万/13.5w”必须折算为纯数字 135000；若需求明确写“单台预算14万且共2台”，budget 填整单月总预算 280000。",
+              "2. quoteUnit 严格归一化为“元 / 台 / 月”、“元 / 卡 / 月”、“元 / 卡 / 小时”或“元 / 柜 / 月”。",
+              "3. 只提取文本中真实出现的信息，缺失留空字符串或 null，绝不编造。"
+            ].join("\n");
+            const rawText = await callDeepSeek({
+              ...cfg,
+              temperature: 0.1,
+              jsonMode: true,
+              messages: [{ role: "system", content: sys }, { role: "user", content: trimmedInput }]
+            });
+            const data = normalizeAiBatchParseResult(JSON.parse(rawText));
             return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, data });
           }
           if (task === "reply") {
