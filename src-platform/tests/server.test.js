@@ -3,7 +3,99 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createPlatformServer, normalizeAiParseResult, normalizeAiBatchParseResult } from "../../server/index.mjs";
+import { createPlatformServer, normalizeAiParseResult, normalizeAiBatchParseResult, normalizeAiBriefCards } from "../../server/index.mjs";
+
+test("今日策略作战卡归一化：只认清单编号、去重、截断并清洗违禁词", () => {
+  const cards = normalizeAiBriefCards({
+    cards: [
+      { ref: "deal:a", tag: "抓大单", reason: "今天推签约", wechat: "张总，机器给您锁定了，今天能签吗？" },
+      { ref: "deal:fake", tag: "编造", reason: "x", wechat: "x" },
+      { ref: "deal:a", tag: "重复", reason: "y", wechat: "y" },
+      { ref: "fee:b:n1", tag: "催回款", reason: "r".repeat(200), wechat: "w" },
+      "garbage"
+    ]
+  }, ["deal:a", "fee:b:n1"]);
+  assert.equal(cards.length, 2);
+  assert.deepEqual(cards.map((c) => c.ref), ["deal:a", "fee:b:n1"]);
+  assert.equal(/锁定/.test(cards[0].wechat), false);
+  assert.ok(cards[1].reason.length <= 80);
+  assert.deepEqual(normalizeAiBriefCards(null, ["deal:a"]), []);
+});
+
+test("AI 接口：今日策略按候选清单返回作战卡，微信回话关联商机时带守价与防泄露约束", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-copilot-"));
+  const distDir = path.join(tmpDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  fs.writeFileSync(path.join(tmpDir, "ai-config.json"), JSON.stringify({ apiKey: "sk-test-copilot", model: "deepseek-chat", baseUrl: "https://api.deepseek.com" }), "utf8");
+  const captured = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("api.deepseek.com")) {
+      const body = JSON.parse(init.body);
+      captured.push(body);
+      const sys = body.messages[0].content;
+      const content = sys.includes("谈单军师")
+        ? JSON.stringify({ cards: [
+          { ref: "deal:real", tag: "防丢单", reason: "今天问清审批卡点", wechat: "王总，审批到哪步了？" },
+          { ref: "deal:invented", tag: "抓大单", reason: "编的", wechat: "编的" }
+        ] })
+        : sys.includes("今天最值得优先推进")
+          ? JSON.stringify({ points: ["旧版要点一"] })
+          : JSON.stringify({ replies: [{ style: "简短口语版", text: "价格已经很实在了，我们支持先测再签" }] });
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return origFetch(url, init);
+  };
+  const server = createPlatformServer({ dataDir: tmpDir, distDir, adminUser: "admin", adminPass: "Suanli@2026" });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const login = await origFetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    const cookie = login.headers.get("set-cookie").split(";")[0];
+    const post = (payload) => origFetch(`${base}/api/ai/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify(payload)
+    }).then((r) => r.json());
+
+    const brief = await post({ task: "brief", context: { today: "2026-12-01", candidates: [
+      { ref: "deal:real", kind: "deal-stale", tag: "防丢单 · 沉睡5天", title: "某客户 · H200", facts: ["已 5 天无跟进"] }
+    ] } });
+    assert.deepEqual(brief.cards.map((c) => c.ref), ["deal:real"]);
+    assert.equal(brief.points, undefined);
+
+    const legacy = await post({ task: "brief", context: { activeDeals: [] } });
+    assert.deepEqual(legacy.points, ["旧版要点一"]);
+
+    const reply = await post({
+      task: "reply",
+      input: "",
+      counterpartMessage: "友商报 13.8 万，你们能不能再降点？",
+      context: { deal: { customer: "某客户", customerPrice: "145000 元 / 台 / 月", upstreamFloorPrice: "130000 元 / 台 / 月" } }
+    });
+    assert.equal(reply.replies.length, 1);
+    const replyCall = captured[captured.length - 1];
+    assert.ok(replyCall.messages[0].content.includes("绝对不能出现机房底价"));
+    assert.ok(replyCall.messages[1].content.includes("对方原话：友商报 13.8 万"));
+
+    const emptyReply = await origFetch(`${base}/api/ai/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ task: "reply", input: "", counterpartMessage: "" })
+    });
+    assert.equal(emptyReply.status, 400);
+  } finally {
+    globalThis.fetch = origFetch;
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
 
 test("云端服务端：鉴权门禁、原子持久化、每日快照与密码修改全链路", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-srv-"));

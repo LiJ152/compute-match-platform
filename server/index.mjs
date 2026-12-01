@@ -103,6 +103,28 @@ function sanitizeForbiddenText(text) {
   return String(text || "").replace(FORBIDDEN_AI_TERMS_RE, "").replace(/\s{2,}/g, " ").trim();
 }
 
+// 今日策略作战卡：只保留候选清单里真实存在的编号，去重、截断、清洗违禁词
+export function normalizeAiBriefCards(data, allowedRefs = []) {
+  const allowed = new Set((Array.isArray(allowedRefs) ? allowedRefs : []).map((r) => String(r)));
+  const seen = new Set();
+  const cards = [];
+  const list = Array.isArray(data?.cards) ? data.cards : [];
+  for (const c of list) {
+    if (!c || typeof c !== "object") continue;
+    const ref = String(c.ref || "").trim();
+    if (!ref || !allowed.has(ref) || seen.has(ref)) continue;
+    seen.add(ref);
+    cards.push({
+      ref,
+      tag: sanitizeForbiddenText(c.tag).slice(0, 12),
+      reason: sanitizeForbiddenText(c.reason).slice(0, 80),
+      wechat: sanitizeForbiddenText(c.wechat).slice(0, 200)
+    });
+    if (cards.length >= 3) break;
+  }
+  return cards;
+}
+
 export function normalizeAiParseResult(data) {
   if (!data || typeof data !== "object") return { demand: null, resource: null };
   const out = { demand: null, resource: null };
@@ -1226,14 +1248,28 @@ export function createPlatformServer(options = {}) {
             return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, data });
           }
           if (task === "reply") {
-            if (!input) return sendJson(res, 400, { error: "请先输入一句话沟通场景" });
+            const counterpartMessage = String(body.counterpartMessage || "").trim().slice(0, 1200);
+            if (!input && !counterpartMessage) return sendJson(res, 400, { error: "请先输入一句话沟通场景，或粘贴对方原话" });
+            const dealCtx = context.deal && typeof context.deal === "object" ? context.deal : null;
             const sys = [
               "你是资深算力租赁居间经纪人的微信沟通副驾驶（供需直签、单列居间费、不垫资）。",
-              "严禁出现“锁货、锁库存、锁量、保证现货”等违禁承诺词。",
-              "请针对用户输入的场景，生成 2 条不同风格的自然口语微信回复（不要像客服机器人，像真人老板发微信），严格返回 JSON：",
+              "严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁承诺词。",
+              ...(dealCtx ? [
+                "下面会给你这笔商机的真实账本（客户、机型台数、租期、当前对客报价、配置亮点，可能还有机房底价 upstreamFloorPrice）。",
+                "硬性规则：1) 回复里绝对不能出现机房底价数字、机房/供应商名称或任何能让客户绕开我们直接找机房的信息；",
+                "2) 如果对方压价，让利后的价格不得低于机房底价，优先用配置亮点、交付速度、试机支持、服务保障来守价，必要时可给有条件的小幅让步（如加长租期、预付）；",
+                "3) 价格只能引用账本里的对客报价，不要编造新数字。"
+              ] : []),
+              "请生成 2 条不同风格的自然口语微信回复（不要像客服机器人，像真人老板发微信），严格返回 JSON：",
               '{ "replies": [ { "style": "简短口语版", "text": "..." }, { "style": "专业稳重版", "text": "..." } ] }'
             ].join("\n");
-            const userMsg = `当前工作台背景：${JSON.stringify(context)}\n本次沟通场景：${input}`;
+            const { deal: _omitDeal, ...restCtx } = context;
+            const userMsg = [
+              `当前工作台背景：${JSON.stringify(restCtx)}`,
+              dealCtx ? `关联商机账本：${JSON.stringify(dealCtx)}` : "",
+              counterpartMessage ? `对方原话：${counterpartMessage}` : "",
+              input ? `我想表达的意思 / 沟通场景：${input}` : "请针对对方原话给出得体回复"
+            ].filter(Boolean).join("\n");
             const rawText = await callDeepSeek({
               ...cfg,
               temperature: 0.6,
@@ -1248,6 +1284,35 @@ export function createPlatformServer(options = {}) {
             return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, replies });
           }
           if (task === "brief") {
+            const candidates = (Array.isArray(context.candidates) ? context.candidates : [])
+              .filter((c) => c && typeof c === "object" && String(c.ref || "").trim())
+              .slice(0, 12)
+              .map((c) => ({
+                ref: String(c.ref).trim(),
+                kind: String(c.kind || ""),
+                tag: String(c.tag || "").slice(0, 30),
+                title: String(c.title || "").slice(0, 60),
+                facts: (Array.isArray(c.facts) ? c.facts : []).map((f) => String(f).slice(0, 80)).slice(0, 8)
+              }));
+            if (candidates.length) {
+              const sys = [
+                "你是算力居间交易台的谈单军师。下面是今天盘面上的候选事项清单，每条有唯一编号 ref 和真实事实 facts。",
+                "请只从清单里挑出今天最值得先干的 3 件事（优先：离钱最近、快要丢掉、金额最大），不能编造清单以外的事项或数字。",
+                "每条返回：ref（原样照抄）、tag（2-4 字动作标签，如 抓大单/防丢单/催回款/保续租/抢配对）、",
+                "reason（≤50 字，说透今天具体怎么打，不要说“梳理/关注/跟进一下”这类空话）、",
+                "wechat（≤110 字，我今天要发给对方的第一条微信，像真人老板的自然口语，不要客套模板腔）。",
+                "硬性规则：wechat 里绝不能出现机房底价、机房/供应商名称、我们的利润或服务费比例；严禁出现“锁货、锁库存、锁量、锁定、保证现货”等表述。",
+                '严格返回 JSON：{ "cards": [ { "ref": "", "tag": "", "reason": "", "wechat": "" } ] }'
+              ].join("\n");
+              const rawText = await callDeepSeek({
+                ...cfg,
+                temperature: 0.4,
+                jsonMode: true,
+                messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify({ today: context.today || "", candidates }) }]
+              });
+              const cards = normalizeAiBriefCards(JSON.parse(rawText), candidates.map((c) => c.ref));
+              return sendJson(res, 200, { ok: true, model: cfg.model, latencyMs: Date.now() - started, cards });
+            }
             const sys = [
               "你是算力居间交易台的分析助手。请根据当前盘面摘要，给出 3 条今天最值得优先推进的具体动作建议，每条不超过 45 字。",
               "严禁出现“锁货、锁库存、锁量、锁定、保证现货”等表述。",

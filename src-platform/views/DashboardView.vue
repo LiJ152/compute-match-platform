@@ -196,6 +196,10 @@
             </div>
 
             <template v-if="aiTab === 'reply'">
+              <select v-model="replyDealId" class="select reply-deal-select" aria-label="关联商机">
+                <option value="">不关联商机（通用回复）</option>
+                <option v-for="d in replyDealOptions" :key="d.id" :value="d.id">{{ d.label }}</option>
+              </select>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <button
                   v-for="preset in aiReplyPresets"
@@ -206,17 +210,24 @@
                   @click="aiPrompt = preset.prompt"
                 >{{ preset.label }}</button>
               </div>
+              <textarea
+                v-model="counterpartMessage"
+                class="textarea reply-counterpart"
+                rows="2"
+                placeholder="粘贴对方原话（可选），如：友商报 13.8 万，你们能不能再降点？"
+              ></textarea>
               <div style="display:flex;gap:6px">
                 <input
                   ref="aiInputRef"
                   v-model="aiPrompt"
                   class="input"
                   style="flex:1;min-height:34px"
-                  placeholder="输入客户或机房场景，回车生成微信回复"
+                  placeholder="我想怎么回（可选），回车生成"
                   @keydown.enter.prevent="runAiReply"
                 />
                 <button class="btn btn-sm btn-pri" type="button" :disabled="aiReplyLoading" @click="runAiReply">{{ aiReplyLoading ? '生成中…' : '生成' }}</button>
               </div>
+              <div v-if="replyDealId" class="small muted" style="margin-top:-4px">已带入这单的报价与配置，回复不会透露底价和机房名称</div>
               <div v-if="aiReplies.length" style="display:grid;gap:8px">
                 <button
                   v-for="(rep, idx) in aiReplies"
@@ -235,18 +246,31 @@
             </template>
 
             <template v-else>
-              <div v-if="aiBriefLoading" class="small muted" style="padding:14px 4px">正在结合当前商机与待办生成今日策略…</div>
-              <div v-else-if="aiBriefPoints.length" class="ai-brief-list">
-                <div v-for="(pt, i) in aiBriefPoints" :key="i" class="ai-brief-item">
-                  <span class="ai-brief-idx">{{ String(i + 1).padStart(2, '0') }}</span>
-                  <span class="ai-brief-text">{{ pt }}</span>
-                </div>
-                <div style="display:flex;justify-content:flex-end;margin-top:2px">
+              <div v-if="aiBriefLoading" class="small muted" style="padding:14px 4px">正在从盘面里挑今天最值钱的 3 件事…</div>
+              <div v-else-if="briefCards.length" class="brief-card-list">
+                <article v-for="card in briefCards" :key="card.ref" class="brief-card">
+                  <div class="brief-card-top">
+                    <span class="tag" :class="card.tone">{{ card.tag }}</span>
+                  </div>
+                  <strong class="brief-card-title" :title="card.title">{{ card.title }}</strong>
+                  <p class="brief-card-reason">{{ card.reason }}</p>
+                  <div class="brief-card-actions">
+                    <button class="btn btn-sm" type="button" @click="copyBriefWechat(card)">复制开场微信</button>
+                    <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', card.route, card.id)">直达 →</button>
+                  </div>
+                </article>
+                <div v-if="briefNotice" class="small text-amber">{{ briefNotice }}</div>
+                <div class="brief-foot">
+                  <span class="small muted">{{ briefSourceLabel }}</span>
                   <button class="link-button" style="font-size:12px" type="button" @click="runAiBrief">重新分析</button>
                 </div>
               </div>
+              <div v-else-if="briefEmpty" class="empty" style="padding:14px 6px">
+                <strong>今天盘面很干净</strong>
+                没有超期、沉睡、待收款或可抢的配对，去录几条新线索吧。
+              </div>
               <div v-else style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 2px">
-                <span class="small muted">基于在谈商机与待办提炼今日 3 条推进重点</span>
+                <span class="small muted">从盘面挑出今天最值钱的 3 件事，附开场微信</span>
                 <button class="btn btn-sm" type="button" @click="runAiBrief">开始分析</button>
               </div>
             </template>
@@ -297,6 +321,7 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
 import { formatLocalDate, STAGES } from '../data.js'
+import { buildCopilotCandidates, buildReplyDealContext, mergeAiBriefCards, toAiCandidatePayload } from '../copilot.js'
 import DatePicker from '../components/DatePicker.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 
@@ -353,7 +378,8 @@ async function jumpToAiCopilot() {
 const aiReplyLoading = ref(false)
 const aiReplies = ref([])
 const aiBriefLoading = ref(false)
-const aiBriefPoints = ref([])
+const counterpartMessage = ref('')
+const replyDealId = ref('')
 const aiReplyPresets = [
   { label: '催底价', prompt: '下游客户已经在比价了，帮我用自然口语催一下机房老板今天给带有效期的含税书面底价' },
   { label: '嫌贵引导', prompt: '客户嫌上海/北京 H200 预算太高，帮我高情商引导他考虑新疆/内蒙高性价比节点或 4090/910B 替代方案' },
@@ -364,9 +390,46 @@ const greetingSummary = computed(() => {
   const greet = hr < 12 ? '早上好' : hr < 18 ? '下午好' : '晚上好'
   return `${greet}，当前 ${activeDeals.value.length} 笔在谈商机 · ${actionList.value.length} 项今日待办`
 })
+
+// ===== 今日策略：盘面作战卡（当天结果保存在本机，切页刷新不丢） =====
+const BRIEF_CACHE_KEY = 'suanli-copilot-brief-v2'
+const briefCards = ref([])
+const briefSource = ref('')
+const briefAt = ref('')
+const briefNotice = ref('')
+const briefEmpty = ref(false)
+function loadBriefCache() {
+  try {
+    const raw = localStorage.getItem(BRIEF_CACHE_KEY)
+    if (!raw) return
+    const saved = JSON.parse(raw)
+    if (saved?.date !== todayStr || saved?.role !== props.state.role || !Array.isArray(saved.cards)) return
+    briefCards.value = saved.cards
+    briefSource.value = saved.source || 'local'
+    briefAt.value = saved.at || ''
+    briefNotice.value = saved.notice || ''
+  } catch { /* 缓存损坏直接忽略 */ }
+}
+function saveBriefCache() {
+  try {
+    localStorage.setItem(BRIEF_CACHE_KEY, JSON.stringify({
+      date: todayStr, role: props.state.role, cards: briefCards.value,
+      source: briefSource.value, at: briefAt.value, notice: briefNotice.value
+    }))
+  } catch { /* 存储满或无权限时忽略 */ }
+}
+loadBriefCache()
+const briefSourceLabel = computed(() => {
+  const at = briefAt.value ? ` · ${briefAt.value}` : ''
+  return briefSource.value === 'ai' ? `AI 分析${at}` : `本地规则排序${at}`
+})
+function nowHm() {
+  const t = new Date()
+  return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
+}
+
 function switchAiTab(tab) {
   aiTab.value = tab
-  if (tab === 'brief' && !aiBriefPoints.value.length && !aiBriefLoading.value) runAiBrief()
 }
 function buildAiContext() {
   return {
@@ -376,14 +439,32 @@ function buildAiContext() {
     urgentCount: urgentCount.value
   }
 }
+const replyDealOptions = computed(() => {
+  const rank = (d) => {
+    if (d.nextStepDue && d.nextStepDue < todayStr) return 0
+    if (d.nextStepDue === todayStr) return 1
+    return 2
+  }
+  return activeDeals.value
+    .slice()
+    .sort((a, b) => rank(a) - rank(b) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+    .map(d => ({ id: d.id, label: String(d.title || '未命名商机').slice(0, 26) }))
+})
 async function runAiReply() {
-  if (!aiPrompt.value.trim()) return emit('notify', '请先输入或点选一个沟通场景')
+  const scene = aiPrompt.value.trim()
+  const said = counterpartMessage.value.trim()
+  if (!scene && !said) return emit('notify', '请粘贴对方原话，或输入 / 点选一个沟通场景')
   aiReplyLoading.value = true
   try {
+    const context = buildAiContext()
+    if (replyDealId.value) {
+      const dealCtx = buildReplyDealContext(props.state, replyDealId.value, { role: props.state.role })
+      if (dealCtx) context.deal = dealCtx
+    }
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task: 'reply', input: aiPrompt.value.trim(), context: buildAiContext() })
+      body: JSON.stringify({ task: 'reply', input: scene, counterpartMessage: said, context })
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
@@ -400,25 +481,50 @@ async function runAiReply() {
   }
 }
 async function runAiBrief() {
+  if (aiBriefLoading.value) return
+  const candidates = buildCopilotCandidates(props.state, { role: props.state.role, today: todayStr, hideDemo: hideDemo.value })
+  briefNotice.value = ''
+  briefEmpty.value = false
+  if (!candidates.length) {
+    briefCards.value = []
+    briefEmpty.value = true
+    return
+  }
   aiBriefLoading.value = true
+  let aiCards = []
+  let aiOk = false
   try {
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task: 'brief', context: buildAiContext() })
+      body: JSON.stringify({ task: 'brief', context: { today: todayStr, candidates: toAiCandidatePayload(candidates) } })
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      emit('notify', data.error || 'AI 分析失败')
-      if (res.status === 400 && String(data.error || '').includes('API Key')) emit('open-settings', 'ai')
-      return
+    if (res.ok && Array.isArray(data.cards)) {
+      aiCards = data.cards
+      aiOk = aiCards.length > 0
+      if (!aiOk) briefNotice.value = 'AI 没给出有效结果，已按本地规则排序'
+    } else {
+      const err = String(data.error || '')
+      briefNotice.value = err.includes('API Key')
+        ? '还没配置 AI 密钥，已按本地规则排序（可在「API 设置」里填写）'
+        : res.status === 401
+          ? '登录已过期，已按本地规则排序'
+          : `AI 暂不可用（${err || '服务异常'}），已按本地规则排序`
     }
-    aiBriefPoints.value = Array.isArray(data.points) ? data.points : []
   } catch {
-    emit('notify', '网络错误，无法调用 AI 服务')
+    briefNotice.value = 'AI 连不上，已按本地规则排序'
   } finally {
+    const cards = mergeAiBriefCards(aiCards, candidates, 3)
+    briefCards.value = cards
+    briefSource.value = aiOk && cards.some(c => c.source === 'ai') ? 'ai' : 'local'
+    briefAt.value = nowHm()
+    saveBriefCache()
     aiBriefLoading.value = false
   }
+}
+function copyBriefWechat(card) {
+  copyTextHelper(card.wechat, '已复制开场微信，去微信粘贴发送即可')
 }
 async function copyAiReply(rep) {
   try {
@@ -769,6 +875,23 @@ function money2(value) { return Number.isFinite(Number(value)) ? '¥' + Number(v
   padding: 2px 6px; border-radius: 5px; line-height: 1.3; flex-shrink: 0;
 }
 .ai-brief-text { font-size: 0.84rem; color: var(--ink-2); line-height: 1.5; }
+.brief-card-list { display: grid; gap: 8px; }
+.brief-card {
+  display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-sm);
+  background: var(--surface-soft); border: 1px solid var(--line);
+}
+.brief-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.brief-card-top .tag { white-space: nowrap; }
+.brief-card-title {
+  font-size: 0.9rem; color: var(--ink); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.brief-card-reason { margin: 0; font-size: 0.83rem; color: var(--ink-2); line-height: 1.5; }
+.brief-card-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.brief-card-actions .btn { white-space: nowrap; }
+.brief-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.reply-deal-select { min-height: 32px; font-size: 0.84rem; }
+.reply-counterpart { min-height: 54px; font-size: 0.86rem; resize: vertical; }
 .dash-kpi-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px; margin-bottom: 18px;
