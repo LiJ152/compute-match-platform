@@ -61,33 +61,36 @@ button { cursor: pointer; }
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 12px 14px;
+  padding: 12px 10px 10px;
   background: linear-gradient(180deg, #13303A 0%, #0D222A 62%, #0A1B22 100%);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   color: rgba(235, 243, 245, 0.85);
   z-index: 30;
   transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), flex-basis 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
-.rail-top { display: flex; flex-direction: column; gap: 20px; }
+.side-rail::-webkit-scrollbar { display: none; }
+.rail-top { display: flex; flex-direction: column; gap: 11px; }
 .rail-brand {
-  display: flex; align-items: center; gap: 9px; padding: 6px 10px;
+  display: flex; align-items: center; gap: 9px; padding: 4px 10px;
   cursor: pointer; border-radius: 8px; transition: background 0.14s ease;
 }
 .rail-brand:hover { background: rgba(255, 255, 255, 0.06); }
 .brand-glyph { flex-shrink: 0; }
 .rail-brand-title {
-  font-size: 1.12rem; font-weight: 600; color: #FFFFFF; letter-spacing: 0.04em; white-space: nowrap;
+  font-size: 1.1rem; font-weight: 600; color: #FFFFFF; letter-spacing: 0.04em; white-space: nowrap;
 }
-.rail-nav { display: flex; flex-direction: column; gap: 6px; }
+.rail-nav { display: flex; flex-direction: column; gap: 3px; }
 .rail-foot {
-  display: flex; flex-direction: column; gap: 4px;
-  padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex; flex-direction: column; gap: 2px;
+  padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 .rail-item {
   position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 12px 15px; border: 0; border-radius: 11px; background: transparent;
-  color: rgba(226, 238, 241, 0.76); font-size: 1rem; font-weight: 500; text-align: left;
+  padding: 8px 12px; border: 0; border-radius: 9px; background: transparent;
+  color: rgba(226, 238, 241, 0.78); font-size: 0.94rem; font-weight: 500; text-align: left;
   white-space: nowrap; transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 .rail-item:hover { background: rgba(255, 255, 255, 0.08); color: #FFFFFF; }
@@ -106,32 +109,32 @@ button { cursor: pointer; }
 .rail-badge.warn { background: rgba(224, 79, 38, 0.9); color: #FFFFFF; }
 .rail-item.active .rail-badge.warn { background: #FDECE9; color: #C43427; }
 .rail-collapse-btn { color: rgba(210, 226, 230, 0.56); font-size: 0.84rem; }
-.rail-group { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.rail-group { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .rail-section-label {
-  padding: 0 12px 2px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em;
+  padding: 0 10px 1px; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.06em;
   color: rgba(206, 224, 229, 0.48); text-transform: uppercase;
 }
 .rail-summary-card {
-  display: grid; gap: 7px; padding: 14px 14px; border-radius: 11px;
+  display: grid; gap: 5px; padding: 10px 12px; border-radius: 10px;
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .rail-summary-head {
   display: flex; align-items: center; justify-content: space-between;
-  font-size: 0.86rem; font-weight: 600; color: rgba(226, 240, 244, 0.72);
+  font-size: 0.84rem; font-weight: 600; color: rgba(226, 240, 244, 0.72);
 }
 .rail-summary-row {
   display: flex; align-items: center; justify-content: space-between;
-  font-size: 0.9rem; color: rgba(226, 240, 244, 0.78);
+  font-size: 0.86rem; color: rgba(226, 240, 244, 0.78);
 }
 .rail-summary-row b { color: #FFFFFF; font-weight: 600; }
 .rail-summary-profit { color: #6EE7B7 !important; }
 .rail-quick-btn {
-  margin-top: 2px; width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px;
+  margin-top: 2px; width: 100%; min-height: 32px; padding: 4px 10px; border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(255, 255, 255, 0.10);
-  color: #FFFFFF; font-size: 0.88rem; font-weight: 500;
+  color: #FFFFFF; font-size: 0.84rem; font-weight: 500;
   transition: background 0.14s ease, border-color 0.14s ease;
 }
 .rail-quick-btn:hover { background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.30); }
@@ -267,51 +270,45 @@ button { cursor: pointer; }
 
 .btn {
   min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 0 14px; border: 1px solid rgba(27, 77, 92, 0.14); border-radius: var(--r-sm);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 247, 249, 0.72) 100%);
-  -webkit-backdrop-filter: blur(12px) saturate(145%);
-  backdrop-filter: blur(12px) saturate(145%);
+  padding: 0 14px; border: 1px solid #CFD9E3; border-radius: var(--r-sm);
+  background: #FFFFFF;
   color: var(--ink-2); font-size: 0.9rem; font-weight: 500; white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 2px 8px rgba(16, 38, 46, 0.06), 0 0 0 1px rgba(27, 77, 92, 0.04);
-  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+  box-shadow: 0 1px 2px rgba(16, 38, 46, 0.04);
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
 }
 .btn:hover {
-  border-color: rgba(27, 77, 92, 0.34);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 250, 252, 0.86) 100%);
+  border-color: #93ABB9;
+  background: #F5F9FB;
   color: var(--ink);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 6px 14px rgba(16, 38, 46, 0.10), 0 0 0 1px rgba(27, 77, 92, 0.08);
+  transform: translateY(-0.5px);
+  box-shadow: 0 3px 8px rgba(16, 38, 46, 0.07);
 }
 .btn:active {
   transform: translateY(0);
-  box-shadow: inset 0 1px 2px rgba(16, 38, 46, 0.08), 0 1px 3px rgba(16, 38, 46, 0.05);
+  box-shadow: inset 0 1px 2px rgba(16, 38, 46, 0.06);
 }
 .btn-pri {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: linear-gradient(180deg, rgba(35, 98, 117, 0.90) 0%, rgba(19, 61, 75, 0.95) 100%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-  backdrop-filter: blur(12px) saturate(150%);
+  border-color: rgba(19, 61, 75, 0.9);
+  background: linear-gradient(180deg, #215F73 0%, #15404E 100%);
   color: #FFFFFF;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 4px 12px rgba(19, 61, 75, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 10px rgba(19, 61, 75, 0.20);
 }
 .btn-pri:hover {
-  border-color: rgba(255, 255, 255, 0.36);
-  background: linear-gradient(180deg, rgba(42, 112, 133, 0.94) 0%, rgba(20, 68, 84, 0.98) 100%);
+  border-color: #133B48;
+  background: linear-gradient(180deg, #266C82 0%, #174959 100%);
   color: #FFFFFF;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 7px 18px rgba(19, 61, 75, 0.30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 5px 14px rgba(19, 61, 75, 0.26);
 }
 .btn-orange {
-  border-color: rgba(255, 255, 255, 0.24);
-  background: linear-gradient(180deg, rgba(236, 94, 52, 0.90) 0%, rgba(208, 67, 27, 0.95) 100%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-  backdrop-filter: blur(12px) saturate(150%);
+  border-color: rgba(200, 62, 22, 0.9);
+  background: linear-gradient(180deg, #EC5E34 0%, #D0431B 100%);
   color: #FFFFFF; font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 4px 12px rgba(208, 67, 27, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 3px 10px rgba(208, 67, 27, 0.22);
 }
 .btn-orange:hover {
-  background: linear-gradient(180deg, rgba(242, 104, 62, 0.95) 0%, rgba(200, 62, 22, 0.98) 100%);
-  border-color: rgba(255, 255, 255, 0.38); color: #FFFFFF;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 7px 18px rgba(208, 67, 27, 0.32);
+  background: linear-gradient(180deg, #F06940 0%, #C53E17 100%);
+  border-color: #B93813; color: #FFFFFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 5px 14px rgba(208, 67, 27, 0.28);
 }
 .btn-orange:active { transform: translateY(0); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(208, 67, 27, 0.22); }
 .btn-ghost {
@@ -431,8 +428,8 @@ button { cursor: pointer; }
 .toolbar .input, .toolbar .select { width: auto; min-width: 120px; min-height: 36px; height: auto; }
 .empty { padding: 34px 20px; color: var(--ink-3); text-align: center; font-size: 0.9rem; }
 .empty strong { display: block; margin-bottom: 6px; color: var(--ink-2); font-size: 0.98rem; }
-.row-title { display: block; color: var(--ink); font-size: 0.94rem; font-weight: 600; }
-.row-sub { display: block; margin-top: 3px; color: var(--ink-3); font-size: 0.86rem; }
+.row-title { display: block; color: var(--ink); font-size: 0.94rem; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub { display: block; margin-top: 3px; color: var(--ink-3); font-size: 0.86rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .link-button { padding: 0; border: 0; background: transparent; color: var(--brand); font-size: 0.88rem; font-weight: 600; }
 .link-button:hover { text-decoration: underline; }

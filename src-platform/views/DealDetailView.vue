@@ -144,20 +144,6 @@
           <div class="card-body">
             <div class="deal-bridge-banner">
               <div class="bridge-grid">
-                <div class="bridge-side bridge-side-upstream">
-                  <div class="bridge-side-info">
-                    <span class="bridge-role"><i class="bridge-dot upstream" aria-hidden="true"></i>供给方 · 上游资源</span>
-                    <strong class="bridge-entity" :title="resourceNames || '资源待补'">{{ resourceNames || '资源待补' }}</strong>
-                  </div>
-                  <div class="bridge-side-quote">
-                    <strong v-if="currentQuote('upstream')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('upstream').amount) }}</strong>
-                    <span v-else class="bridge-pending">待报价</span>
-                    <small v-if="currentQuote('upstream')?.amount != null" class="bridge-unit">{{ currentQuote('upstream')?.unit || '' }}</small>
-                  </div>
-                </div>
-
-                <div class="bridge-center-badge" aria-hidden="true">⇄</div>
-
                 <div class="bridge-side bridge-side-customer">
                   <div class="bridge-side-info">
                     <span class="bridge-role"><i class="bridge-dot customer" aria-hidden="true"></i>需求方 · 目标客户</span>
@@ -167,6 +153,20 @@
                     <strong v-if="currentQuote('customer')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('customer').amount) }}</strong>
                     <span v-else class="bridge-pending">待报价</span>
                     <small v-if="currentQuote('customer')?.amount != null" class="bridge-unit">{{ currentQuote('customer')?.unit || '' }}</small>
+                  </div>
+                </div>
+
+                <div class="bridge-center-badge" aria-hidden="true">⇄</div>
+
+                <div class="bridge-side bridge-side-upstream">
+                  <div class="bridge-side-info">
+                    <span class="bridge-role"><i class="bridge-dot upstream" aria-hidden="true"></i>供给方 · 上游资源</span>
+                    <strong class="bridge-entity" :title="resourceNames || '资源待补'">{{ resourceNames || '资源待补' }}</strong>
+                  </div>
+                  <div class="bridge-side-quote">
+                    <strong v-if="currentQuote('upstream')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('upstream').amount) }}</strong>
+                    <span v-else class="bridge-pending">待报价</span>
+                    <small v-if="currentQuote('upstream')?.amount != null" class="bridge-unit">{{ currentQuote('upstream')?.unit || '' }}</small>
                   </div>
                 </div>
               </div>
@@ -783,7 +783,7 @@ const selectedQuoteResource = computed(() => resources.value.find(r => r.id === 
 const visibleIntermediaries = computed(() => (props.state.intermediaries || []).filter(item => !props.state.settings?.hideDemo || !item.isDemo))
 const canEdit = computed(() => true)
 const canSeeNet = computed(() => props.state.role === 'boss')
-const quoteSides = [{ key: 'upstream', label: '上游' }, { key: 'customer', label: '对客' }]
+const quoteSides = [{ key: 'customer', label: '对客' }, { key: 'upstream', label: '上游' }]
 const evidenceOptions = computed(() => props.state.evidence.filter(item => (!props.state.settings?.hideDemo || !item.isDemo) && (item.entityType === 'resource' || item.entityId === deal.value?.id)))
 const dealSummaryLine = computed(() => {
   const parts = []
@@ -1987,13 +1987,13 @@ onUnmounted(() => {
   background: #FFFFFF;
   border: 1px solid var(--line);
 }
-.bridge-side-upstream {
-  border-color: #C7DEF2;
-  box-shadow: inset 0 3px 0 #1B6CA8;
-}
 .bridge-side-customer {
-  border-color: #F1D3C3;
-  box-shadow: inset 0 3px 0 #D95A2B;
+  border-color: #C7DEF2;
+  box-shadow: inset 0 3px 0 #1D6FD6;
+}
+.bridge-side-upstream {
+  border-color: #BFE2D4;
+  box-shadow: inset 0 3px 0 #15805B;
 }
 .bridge-side-info {
   display: flex;
@@ -2019,8 +2019,8 @@ onUnmounted(() => {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.bridge-dot.upstream { background: #1B6CA8; }
-.bridge-dot.customer { background: #D95A2B; }
+.bridge-dot.customer { background: #1D6FD6; }
+.bridge-dot.upstream { background: #15805B; }
 .bridge-entity {
   max-width: 100%;
   font-size: 1.08rem;
@@ -2104,8 +2104,8 @@ onUnmounted(() => {
 }
 .quote-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 14px; }
 .quote-pane { padding: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #F6F9FC; }
-.quote-pane-upstream { border-top: 3px solid #1B6CA8; }
-.quote-pane-customer { border-top: 3px solid #D95A2B; }
+.quote-pane-customer { border-top: 3px solid #1D6FD6; }
+.quote-pane-upstream { border-top: 3px solid #15805B; }
 .quote-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .quote-pane-head h3 { margin: 0; color: var(--ink); font-size: .92rem; font-weight: 600; }
 .quote-current { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-sm); background: #FFFFFF; border: 1px solid var(--line); box-shadow: 0 1px 3px rgba(16, 38, 46, 0.04); font-size:.88rem; }
@@ -2126,7 +2126,7 @@ onUnmounted(() => {
 .intermediary-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line-soft); font-size:.88rem; }
 .intermediary-row small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.86rem; }
 .add-intermediary { margin: 12px 0 8px; padding: 12px; border-radius: var(--r-sm); background: var(--surface-soft); border: 1px solid var(--line); }
-.timeline-item { display: grid; grid-template-columns: 115px 1fr; gap: 9px; padding: 7px 0; border-bottom: 1px dashed var(--line-soft); color: var(--ink-2); font-size:.88rem; }
+.timeline-item { display: grid; grid-template-columns: 88px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line-soft); color: var(--ink-2); font-size:.88rem; }
 .timeline-item time { color: var(--ink-3); font-size:.86rem; }
 .timeline-item small { display: block; margin-top: 3px; color: var(--ink-3); font-size:.86rem; }
 .followup-form { display: grid; gap: 8px; margin-top: 10px; }
@@ -2198,7 +2198,7 @@ onUnmounted(() => {
 .fin-quick-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .fin-chip-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .fin-node-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; gap: 10px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) 120px 196px; gap: 10px; align-items: center;
   padding: 9px 12px; border-radius: var(--r-sm); border: 1px solid var(--line-soft); background: #FFFFFF;
 }
 .fin-node-row:has(input) { grid-template-columns: minmax(120px, 1.2fr) 150px 130px auto; }
@@ -2209,6 +2209,7 @@ onUnmounted(() => {
 .node-amount { text-align: right; font-size: 0.94rem; color: var(--ink); }
 .node-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .node-check {
+  min-width: 74px; text-align: center;
   padding: 4px 10px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
   font-size: 0.8rem; color: var(--ink-2); cursor: pointer; white-space: nowrap;
 }

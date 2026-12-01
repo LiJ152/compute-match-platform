@@ -15,24 +15,13 @@
         </button>
       </div>
       <div class="page-head-actions">
-        <button v-if="activeView === 'contacts'" class="btn btn-pri" type="button" @click="startCreateContact()">＋ 新建联系人</button>
-        <button v-else class="btn btn-pri" type="button" @click="startCreate">＋ 新建同行</button>
+        <button v-if="activeView === 'contacts'" class="btn btn-pri" type="button" @click="startCreateContact()">+ 新建联系人</button>
+        <button v-else class="btn btn-pri" type="button" @click="startCreate">+ 新建同行</button>
       </div>
     </header>
 
     <!-- ==================== Tab 1: 合作同行（名片卡片视图） ==================== -->
     <template v-if="activeView === 'partners'">
-      <div class="card partner-brief-bar">
-        <div class="partner-brief-nums">
-          <span>合作同行 <b class="num">{{ visibleIntermediaries.length }}</b> 位（上游 {{ roleCounts.upstream }} · 下游 {{ roleCounts.downstream }} · 双向 {{ roleCounts.both }}）</span>
-          <span class="muted">·</span>
-          <span>在途待付返佣 <b class="num">{{ money(inTransitGross) }}</b>（{{ unsettledCount }} 笔）</span>
-        </div>
-        <button v-if="conflicts.length" class="tag red" style="cursor:pointer" type="button" @click="activeView = 'settlements'">
-          有 {{ conflicts.length }} 起报备冲突 · 点击核对 →
-        </button>
-      </div>
-
       <section class="card">
         <div class="quick-view-bar" role="tablist" aria-label="上下游角色快速筛选">
           <button :class="['qv-pill', { active: roleFilter === '' }]" type="button" @click="roleFilter = ''">
@@ -57,7 +46,10 @@
             <option value="个人">个人</option>
           </select>
           <span class="toolbar-spacer"></span>
-          <span class="muted small">{{ filteredIntermediaries.length }} 位伙伴</span>
+          <span class="muted small">在途待付返佣 <b class="num text-main">{{ money(inTransitGross) }}</b>（{{ unsettledCount }} 笔） · {{ filteredIntermediaries.length }} 位伙伴</span>
+          <button v-if="conflicts.length" class="tag red" style="cursor:pointer" type="button" @click="activeView = 'settlements'">
+            {{ conflicts.length }} 起报备冲突 →
+          </button>
         </div>
 
         <div class="card-body">
@@ -870,6 +862,7 @@ function money(value) {
 .partner-metrics b { color: var(--ink); }
 .partner-deals { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .partner-card-foot {
+  margin-top: auto;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding-top: 8px; border-top: 1px solid var(--line-soft);
 }
@@ -878,7 +871,7 @@ function money(value) {
 .hint { margin-top: 6px; color: var(--ink-3); font-size: .86rem; }
 .kpi-warn { border-color: #E5C98E; background: var(--amber-soft); }
 .tag-wrap { display: flex; flex-wrap: wrap; gap: 4px; }
-.deal-link { display: inline-block; max-width: 170px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.deal-link { display: inline-block; max-width: 230px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .inline-link { padding: 0; border: 0; background: transparent; color: var(--brand); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
 .inline-link:hover { text-decoration: underline; }
 .intermediary-bottom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -887,7 +880,9 @@ function money(value) {
 .conflict-copy b { font-size: .86rem; }
 .conflict-copy p { margin: 4px 0 0; color: var(--ink-2); font-size: .88rem; }
 .compact-empty { padding: 17px; }
-.settlement-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.settlement-row { display: grid; grid-template-columns: minmax(0, 1fr) 124px 112px 136px; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.settlement-row > .tag { justify-self: center; }
+.settlement-row > .actions { justify-content: flex-end; }
 .settlement-row:last-of-type { border-bottom: 0; }
 .settlement-main b { display: block; overflow: hidden; color: var(--ink); font-size: .88rem; text-overflow: ellipsis; white-space: nowrap; }
 .settlement-amount { text-align: right; }

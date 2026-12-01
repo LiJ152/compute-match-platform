@@ -799,29 +799,27 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
   gap: 10px;
   padding: 13px 14px;
   text-align: left;
-  border-color: rgba(27, 77, 92, 0.13);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 248, 250, 0.76) 100%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 2px 8px rgba(16, 38, 46, 0.05);
-  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  border-color: #D2DCE6;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(16, 38, 46, 0.05);
+  transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
 }
 .today-cta-btn:hover {
-  border-color: rgba(27, 77, 92, 0.34);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(246, 250, 252, 0.88) 100%);
+  border-color: var(--brand);
+  background: #F8FBFC;
   transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), 0 6px 16px rgba(16, 38, 46, 0.09);
+  box-shadow: 0 4px 12px rgba(16, 38, 46, 0.08);
 }
 .today-cta-btn.primary {
-  border-color: rgba(27, 77, 92, 0.22);
-  background: linear-gradient(180deg, rgba(240, 248, 250, 0.92) 0%, rgba(227, 240, 244, 0.80) 100%);
+  border-color: #B8D4DD;
+  background: linear-gradient(180deg, #F5FAFB 0%, #EBF4F7 100%);
 }
 .cta-icon {
   width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
   display: grid; place-items: center;
   background: var(--surface-tint); color: var(--brand);
 }
-.today-cta-btn.primary .cta-icon { background: var(--brand); color: #FFFFFF; }
+.today-cta-btn.primary .cta-icon { background: #D8ECF2; color: var(--brand-ink); }
 .cta-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .cta-copy strong { font-size: 0.96rem; color: var(--ink); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cta-copy small { font-size: 0.82rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -839,8 +837,10 @@ button.dash-kpi-card:hover { border-color: var(--brand); transform: translateY(-
 .action-row:last-child { border-bottom: 0; }
 .action-row:hover { background: var(--surface-soft); margin: 0 -8px; padding-left: 16px; padding-right: 16px; border-radius: var(--r-sm); }
 .action-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
-.action-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.action-title-line strong { font-size: 0.98rem; color: var(--ink); }
+.action-title-line { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.action-title-line .tag { flex-shrink: 0; }
+.action-title-line strong { font-size: 0.98rem; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-row > .actions { flex-shrink: 0; flex-wrap: nowrap; }
 .action-main small { font-size: 0.86rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .online-hint { display: block; width: 100%; padding: 10px 4px 2px; text-align: left; }

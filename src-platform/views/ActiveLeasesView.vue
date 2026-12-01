@@ -60,11 +60,11 @@
           <thead>
             <tr>
               <th style="width:22%">客户与在租机器</th>
-              <th style="width:16%">所在机房</th>
+              <th style="width:20%">所在机房</th>
               <th style="width:22%">租期进度与倒计时</th>
-              <th style="width:17%">单价与月差价</th>
-              <th style="width:12%">服务费状态</th>
-              <th style="width:176px;text-align:right">操作</th>
+              <th style="width:16%">单价与月差价</th>
+              <th style="width:11%">服务费状态</th>
+              <th style="width:144px;text-align:right">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -112,7 +112,7 @@
                   </div>
                 </div>
                 <div v-else>
-                  <button class="act-link" type="button" @click.stop="openAdjustModal(row)">＋ 补齐起止租期</button>
+                  <button class="act-link" type="button" @click.stop="openAdjustModal(row)">+ 补齐起止租期</button>
                 </div>
               </td>
 

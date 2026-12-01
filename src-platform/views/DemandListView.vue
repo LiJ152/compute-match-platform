@@ -5,7 +5,7 @@
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
-        <button class="btn btn-orange" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">＋ 新建需求</button>
+        <button class="btn btn-pri" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">+ 新建需求</button>
       </div>
     </div>
 
@@ -156,9 +156,9 @@
         <tbody>
           <tr v-for="(item, dIdx) in filtered" :key="item.id" :class="{ demo: item.isDemo }" @click="$emit('navigate','demand-detail',item.id)">
             <td>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span class="row-title" :title="item.customerName || '客户待补'">{{ item.customerName || '客户待补' }}</span>
-                <button v-if="item.customerName" class="link-button" type="button" style="font-size:0.8rem" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0">
+                <span class="row-title demand-client-link" :title="item.customerName || '客户待补'">{{ item.customerName || '客户待补' }}</span>
+                <button v-if="item.customerName" class="link-button" type="button" style="font-size:0.8rem;flex-shrink:0" @click.stop="$emit('open-profile', { company: item.customerName })">全貌</button>
               </div>
               <span class="row-sub">{{ sourceLabel(item) }}</span>
             </td>
@@ -406,6 +406,8 @@ function statusClass(s) { return s === '已转撮合单' ? 'teal' : s === '无�
 .rule-chips button { padding: 0; border: 0; background: transparent; color: inherit; font-size: .92rem; }
 .form-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 12px; }
 .demand-table tbody tr { cursor: pointer; }
+.demand-client-link { color: var(--brand-ink); flex: 0 1 auto; }
+.demand-table tbody tr:hover .demand-client-link { color: var(--brand); text-decoration: underline; }
 .actions-cell { white-space: nowrap; text-align: right; }
 .row-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
 .act-pill {

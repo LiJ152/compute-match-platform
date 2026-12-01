@@ -8,8 +8,8 @@
           <span class="muted" aria-hidden="true">·</span>
           <button class="link-button" type="button" @click="$emit('navigate', 'resources')">货源全表</button>
         </div>
-        <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">+ 新客户</button>
-        <button class="btn btn-pri" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'resource' })">+ 新机房</button>
+        <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })"><i class="role-dot down" aria-hidden="true"></i>+ 新客户</button>
+        <button class="btn" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'resource' })"><i class="role-dot up" aria-hidden="true"></i>+ 新机房</button>
       </div>
     </div>
 
@@ -677,7 +677,10 @@ function quantity(d) {
 }
 function regionLabel(v) { return formatRegionDisplay(v, ' · ') }
 function regionText(r) { return formatRegionDisplay(r, ' ') }
-function money(n) { return '¥' + Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }
+function money(n) {
+  const num = Number(n)
+  return '¥' + num.toLocaleString('zh-CN', { maximumFractionDigits: Number.isInteger(num) ? 0 : 2 })
+}
 function onHallKeydown(e) {
   if (e.key !== 'Escape' || e.defaultPrevented) return
   if (quoteTarget.value) { e.preventDefault(); e.stopImmediatePropagation(); quoteTarget.value = null; return }
@@ -705,10 +708,13 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 }
 .hall-split {
   display: grid;
-  grid-template-columns: minmax(340px, 5fr) minmax(420px, 7fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   align-items: start;
 }
+.role-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.role-dot.up { background: #15805B; }
+.role-dot.down { background: #1D6FD6; }
 .hall-pane { overflow: hidden; }
 .hall-pane .card-h b { font-size: 1.14rem; }
 .buyer-pane { border-top: 3px solid #1D6FD6; }
@@ -733,7 +739,8 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   gap: 10px;
   padding: 12px;
   background: #F4F7FA;
-  max-height: calc(100vh - 280px);
+  min-height: 360px;
+  max-height: calc(100vh - 290px);
   overflow-y: auto;
 }
 .hall-item {

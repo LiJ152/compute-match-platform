@@ -108,7 +108,7 @@
             <strong>{{ matchPreview.title }}</strong>
             <span class="muted small">{{ matchPreview.subtitle }}</span>
           </div>
-          <button class="link-button" type="button" @click="continueNextRecord">＋ 继续录下一单</button>
+          <button class="link-button" type="button" @click="continueNextRecord">+ 继续录下一单</button>
         </div>
 
         <div class="match-rec-head">
@@ -208,7 +208,7 @@
             <template v-else>
               <div class="deal-link-box" v-if="targetMode === 'new'">
                 <button v-if="!showDealLink" class="link-button subbar-link" type="button" @click="showDealLink = true">
-                  ＋ 同步写入在谈商机
+                  + 同步写入在谈商机
                 </button>
                 <div v-else class="deal-link-inline">
                   <select v-model="dealId" class="select select-sm">
@@ -2687,22 +2687,25 @@ function goMatchHallFromBatch() {
   transition: width 0.2s ease;
 }
 .record-modal.manual-single {
-  width: min(760px, 94vw);
+  width: min(780px, 94vw);
+  height: auto;
+  max-height: min(790px, 90vh);
 }
 .record-header {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 14px 22px; border-bottom: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(10px);
+  background: #FFFFFF;
   flex-shrink: 0;
 }
-.record-header-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.record-header-brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .record-header-icon {
   width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
   display: grid; place-items: center;
   background: #EDF5F7; color: var(--brand);
 }
-.record-header-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.record-header-title h2 { margin: 0; font-size: 1.06rem; font-weight: 700; color: var(--ink); }
+.record-header-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.record-header-title h2 { margin: 0; font-size: 1.06rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
+.record-header-title .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .record-header-actions { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .btn-pri-soft { background: var(--surface-tint); color: var(--brand); border-color: #BDD7DF; }
 

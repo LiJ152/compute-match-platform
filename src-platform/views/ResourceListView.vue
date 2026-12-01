@@ -5,7 +5,7 @@
       <div class="page-head-actions">
         <button class="btn" type="button" @click="$emit('record', { mode: 'paste' })">微信粘贴录单</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
-        <button :class="showForm ? 'btn' : 'btn btn-orange'" type="button" @click="showForm ? cancelForm() : $emit('record', { mode: 'manual', manualTab: 'resource' })">{{ showForm ? '收起编辑' : '＋ 新建货源' }}</button>
+        <button :class="showForm ? 'btn' : 'btn btn-pri'" type="button" @click="showForm ? cancelForm() : $emit('record', { mode: 'manual', manualTab: 'resource' })">{{ showForm ? '收起编辑' : '+ 新建货源' }}</button>
       </div>
     </div>
 
@@ -179,16 +179,16 @@
         <span class="muted small">{{ filtered.length }} 批货源</span>
       </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:17%">供应方 / 来源</th><th style="width:17%">卡型与规模</th><th style="width:12%">组网 / 交付</th><th style="width:15%">上游底价 / 有效期</th><th style="width:11%">库存状态</th><th style="width:12%">核验状态</th><th style="width:152px;text-align:right">操作</th></tr></thead>
+        <thead><tr><th style="width:21%">供应方 / 来源</th><th style="width:17%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:10%">库存状态</th><th style="width:11%">核验状态</th><th style="width:148px;text-align:right">操作</th></tr></thead>
         <tbody>
           <tr v-for="(resource, rIdx) in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span class="row-title" :title="resource.supplierName">{{ resource.supplierName }}</span>
-                <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:0.8rem" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0">
+                <span class="row-title" style="flex:0 1 auto" :title="resource.supplierName">{{ resource.supplierName }}</span>
+                <button v-if="resource.supplierName" class="link-button" type="button" style="font-size:0.8rem;flex-shrink:0" @click.stop="$emit('open-profile', { company: resource.supplierName })">全貌</button>
               </div>
               <span class="row-sub" :title="regionText(resource.region) || '地域待补'">{{ sourceTierLabel(resource) }} · {{ shortRegion(resource.region) || '地域待补' }}</span>
-              <div v-if="creditSummary(resource)" class="small muted" style="margin-top:2px">{{ creditSummary(resource) }}</div>
+              <div v-if="creditSummary(resource)" class="small muted row-ellipsis" style="margin-top:2px" :title="creditSummary(resource)">{{ creditSummary(resource) }}</div>
             </td>
             <td>
               <span class="row-title" :title="displayModel(resource)">{{ displayModel(resource) }}</span>
@@ -520,6 +520,7 @@ function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过
 .spec-details summary { cursor: pointer; color: var(--ink-2); font-size: .84rem; font-weight: 500; }
 .spec-details[open] summary { margin-bottom: 8px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.row-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .actions-cell { white-space: nowrap; text-align: right; }
 .row-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
 .act-pill {

@@ -16,7 +16,7 @@
         <button class="btn" :class="{ 'btn-pri': view === 'kanban' }" type="button" @click="view = 'kanban'">4 列看板</button>
         <button class="btn" :class="{ 'btn-pri': view === 'list' }" type="button" @click="view = 'list'">列表</button>
         <button class="btn" type="button" @click="$emit('navigate', 'leases')">在租台账 ({{ activeLeasesCount }}) →</button>
-        <button class="btn btn-orange" type="button" @click="$emit('navigate', 'new-deal')">＋ 新建商机</button>
+        <button class="btn btn-pri" type="button" @click="$emit('navigate', 'new-deal')">+ 新建商机</button>
       </div>
     </div>
 
@@ -72,11 +72,13 @@
               <span class="tag blue">{{ stageLabel(deal.stage) }}</span>
               <span v-if="state.role === 'boss'" class="tag teal num">预计净赚 {{ money(dealNetProfit(deal)) }}</span>
               <span v-if="staleDaysOf(deal) >= 3" class="tag amber">沉睡 {{ staleDaysOf(deal) }} 天</span>
-              <button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button>
             </div>
-            <div class="deal-due">
-              <strong :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</strong>
-              <small>{{ deal.nextStep || stageLabel(deal.stage) }}</small>
+            <div class="deal-due-row">
+              <div class="deal-due">
+                <strong :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</strong>
+                <small>{{ deal.nextStep || stageLabel(deal.stage) }}</small>
+              </div>
+              <button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button>
             </div>
           </div>
         </article>
@@ -90,19 +92,31 @@
     <!-- 列表模式：可精细切换 9 个阶段 -->
     <section v-else class="card list-card">
       <div class="toolbar">
-        <label class="checkline"><input v-model="showClosed" type="checkbox" />显示已关闭商机</label>
+        <label class="checkline"><input v-model="showClosed" type="checkbox" />显示已结清 / 已关闭商机</label>
         <span class="toolbar-spacer"></span>
         <span class="muted small">{{ filteredDeals.length }} 笔商机</span>
       </div>
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr><th>商机 / 客户</th><th>配对货源 / 同行</th><th>精细阶段</th><th>预计净赚</th><th>下一步行动</th><th>期限</th><th>操作</th></tr>
+            <tr>
+              <th style="width:24%">商机 / 客户</th>
+              <th style="width:17%">配对货源 / 同行</th>
+              <th style="width:15%">精细阶段</th>
+              <th style="width:10%">预计净赚</th>
+              <th style="width:16%">下一步行动</th>
+              <th style="width:9%">期限</th>
+              <th style="width:9%;text-align:right">操作</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="deal in filteredDeals" :key="deal.id" :class="{ demo: deal.isDemo }">
-              <td><button class="table-link" @click="$emit('navigate', 'deal-detail', deal.id)">{{ deal.title }}</button><small>{{ demandName(deal.demandId) }}</small></td>
-              <td>{{ resourceNames(deal) }}<small>同行返佣 {{ deal.intermediaryFees?.length || 0 }} 笔</small></td>
+              <td>
+                <button class="table-link" :title="deal.title" @click="$emit('navigate', 'deal-detail', deal.id)">{{ deal.title }}</button>
+                <small v-if="!String(deal.title || '').includes(demandName(deal.demandId))" :title="demandName(deal.demandId)">{{ demandName(deal.demandId) }}</small>
+                <small v-else>{{ stageLabel(deal.stage) }}</small>
+              </td>
+              <td><span class="row-title" style="font-weight:500" :title="resourceNames(deal)">{{ resourceNames(deal) }}</span><small>同行返佣 {{ deal.intermediaryFees?.length || 0 }} 笔</small></td>
               <td>
                 <div class="row" style="gap:6px">
                   <select :value="deal.stage" :disabled="deal.status === '已关闭'" class="select stage-select" aria-label="推进商机阶段" @click.stop @change="setStage(deal, $event)">
@@ -113,9 +127,9 @@
                 </div>
               </td>
               <td class="num text-teal">{{ state.role === 'boss' ? money(dealNetProfit(deal)) : '已隐藏' }}</td>
-              <td>{{ deal.nextStep || '待补下一步' }}</td>
+              <td :title="deal.nextStep || '待补下一步'">{{ deal.nextStep || '待补下一步' }}</td>
               <td><span :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</span></td>
-              <td><button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button></td>
+              <td style="text-align:right"><button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button></td>
             </tr>
             <tr v-if="!filteredDeals.length">
               <td colspan="7" class="empty">
@@ -304,8 +318,8 @@ const activeDeals = computed(() => props.state.deals.filter(deal => {
 }))
 const baseDeals = computed(() => props.state.deals.filter(deal => {
   if (props.state.settings?.hideDemo && deal.isDemo) return false
-  if (!(view.value === 'list' && showClosed.value) && deal.status === '已关闭') return false
-  if (view.value === 'kanban') {
+  if (!(view.value === 'list' && showClosed.value)) {
+    if (deal.status === '已关闭') return false
     if (deal.leaseState === 'retired' || deal.leaseState === 'renewed') return false
     if ((deal.delivery?.status === '已验收' || Number(deal.stage) >= 8) && isDealFullySettled(deal)) return false
   }
@@ -509,16 +523,18 @@ function dropOnColumn(col) {
 .deal-sub { font-size: .86rem; color: var(--ink-2); }
 .deal-dashed { height: 1px; border-top: 1px dashed var(--line-soft); margin: 2px 0; }
 .deal-foot { display: grid; gap: 8px; }
-.deal-due { display: flex; align-items: baseline; gap: 6px; min-width: 0; text-align: left; }
+.deal-due-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.deal-due { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; text-align: left; }
 .deal-due strong { flex-shrink: 0; white-space: nowrap; font-size: .86rem; font-family: var(--font-mono); color: var(--ink-2); }
 .deal-due small { flex: 1; min-width: 0; font-size: .84rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .col-head-left span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stage-empty { padding: 30px 8px; font-size: .86rem; }
 .list-card { overflow: hidden; }
-.table-link { padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size: .86rem; font-weight: 600; }
-.table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: .86rem; }
-.stage-select { width: 140px; min-height: 30px; padding: 3px 6px; font-size: .86rem; }
+.table-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size: .88rem; font-weight: 600; }
+.table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: .84rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-select { width: 100%; min-width: 118px; max-width: 148px; min-height: 30px; padding: 3px 6px; font-size: .86rem; }
 .chip-followup-btn {
+  flex-shrink: 0; white-space: nowrap;
   padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);
   background: var(--surface-soft); color: var(--brand); font-size: 11px; font-weight: 600;
 }

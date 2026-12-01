@@ -645,8 +645,8 @@
 
             <!-- 5 个核心动作按钮（一屏直达） -->
             <div class="action-grid">
-              <button class="btn" type="button" @click="copyShareText">复制配置单发微信</button>
               <button class="btn btn-orange" type="button" @click="openQuoteModal">生成高清报价图</button>
+              <button class="btn" type="button" @click="copyShareText">复制配置单发微信</button>
               <button class="btn" type="button" @click="addToCompareBasket">加入对比篮 ({{ compareBasket.length }}/3)</button>
               <button class="btn btn-pri" type="button" @click="openDemandModal">一键建客户需求</button>
               <button class="btn" type="button" @click="openResourceModal">一键建机房货源</button>
@@ -2021,9 +2021,10 @@ function money(n) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
-  max-height: 360px;
+  max-height: 416px;
   overflow-y: auto;
   padding-right: 4px;
+  padding-bottom: 6px;
 }
 .collapse-head {
   width: 100%;
