@@ -32,8 +32,9 @@
 ---
 
 ## 4. 当前版本基线与全站能力地图（去重速查）
-- **最近代码基线**：`5a4e009`（交接与专属记忆档案 `971dd21` 后持续同步）
+- **最近代码基线**：`672b9ae`（业务基线 `5a4e009`，文档与记忆后续同步）
 - **阿里云线上基线**：`5a4e009`（已于 2026-12-01 全量同步阿里云，`suanli-platform` 状态 `active (running)`，包含起步闭环自动化 `3cc5274` 与首页 AI 副驾驶升级 `5a4e009`）
+- **换电脑后第一优先待办（已精修定稿，尚未改业务代码）**：详见同目录 **[`.agent-memory/PENDING_PLAN_FISHPOND_GROWTH.md`](./PENDING_PLAN_FISHPOND_GROWTH.md)** ——《找客鱼塘 + 录单窗拓客升级》精修实施方案（已完成全套代码调研与 7 项实战纠偏补强，老板在新电脑说「开工」即可直接落地）
 - **测试基线**：15 个测试文件（`src-platform/tests/*.test.js`），**137/137 全部通过**
 - **真实构建命令**：`npx vite build --config vite.platform.config.js`（**绝不使用 `npm run build`**）
 
