@@ -61,6 +61,9 @@ button { cursor: pointer; }
   flex-direction: column;
   justify-content: space-between;
   padding: 12px 10px 10px;
+  font-family: "Google Sans", "Google Sans Text", "Segoe UI Variable", "Noto Sans SC", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   background: linear-gradient(180deg, #13303A 0%, #0D222A 62%, #0A1B22 100%);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   color: rgba(235, 243, 245, 0.85);
@@ -79,7 +82,7 @@ button { cursor: pointer; }
 .rail-brand:hover { background: rgba(255, 255, 255, 0.06); }
 .brand-glyph { flex-shrink: 0; }
 .rail-brand-title {
-  font-size: 1.1rem; font-weight: 600; color: #FFFFFF; letter-spacing: 0.04em; white-space: nowrap;
+  font-size: 1.05rem; font-weight: 500; color: #F5F9FA; letter-spacing: 0.03em; white-space: nowrap;
 }
 .rail-nav { display: flex; flex-direction: column; gap: 3px; }
 .rail-foot {
@@ -89,46 +92,59 @@ button { cursor: pointer; }
 .rail-item {
   position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 12px; border: 0; border-radius: 9px; background: transparent;
-  color: rgba(226, 238, 241, 0.78); font-size: 0.94rem; font-weight: 500; text-align: left;
+  color: rgba(232, 242, 246, 0.84); font-size: 0.92rem; font-weight: 400; letter-spacing: 0.015em; text-align: left;
   white-space: nowrap; transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 .rail-item:hover { background: rgba(255, 255, 255, 0.08); color: #FFFFFF; }
 .rail-item.active {
-  background: #FFFFFF; color: #0E252D; font-weight: 600;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  background: #FFFFFF; color: #0E252D; font-weight: 500;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
 }
 .rail-item-main { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .rail-item-main svg { flex-shrink: 0; opacity: 0.88; }
 .rail-item.active .rail-item-main svg { opacity: 1; color: #154250; }
 .rail-badge {
-  padding: 2px 7px; border-radius: 6px; font-family: var(--font-mono);
-  font-size: 0.72rem; font-weight: 600; background: rgba(255, 255, 255, 0.14); color: #F8FAFC;
+  min-width: 22px; padding: 1px 4px; border-radius: 999px;
+  font-family: "Google Sans", "Segoe UI Variable", "Noto Sans SC", var(--font-mono);
+  font-size: 0.78rem; font-weight: 500; font-variant-numeric: tabular-nums;
+  text-align: right; background: transparent; color: rgba(206, 226, 233, 0.56);
+  letter-spacing: 0; transition: color 0.14s ease, background 0.14s ease;
 }
-.rail-item.active .rail-badge { background: #E5EFF2; color: #133945; }
-.rail-badge.warn { background: rgba(224, 79, 38, 0.9); color: #FFFFFF; }
-.rail-item.active .rail-badge.warn { background: #FDECE9; color: #C43427; }
+.rail-item:hover .rail-badge { color: rgba(242, 249, 251, 0.90); }
+.rail-item.active .rail-badge {
+  background: rgba(27, 77, 92, 0.10); color: #154250; font-weight: 600;
+  text-align: center; padding: 1px 8px;
+}
+.rail-badge.warn {
+  background: rgba(239, 108, 72, 0.18); border: 1px solid rgba(239, 108, 72, 0.36);
+  color: #FFA085; font-weight: 600; text-align: center; padding: 1px 7px;
+}
+.rail-item.active .rail-badge.warn {
+  background: #FCECE8; border-color: #F4C4B8; color: #C43427;
+}
 .rail-collapse-btn { color: rgba(210, 226, 230, 0.56); font-size: 0.84rem; }
 .rail-group { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .rail-section-label {
-  padding: 0 10px 1px; font-size: 0.74rem; font-weight: 600; letter-spacing: 0.06em;
-  color: rgba(206, 224, 229, 0.48); text-transform: uppercase;
+  padding: 0 10px 1px; font-size: 0.72rem; font-weight: 500; letter-spacing: 0.08em;
+  color: rgba(206, 224, 229, 0.44); text-transform: uppercase;
 }
 .rail-summary-card {
   display: grid; gap: 5px; padding: 10px 12px; border-radius: 10px;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 .rail-summary-head {
   display: flex; align-items: center; justify-content: space-between;
-  font-size: 0.84rem; font-weight: 600; color: rgba(226, 240, 244, 0.72);
+  font-size: 0.82rem; font-weight: 500; color: rgba(226, 240, 244, 0.70);
 }
 .rail-summary-row {
   display: flex; align-items: center; justify-content: space-between;
-  font-size: 0.86rem; color: rgba(226, 240, 244, 0.78);
+  font-size: 0.85rem; color: rgba(226, 240, 244, 0.76);
 }
-.rail-summary-row b { color: #FFFFFF; font-weight: 600; }
-.rail-summary-profit { color: #6EE7B7 !important; }
+.rail-summary-row b {
+  color: #F4F9FA; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums;
+}
+.rail-summary-profit { color: #5EEAD4 !important; font-size: 0.94rem; font-weight: 600 !important; }
 .rail-quick-btn {
   margin-top: 2px; width: 100%; min-height: 32px; padding: 4px 10px; border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.18);
