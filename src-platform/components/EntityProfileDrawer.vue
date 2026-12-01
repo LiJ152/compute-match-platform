@@ -30,7 +30,7 @@
                   <div style="min-width:0">
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                       <strong>{{ c.name || '未命名' }}</strong>
-                      <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">{{ c.channelType }}</span>
+                      <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:12px">{{ c.channelType }}</span>
                     </div>
                     <small class="muted">{{ [c.company, c.roleTitle || c.title].filter(Boolean).join(' · ') || '同行对接人' }}</small>
                   </div>
@@ -49,7 +49,7 @@
                   <div style="min-width:0">
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                       <strong>{{ c.name || '未命名' }}</strong>
-                      <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:11px">{{ c.channelType }}</span>
+                      <span v-if="c.channelType" class="tag gray" style="min-height:18px;padding:0 6px;font-size:12px">{{ c.channelType }}</span>
                     </div>
                     <small class="muted">{{ [c.company, c.roleTitle || c.title].filter(Boolean).join(' · ') || '关联方联系人' }}</small>
                   </div>
@@ -275,7 +275,7 @@ async function copyVal(val, label) {
 <style scoped>
 .role-solid-badge {
   display: inline-flex; align-items: center; min-height: 22px; padding: 2px 9px;
-  border-radius: 6px; font-size: 0.78rem; font-weight: 600; white-space: nowrap;
+  border-radius: 6px; font-size: 0.84rem; font-weight: 600; white-space: nowrap;
 }
 .role-solid-badge.role-upstream { background: #15805B; color: #FFFFFF; }
 .role-solid-badge.role-downstream { background: #1D6FD6; color: #FFFFFF; }
@@ -292,14 +292,14 @@ async function copyVal(val, label) {
 .profile-hero-card.role-both { border-left-color: #6D42B5; }
 .profile-hero-title { display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; color: var(--ink); }
 .profile-contact-group { display: grid; gap: 6px; }
-.profile-group-label { font-size: 0.78rem; font-weight: 600; color: var(--ink-2); }
+.profile-group-label { font-size: 0.84rem; font-weight: 600; color: var(--ink-2); }
 .profile-contacts-grid { display: grid; gap: 8px; }
 .profile-contact-item {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
   padding: 9px 11px; border-radius: var(--r-sm); background: var(--card); border: 1px solid var(--line-soft);
 }
-.profile-contact-item strong { font-size: 0.9rem; color: var(--ink); }
-.profile-contact-item small { display: block; font-size: 0.8rem; margin-top: 2px; }
+.profile-contact-item strong { font-size: 0.92rem; color: var(--ink); }
+.profile-contact-item small { display: block; font-size: 0.86rem; margin-top: 2px; }
 
 .profile-tabs {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -311,7 +311,7 @@ async function copyVal(val, label) {
   transition: all 0.12s;
 }
 .ptab-btn.active { background: var(--card); color: var(--brand-ink); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 38, 46, 0.08); }
-.ptab-btn span { margin-left: 3px; opacity: 0.75; font-size: 0.78rem; }
+.ptab-btn span { margin-left: 3px; opacity: 0.75; font-size: 0.84rem; }
 
 .profile-list { display: grid; gap: 8px; }
 .profile-row, .profile-link-row {

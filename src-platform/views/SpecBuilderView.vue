@@ -2433,8 +2433,7 @@ function money(n) {
   position: fixed;
   inset: 0;
   z-index: 95;
-  background: rgba(15, 31, 38, 0.46);
-  backdrop-filter: blur(2px);
+  background: rgba(15, 28, 36, 0.48);
   display: flex;
   align-items: center;
   justify-content: center;

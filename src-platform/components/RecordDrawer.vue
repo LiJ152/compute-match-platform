@@ -2667,11 +2667,10 @@ function goMatchHallFromBatch() {
 <style scoped>
 .record-modal-backdrop {
   position: fixed; inset: 0; z-index: 90;
-  background: rgba(15, 31, 38, 0.44);
-  backdrop-filter: blur(3px);
+  background: rgba(15, 28, 36, 0.48);
   display: flex; align-items: center; justify-content: center;
   padding: 16px;
-  animation: backdropFadeIn 0.2s ease-out both;
+  animation: backdropFadeIn 0.16s ease-out backwards;
 }
 .record-modal {
   width: min(1080px, 96vw);
@@ -2683,7 +2682,7 @@ function goMatchHallFromBatch() {
   display: flex; flex-direction: column;
   overflow: hidden;
   overscroll-behavior: contain;
-  animation: modalPopIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalPopIn 0.16s ease-out backwards;
   transition: width 0.2s ease;
 }
 .record-modal.manual-single {
@@ -2704,7 +2703,7 @@ function goMatchHallFromBatch() {
   background: #EDF5F7; color: var(--brand);
 }
 .record-header-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.record-header-title h2 { margin: 0; font-size: 1.06rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
+.record-header-title h2 { margin: 0; font-size: 1.12rem; font-weight: 700; color: var(--ink); line-height: 1.25; }
 .record-header-title .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .record-header-actions { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .btn-pri-soft { background: var(--surface-tint); color: var(--brand); border-color: #BDD7DF; }
@@ -2745,17 +2744,17 @@ function goMatchHallFromBatch() {
 }
 .paste-pill {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 4px 10px; border-radius: 7px;
+  padding: 5px 11px; border-radius: 7px;
   border: 1px solid #D3E1E6; background: #FFFFFF;
-  color: var(--brand); font-size: 0.8rem; font-weight: 600;
+  color: var(--brand); font-size: 0.86rem; font-weight: 600;
   transition: border-color 0.14s, background 0.14s;
 }
 .paste-pill:hover { background: #F0F7F9; border-color: var(--brand); }
 .editor-quick-pills, .quick-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .chip-btn {
-  padding: 3px 9px; border-radius: 6px;
+  padding: 4px 10px; border-radius: 6px;
   border: 1px solid transparent; background: #EEF2F4;
-  color: var(--ink-2); font-size: 0.78rem; font-weight: 500;
+  color: var(--ink-2); font-size: 0.84rem; font-weight: 500;
   cursor: pointer;
 }
 .chip-btn:hover { background: #E3EAEE; color: var(--ink); }
@@ -2763,9 +2762,9 @@ function goMatchHallFromBatch() {
 .editor-textarea {
   flex: 1; width: 100%; border: 0; outline: 0; resize: none;
   padding: 12px 14px; background: transparent;
-  font-family: inherit; font-size: 0.88rem; line-height: 1.6; color: var(--ink);
+  font-family: inherit; font-size: 0.92rem; line-height: 1.65; color: var(--ink);
 }
-.editor-textarea::placeholder { color: #94A3B8; }
+.editor-textarea::placeholder { color: #7B8C96; }
 
 .parse-main-btn {
   width: 100%; min-height: 40px;
@@ -2773,7 +2772,7 @@ function goMatchHallFromBatch() {
   font-weight: 600; border-radius: 10px;
 }
 .kbd-hint {
-  font-family: var(--font-mono); font-size: 0.7rem; font-weight: 500;
+  font-family: var(--font-mono); font-size: 0.78rem; font-weight: 500;
   padding: 1px 6px; border-radius: 5px;
   background: rgba(255, 255, 255, 0.16); color: rgba(255, 255, 255, 0.9);
 }
@@ -2781,11 +2780,11 @@ function goMatchHallFromBatch() {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 0 2px; min-height: 28px;
 }
-.subbar-link { font-size: 0.8rem; color: var(--ink-3); }
+.subbar-link { font-size: 0.85rem; color: var(--ink-3); }
 .subbar-link:hover { color: var(--brand); }
 .deal-link-box { flex: 1; min-width: 0; }
 .deal-link-inline { display: flex; align-items: center; gap: 6px; }
-.select-sm { min-height: 28px; padding: 3px 8px; font-size: 0.78rem; max-width: 210px; }
+.select-sm { min-height: 28px; padding: 3px 8px; font-size: 0.84rem; max-width: 210px; }
 
 .record-pane-right {
   padding: 16px 22px;
@@ -2798,14 +2797,14 @@ function goMatchHallFromBatch() {
   padding: 8px 12px; margin-bottom: 12px;
   border-radius: 10px; background: #F6F8F9; border: 1px solid #E5ECEF;
 }
-.save-mode-label { font-size: 0.84rem; font-weight: 600; color: var(--ink-2); }
+.save-mode-label { font-size: 0.88rem; font-weight: 600; color: var(--ink-2); }
 .mode-seg {
   display: inline-flex; gap: 3px; padding: 3px;
   border-radius: 8px; background: #E9EFF2;
 }
 .mode-seg-btn {
   border: 0; border-radius: 6px; background: transparent;
-  padding: 5px 12px; font-size: 0.82rem; font-weight: 500; color: var(--ink-2);
+  padding: 5px 12px; font-size: 0.86rem; font-weight: 500; color: var(--ink-2);
   white-space: nowrap; transition: background 0.14s, color 0.14s, box-shadow 0.14s;
   cursor: pointer;
 }
@@ -2822,7 +2821,7 @@ function goMatchHallFromBatch() {
 .input-with-unit { position: relative; flex: 1; display: flex; align-items: center; }
 .input-with-unit .input { padding-right: 42px; width: 100%; }
 .unit-suffix {
-  position: absolute; right: 10px; font-size: 0.78rem; color: var(--ink-3);
+  position: absolute; right: 10px; font-size: 0.82rem; color: var(--ink-3);
   pointer-events: none;
 }
 .pair-eq { color: var(--ink-3); font-size: 0.85rem; flex-shrink: 0; }
@@ -2831,7 +2830,7 @@ function goMatchHallFromBatch() {
 .mini-seg { display: inline-flex; padding: 2px; border-radius: 6px; background: #EEF2F4; gap: 2px; }
 .mini-seg-btn {
   border: 0; background: transparent; border-radius: 5px; padding: 2px 7px;
-  font-size: 0.72rem; color: var(--ink-3); cursor: pointer;
+  font-size: 0.78rem; color: var(--ink-3); cursor: pointer;
 }
 .mini-seg-btn.active { background: #FFFFFF; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
 
@@ -2840,23 +2839,23 @@ function goMatchHallFromBatch() {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 18px; padding: 28px 16px; text-align: center;
 }
-.guide-head { display: grid; gap: 5px; }
-.guide-head strong { font-size: 0.98rem; color: var(--ink); }
+.guide-head { display: grid; gap: 6px; }
+.guide-head strong { font-size: 1.04rem; color: var(--ink); }
 .guide-preview-grid {
-  width: 100%; max-width: 480px;
+  width: 100%; max-width: 520px;
   display: grid; grid-template-columns: 1fr 1fr; gap: 12px; text-align: left;
 }
 .guide-preview-card {
-  padding: 12px 14px; border-radius: 10px; border: 1px dashed #D8E1E6;
+  padding: 13px 15px; border-radius: 10px; border: 1px dashed #D8E1E6;
   background: #FAFBFB;
 }
 .guide-preview-card.blue { background: #F7FAFF; border-color: #C7D9F8; }
 .guide-preview-card.green { background: #F6FBF8; border-color: #BCE3CE; }
-.guide-card-top { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 0.85rem; color: var(--ink); }
+.guide-card-top { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 0.92rem; color: var(--ink); }
 .guide-dot { width: 7px; height: 7px; border-radius: 999px; }
 .guide-dot.blue { background: #2563EB; }
 .guide-dot.green { background: #059669; }
-.guide-preview-card p { margin: 0; font-size: 0.78rem; color: var(--ink-3); line-height: 1.5; }
+.guide-preview-card p { margin: 0; font-size: 0.86rem; color: var(--ink-2); line-height: 1.6; }
 
 .draft-status-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -2877,14 +2876,14 @@ function goMatchHallFromBatch() {
 .draft-card-head.blue-head { background: #F4F8FF; }
 .draft-card-head.green-head { background: #F2FBF6; }
 .draft-card-body { padding: 14px 16px; }
-.draft-card-body :deep(.field > span), .field-label-between > span { font-size: 0.78rem; color: var(--ink-2); font-weight: 500; }
+.draft-card-body :deep(.field > span), .field-label-between > span { font-size: 0.86rem; color: var(--ink-2); font-weight: 500; }
 
 .extra-toggle-wrap {
   margin-top: 12px; padding-top: 10px; border-top: 1px dashed #E5ECEF;
 }
 .extra-toggle-btn {
   border: 0; background: transparent; padding: 2px 0;
-  font-size: 0.82rem; font-weight: 500; color: var(--brand); cursor: pointer;
+  font-size: 0.86rem; font-weight: 500; color: var(--brand); cursor: pointer;
 }
 .extra-toggle-btn:hover { text-decoration: underline; }
 
@@ -2925,9 +2924,9 @@ function goMatchHallFromBatch() {
 .footer-status { display: inline-flex; align-items: center; gap: 8px; }
 .status-dot { width: 8px; height: 8px; border-radius: 999px; background: #CBD5E1; }
 .status-dot.ready { background: #10B981; }
-.drawer-save-meta { font-size: 0.82rem; color: var(--ink-2); }
+.drawer-save-meta { font-size: 0.86rem; color: var(--ink-2); }
 .drawer-save-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.static-field { min-height: 32px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.85rem; }
+.static-field { min-height: 32px; display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.86rem; }
 
 /* 群聊批量筛线索工作区样式 */
 .group-source-bar {
@@ -2935,9 +2934,9 @@ function goMatchHallFromBatch() {
   background: #FFFFFF; border: 1px solid #DCE4E8; border-radius: 10px;
   padding: 5px 10px;
 }
-.group-source-label { font-size: 0.78rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
-.group-source-input { border: 0 !important; box-shadow: none !important; min-height: 26px !important; padding: 2px 4px !important; font-size: 0.82rem; flex: 1; background: transparent; }
-.guide-preview-grid.cols-3-cards { max-width: 560px; grid-template-columns: repeat(3, 1fr); }
+.group-source-label { font-size: 0.86rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.group-source-input { border: 0 !important; box-shadow: none !important; min-height: 26px !important; padding: 2px 4px !important; font-size: 0.88rem; flex: 1; background: transparent; }
+.guide-preview-grid.cols-3-cards { max-width: 580px; grid-template-columns: repeat(3, 1fr); }
 .guide-dot.gray { background: #64748B; }
 
 .batch-summary-bar {
@@ -2950,10 +2949,10 @@ function goMatchHallFromBatch() {
   max-height: 136px; overflow-y: auto;
   margin-bottom: 10px; padding: 8px 12px;
   border-radius: 9px; background: #FAFBFB; border: 1px dashed #D8E1E6;
-  display: grid; gap: 5px; font-size: 0.78rem;
+  display: grid; gap: 5px; font-size: 0.84rem;
 }
 .noise-row { display: flex; align-items: baseline; gap: 8px; color: var(--ink-3); }
-.noise-reason { padding: 1px 6px; border-radius: 4px; background: #EEF2F4; color: var(--ink-2); font-size: 0.72rem; flex-shrink: 0; }
+.noise-reason { padding: 1px 6px; border-radius: 4px; background: #EEF2F4; color: var(--ink-2); font-size: 0.78rem; flex-shrink: 0; }
 .noise-speaker { color: var(--ink-2); flex-shrink: 0; }
 .noise-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -2977,12 +2976,12 @@ function goMatchHallFromBatch() {
 .batch-check-wrap { padding-top: 3px; cursor: pointer; flex-shrink: 0; }
 .batch-lead-content { flex: 1; min-width: 0; display: grid; gap: 5px; }
 .batch-lead-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.batch-lead-title { font-size: 0.92rem; color: var(--ink); }
-.batch-lead-sub { font-size: 0.82rem; color: var(--ink-2); line-height: 1.45; word-break: break-word; }
+.batch-lead-title { font-size: 0.95rem; color: var(--ink); }
+.batch-lead-sub { font-size: 0.86rem; color: var(--ink-2); line-height: 1.55; word-break: break-word; }
 .batch-edit-toggle { flex-shrink: 0; white-space: nowrap; padding-top: 2px; }
 
 .lead-state-pill {
-  font-size: 0.73rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  font-size: 0.78rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
 }
 .lead-state-pill.fresh { background: #EEF6FF; color: #1D4ED8; }
 .lead-state-pill.changed { background: #FEF3C7; color: #B45309; }
@@ -2995,7 +2994,7 @@ function goMatchHallFromBatch() {
 }
 
 .lead-match-badge {
-  font-size: 0.74rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;
+  font-size: 0.78rem; font-weight: 600; padding: 1px 8px; border-radius: 999px;
   background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; white-space: nowrap;
 }
 .batch-dup-action-row {
@@ -3006,8 +3005,8 @@ function goMatchHallFromBatch() {
   display: grid; gap: 8px;
 }
 .batch-raw-quote {
-  font-size: 0.76rem; color: var(--ink-3); background: #F8FAFC;
-  padding: 6px 9px; border-radius: 6px; white-space: pre-wrap; word-break: break-word;
+  font-size: 0.82rem; line-height: 1.55; color: var(--ink-2); background: #F8FAFC;
+  padding: 7px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-word;
 }
 
 @media (max-width: 880px) {

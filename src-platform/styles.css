@@ -1,6 +1,6 @@
 :root {
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --bg: #EDF1F5;
   --surface-soft: #F4F7FA;
   --surface-tint: #E6EDF3;
@@ -32,9 +32,8 @@
   font-family: var(--font-sans);
   color: var(--ink);
   background: var(--bg);
-  font-synthesis: none;
   text-rendering: auto;
-  -webkit-font-smoothing: antialiased;
+  -webkit-font-smoothing: auto;
 }
 * { box-sizing: border-box; }
 html { font-size: var(--app-font-size, 15px); }
@@ -154,8 +153,7 @@ button { cursor: pointer; }
 .workspace-topbar {
   position: sticky; top: 0; z-index: 25; min-height: 72px; padding: 8px 28px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 251, 252, 0.92) 100%);
-  backdrop-filter: blur(8px);
+  background: #FFFFFF;
   border-bottom: 1px solid var(--line);
 }
 .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -188,12 +186,10 @@ button { cursor: pointer; }
 .search-trigger {
   min-height: 42px; width: clamp(200px, 28vw, 360px); padding: 6px 14px;
   display: inline-flex; align-items: center; gap: 9px;
-  border: 1px solid rgba(27, 77, 92, 0.14); border-radius: 10px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 248, 250, 0.72) 100%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
+  border: 1px solid #CFD9E3; border-radius: 10px;
+  background: #F6F9FC;
   color: var(--ink-3); font-size: 0.92rem;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 6px rgba(16, 38, 46, 0.05);
+  box-shadow: 0 1px 2px rgba(16, 38, 46, 0.04);
   transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
 }
 .search-trigger:hover {
@@ -324,11 +320,9 @@ button { cursor: pointer; }
 }
 .btn-danger {
   border-color: rgba(214, 69, 58, 0.28);
-  background: linear-gradient(180deg, rgba(255, 248, 247, 0.90) 0%, rgba(252, 238, 237, 0.78) 100%);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: #FFF6F5;
   color: var(--red);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 8px rgba(214, 69, 58, 0.08);
+  box-shadow: 0 1px 2px rgba(214, 69, 58, 0.06);
 }
 .btn-danger:hover {
   background: linear-gradient(180deg, rgba(255, 242, 240, 0.96) 0%, rgba(250, 224, 222, 0.90) 100%);
@@ -472,54 +466,53 @@ button { cursor: pointer; }
 .bridge-box strong { display: block; margin-top: 4px; color: var(--ink); font-size: 0.92rem; }
 .bridge-arrow { color: var(--ink-3); text-align: center; }
 .cascade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.sticky-actions { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 13px -24px -40px; padding: 12px 24px; border-top: 1px solid var(--line-soft); background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px); }
+.sticky-actions { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 13px -24px -40px; padding: 12px 24px; border-top: 1px solid var(--line-soft); background: #FFFFFF; }
 @keyframes backdropFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 @keyframes drawerSlideIn {
   from { opacity: 0; transform: translateX(32px); }
-  to { opacity: 1; transform: translateX(0); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes modalPopIn {
-  from { opacity: 0; transform: translateY(10px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .drawer-backdrop {
   position: fixed; inset: 0; z-index: 40;
-  background: rgba(20, 28, 33, 0.38); backdrop-filter: blur(3px);
-  animation: backdropFadeIn 0.2s ease-out both;
+  background: rgba(15, 28, 36, 0.44);
+  animation: backdropFadeIn 0.16s ease-out backwards;
 }
 .drawer {
   position: fixed; z-index: 41; top: 0; right: 0; bottom: 0;
   width: min(640px, calc(100% - 48px)); overflow: auto; overscroll-behavior: contain;
   background: var(--card); border-left: 1px solid var(--line);
   box-shadow: -10px 0 36px rgba(20, 38, 48, 0.16);
-  animation: drawerSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: drawerSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   scrollbar-width: thin;
   scrollbar-color: rgba(27, 77, 92, 0.22) transparent;
 }
-.drawer-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); background: rgba(255, 255, 255, 0.92); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.drawer-head { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); background: #FFFFFF; }
 .drawer-head h2 { margin: 0; font-size: 1.12rem; font-weight: 700; }
 .drawer-body { padding: 18px 20px; }
 .drawer-close {
-  width: 30px; height: 30px; border: 1px solid rgba(27, 77, 92, 0.14); border-radius: var(--r-sm);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(240, 245, 248, 0.75) 100%);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 4px rgba(16, 38, 46, 0.06);
+  width: 30px; height: 30px; border: 1px solid #CFD9E3; border-radius: var(--r-sm);
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(16, 38, 46, 0.05);
   color: var(--ink-2); font-size: 1.15rem; transition: all 0.14s ease;
 }
 .drawer-close:hover { border-color: rgba(27, 77, 92, 0.30); color: var(--ink); transform: translateY(-1px); }
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
-  background: rgba(20, 28, 33, 0.42); backdrop-filter: blur(3px);
-  animation: backdropFadeIn 0.2s ease-out both;
+  background: rgba(15, 28, 36, 0.48);
+  animation: backdropFadeIn 0.16s ease-out backwards;
 }
 .modal-card {
   width: min(460px, calc(100% - 32px)); padding: 22px; overscroll-behavior: contain;
   border: 1px solid var(--line); border-radius: var(--r);
   background: var(--card); box-shadow: 0 18px 48px rgba(20, 38, 48, 0.18);
-  animation: modalPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalPopIn 0.16s ease-out backwards;
 }
 .hall-list, .table-wrap {
   scrollbar-width: thin;

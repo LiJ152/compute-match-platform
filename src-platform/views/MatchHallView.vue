@@ -728,11 +728,9 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
 .hall-context-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   padding: 10px 16px;
-  background: linear-gradient(180deg, rgba(235, 243, 254, 0.94) 0%, rgba(224, 237, 253, 0.84) 100%);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  background: #EDF4FE;
   border-bottom: 1px solid #BCD6FA;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  font-size: 0.86rem; color: #144385;
+  font-size: 0.88rem; color: #144385;
 }
 .hall-list {
   display: grid;
@@ -766,7 +764,7 @@ function tone(c) { return c === '符合' ? 'teal' : c === '不符合' ? 'red' : 
   box-shadow: 0 0 0 2px rgba(21, 128, 91, 0.16), 0 4px 14px rgba(21, 128, 91, 0.12);
 }
 .hall-context-bar.seller-context {
-  background: linear-gradient(180deg, rgba(236, 253, 245, 0.94) 0%, rgba(220, 247, 236, 0.84) 100%);
+  background: #ECFDF5;
   border-bottom-color: #A7E3CA;
   color: #115E43;
 }

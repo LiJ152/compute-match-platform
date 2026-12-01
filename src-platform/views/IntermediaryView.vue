@@ -797,8 +797,7 @@ function money(value) {
 <style scoped>
 .view-pills {
   display: inline-flex; padding: 4px; border-radius: 12px; gap: 3px;
-  background: linear-gradient(180deg, rgba(239, 243, 246, 0.88) 0%, rgba(231, 238, 242, 0.72) 100%);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  background: #EFF3F6;
   border: 1px solid rgba(27, 77, 92, 0.12);
   box-shadow: inset 0 1px 2px rgba(16, 38, 46, 0.05);
 }
