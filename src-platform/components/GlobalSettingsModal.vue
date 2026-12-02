@@ -14,6 +14,7 @@
         <nav class="settings-nav" role="tablist" aria-label="设置分类">
           <button :class="['snav-item', { active: activeTab === 'appearance' }]" type="button" @click="activeTab = 'appearance'">外观与习惯</button>
           <button :class="['snav-item', { active: activeTab === 'ai' }]" type="button" @click="activeTab = 'ai'">AI 与联网搜索</button>
+          <button :class="['snav-item', { active: activeTab === 'mail' }]" type="button" @click="activeTab = 'mail'">拓客邮箱与口吻</button>
           <button :class="['snav-item', { active: activeTab === 'business' }]" type="button" @click="activeTab = 'business'">业务与税率</button>
           <button :class="['snav-item', { active: activeTab === 'data' }]" type="button" @click="activeTab = 'data'">数据与备份</button>
           <button v-if="cloudMode" :class="['snav-item', { active: activeTab === 'security' }]" type="button" @click="activeTab = 'security'">账号与安全</button>
@@ -161,6 +162,125 @@
               </button>
             </div>
             <div v-if="searchTestResult" class="callout" style="margin-top:4px">{{ searchTestResult }}</div>
+          </div>
+
+          <!-- 2.5 AI 拓客发件箱与老板口吻克隆 -->
+          <div v-show="activeTab === 'mail'" class="settings-pane">
+            <div class="settings-group-title">
+              <span>AI 拓客发件箱（支持多邮箱轮换防封 · 密码私有加密隔离）</span>
+              <span class="tag" :class="mailConfig.mailboxes.length ? 'teal' : 'amber'">
+                {{ mailConfig.mailboxes.length ? `已配 ${mailConfig.mailboxes.length} 个发件箱` : '待添加发件箱' }}
+              </span>
+            </div>
+            <p class="small muted" style="margin:0">
+              直连企业邮或授权码邮箱（腾讯/阿里/飞书/网易/QQ/163），默认工作日白天限流发信（单箱每日上限 25 封、随机间隔 3~8 分钟）并每 10 分钟自动盯收件箱。
+            </p>
+            <div v-if="!cloudMode" class="banner amber" style="margin:4px 0">
+              <span>当前处于纯浏览器离线模式，需通过平台服务端登录才可使用发件箱连通测试与自动盯回信。</span>
+            </div>
+
+            <div class="form-grid cols-3">
+              <label class="field">
+                <span>邮箱厂商预设</span>
+                <select v-model="newBox.providerId" class="select" @change="applyMailboxPreset(newBox.providerId)">
+                  <option v-for="p in mailPresets" :key="p.id" :value="p.id">{{ p.label }}</option>
+                  <option value="custom">其他自定义 SMTP / IMAP</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>发件人称呼（客户看到的发件名）</span>
+                <input v-model="newBox.senderName" class="input" placeholder="如：李总 · 算力直连" />
+              </label>
+              <label class="field">
+                <span>发件邮箱账号 *</span>
+                <input v-model="newBox.email" class="input" placeholder="如：bd@yourcompany.com" />
+              </label>
+              <label class="field">
+                <span>客户端授权码 / 密码 *</span>
+                <input v-model="newBox.password" class="input" type="password" placeholder="填写邮箱客户端授权码" />
+              </label>
+              <label class="field">
+                <span>SMTP 发信地址 / 端口</span>
+                <div style="display:flex;gap:6px">
+                  <input v-model="newBox.smtpHost" class="input" placeholder="smtp.exmail.qq.com" style="flex:1;min-width:0" />
+                  <input v-model.number="newBox.smtpPort" class="input" type="number" style="width:74px" />
+                </div>
+              </label>
+              <label class="field">
+                <span>IMAP 收信地址 / 端口（自动盯回信）</span>
+                <div style="display:flex;gap:6px">
+                  <input v-model="newBox.imapHost" class="input" placeholder="imap.exmail.qq.com" style="flex:1;min-width:0" />
+                  <input v-model.number="newBox.imapPort" class="input" type="number" style="width:74px" />
+                </div>
+              </label>
+            </div>
+            <div class="tax-config-actions">
+              <div class="actions">
+                <button class="btn btn-sm" type="button" :disabled="mailTesting || !newBox.email || !cloudMode" @click="testDraftMailbox">
+                  {{ mailTesting ? '实测连接中…' : '一键测连通' }}
+                </button>
+              </div>
+              <button class="btn btn-pri btn-sm" type="button" :disabled="mailSaving || !newBox.email || !newBox.password || !cloudMode" @click="addMailbox">
+                + 添加到发件箱池
+              </button>
+            </div>
+            <div v-if="mailTestResult" class="callout" style="margin-top:2px">{{ mailTestResult }}</div>
+
+            <div v-if="mailConfig.mailboxes.length" style="display:grid;gap:6px">
+              <div
+                v-for="mb in mailConfig.mailboxes"
+                :key="mb.id"
+                style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card)"
+              >
+                <div style="min-width:0">
+                  <b>{{ mb.email }}</b>
+                  <span v-if="mb.senderName" class="small muted" style="margin-left:6px">（{{ mb.senderName }}）</span>
+                  <span class="tag teal" style="margin-left:6px">{{ mb.enabled !== false ? '轮换启用中' : '已暂停' }}</span>
+                  <div class="small muted">SMTP: {{ mb.smtpHost }}:{{ mb.smtpPort }} · IMAP: {{ mb.imapHost || '未配' }}</div>
+                </div>
+                <div class="actions">
+                  <button class="btn btn-sm" type="button" :disabled="mailTesting" @click="testSavedMailbox(mb.id)">测连通</button>
+                  <button class="btn btn-sm btn-danger" type="button" @click="removeMailbox(mb.id)">移除</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-group-title" style="margin-top:8px">
+              <span>发信安全阀 & 老板说话风格克隆</span>
+              <span class="tag blue">{{ mailConfig.defaultMode === 'full_auto' ? '全自动托管' : '半自动审批（推荐）' }}</span>
+            </div>
+            <div class="form-grid" style="grid-template-columns:minmax(0,1.55fr) minmax(0,0.9fr)">
+              <label class="field">
+                <span>默认发信安全模式</span>
+                <select v-model="mailConfig.defaultMode" class="select">
+                  <option value="semi_auto">半自动审批（AI写好信，勾选放行）</option>
+                  <option value="full_auto">全自动托管（审核后直接排期发）</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>单箱每日发信上限</span>
+                <span class="input-suffix"><input v-model.number="mailConfig.dailyCapPerMailbox" class="input" type="number" min="1" max="50" /><i style="white-space:nowrap">封/天</i></span>
+              </label>
+            </div>
+            <label class="checkline" style="margin-top:-2px">
+              <input v-model="mailConfig.autoPollEnabled" type="checkbox" />
+              每 10 分钟自动盯收件箱回信（自动识别高意向热复与退订免打扰）
+            </label>
+            <label class="field">
+              <span>老板平时说话原话（粘贴 5~8 句你真实发过的微信/邮件，每行 1 句，AI 写开发信与追客直接学你的语气）</span>
+              <textarea
+                v-model="bossStyleText"
+                class="textarea"
+                rows="5"
+                placeholder="例如：&#10;王总您好，刚看到你们在看 H200 整机，手头华东刚好有合规专票排期，可以先远程跑脚本测吞吐再定。&#10;价格按含税包电实报，不搞虚的，方便加个微信发你配置单对比下。"
+              ></textarea>
+            </label>
+            <div class="tax-config-actions">
+              <span class="small muted">所有外联邮件强制 ≤120 字纯文本，严禁泄露机房真名与拿货底价。</span>
+              <button class="btn btn-pri" type="button" :disabled="mailSaving || !cloudMode" @click="saveMailPolicyAndStyle">
+                {{ mailSaving ? '保存中…' : '保存发信规则与老板口吻' }}
+              </button>
+            </div>
           </div>
 
           <!-- 3. 业务与税率 -->
@@ -391,7 +511,172 @@ watch(() => [activeTab.value, props.cloudMode], ([tab, cloud]) => {
     loadAiConfig()
     loadSearchConfig()
   }
+  if (tab === 'mail' && cloud) {
+    loadMailConfig()
+  }
 }, { immediate: true })
+
+const mailPresets = ref([
+  { id: 'qq_exmail', label: '腾讯企业邮', smtpHost: 'smtp.exmail.qq.com', smtpPort: 465, smtpSecure: 'ssl', imapHost: 'imap.exmail.qq.com', imapPort: 993, imapSecure: 'ssl' },
+  { id: 'aliyun_exmail', label: '阿里企业邮', smtpHost: 'smtp.qiye.aliyun.com', smtpPort: 465, smtpSecure: 'ssl', imapHost: 'imap.qiye.aliyun.com', imapPort: 993, imapSecure: 'ssl' },
+  { id: 'feishu_mail', label: '飞书企业邮箱', smtpHost: 'smtp.feishu.cn', smtpPort: 465, smtpSecure: 'ssl', imapHost: 'imap.feishu.cn', imapPort: 993, imapSecure: 'ssl' },
+  { id: 'netease_exmail', label: '网易企业邮', smtpHost: 'smtphz.qiye.163.com', smtpPort: 465, smtpSecure: 'ssl', imapHost: 'imaphz.qiye.163.com', imapPort: 993, imapSecure: 'ssl' },
+  { id: 'qq_mail', label: 'QQ 邮箱（授权码）', smtpHost: 'smtp.qq.com', smtpPort: 465, smtpSecure: 'ssl', imapHost: 'imap.qq.com', imapPort: 993, imapSecure: 'ssl' },
+  { id: '163_mail', label: '163 邮箱（授权码）', smtpHost: 'smtp.163.com', smtpPort: 465, smtpSecure: 'ssl', imapHost: 'imap.163.com', imapPort: 993, imapSecure: 'ssl' }
+])
+const mailConfig = reactive({
+  mailboxes: [],
+  defaultMode: 'semi_auto',
+  dailyCapPerMailbox: 25,
+  autoPollEnabled: true
+})
+const bossStyleText = ref('')
+const newBox = reactive({
+  providerId: 'qq_exmail',
+  senderName: '',
+  email: '',
+  password: '',
+  smtpHost: 'smtp.exmail.qq.com',
+  smtpPort: 465,
+  smtpSecure: 'ssl',
+  imapHost: 'imap.exmail.qq.com',
+  imapPort: 993,
+  imapSecure: 'ssl'
+})
+const mailSaving = ref(false)
+const mailTesting = ref(false)
+const mailTestResult = ref('')
+
+function applyMailboxPreset(pid) {
+  const hit = mailPresets.value.find((p) => p.id === pid)
+  if (!hit) return
+  newBox.smtpHost = hit.smtpHost
+  newBox.smtpPort = hit.smtpPort
+  newBox.smtpSecure = hit.smtpSecure
+  newBox.imapHost = hit.imapHost
+  newBox.imapPort = hit.imapPort
+  newBox.imapSecure = hit.imapSecure
+}
+
+async function loadMailConfig() {
+  if (!props.cloudMode) return
+  try {
+    const res = await fetch('/api/mail/config')
+    if (!res.ok) return
+    const data = await res.json().catch(() => ({}))
+    if (!data.ok) return
+    if (Array.isArray(data.presets) && data.presets.length) mailPresets.value = data.presets
+    mailConfig.mailboxes = Array.isArray(data.mailboxes) ? data.mailboxes : []
+    mailConfig.defaultMode = data.defaultMode === 'full_auto' ? 'full_auto' : 'semi_auto'
+    mailConfig.dailyCapPerMailbox = Number(data.dailyCapPerMailbox) || 25
+    mailConfig.autoPollEnabled = data.autoPollEnabled !== undefined ? Boolean(data.autoPollEnabled) : true
+    bossStyleText.value = Array.isArray(data.bossStyleSamples) ? data.bossStyleSamples.join('\n') : ''
+  } catch {}
+}
+
+async function testDraftMailbox() {
+  mailTesting.value = true
+  mailTestResult.value = ''
+  try {
+    const res = await fetch('/api/mail/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailbox: { ...newBox } })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) {
+      mailTestResult.value = '连接失败：' + (data.error || '请检查账号、授权码及 SMTP/IMAP 地址')
+      return
+    }
+    mailTestResult.value = `连通测试成功！SMTP 已通${data.imapOk ? ' · IMAP 收件箱已通' : ''} · 耗时 ${data.latencyMs}ms`
+  } catch {
+    mailTestResult.value = '网络异常，无法连接测通接口'
+  } finally {
+    mailTesting.value = false
+  }
+}
+
+async function testSavedMailbox(mailboxId) {
+  mailTesting.value = true
+  mailTestResult.value = ''
+  try {
+    const res = await fetch('/api/mail/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailboxId })
+    })
+    const data = await res.json().catch(() => ({}))
+    mailTestResult.value = res.ok && data.ok
+      ? `已保存发件箱连通正常！SMTP 已通${data.imapOk ? ' · IMAP 已通' : ''}（${data.latencyMs}ms）`
+      : `连通失败：${data.error || '请检查授权码是否过期'}`
+  } catch {
+    mailTestResult.value = '网络异常，测试失败'
+  } finally {
+    mailTesting.value = false
+  }
+}
+
+async function addMailbox() {
+  if (!newBox.email.trim() || !newBox.password.trim()) return
+  mailSaving.value = true
+  try {
+    const nextBoxes = [...mailConfig.mailboxes, { ...newBox, email: newBox.email.trim(), enabled: true }]
+    const res = await fetch('/api/mail/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailboxes: nextBoxes })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) { emit('notify', data.error || '保存发件箱失败'); return }
+    mailConfig.mailboxes = data.mailboxes || []
+    newBox.email = ''
+    newBox.password = ''
+    emit('notify', '发件箱已安全保存并加入轮换池')
+  } finally {
+    mailSaving.value = false
+  }
+}
+
+async function removeMailbox(id) {
+  mailSaving.value = true
+  try {
+    const nextBoxes = mailConfig.mailboxes.filter((m) => m.id !== id)
+    const res = await fetch('/api/mail/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mailboxes: nextBoxes })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data.ok) {
+      mailConfig.mailboxes = data.mailboxes || []
+      emit('notify', '已从发件箱池移除')
+    }
+  } finally {
+    mailSaving.value = false
+  }
+}
+
+async function saveMailPolicyAndStyle() {
+  mailSaving.value = true
+  try {
+    const samples = bossStyleText.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 10)
+    const res = await fetch('/api/mail/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        defaultMode: mailConfig.defaultMode,
+        dailyCapPerMailbox: mailConfig.dailyCapPerMailbox,
+        autoPollEnabled: mailConfig.autoPollEnabled,
+        bossStyleSamples: samples
+      })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) { emit('notify', data.error || '保存发信规则失败'); return }
+    emit('notify', `发信规则与老板口吻（${samples.length} 句原话）已保存`)
+  } finally {
+    mailSaving.value = false
+  }
+}
 
 const aiState = reactive({ configured: false, maskedKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' })
 const aiForm = reactive({ apiKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' })

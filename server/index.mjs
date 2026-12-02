@@ -15,6 +15,19 @@ import {
   waterfallEnrichCompanyContact,
   mergeCrossChannelLeads
 } from "./outbound-research.mjs";
+import {
+  MAILBOX_PROVIDER_PRESETS,
+  sanitizeEmailText,
+  isWithinWorkdayWindow,
+  buildMimePlainMessage,
+  sendSmtpEmail,
+  fetchImapRecentReplies,
+  testMailboxConnection,
+  classifyReplyLocally,
+  buildBossToneOutreachEmail,
+  decodeMimeHeader,
+  decodeEmailBody
+} from "./mail-engine.mjs";
 
 export {
   DEFAULT_AUTOPATROL_SCENES,
@@ -24,7 +37,17 @@ export {
   validateBusinessEmail,
   buildCargoToBuyerStrategy,
   waterfallEnrichCompanyContact,
-  mergeCrossChannelLeads
+  mergeCrossChannelLeads,
+  MAILBOX_PROVIDER_PRESETS,
+  isWithinWorkdayWindow,
+  buildMimePlainMessage,
+  sendSmtpEmail,
+  fetchImapRecentReplies,
+  testMailboxConnection,
+  classifyReplyLocally,
+  buildBossToneOutreachEmail,
+  decodeMimeHeader,
+  decodeEmailBody
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1369,6 +1392,8 @@ export function createPlatformServer(options = {}) {
   const autopatrolFile = path.join(dataDir, "fishpond-autopatrol.json");
   const feedbackFile = path.join(dataDir, "fishpond-feedback.json");
   const campaignsFile = path.join(dataDir, "outbound-campaigns.json");
+  const mailboxesFile = path.join(dataDir, "outbound-mailboxes.json");
+  const emailsFile = path.join(dataDir, "outbound-emails.json");
   const backupDir = path.join(dataDir, "backups");
   const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
@@ -1763,6 +1788,479 @@ export function createPlatformServer(options = {}) {
     const clean = { items: Array.isArray(next?.items) ? next.items.slice(0, 60) : [] };
     atomicWriteJson(campaignsFile, clean, 0o600);
     return clean;
+  }
+
+  // ==================== 第 2B 批：纯原生 AI 自主冷邮件外联、3 轮追客与 24h 自动盯回信 ====================
+  function defaultMailboxesConfig() {
+    return {
+      mailboxes: [], // [{ id, label, providerId, senderName, email, password, smtpHost, smtpPort, smtpSecure, imapHost, imapPort, imapSecure, enabled, lastImapUid }]
+      bossStyleSamples: [], // 5~8 句老板真实微信/邮件原话
+      defaultMode: "semi_auto", // "semi_auto" | "full_auto"
+      dailyCapPerMailbox: 25,
+      minIntervalMinutes: 3,
+      maxIntervalMinutes: 8,
+      autoPollEnabled: true,
+      lastPollAt: "",
+      lastSendAt: ""
+    };
+  }
+
+  function readMailboxesConfig() {
+    const base = defaultMailboxesConfig();
+    if (!fs.existsSync(mailboxesFile)) return base;
+    try {
+      const saved = JSON.parse(fs.readFileSync(mailboxesFile, "utf8"));
+      return {
+        ...base,
+        ...saved,
+        mailboxes: Array.isArray(saved?.mailboxes) ? saved.mailboxes.filter((m) => m && m.email) : [],
+        bossStyleSamples: Array.isArray(saved?.bossStyleSamples)
+          ? saved.bossStyleSamples.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 10)
+          : [],
+        defaultMode: saved?.defaultMode === "full_auto" ? "full_auto" : "semi_auto",
+        dailyCapPerMailbox: Math.max(1, Math.min(50, Number(saved?.dailyCapPerMailbox) || 25)),
+        minIntervalMinutes: Math.max(1, Math.min(30, Number(saved?.minIntervalMinutes) || 3)),
+        maxIntervalMinutes: Math.max(3, Math.min(60, Number(saved?.maxIntervalMinutes) || 8)),
+        autoPollEnabled: saved?.autoPollEnabled !== undefined ? Boolean(saved.autoPollEnabled) : true
+      };
+    } catch {
+      return base;
+    }
+  }
+
+  function saveMailboxesConfig(next) {
+    const merged = { ...defaultMailboxesConfig(), ...next };
+    atomicWriteJson(mailboxesFile, merged, 0o600);
+    return merged;
+  }
+
+  function sanitizeMailboxesConfigForClient(cfg) {
+    return {
+      ...cfg,
+      presets: MAILBOX_PROVIDER_PRESETS,
+      mailboxes: (cfg.mailboxes || []).map(({ password, ...rest }) => ({
+        ...rest,
+        passwordConfigured: Boolean(password),
+        maskedPass: maskApiKey(password)
+      }))
+    };
+  }
+
+  function defaultEmailsState() {
+    return {
+      queue: [],
+      replies: [],
+      optOutEmails: [], // [{ email, company, reason, createdAt }]
+      dailySendCounts: {} // { "YYYY-MM-DD": { [mailboxId]: number } }
+    };
+  }
+
+  function readEmailsState() {
+    const base = defaultEmailsState();
+    if (!fs.existsSync(emailsFile)) return base;
+    try {
+      const saved = JSON.parse(fs.readFileSync(emailsFile, "utf8"));
+      return {
+        queue: Array.isArray(saved?.queue) ? saved.queue : [],
+        replies: Array.isArray(saved?.replies) ? saved.replies : [],
+        optOutEmails: Array.isArray(saved?.optOutEmails) ? saved.optOutEmails : [],
+        dailySendCounts: saved?.dailySendCounts && typeof saved.dailySendCounts === "object" ? saved.dailySendCounts : {}
+      };
+    } catch {
+      return base;
+    }
+  }
+
+  function saveEmailsState(next) {
+    const clean = {
+      queue: Array.isArray(next?.queue) ? next.queue.slice(0, 500) : [],
+      replies: Array.isArray(next?.replies) ? next.replies.slice(0, 300) : [],
+      optOutEmails: Array.isArray(next?.optOutEmails) ? next.optOutEmails.slice(0, 1000) : [],
+      dailySendCounts: next?.dailySendCounts && typeof next.dailySendCounts === "object" ? next.dailySendCounts : {}
+    };
+    atomicWriteJson(emailsFile, clean, 0o600);
+    return clean;
+  }
+
+  async function generateBossToneDraft({ lead, resource = null, round = 1, prevSubject = "" }) {
+    const mailCfg = readMailboxesConfig();
+    const aiCfg = readAiConfig();
+    const fallback = buildBossToneOutreachEmail({
+      lead,
+      resource,
+      bossStyleSamples: mailCfg.bossStyleSamples,
+      round,
+      prevSubject
+    });
+    if (!aiCfg.apiKey) return fallback;
+
+    try {
+      const roundRule = round === 1
+        ? "这是第 1 封首联开发信：必须先点出 1 个真实可核实的业务钩子（whyNowHook），再顺带给 1 个脱敏后的机房亮点与轻量提问，严禁吹牛和客服套话。"
+        : round === 2
+          ? "这是第 3 天的同线程轻追信：承接上一封信换一个角度（如可发最新含税包电行情表、支持先远程实测吞吐），轻松自然不催促。"
+          : "这是第 7 天的礼貌收口信：说明如果近期排期已定不再打扰，留个印象欢迎后续扩卡/比价随时回信。";
+      const sys = [
+        "你是算力居间撮合老板的私人写信分身。请完全模仿下面提供的老板真实原话风格（短句、实在、直白、像真人随手发的短邮件，绝不要“尊敬的”“期待您的回复”“祝商祺”这类模板油腻腔）。",
+        roundRule,
+        "硬性红线：",
+        "1. 正文严格 ≤120 个汉字纯文本，禁止 Markdown 符号和 HTML；",
+        "2. 严禁泄露任何上游机房/供应商真名、内部拿货底价或毛利；",
+        "3. 严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词；",
+        "4. 严禁编造输入里不存在的客户动态或数字。",
+        '严格返回 JSON：{ "subject": "≤26字自然短标题", "text": "≤120字真人短邮件正文" }'
+      ].join("\n");
+      const raw = await callDeepSeek({
+        ...aiCfg,
+        temperature: 0.45,
+        jsonMode: true,
+        messages: [
+          { role: "system", content: sys },
+          {
+            role: "user",
+            content: JSON.stringify({
+              round,
+              prevSubject,
+              bossStyleSamples: mailCfg.bossStyleSamples.slice(0, 8),
+              buyer: {
+                company: lead.winnerCompany || lead.nickname || "",
+                contactRole: lead.contactRole || "",
+                modelText: lead.modelText || "",
+                whyNowHook: lead.whyNowHook || lead.reasonWhyReal || "",
+                platform: lead.platform || ""
+              },
+              matchedResourceDesensitized: resource ? {
+                modelText: resource.modelText || resource.model || "",
+                machines: resource.rentableMachines || 2,
+                network: resource.clusterNetwork || "高速多机互联",
+                invoiceType: resource.invoiceType || "专票",
+                electricityIncluded: Boolean(resource.feeInclusions?.electricityIncluded),
+                trialSupported: resource.trialSupported !== false
+              } : null
+            })
+          }
+        ]
+      });
+      const parsed = JSON.parse(raw);
+      const subject = sanitizeEmailText(parsed?.subject || fallback.subject).slice(0, 60);
+      const text = sanitizeEmailText(parsed?.text || fallback.text).slice(0, 120);
+      if (!text || text.length < 18) return fallback;
+      // 防御性脱敏：如果误包含供应商真名直接回退安全兜底
+      if (resource?.supplierName && text.includes(resource.supplierName)) return fallback;
+      return { subject: round > 1 && prevSubject && !subject.startsWith("Re:") ? `Re: ${prevSubject}` : subject, text };
+    } catch {
+      return fallback;
+    }
+  }
+
+  async function classifyIncomingReply({ reply, matchedItem }) {
+    const local = classifyReplyLocally({ subject: reply.subject, text: reply.text });
+    // 明确退订/休假系统自动回复直接走高速规则零延迟
+    if (local.category === "opt_out" || local.category === "auto_reply") return local;
+    const aiCfg = readAiConfig();
+    if (!aiCfg.apiKey) return local;
+    try {
+      const mailCfg = readMailboxesConfig();
+      const sys = [
+        "你是算力居间平台的邮件回信分拣官。请阅读客户回信原文，将其严格归类为以下 4 类之一：",
+        "1) hot_reply（高意向热复：问价、要配置参数、留微信/电话、约试机、咨询排期或愿意沟通）；",
+        "2) deferred（暂缓：目前暂不需要/下季度再看，但未反感）；",
+        "3) auto_reply（系统自动回复、休假、退信）；",
+        "4) opt_out（明确拒绝、要求退订或不要再发）。",
+        "如果是 hot_reply 或 deferred，模仿老板说话风格生成 1 条 ≤110 字的自然口语接招草稿（严禁泄露机房真名/底价，严禁出现“锁货、锁库存、锁量、锁定、保证现货”）。",
+        '严格返回 JSON：{ "category": "hot_reply|deferred|auto_reply|opt_out", "reason": "≤35字原因", "suggestedReply": "" }'
+      ].join("\n");
+      const raw = await callDeepSeek({
+        ...aiCfg,
+        temperature: 0.25,
+        jsonMode: true,
+        messages: [
+          { role: "system", content: sys },
+          {
+            role: "user",
+            content: JSON.stringify({
+              bossStyleSamples: mailCfg.bossStyleSamples.slice(0, 6),
+              sentContext: matchedItem ? { company: matchedItem.company, modelText: matchedItem.modelText, subject: matchedItem.subject } : null,
+              reply: { from: reply.fromEmail, subject: reply.subject, text: reply.text.slice(0, 800) }
+            })
+          }
+        ]
+      });
+      const parsed = JSON.parse(raw);
+      const validCats = ["hot_reply", "deferred", "auto_reply", "opt_out"];
+      const category = validCats.includes(parsed?.category) ? parsed.category : local.category;
+      const labelMap = { hot_reply: "高意向热复", deferred: "暂缓需求", auto_reply: "自动回复 / 休假", opt_out: "拒绝 / 退订" };
+      return {
+        category,
+        label: labelMap[category] || local.label,
+        reason: sanitizeEmailText(parsed?.reason || local.reason).slice(0, 60),
+        suggestedReply: category === "opt_out" || category === "auto_reply"
+          ? ""
+          : sanitizeEmailText(parsed?.suggestedReply || local.suggestedReply).slice(0, 180)
+      };
+    } catch {
+      return local;
+    }
+  }
+
+  let mailSendInFlight = false;
+  async function processDueOutboundEmails({ bypassWindow = false, bypassInterval = false, maxToSend = 1 } = {}) {
+    if (mailSendInFlight) return { ok: true, sentCount: 0, skippedReason: "busy" };
+    mailSendInFlight = true;
+    try {
+      const cfg = readMailboxesConfig();
+      const enabledBoxes = (cfg.mailboxes || []).filter((m) => m.enabled !== false && m.email && m.password && m.smtpHost);
+      if (enabledBoxes.length === 0) {
+        return { ok: true, sentCount: 0, skippedReason: "no_mailbox" };
+      }
+      if (!bypassWindow && !isWithinWorkdayWindow(new Date())) {
+        return { ok: true, sentCount: 0, skippedReason: "outside_workday_window" };
+      }
+      const nowMs = Date.now();
+      const minGapMs = (Number(cfg.minIntervalMinutes) || 3) * 60 * 1000;
+      if (!bypassInterval && cfg.lastSendAt && nowMs - new Date(cfg.lastSendAt).getTime() < minGapMs) {
+        return { ok: true, sentCount: 0, skippedReason: "rate_interval_cooldown" };
+      }
+
+      const todayStr = beijingDate();
+      const cap = Number(cfg.dailyCapPerMailbox) || 25;
+      const sentResults = [];
+      let boxCursor = 0;
+
+      // 先扫描到期任务：已放行首封(approved)、第3天待二轮追(sent_1 且 nextFollowAt<=now)、第7天待三轮收口(sent_2 且 nextFollowAt<=now)
+      const snapshot = readEmailsState();
+      const optOutSet = new Set((snapshot.optOutEmails || []).map((o) => String(o.email || "").trim().toLowerCase()));
+      const dueItems = snapshot.queue.filter((item) => {
+        if (!item || !item.toEmail) return false;
+        if (optOutSet.has(String(item.toEmail).trim().toLowerCase())) return false;
+        if (item.status === "approved") return true;
+        if ((item.status === "sent_1" || item.status === "sent_2") && item.nextSendAt && new Date(item.nextSendAt).getTime() <= nowMs) {
+          return true;
+        }
+        return false;
+      }).slice(0, Math.max(1, maxToSend));
+
+      for (const target of dueItems) {
+        const curState = readEmailsState();
+        const todayCounts = curState.dailySendCounts[todayStr] || {};
+        // 轮换挑选今日未达上限的发件箱（若为同线程追信，优先使用首封同一个发件箱保持连贯）
+        let chosenBox = null;
+        if (target.mailboxId) {
+          const sameBox = enabledBoxes.find((b) => b.id === target.mailboxId && (Number(todayCounts[b.id]) || 0) < cap);
+          if (sameBox) chosenBox = sameBox;
+        }
+        if (!chosenBox) {
+          for (let i = 0; i < enabledBoxes.length; i++) {
+            const cand = enabledBoxes[(boxCursor + i) % enabledBoxes.length];
+            if ((Number(todayCounts[cand.id]) || 0) < cap) {
+              chosenBox = cand;
+              boxCursor = (boxCursor + i + 1) % enabledBoxes.length;
+              break;
+            }
+          }
+        }
+        if (!chosenBox) {
+          return { ok: true, sentCount: sentResults.length, sent: sentResults, skippedReason: "daily_cap_reached" };
+        }
+
+        const nextRound = target.status === "approved" ? 1 : (target.status === "sent_1" ? 2 : 3);
+        let subject = target.subject;
+        let text = target.text;
+        if (nextRound >= 2) {
+          const gen = await generateBossToneDraft({
+            lead: {
+              nickname: target.company,
+              winnerCompany: target.company,
+              modelText: target.modelText,
+              contactRole: target.contactRole,
+              whyNowHook: target.whyNowHook,
+              platform: target.channel
+            },
+            round: nextRound,
+            prevSubject: target.subject
+          });
+          subject = gen.subject;
+          text = gen.text;
+        }
+
+        try {
+          const sendRes = await sendSmtpEmail(chosenBox, {
+            to: target.toEmail,
+            subject,
+            text,
+            inReplyTo: nextRound >= 2 ? (target.lastMessageId || "") : "",
+            references: nextRound >= 2 ? (target.threadMessageIds || []).join(" ") : ""
+          });
+
+          const sentAtIso = new Date().toISOString();
+          const randGapMin = (Number(cfg.minIntervalMinutes) || 3) + Math.random() * Math.max(1, (Number(cfg.maxIntervalMinutes) || 8) - (Number(cfg.minIntervalMinutes) || 3));
+          // 第 1 轮后 3 天轻追，第 2 轮后 4 天（即第 7 天）礼貌收口，第 3 轮后自动休眠
+          const nextSendAt = nextRound === 1
+            ? new Date(Date.now() + 3 * 86_400_000).toISOString()
+            : (nextRound === 2 ? new Date(Date.now() + 4 * 86_400_000).toISOString() : "");
+          const nextStatus = nextRound === 1 ? "sent_1" : (nextRound === 2 ? "sent_2" : "dormant");
+
+          await withMailWriteLock(() => {
+            const st = readEmailsState();
+            const row = st.queue.find((q) => q.id === target.id);
+            if (row) {
+              row.status = nextStatus;
+              row.round = nextRound;
+              row.mailboxId = chosenBox.id;
+              row.mailboxEmail = chosenBox.email;
+              row.lastMessageId = sendRes.messageId;
+              row.threadMessageIds = [...(Array.isArray(row.threadMessageIds) ? row.threadMessageIds : []), sendRes.messageId];
+              row.lastSentAt = sentAtIso;
+              row.nextSendAt = nextSendAt;
+              row.lastError = "";
+              row.history = [
+                ...(Array.isArray(row.history) ? row.history : []),
+                { round: nextRound, subject, text, sentAt: sentAtIso, messageId: sendRes.messageId, mailboxEmail: chosenBox.email }
+              ];
+            }
+            if (!st.dailySendCounts[todayStr]) st.dailySendCounts[todayStr] = {};
+            st.dailySendCounts[todayStr][chosenBox.id] = (Number(st.dailySendCounts[todayStr][chosenBox.id]) || 0) + 1;
+            saveEmailsState(st);
+            const latestCfg = readMailboxesConfig();
+            saveMailboxesConfig({ ...latestCfg, lastSendAt: sentAtIso, nextScheduledAt: new Date(Date.now() + randGapMin * 60 * 1000).toISOString() });
+          });
+
+          sentResults.push({ id: target.id, toEmail: target.toEmail, round: nextRound, messageId: sendRes.messageId });
+        } catch (err) {
+          await withMailWriteLock(() => {
+            const st = readEmailsState();
+            const row = st.queue.find((q) => q.id === target.id);
+            if (row) {
+              row.lastError = String(err?.message || "发送失败").slice(0, 140);
+              if (nextRound === 1) row.status = "failed";
+            }
+            saveEmailsState(st);
+          });
+        }
+      }
+
+      return { ok: true, sentCount: sentResults.length, sent: sentResults };
+    } finally {
+      mailSendInFlight = false;
+    }
+  }
+
+  let mailPollInFlight = false;
+  async function pollAllMailboxesForReplies() {
+    if (mailPollInFlight) return { ok: true, newRepliesCount: 0, skippedReason: "busy" };
+    mailPollInFlight = true;
+    try {
+      const cfg = readMailboxesConfig();
+      const imapBoxes = (cfg.mailboxes || []).filter((m) => m.enabled !== false && m.email && m.password && m.imapHost);
+      if (imapBoxes.length === 0) return { ok: true, newRepliesCount: 0, skippedReason: "no_imap_mailbox" };
+
+      const newReplies = [];
+      let hotCount = 0;
+      const boxHighestUids = {};
+
+      for (const box of imapBoxes) {
+        try {
+          const fetched = await fetchImapRecentReplies(box, { sinceUid: Number(box.lastImapUid) || 0, maxMessages: 25 });
+          boxHighestUids[box.id] = fetched.highestUid;
+          const stNow = readEmailsState();
+          const seenMsgIds = new Set(stNow.replies.map((r) => r.messageId).filter(Boolean));
+          const selfEmail = String(box.email || "").trim().toLowerCase();
+
+          for (const msg of fetched.messages) {
+            if (!msg.fromEmail || msg.fromEmail === selfEmail) continue;
+            if (msg.messageId && seenMsgIds.has(msg.messageId)) continue;
+
+            // 精准匹配回对应潜客外联记录（优先 In-Reply-To / References 线程匹配，其次收件邮箱匹配）
+            const matchedItem = stNow.queue.find((q) => {
+              const ids = Array.isArray(q.threadMessageIds) ? q.threadMessageIds : (q.lastMessageId ? [q.lastMessageId] : []);
+              if (msg.inReplyTo && ids.some((id) => msg.inReplyTo.includes(id))) return true;
+              if (msg.references && ids.some((id) => msg.references.includes(id))) return true;
+              return String(q.toEmail || "").trim().toLowerCase() === msg.fromEmail;
+            }) || null;
+
+            if (!matchedItem) continue;
+
+            const cls = await classifyIncomingReply({ reply: msg, matchedItem });
+            const replyRecord = {
+              id: `rep_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
+              queueId: matchedItem.id,
+              leadId: matchedItem.leadId || "",
+              company: matchedItem.company || msg.fromName,
+              modelText: matchedItem.modelText || "",
+              channel: matchedItem.channel || "",
+              mailboxId: box.id,
+              mailboxEmail: box.email,
+              fromEmail: msg.fromEmail,
+              fromName: msg.fromName,
+              subject: msg.subject,
+              messageId: msg.messageId,
+              inReplyTo: msg.inReplyTo,
+              text: msg.text,
+              snippet: msg.snippet,
+              category: cls.category,
+              categoryLabel: cls.label,
+              aiReason: cls.reason,
+              suggestedReply: cls.suggestedReply,
+              unread: cls.category === "hot_reply",
+              receivedAt: new Date().toISOString()
+            };
+            newReplies.push({ replyRecord, queueId: matchedItem.id, category: cls.category });
+            if (cls.category === "hot_reply") hotCount += 1;
+          }
+        } catch {
+          // 单箱异常不阻断其他邮箱巡检
+        }
+      }
+
+      await withMailWriteLock(() => {
+        const latestCfg = readMailboxesConfig();
+        latestCfg.mailboxes = latestCfg.mailboxes.map((b) => (
+          boxHighestUids[b.id] != null ? { ...b, lastImapUid: Math.max(Number(b.lastImapUid) || 0, Number(boxHighestUids[b.id]) || 0) } : b
+        ));
+        latestCfg.lastPollAt = new Date().toISOString();
+        saveMailboxesConfig(latestCfg);
+
+        if (newReplies.length > 0) {
+          const st = readEmailsState();
+          for (const { replyRecord, queueId, category } of newReplies) {
+            st.replies.unshift(replyRecord);
+            const row = st.queue.find((q) => q.id === queueId);
+            if (row) {
+              row.lastReplyAt = replyRecord.receivedAt;
+              row.lastReplyCategory = category;
+              row.lastReplySnippet = replyRecord.snippet;
+              if (category === "hot_reply") {
+                row.status = "replied_hot";
+                row.nextSendAt = "";
+              } else if (category === "deferred") {
+                row.status = "replied_deferred";
+                row.nextSendAt = "";
+              } else if (category === "auto_reply") {
+                // 休假自动回复：顺延 3 天后再继续原计划追信
+                row.nextSendAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
+              } else if (category === "opt_out") {
+                row.status = "replied_optout";
+                row.nextSendAt = "";
+                const lower = replyRecord.fromEmail.toLowerCase();
+                if (!st.optOutEmails.some((o) => String(o.email || "").toLowerCase() === lower)) {
+                  st.optOutEmails.unshift({
+                    email: lower,
+                    company: row.company || replyRecord.fromName,
+                    reason: replyRecord.aiReason || "对方回复退订/不需要",
+                    createdAt: replyRecord.receivedAt
+                  });
+                }
+              }
+            }
+          }
+          saveEmailsState(st);
+        }
+      });
+
+      return { ok: true, newRepliesCount: newReplies.length, hotCount, replies: newReplies.map((x) => x.replyRecord) };
+    } finally {
+      mailPollInFlight = false;
+    }
   }
 
   const PRIVATE_COMPANY_FOR_ENRICH_RE = /(?:科技有限公司|智能科技有限公司|信息技术有限公司|人工智能有限公司|数据科技有限公司|网络科技有限公司|软件有限公司|电子科技有限公司|云计算有限公司|有限责任公司|股份有限公司|AI 团队|实验室)$/;
@@ -2715,6 +3213,13 @@ export function createPlatformServer(options = {}) {
   function withCampaignWriteLock(fn) {
     const next = campaignWriteChain.then(fn, fn);
     campaignWriteChain = next.catch(() => {});
+    return next;
+  }
+
+  let mailWriteChain = Promise.resolve();
+  function withMailWriteLock(fn) {
+    const next = mailWriteChain.then(fn, fn);
+    mailWriteChain = next.catch(() => {});
     return next;
   }
 
@@ -3686,6 +4191,321 @@ export function createPlatformServer(options = {}) {
         return sendJson(res, 200, { ok: true, items: saved.items });
       }
 
+      // ==================== 第 2B 批：AI 自主冷邮件外联 & 24h 盯回信接口 ====================
+      if (pathname === "/api/mail/config" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        return sendJson(res, 200, { ok: true, ...sanitizeMailboxesConfigForClient(readMailboxesConfig()) });
+      }
+
+      if (pathname === "/api/mail/config" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const saved = await withMailWriteLock(() => {
+          const cur = readMailboxesConfig();
+          const prevMap = new Map((cur.mailboxes || []).map((m) => [m.id, m]));
+          let nextBoxes = cur.mailboxes;
+          if (Array.isArray(body.mailboxes)) {
+            nextBoxes = body.mailboxes
+              .filter((m) => m && typeof m === "object" && String(m.email || "").trim())
+              .slice(0, 10)
+              .map((m) => {
+                const id = String(m.id || "").trim() || `mb_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
+                const prev = prevMap.get(id);
+                const pass = typeof m.password === "string" && m.password.trim()
+                  ? m.password.trim()
+                  : (prev?.password || "");
+                return {
+                  id,
+                  label: sanitizeForbiddenText(String(m.label || m.email).trim()).slice(0, 40),
+                  providerId: String(m.providerId || prev?.providerId || "custom").trim().slice(0, 30),
+                  senderName: sanitizeForbiddenText(String(m.senderName || "").trim()).slice(0, 30),
+                  email: String(m.email || "").trim(),
+                  password: pass,
+                  smtpHost: String(m.smtpHost || prev?.smtpHost || "").trim(),
+                  smtpPort: Number(m.smtpPort) || Number(prev?.smtpPort) || 465,
+                  smtpSecure: ["ssl", "starttls", "plain"].includes(String(m.smtpSecure || "").toLowerCase())
+                    ? String(m.smtpSecure).toLowerCase()
+                    : (prev?.smtpSecure || "ssl"),
+                  imapHost: String(m.imapHost ?? prev?.imapHost ?? "").trim(),
+                  imapPort: Number(m.imapPort) || Number(prev?.imapPort) || 993,
+                  imapSecure: ["ssl", "plain"].includes(String(m.imapSecure || "").toLowerCase())
+                    ? String(m.imapSecure).toLowerCase()
+                    : (prev?.imapSecure || "ssl"),
+                  enabled: m.enabled !== undefined ? Boolean(m.enabled) : true,
+                  lastImapUid: Number(prev?.lastImapUid) || 0
+                };
+              });
+          }
+          const nextSamples = Array.isArray(body.bossStyleSamples)
+            ? body.bossStyleSamples.map((s) => sanitizeForbiddenText(String(s || "").trim()).slice(0, 180)).filter(Boolean).slice(0, 10)
+            : cur.bossStyleSamples;
+          return saveMailboxesConfig({
+            ...cur,
+            mailboxes: nextBoxes,
+            bossStyleSamples: nextSamples,
+            defaultMode: body.defaultMode === "full_auto" ? "full_auto" : (body.defaultMode === "semi_auto" ? "semi_auto" : cur.defaultMode),
+            dailyCapPerMailbox: body.dailyCapPerMailbox !== undefined ? Math.max(1, Math.min(50, Number(body.dailyCapPerMailbox) || 25)) : cur.dailyCapPerMailbox,
+            minIntervalMinutes: body.minIntervalMinutes !== undefined ? Math.max(1, Math.min(30, Number(body.minIntervalMinutes) || 3)) : cur.minIntervalMinutes,
+            maxIntervalMinutes: body.maxIntervalMinutes !== undefined ? Math.max(3, Math.min(60, Number(body.maxIntervalMinutes) || 8)) : cur.maxIntervalMinutes,
+            autoPollEnabled: body.autoPollEnabled !== undefined ? Boolean(body.autoPollEnabled) : cur.autoPollEnabled
+          });
+        });
+        return sendJson(res, 200, { ok: true, ...sanitizeMailboxesConfigForClient(saved) });
+      }
+
+      if (pathname === "/api/mail/test" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const cfg = readMailboxesConfig();
+        const savedBox = body.mailboxId ? (cfg.mailboxes || []).find((m) => m.id === body.mailboxId) : null;
+        const targetBox = {
+          ...(savedBox || {}),
+          ...(body.mailbox && typeof body.mailbox === "object" ? body.mailbox : {}),
+          password: (body.mailbox?.password && String(body.mailbox.password).trim()) || savedBox?.password || ""
+        };
+        try {
+          const result = await testMailboxConnection(targetBox);
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err?.message || "发件箱连通性测试失败" });
+        }
+      }
+
+      if (pathname === "/api/mail/queue" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const st = readEmailsState();
+        const cfg = readMailboxesConfig();
+        const todayStr = beijingDate();
+        const todaySentMap = st.dailySendCounts[todayStr] || {};
+        const todaySentTotal = Object.values(todaySentMap).reduce((s, n) => s + (Number(n) || 0), 0);
+        const pendingCount = st.queue.filter((q) => q.status === "pending_approval").length;
+        const approvedCount = st.queue.filter((q) => q.status === "approved").length;
+        const activeFollowCount = st.queue.filter((q) => q.status === "sent_1" || q.status === "sent_2").length;
+        const hotReplies = st.replies.filter((r) => r.category === "hot_reply");
+        const unreadHotCount = hotReplies.filter((r) => r.unread).length;
+        return sendJson(res, 200, {
+          ok: true,
+          queue: st.queue,
+          replies: st.replies,
+          optOutEmails: st.optOutEmails,
+          stats: {
+            configuredMailboxes: (cfg.mailboxes || []).filter((m) => m.enabled !== false && m.password).length,
+            defaultMode: cfg.defaultMode,
+            dailyCapPerMailbox: cfg.dailyCapPerMailbox,
+            todaySentTotal,
+            pendingCount,
+            approvedCount,
+            activeFollowCount,
+            totalReplies: st.replies.length,
+            hotReplyCount: hotReplies.length,
+            unreadHotCount,
+            optOutCount: st.optOutEmails.length,
+            lastPollAt: cfg.lastPollAt || "",
+            lastSendAt: cfg.lastSendAt || ""
+          }
+        });
+      }
+
+      if (pathname === "/api/mail/drafts/generate" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const incomingLeads = Array.isArray(body.leads) ? body.leads.slice(0, 25) : [];
+        if (incomingLeads.length === 0) {
+          return sendJson(res, 400, { error: "请先选择至少 1 位有邮箱的意向买家" });
+        }
+        const cfg = readMailboxesConfig();
+        const mode = body.mode === "full_auto" ? "full_auto" : (body.mode === "semi_auto" ? "semi_auto" : cfg.defaultMode);
+        const resource = body.resource && typeof body.resource === "object" ? body.resource : null;
+        const curState = readEmailsState();
+        const optOutSet = new Set((curState.optOutEmails || []).map((o) => String(o.email || "").trim().toLowerCase()));
+        const existingEmailSet = new Set((curState.queue || []).map((q) => String(q.toEmail || "").trim().toLowerCase()));
+
+        const created = [];
+        let skippedOptOut = 0;
+        let skippedDup = 0;
+
+        for (const lead of incomingLeads) {
+          const toEmail = String(lead?.email || lead?.contactEmail || "").trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) continue;
+          if (optOutSet.has(toEmail)) {
+            skippedOptOut += 1;
+            continue;
+          }
+          if (existingEmailSet.has(toEmail) && !body.allowDuplicate) {
+            skippedDup += 1;
+            continue;
+          }
+          const draft = await generateBossToneDraft({ lead, resource, round: 1 });
+          const item = {
+            id: `eml_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
+            leadId: String(lead.id || ""),
+            company: sanitizeForbiddenText(String(lead.winnerCompany || lead.nickname || "意向客户").trim()).slice(0, 60),
+            toEmail,
+            contactRole: sanitizeForbiddenText(String(lead.contactRole || "").trim()).slice(0, 30),
+            modelText: sanitizeForbiddenText(String(lead.modelText || resource?.modelText || "GPU算力整机").trim()).slice(0, 40),
+            channel: sanitizeForbiddenText(String(lead.platform || "全网侦察").trim()).slice(0, 30),
+            whyNowHook: sanitizeForbiddenText(String(lead.whyNowHook || lead.reasonWhyReal || "").trim()).slice(0, 90),
+            mode,
+            status: mode === "full_auto" ? "approved" : "pending_approval",
+            round: 0,
+            subject: draft.subject,
+            text: draft.text,
+            mailboxId: "",
+            mailboxEmail: "",
+            lastMessageId: "",
+            threadMessageIds: [],
+            history: [],
+            nextSendAt: "",
+            lastSentAt: "",
+            lastError: "",
+            createdAt: new Date().toISOString()
+          };
+          existingEmailSet.add(toEmail);
+          created.push(item);
+        }
+
+        const saved = await withMailWriteLock(() => {
+          const st = readEmailsState();
+          st.queue = [...created, ...st.queue].slice(0, 500);
+          return saveEmailsState(st);
+        });
+
+        return sendJson(res, 200, {
+          ok: true,
+          mode,
+          createdCount: created.length,
+          skippedOptOut,
+          skippedDup,
+          created,
+          queue: saved.queue
+        });
+      }
+
+      if (pathname === "/api/mail/queue/approve" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const action = String(body.action || "approve").trim(); // approve | edit | remove | switch_mode
+        const ids = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : new Set(body.id ? [String(body.id)] : []);
+        const saved = await withMailWriteLock(() => {
+          const st = readEmailsState();
+          if (action === "remove") {
+            st.queue = st.queue.filter((q) => !ids.has(q.id));
+          } else {
+            for (const q of st.queue) {
+              if (!ids.has(q.id)) continue;
+              if (action === "edit") {
+                if (typeof body.subject === "string" && body.subject.trim()) q.subject = sanitizeEmailText(body.subject).slice(0, 80);
+                if (typeof body.text === "string" && body.text.trim()) q.text = sanitizeEmailText(body.text).slice(0, 200);
+              } else if (action === "approve") {
+                if (typeof body.subject === "string" && body.subject.trim()) q.subject = sanitizeEmailText(body.subject).slice(0, 80);
+                if (typeof body.text === "string" && body.text.trim()) q.text = sanitizeEmailText(body.text).slice(0, 200);
+                if (q.status === "pending_approval" || q.status === "failed") {
+                  q.status = "approved";
+                  q.lastError = "";
+                }
+              } else if (action === "switch_mode") {
+                q.mode = body.mode === "full_auto" ? "full_auto" : "semi_auto";
+                if (q.mode === "full_auto" && q.status === "pending_approval") q.status = "approved";
+              }
+            }
+          }
+          return saveEmailsState(st);
+        });
+        return sendJson(res, 200, { ok: true, queue: saved.queue });
+      }
+
+      if (pathname === "/api/mail/queue/send-due" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const result = await processDueOutboundEmails({
+          bypassWindow: Boolean(body.bypassWindow),
+          bypassInterval: Boolean(body.bypassInterval),
+          maxToSend: Math.min(10, Math.max(1, Number(body.maxToSend) || 1))
+        });
+        return sendJson(res, 200, { ...result, queue: readEmailsState().queue });
+      }
+
+      if (pathname === "/api/mail/inbox/poll" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const result = await pollAllMailboxesForReplies();
+        const st = readEmailsState();
+        return sendJson(res, 200, { ...result, queue: st.queue, replies: st.replies, optOutEmails: st.optOutEmails });
+      }
+
+      if (pathname === "/api/mail/replies/read" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const saved = await withMailWriteLock(() => {
+          const st = readEmailsState();
+          for (const r of st.replies) {
+            if (body.all || r.id === body.id) r.unread = false;
+          }
+          return saveEmailsState(st);
+        });
+        return sendJson(res, 200, { ok: true, replies: saved.replies });
+      }
+
+      if (pathname === "/api/mail/replies/send" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const replyId = String(body.replyId || "").trim();
+        const text = sanitizeEmailText(body.text || "").slice(0, 600);
+        if (!replyId || !text) return sendJson(res, 400, { error: "请填写要回复给客户的邮件内容" });
+        const st = readEmailsState();
+        const rep = st.replies.find((r) => r.id === replyId);
+        if (!rep) return sendJson(res, 404, { error: "找不到该回信记录" });
+        const cfg = readMailboxesConfig();
+        const box = (cfg.mailboxes || []).find((b) => b.id === rep.mailboxId && b.password)
+          || (cfg.mailboxes || []).find((b) => b.enabled !== false && b.password);
+        if (!box) return sendJson(res, 400, { error: "请先在「系统设置」配置并启用发件箱" });
+        try {
+          const subject = rep.subject?.startsWith("Re:") ? rep.subject : `Re: ${rep.subject || "算力整机配置参考"}`;
+          const sent = await sendSmtpEmail(box, {
+            to: rep.fromEmail,
+            subject,
+            text,
+            inReplyTo: rep.messageId || "",
+            references: [rep.inReplyTo, rep.messageId].filter(Boolean).join(" ")
+          });
+          await withMailWriteLock(() => {
+            const cur = readEmailsState();
+            const target = cur.replies.find((r) => r.id === replyId);
+            if (target) {
+              target.unread = false;
+              target.repliedBackAt = new Date().toISOString();
+              target.repliedBackText = text;
+            }
+            saveEmailsState(cur);
+          });
+          return sendJson(res, 200, { ok: true, messageId: sent.messageId });
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.message || "发送回复邮件失败" });
+        }
+      }
+
+      if (pathname === "/api/mail/optout" && req.method === "DELETE") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const email = String(urlObj.searchParams.get("email") || "").trim().toLowerCase();
+        if (!email) return sendJson(res, 400, { error: "请提供要解除免打扰的邮箱" });
+        const saved = await withMailWriteLock(() => {
+          const st = readEmailsState();
+          st.optOutEmails = st.optOutEmails.filter((o) => String(o.email || "").toLowerCase() !== email);
+          return saveEmailsState(st);
+        });
+        return sendJson(res, 200, { ok: true, optOutEmails: saved.optOutEmails });
+      }
+
       if (pathname === "/api/fishpond/autopatrol" && req.method === "GET") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
@@ -4037,10 +4857,33 @@ export function createPlatformServer(options = {}) {
   }, 24 * 60 * 60 * 1000);
   uploadGcTimer.unref?.();
 
+  // 每 10 分钟自动盯一次 IMAP 收件箱分拣回信
+  const mailPollTimer = setInterval(() => {
+    const cfg = readMailboxesConfig();
+    if (!cfg.autoPollEnabled || !cfg.mailboxes.some((m) => m.enabled !== false && m.imapHost && m.password)) return;
+    pollAllMailboxesForReplies().catch((err) => {
+      console.error("[suanli-platform] auto mail poll failed:", err?.message || err);
+    });
+  }, 10 * 60 * 1000);
+  mailPollTimer.unref?.();
+
+  // 每 3 分钟检查一次已放行/到期的 3 轮追客队列（工作日白天、防封限流平滑发信）
+  const mailSendTimer = setInterval(() => {
+    const cfg = readMailboxesConfig();
+    if (!cfg.mailboxes.some((m) => m.enabled !== false && m.smtpHost && m.password)) return;
+    processDueOutboundEmails({ bypassWindow: false, bypassInterval: false, maxToSend: 1 }).catch((err) => {
+      console.error("[suanli-platform] auto mail send failed:", err?.message || err);
+    });
+  }, 3 * 60 * 1000);
+  mailSendTimer.unref?.();
+
   server.drainWrites = () => Promise.allSettled([
     stateWriteChain,
     marketWriteChain,
     patrolWriteChain,
+    feedbackWriteChain,
+    campaignWriteChain,
+    mailWriteChain,
     uploadCleanupChain
   ]);
 
@@ -4048,6 +4891,8 @@ export function createPlatformServer(options = {}) {
     clearInterval(marketTimer);
     clearInterval(patrolTimer);
     clearInterval(uploadGcTimer);
+    clearInterval(mailPollTimer);
+    clearInterval(mailSendTimer);
   });
 
   return server;

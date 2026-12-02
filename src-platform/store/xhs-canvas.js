@@ -283,3 +283,104 @@ export function renderXhsCoverCanvas(canvas, {
   ctx.fillText("供需直签 · 正规开票 · 实时核实排期，具体按租期配置沟通", 108, H - 108);
   return true;
 }
+
+/**
+ * 3 秒生成《买家专属脱敏机房对比图》（供热回信客户快速发图对比，严禁泄露机房真名、底价与违禁词）
+ */
+export function renderBuyerCompareCardCanvas(canvas, {
+  buyerName = "贵团队",
+  modelText = "GPU 八卡整机",
+  options = [],
+  today = dateToday()
+} = {}) {
+  if (!canvas || typeof canvas.getContext !== "function") return false;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+
+  const W = 1080;
+  const H = 920;
+  canvas.width = W;
+  canvas.height = H;
+
+  ctx.fillStyle = "#F4F7FA";
+  ctx.fillRect(0, 0, W, H);
+
+  drawRoundedRect(ctx, 44, 44, W - 88, H - 88, 28);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = "#D5E2EC";
+  ctx.stroke();
+
+  drawRoundedRect(ctx, 76, 76, W - 152, 122, 20);
+  ctx.fillStyle = "#15404E";
+  ctx.fill();
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = '800 38px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(`${String(buyerName || "贵团队").slice(0, 14)} · 算力节点脱敏对比表`, 110, 134);
+  ctx.fillStyle = "#B8DCE4";
+  ctx.font = '500 24px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(`意向卡型：${String(modelText || "GPU整机").slice(0, 26)}   ｜   整理日期：${today}`, 110, 174);
+
+  const safeOptions = (Array.isArray(options) && options.length ? options : [
+    { regionNode: "一线智算节点 A", model: modelText, network: "IB / RoCE 高速互联", invoicePower: "含税专票 · 包电", trialText: "支持远程压测", rangePrice: "按租期一单一议" },
+    { regionNode: "一线智算节点 B", model: modelText, network: "裸金属独享互联", invoicePower: "正规专票 · 透明列明", trialText: "支持验机确认", rangePrice: "按租期一单一议" }
+  ]).slice(0, 3);
+
+  let y = 232;
+  const colX = [100, 305, 555, 795];
+  drawRoundedRect(ctx, 76, y, W - 152, 54, 12);
+  ctx.fillStyle = "#EAF3F6";
+  ctx.fill();
+  ctx.fillStyle = "#15404E";
+  ctx.font = '700 24px "Noto Sans SC", sans-serif';
+  ctx.fillText("脱敏节点", colX[0], y + 35);
+  ctx.fillText("卡型与互联", colX[1], y + 35);
+  ctx.fillText("开票 / 试机口径", colX[2], y + 35);
+  ctx.fillText("参考区间价", colX[3], y + 35);
+  y += 70;
+
+  for (let i = 0; i < safeOptions.length; i++) {
+    const opt = safeOptions[i];
+    const rowH = 152;
+    drawRoundedRect(ctx, 76, y, W - 152, rowH, 16);
+    ctx.fillStyle = i % 2 === 0 ? "#F9FBFD" : "#FFFFFF";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#DCE7F0";
+    ctx.stroke();
+
+    ctx.fillStyle = "#0F172A";
+    ctx.font = '700 28px "Noto Sans SC", sans-serif';
+    ctx.fillText(`方案 ${i + 1}`, colX[0], y + 54);
+    ctx.fillStyle = "#334155";
+    ctx.font = '500 23px "Noto Sans SC", sans-serif';
+    ctx.fillText(String(opt.regionNode || "一线节点").slice(0, 10), colX[0], y + 96);
+
+    ctx.fillStyle = "#0F172A";
+    ctx.font = '700 25px "Noto Sans SC", sans-serif';
+    ctx.fillText(String(opt.model || modelText).slice(0, 14), colX[1], y + 54);
+    ctx.fillStyle = "#475569";
+    ctx.font = '500 22px "Noto Sans SC", sans-serif';
+    ctx.fillText(String(opt.network || "高速多卡互联").slice(0, 14), colX[1], y + 96);
+
+    ctx.fillStyle = "#0F6E51";
+    ctx.font = '600 23px "Noto Sans SC", sans-serif';
+    ctx.fillText(String(opt.invoicePower || "含税专票包电").slice(0, 13), colX[2], y + 54);
+    ctx.fillStyle = "#475569";
+    ctx.font = '500 22px "Noto Sans SC", sans-serif';
+    ctx.fillText(String(opt.trialText || "支持远程实测").slice(0, 13), colX[2], y + 96);
+
+    ctx.fillStyle = "#9A4B16";
+    ctx.font = '800 24px "Noto Sans SC", sans-serif';
+    const priceLines = wrapCanvasLines(ctx, String(opt.rangePrice || "一单一议"), 200).slice(0, 2);
+    priceLines.forEach((pl, pi) => ctx.fillText(pl, colX[3], y + 58 + pi * 36));
+
+    y += rowH + 16;
+  }
+
+  ctx.fillStyle = "#64748B";
+  ctx.font = '500 22px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText("说明：以上为供需直签脱敏对比参考，实际排期与含税报价按租期及压测验收结果书面确认。", 88, H - 80);
+  return true;
+}

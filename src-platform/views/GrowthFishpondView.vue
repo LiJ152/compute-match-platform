@@ -53,7 +53,7 @@
 
     <!-- ==================== 页签 1：刷客跟进台（砍掉收件箱直通待联系 · 极简一屏双栏） ==================== -->
     <div v-if="activeTab === 'cockpit'" class="fp-cockpit-wrap">
-      <!-- AI 拓客战情条 + 高频工具入口（自动巡客/插件新客直落待联系顶部，零中间搬砖） -->
+      <!-- AI 拓客业绩战情条 + 高频工具入口（自动巡客/插件新客直落待联系顶部，零中间搬砖） -->
       <section class="fp-war-strip">
         <div class="fp-war-metrics">
           <span class="fp-war-pill">
@@ -66,9 +66,16 @@
           <span class="fp-war-pill">
             挖通直连 <b>{{ directContactLeadCount }}</b>
           </span>
-          <span v-if="campaignItems.length" class="fp-war-pill">
-            拓客战役 <b>{{ campaignItems.length }}</b> 次
-          </span>
+          <button
+            type="button"
+            :class="['fp-war-pill', 'fp-war-btn', { hot: mailStats.unreadHotCount > 0 }]"
+            @click="openMailModal(mailStats.unreadHotCount > 0 ? 'replies' : 'approval')"
+          >
+            邮件外联
+            <b>已发 {{ mailStats.todaySentTotal || 0 }}</b>
+            <template v-if="mailStats.pendingCount"> · 待审 {{ mailStats.pendingCount }}</template>
+            <template v-if="mailStats.hotReplyCount"> · 热复 {{ mailStats.hotReplyCount }}</template>
+          </button>
           <label class="fp-toggle-label fp-war-toggle" title="每天 08:30 / 13:30 自动巡 4 路民营真客水源并直落待联系">
             <input type="checkbox" :checked="patrolConfig.enabled" @change="toggleAutoPatrol($event.target.checked)" />
             <span>每日自动巡客</span>
@@ -76,6 +83,7 @@
         </div>
 
         <div class="fp-war-actions">
+          <button type="button" class="btn btn-sm" @click="openMailModal('progress')">水源 ROI 战报</button>
           <button type="button" class="btn btn-sm" @click="openManualRadarModal">手动精搜 / 热帖 ({{ visiblePosts.length }})</button>
           <button type="button" class="btn btn-sm" @click="openSocialModal('extension')">社媒插件 / 粘贴</button>
           <button type="button" class="btn btn-sm" @click="openFeedbackHistory">错单学习库 ({{ feedbackItems.length }})</button>
@@ -267,6 +275,13 @@
                 class="fp-contact-btn"
                 @click="copyText(activeLead.email, `已复制邮箱 ${activeLead.email}`)"
               >邮箱：{{ activeLead.email }} 复制</button>
+              <button
+                v-if="activeLead.email"
+                type="button"
+                class="btn btn-sm btn-pri-soft"
+                :disabled="mailDraftingLead"
+                @click="draftColdEmailForLead(activeLead)"
+              >{{ mailDraftingLead ? 'AI 写信中…' : 'AI 写冷邮件' }}</button>
               <button
                 v-if="outreachPack.playbookMode === 'social_comment'"
                 type="button"
@@ -1049,6 +1064,19 @@
       </div>
     </Teleport>
 
+    <FishpondMailModal
+      ref="mailModalRef"
+      :open="showMailModal"
+      :initial-tab="mailModalTab"
+      :leads="props.state.fishpondLeads || []"
+      :resources="props.state.resources || []"
+      :deals="props.state.deals || []"
+      @close="showMailModal = false"
+      @copy-text="copyText"
+      @notify="(msg) => emit('notify', msg)"
+      @updated="(st) => { mailStats = st || {} }"
+    />
+
     <!-- 错单学习库查看与撤销拉黑弹窗 -->
     <Teleport to="body">
       <div v-if="showFeedbackHistory" class="modal-backdrop fp-clean-modal-backdrop" @click.self="showFeedbackHistory = false">
@@ -1089,6 +1117,7 @@ import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import FishpondLiveRadar from '../components/FishpondLiveRadar.vue'
 import FishpondSocialModal from '../components/FishpondSocialModal.vue'
+import FishpondMailModal from '../components/FishpondMailModal.vue'
 import { renderXhsCoverCanvas } from '../store/xhs-canvas.js'
 import {
   OUTREACH_ANGLES,
@@ -1138,6 +1167,56 @@ const radarKeyword = ref('')
 const radarRef = ref(null)
 const showManualRadarModal = ref(false)
 const onlyTodayNew = ref(false)
+const showMailModal = ref(false)
+const mailModalTab = ref('approval')
+const mailModalRef = ref(null)
+const mailStats = ref({})
+const mailDraftingLead = ref(false)
+
+function openMailModal(tab = 'approval') {
+  mailModalTab.value = tab
+  showMailModal.value = true
+}
+
+async function loadMailStatsQuick() {
+  try {
+    const res = await fetch('/api/mail/queue')
+    if (!res.ok) return
+    const data = await res.json().catch(() => ({}))
+    if (data.ok && data.stats) mailStats.value = data.stats
+  } catch {}
+}
+
+async function draftColdEmailForLead(lead) {
+  if (!lead?.email || mailDraftingLead.value) return
+  mailDraftingLead.value = true
+  try {
+    const res = await fetch('/api/mail/drafts/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        leads: [lead],
+        resource: selectedResource.value || null,
+        allowDuplicate: true
+      })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) {
+      emit('notify', data.error || '生成冷邮件失败')
+      return
+    }
+    if (data.skippedOptOut) {
+      emit('notify', `该邮箱 ${lead.email} 在永久免打扰黑名单中，已自动跳过`)
+      return
+    }
+    openMailModal('approval')
+    await nextTick()
+    mailModalRef.value?.loadMailQueue?.()
+    emit('notify', `已按老板口吻为「${lead.nickname}」写好 ≤120 字短开发信，请审批放行`)
+  } finally {
+    mailDraftingLead.value = false
+  }
+}
 
 function openManualRadarModal() {
   showManualRadarModal.value = true
@@ -2521,7 +2600,7 @@ function handleQueueKeydown(e) {
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
   const tag = String(e.target?.tagName || '').toLowerCase()
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-  if (showManualRadarModal.value || showWechatImportModal.value || showCampaignModal.value || showSocialModal.value || feedbackModal.value || showFeedbackHistory.value || convertModalLead.value) return
+  if (showManualRadarModal.value || showWechatImportModal.value || showCampaignModal.value || showSocialModal.value || showMailModal.value || feedbackModal.value || showFeedbackHistory.value || convertModalLead.value) return
   const list = displayedLeads.value
   if (list.length <= 1) return
   e.preventDefault()
@@ -2549,6 +2628,7 @@ onMounted(() => {
   loadAutoPatrol()
   loadFishpondFeedback()
   loadOutboundCampaigns()
+  loadMailStatsQuick()
   patrolPollTimer = setInterval(loadAutoPatrol, 60000)
   window.addEventListener('keydown', handleQueueKeydown)
   const handled = applyRouteDeepLink()
@@ -3869,6 +3949,22 @@ onUnmounted(() => {
 }
 .fp-war-pill.match b {
   color: #047857;
+}
+.fp-war-btn {
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.fp-war-btn:hover {
+  border-color: var(--brand);
+  background: #EFF8FB;
+}
+.fp-war-btn.hot {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #991B1B;
+}
+.fp-war-btn.hot b {
+  color: #B91C1C;
 }
 .fp-war-toggle {
   font-size: 0.82rem;

@@ -109,6 +109,7 @@ test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规�
     "../views/GrowthFishpondView.vue",
     "../components/FishpondLiveRadar.vue",
     "../components/FishpondSocialModal.vue",
+    "../components/FishpondMailModal.vue",
     "../components/GlobalSettingsModal.vue",
     "../store/xhs-canvas.js",
     "../../browser-extension/popup.js",
