@@ -13,7 +13,7 @@
           <span class="ext-dot"></span>
           <div>
             <h1>算力找客助手</h1>
-            <p class="ext-sub">一键把本页问卡评论送入工作台</p>
+            <p class="ext-sub">原网页就地答疑 · 常看热帖一键慢巡</p>
           </div>
         </div>
         <span id="siteBadge" class="ext-badge">检测中</span>
@@ -28,7 +28,7 @@
         <button id="clipBtn" type="button" class="ext-btn-primary">
           一键抓取本页找卡买家
         </button>
-        <p class="ext-tip">仅读取你当前打开的页面可见内容，不登录、不刷评、绝不碰账号风控</p>
+        <p class="ext-tip">仅读当前页可见评论，绝不自动点赞/发评，零账号风控</p>
       </section>
 
       <section id="resultBox" class="ext-result hidden" role="status"></section>
@@ -38,6 +38,46 @@
           打开算力整合平台查看新买家 ↗
         </button>
       </div>
+
+      <!-- 一键慢速巡检常看热帖夹 -->
+      <section class="ext-patrol-card">
+        <div class="ext-patrol-head">
+          <div>
+            <div class="ext-patrol-title">常看热帖夹 · 一键慢巡</div>
+            <div id="watchlistMeta" class="ext-patrol-sub">每次只开 1 临时页 · 拟人停顿 6~10 秒 · 上限 8 篇</div>
+          </div>
+          <span id="watchlistCountPill" class="ext-pill-mini">-- 篇</span>
+        </div>
+
+        <div id="patrolProgressWrap" class="ext-progress-wrap hidden">
+          <div class="ext-progress-track">
+            <div id="patrolProgressBar" class="ext-progress-bar" style="width: 0%"></div>
+          </div>
+          <div id="patrolPhaseText" class="ext-progress-text"></div>
+        </div>
+
+        <div id="patrolLastMsg" class="ext-patrol-msg hidden"></div>
+
+        <div class="ext-patrol-actions">
+          <button id="startPatrolBtn" type="button" class="ext-btn-patrol">
+            一键慢速巡检常看热帖夹
+          </button>
+          <button id="stopPatrolBtn" type="button" class="ext-btn-stop hidden">
+            停止巡检
+          </button>
+        </div>
+      </section>
+
+      <!-- 原网页答疑浮标总开关 -->
+      <section class="ext-toggle-card">
+        <label class="ext-toggle-row">
+          <div>
+            <div class="ext-toggle-title">原网页问卡评论旁显示「答疑」浮标</div>
+            <div class="ext-toggle-sub">小红书/知乎/贴吧 0 切窗按老板口吻写短评 · 人工 Ctrl+V 发送</div>
+          </div>
+          <input id="inlineToggle" type="checkbox" checked />
+        </label>
+      </section>
 
       <details id="settingsBox" class="ext-settings">
         <summary>

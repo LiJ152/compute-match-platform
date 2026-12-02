@@ -1353,8 +1353,8 @@ async function isPublicDnsHost(hostname) {
 function isCrossSiteMutationRequest(req, pathname) {
   const method = String(req.method || "GET").toUpperCase();
   if (!["POST", "PUT", "DELETE", "PATCH"].includes(method)) return false;
-  // 登录与浏览器扩展 clip 接口有各自独立鉴权机制，不走 cookie CSRF 同源拦截
-  if (pathname === "/api/auth/login" || pathname === "/api/fishpond/clip") return false;
+  // 登录与浏览器扩展 clip / ext 接口有各自独立鉴权机制，不走 cookie CSRF 同源拦截
+  if (pathname === "/api/auth/login" || pathname === "/api/fishpond/clip" || pathname.startsWith("/api/fishpond/ext/")) return false;
   const secFetchSite = String(req.headers["sec-fetch-site"] || "").trim().toLowerCase();
   if (secFetchSite) {
     if (secFetchSite === "same-origin" || secFetchSite === "none") return false;
@@ -2797,7 +2797,9 @@ export function createPlatformServer(options = {}) {
       lastStatus: "",
       lastError: "",
       lastNewCount: 0,
-      inbox: []
+      inbox: [],
+      recentExtReplies: [],
+      lastExtPatrolSummary: null
     };
   }
 
@@ -2885,7 +2887,15 @@ export function createPlatformServer(options = {}) {
         lastStatus: String(saved.lastStatus || ""),
         lastError: String(saved.lastError || ""),
         lastNewCount: Number(saved.lastNewCount) || 0,
-        inbox: cleanInbox
+        inbox: cleanInbox,
+        recentExtReplies: Array.isArray(saved.recentExtReplies)
+          ? saved.recentExtReplies
+              .filter((r) => r && typeof r.text === "string" && r.text.trim())
+              .slice(0, 20)
+          : [],
+        lastExtPatrolSummary: saved.lastExtPatrolSummary && typeof saved.lastExtPatrolSummary === "object"
+          ? saved.lastExtPatrolSummary
+          : null
       };
     } catch {
       return defaultAutoPatrolState();
@@ -2914,12 +2924,251 @@ export function createPlatformServer(options = {}) {
     if (/^(?:chrome|moz|edge)-extension:\/\//i.test(origin)) {
       return {
         "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization",
         "Vary": "Origin"
       };
     }
     return {};
+  }
+
+  function beijingDatePlusDays(days = 0) {
+    return new Date(Date.now() + 8 * 3600 * 1000 + Number(days || 0) * 86_400_000).toISOString().slice(0, 10);
+  }
+
+  function beijingDateTimeMinute() {
+    return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
+  }
+
+  function readStateSnapshotSafe() {
+    if (!fs.existsSync(stateFile)) return null;
+    try {
+      const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      return raw?.state && typeof raw.state === "object" ? raw.state : raw;
+    } catch {
+      return null;
+    }
+  }
+
+  function desensitizeRegionForExt(rawRegion = "") {
+    const r = String(rawRegion || "").trim();
+    if (!r) return "主流算力节点";
+    if (/北京|天津|河北|廊坊|张家口|怀来|内蒙|乌兰察布|呼和浩特|山西|大同/.test(r)) return "华北节点";
+    if (/上海|江苏|苏州|无锡|昆山|南京|浙江|杭州|宁波|安徽|芜湖|合肥|福建|山东/.test(r)) return "华东节点";
+    if (/广东|深圳|广州|东莞|韶关|佛山|香港|广西|海南/.test(r)) return "华南节点";
+    if (/四川|成都|重庆|贵州|贵阳|贵安|云南/.test(r)) return "西南节点";
+    if (/宁夏|中卫|甘肃|庆阳|青海|新疆|陕西|西安/.test(r)) return "西北节点";
+    if (/湖北|武汉|湖南|长沙|河南|郑州|江西/.test(r)) return "华中节点";
+    return "合规智算节点";
+  }
+
+  function formatDesensitizedRangePrice(resource = {}) {
+    const unitPrice = Number(resource.unitPrice || resource.quotePrice || resource.price || 0);
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) return "";
+    const unit = String(resource.priceUnit || resource.unit || "").trim();
+    // 严禁把原始拿货底价直接输出，统一按 8%~15% 上浮折算为对外参考活口区间
+    const low = unitPrice * 1.08;
+    const high = unitPrice * 1.15;
+    if (unit.includes("小时") || unit.includes("时") || unitPrice < 100) {
+      return `约 ¥${low.toFixed(1)}~${high.toFixed(1)}/${unit || "卡/小时"}起`;
+    }
+    if (low >= 10000) {
+      return `约 ¥${(low / 10000).toFixed(1)}~${(high / 10000).toFixed(1)}万/${unit || "台/月"}起`;
+    }
+    return `约 ¥${Math.round(low / 100) * 100}~${Math.round(high / 100) * 100}/${unit || "台/月"}起`;
+  }
+
+  // 严格脱敏的库存速查：绝不返回供应商名称、机房真名、底价、毛利或内部 ID
+  function buildDesensitizedResourceHint(stateObj, modelText = "") {
+    const resources = Array.isArray(stateObj?.resources) ? stateObj.resources : [];
+    const target = String(modelText || "").trim().toUpperCase();
+    const active = resources.filter((r) => {
+      if (!r || r.isDemo) return false;
+      if (String(r.status || "").includes("不可用") || String(r.status || "").includes("停")) return false;
+      const count = Number(r.rentableMachines ?? r.machineCount ?? 1);
+      return Number.isFinite(count) ? count > 0 : true;
+    });
+    const normModel = (r) => `${r.gpuModel || ""} ${r.model || ""} ${r.title || ""} ${r.spec || ""}`.toUpperCase();
+    const matched = target
+      ? active.filter((r) => {
+          const hay = normModel(r);
+          return hay.includes(target) || (target === "4090" && hay.includes("4090")) || (target === "910B" && /910B|昇腾/.test(hay));
+        })
+      : [];
+    // 优先整机包月资源
+    const sortPref = (a, b) => {
+      const aMonthly = /月/.test(String(a.priceUnit || a.unit || "")) ? 1 : 0;
+      const bMonthly = /月/.test(String(b.priceUnit || b.unit || "")) ? 1 : 0;
+      return bMonthly - aMonthly;
+    };
+    const pool = matched.length ? [...matched].sort(sortPref) : [];
+    const pick = pool[0] || null;
+    if (!pick) {
+      return {
+        hasInventory: false,
+        matchedModel: modelText || "",
+        region: "",
+        priceHint: "",
+        invoiceNote: "正规含税专票，支持先测吞吐再定"
+      };
+    }
+    const region = desensitizeRegionForExt(pick.region || pick.city || "");
+    const priceHint = formatDesensitizedRangePrice(pick);
+    const hasIb = /IB|InfiniBand|RoCE|NVLink/i.test(`${pick.network || ""} ${pick.spec || ""} ${pick.remark || ""}`);
+    const invoiceNote = `${hasIb ? "高速互联、" : ""}含税专票包电，可先远程测脚本`;
+    return {
+      hasInventory: true,
+      matchedModel: String(pick.gpuModel || pick.model || modelText || "").trim().slice(0, 32),
+      region,
+      priceHint,
+      invoiceNote
+    };
+  }
+
+  function computeReplySimilarity(a = "", b = "") {
+    const s1 = String(a || "").replace(/\s+/g, "");
+    const s2 = String(b || "").replace(/\s+/g, "");
+    if (!s1 || !s2) return 0;
+    if (s1 === s2) return 1;
+    let score = s1.slice(0, 6) === s2.slice(0, 6) ? 0.55 : 0;
+    const grams = new Set();
+    for (let i = 0; i < s1.length - 1; i++) grams.add(s1.slice(i, i + 2));
+    if (!grams.size) return score;
+    let hit = 0;
+    for (let i = 0; i < s2.length - 1; i++) {
+      if (grams.has(s2.slice(i, i + 2))) hit += 1;
+    }
+    return Math.min(1, score + hit / Math.max(grams.size, 1));
+  }
+
+  function stripSensitiveReplyLeaks(raw = "") {
+    let text = sanitizeForbiddenText(String(raw || ""))
+      .replace(/[\r\n]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .replace(/(?:微信|vx|wx|V信|加我|电话|手机号|企微)\s*[:：]?\s*[A-Za-z0-9_-]{5,}/gi, "私信细聊")
+      .replace(/1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}/g, "")
+      .trim();
+    return text.slice(0, 110);
+  }
+
+  function buildLocalAntiFoldReply({ platform = "", commentText = "", modelText = "", inventoryHint = {}, recentReplies = [], bossStyleSamples = [] } = {}) {
+    const model = modelText || inventoryHint.matchedModel || "多卡整机";
+    const regionPart = inventoryHint.region ? `${inventoryHint.region}` : "华东/华北合规节点";
+    const pricePart = inventoryHint.priceHint ? `近期行情大概${inventoryHint.priceHint}` : "按卡数和租期阶梯谈";
+    const isTraining = /训|微调|多机|集群|预训练|DeepSeek|大模型/i.test(commentText);
+    const isInference = /推理|并发|部署|API|在线/i.test(commentText);
+    const sceneTip = isTraining ? "多机互联和显存带宽得先实测" : isInference ? "推理主要看显存和稳定带宽" : "具体看你们卡数和租期";
+    const bossTag = bossStyleSamples.length > 0 && /不走虚|实报|实价|哥们|老铁/.test(bossStyleSamples.join(" "))
+      ? "不走虚的，"
+      : "";
+
+    const candidates = [
+      `${model}目前${regionPart}排期还算宽裕，${pricePart}，含专票包电，可以先远程跑脚本看实测吞吐。你们大概几卡、租多久？`,
+      `看你在找${model}，${sceneTip}。${bossTag}最近${pricePart}，开正规专票，有需要我按你卡数拉个实盘对比表参考下。`,
+      `${model}这块建议先核清楚是否含电和互联规格，免得后期踩坑。${regionPart}这边${pricePart}，能先测环境再拍板，打算用多久？`,
+      `近期${model}价格波动不大，${pricePart}（专票包电口径）。${bossTag}如果这周要起项目，发我卡数和节点偏好，给你核个直连实价。`,
+      `跑${isTraining ? "训练" : isInference ? "推理" : "算力"}用${model}的话，${regionPart}排期挺稳，支持先压测再签。你们是按月还是长租？我帮你对照下配置。`,
+      `${model}选整机别只看单卡报价，电费和网络带宽差不少。${bossTag}我们手头${regionPart}${pricePart}，方便的话私下发你脱敏配置单比比。`
+    ];
+
+    const recentTexts = (Array.isArray(recentReplies) ? recentReplies : [])
+      .map((r) => (typeof r === "string" ? r : String(r?.text || "")))
+      .filter(Boolean);
+
+    let best = candidates[0];
+    let lowestSim = Infinity;
+    candidates.forEach((cand, idx) => {
+      const maxSim = recentTexts.reduce((acc, prev) => Math.max(acc, computeReplySimilarity(cand, prev)), 0);
+      // 轻微错峰，避免无历史时每次固定选第 0 条
+      const tieBreak = recentTexts.length === 0 ? ((platform.length + commentText.length + idx) % candidates.length) * 0.001 : idx * 0.0001;
+      if (maxSim + tieBreak < lowestSim) {
+        lowestSim = maxSim + tieBreak;
+        best = cand;
+      }
+    });
+    return stripSensitiveReplyLeaks(best);
+  }
+
+  async function generateExtQuickReply({ platform = "", postTitle = "", commentText = "", nickname = "", modelHint = "", avoidText = "" } = {}) {
+    const combinedText = `${commentText} ${postTitle} ${modelHint}`;
+    const detectedModel = String(modelHint || "").trim() || (combinedText.match(CLIP_MODEL_RE) || [])[1] || "";
+    const stateObj = readStateSnapshotSafe();
+    const inventoryHint = buildDesensitizedResourceHint(stateObj, detectedModel);
+    const mailCfg = readMailboxesConfig();
+    const bossStyleSamples = Array.isArray(mailCfg.bossStyleSamples) ? mailCfg.bossStyleSamples.slice(0, 8) : [];
+    const patrol = readAutoPatrolState();
+    const recentReplies = [
+      ...(avoidText ? [{ text: avoidText }] : []),
+      ...(Array.isArray(patrol.recentExtReplies) ? patrol.recentExtReplies : [])
+    ].slice(0, 20);
+
+    let replyText = buildLocalAntiFoldReply({
+      platform,
+      commentText,
+      modelText: detectedModel,
+      inventoryHint,
+      recentReplies,
+      bossStyleSamples
+    });
+    let aiPowered = false;
+
+    const aiCfg = readAiConfig();
+    if (aiCfg.apiKey && commentText.trim()) {
+      try {
+        const sys = [
+          "你是算力居间老板本人，正在小红书/知乎/贴吧评论区顺手回复一条问卡/问价的评论。",
+          "硬性要求：",
+          "1. 字数严格控制在 35~75 字之间，像真人内行随口答疑，自然口语，严禁出现“您好、我们公司、专业提供、欢迎咨询”等客服推销腔；",
+          "2. 严禁泄露任何上游机房真名、供应商名称或拿货底价，价格只说参考区间活口或按租期核实价；",
+          "3. 严禁出现微信号、手机号、二维码引导（防平台折叠/封号），可自然问一句卡数/租期或引导站内私信；",
+          "4. 严禁出现“锁货、锁库存、锁量、锁定、保证现货”等 5 个违禁词；",
+          "5. 绝对不能与下方 recentReplies 中的任何一条句式或开头雷同（防止被评论区折叠）；",
+          "6. 如果提供了 bossStyleSamples，尽量贴近老板本人的说话口吻和节奏。",
+          '严格返回 JSON：{ "replyText": "35~75字防折叠真人短评" }'
+        ].join("\n");
+        const rawAi = await callDeepSeek({
+          ...aiCfg,
+          temperature: 0.72,
+          jsonMode: true,
+          messages: [
+            { role: "system", content: sys },
+            {
+              role: "user",
+              content: JSON.stringify({
+                platform,
+                postTitle: String(postTitle || "").slice(0, 80),
+                buyerNickname: String(nickname || "").slice(0, 30),
+                buyerComment: String(commentText || "").slice(0, 240),
+                detectedModel: detectedModel || inventoryHint.matchedModel || "",
+                desensitizedInventory: inventoryHint,
+                bossStyleSamples,
+                recentReplies: recentReplies.slice(0, 12).map((r) => (typeof r === "string" ? r : r.text))
+              })
+            }
+          ]
+        });
+        const parsed = JSON.parse(rawAi);
+        const candidate = stripSensitiveReplyLeaks(parsed?.replyText || "");
+        if (candidate.length >= 16) {
+          replyText = candidate;
+          aiPowered = true;
+        }
+      } catch {
+        // AI 超时或失败平滑回退本地差异化模板
+      }
+    }
+
+    return {
+      replyText,
+      matchedModel: detectedModel || inventoryHint.matchedModel || "",
+      hasInventory: Boolean(inventoryHint.hasInventory),
+      regionHint: inventoryHint.region || "",
+      priceHint: inventoryHint.priceHint || "",
+      invoiceNote: inventoryHint.invoiceNote || "",
+      styleApplied: bossStyleSamples.length > 0,
+      aiPowered,
+      antiFoldTip: "100% 人工 Ctrl+V 粘贴回复，已自动避开近 20 条句式雷同且绝不含机房真名/底价"
+    };
   }
 
   function mergeIntoPatrolInbox(newLeads = [], { origin = "auto_patrol" } = {}) {
@@ -4026,6 +4275,329 @@ export function createPlatformServer(options = {}) {
           addedCount,
           filteredNoiseCount: parsed.filteredNoiseCount + extraNoiseCount,
           leads: addedItems.length ? addedItems : finalLeads
+        }, cors);
+      }
+
+      // ===== 第 2C 批：浏览器插件原网页 0 切窗答疑 & 常看热帖一键慢巡 =====
+      if (pathname.startsWith("/api/fishpond/ext/") && req.method === "OPTIONS") {
+        res.writeHead(204, { ...clipCorsHeaders(req), "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+
+      if (pathname === "/api/fishpond/ext/quick-reply" && req.method === "POST") {
+        const cors = clipCorsHeaders(req);
+        if (checkClipRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "请求过于频繁，请稍后再试" }, cors);
+        }
+        const session = getSession(req);
+        const tokenOk = verifyClipToken(req);
+        if (!session && !tokenOk) {
+          return sendJson(res, 401, { error: "收客密钥无效或未登录，请重新绑定插件连接码" }, cors);
+        }
+        const body = await readJsonBody(req, 256 * 1024).catch(() => ({}));
+        const result = await generateExtQuickReply({
+          platform: String(body.platform || "社媒").slice(0, 30),
+          postTitle: String(body.postTitle || body.title || "").slice(0, 120),
+          commentText: String(body.commentText || body.text || "").slice(0, 500),
+          nickname: String(body.nickname || "").slice(0, 60),
+          modelHint: String(body.modelHint || body.modelText || "").slice(0, 40),
+          avoidText: String(body.avoidText || "").slice(0, 140)
+        });
+        return sendJson(res, 200, { ok: true, ...result }, cors);
+      }
+
+      if (pathname === "/api/fishpond/ext/mark-contacted" && req.method === "POST") {
+        const cors = clipCorsHeaders(req);
+        if (checkClipRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "请求过于频繁，请稍后再试" }, cors);
+        }
+        const session = getSession(req);
+        const tokenOk = verifyClipToken(req);
+        if (!session && !tokenOk) {
+          return sendJson(res, 401, { error: "收客密钥无效或未登录，请重新绑定插件连接码" }, cors);
+        }
+        const body = await readJsonBody(req, 256 * 1024).catch(() => ({}));
+        const platform = String(body.platform || "社媒").trim().slice(0, 30);
+        const nickname = String(body.nickname || "社媒买家").trim().slice(0, 60) || "社媒买家";
+        const postTitle = String(body.postTitle || body.title || "").trim().slice(0, 120);
+        const sourceUrl = String(body.url || body.sourceUrl || "").trim().slice(0, 300);
+        const commentText = sanitizeForbiddenText(String(body.commentText || body.text || "").trim()).slice(0, 300);
+        const replyText = stripSensitiveReplyLeaks(body.replyText || "");
+        const detectedModel = String(body.modelText || body.modelHint || "").trim().slice(0, 40)
+          || ((`${commentText} ${postTitle}`).match(CLIP_MODEL_RE) || [])[1]
+          || "";
+        const todayStr = beijingDate();
+        const followUpDate = beijingDatePlusDays(2);
+        const nowIso = new Date().toISOString();
+
+        // 1. 记录近 20 条短评历史，供下次自动避开句式雷同
+        let replyCountRecorded = 0;
+        if (replyText) {
+          const savedPatrol = await withPatrolWriteLock(() => {
+            const cur = readAutoPatrolState();
+            const prevList = Array.isArray(cur.recentExtReplies) ? cur.recentExtReplies : [];
+            const nextList = [
+              { text: replyText, platform, nickname, at: nowIso },
+              ...prevList.filter((r) => String(r?.text || "").trim() !== replyText)
+            ].slice(0, 20);
+            return saveAutoPatrolState({ ...cur, recentExtReplies: nextList });
+          });
+          replyCountRecorded = savedPatrol.recentExtReplies.length;
+        }
+
+        // 2. 一步入账到鱼塘名单并标为已联系 + 约 2 天后回访
+        const stateResult = await withStateWriteLock(() => {
+          const prevRec = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
+          const prevState = prevRec?.state && typeof prevRec.state === "object"
+            ? prevRec.state
+            : { demands: [], resources: [], deals: [], fishpondLeads: [], fishpondPosts: [] };
+          const leads = Array.isArray(prevState.fishpondLeads) ? [...prevState.fishpondLeads] : [];
+          const normNick = nickname.toLowerCase();
+          const idx = leads.findIndex((l) => {
+            if (!l || l.isDemo) return false;
+            const sameNick = String(l.nickname || "").trim().toLowerCase() === normNick;
+            if (!sameNick) return false;
+            const samePlatform = !platform || String(l.platform || "").trim() === platform;
+            const sameUrl = sourceUrl && String(l.sourceUrl || "").trim() === sourceUrl;
+            return samePlatform || sameUrl;
+          });
+
+          let leadId = "";
+          let created = false;
+          if (idx >= 0) {
+            const curLead = leads[idx];
+            leadId = curLead.id;
+            leads[idx] = {
+              ...curLead,
+              status: curLead.status === "converted" ? "converted" : "contacted",
+              contactedAt: todayStr,
+              nextFollowUpDate: followUpDate,
+              lastReplyText: replyText || curLead.lastReplyText || "",
+              modelText: curLead.modelText || detectedModel,
+              sourceUrl: curLead.sourceUrl || sourceUrl,
+              postTitle: curLead.postTitle || postTitle,
+              updatedAt: nowIso
+            };
+          } else {
+            created = true;
+            leadId = `fp_ext_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
+            leads.unshift({
+              id: leadId,
+              isDemo: false,
+              status: "contacted",
+              nickname,
+              company: "",
+              platform,
+              sourceChannel: "社媒评论",
+              leadKind: "social_comment",
+              modelText: detectedModel,
+              needLevel: "high",
+              summary: commentText || postTitle || `${platform}问卡评论`,
+              rawText: commentText,
+              postTitle,
+              sourceUrl,
+              reachabilityLevel: "social_reply",
+              reachabilityLabel: `${platform}原评已答疑`,
+              reasonWhyReal: "插件原网页就地答疑并人工复制发送",
+              contactedAt: todayStr,
+              nextFollowUpDate: followUpDate,
+              lastReplyText: replyText,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            });
+          }
+
+          const nextState = { ...prevState, fishpondLeads: leads };
+          const currentRev = Number(prevRec?.rev) || 0;
+          const record = { updatedAt: nowIso, rev: currentRev + 1, state: nextState };
+          atomicWriteJson(stateFile, record);
+          stateRevCache = { exists: true, rev: record.rev, updatedAt: record.updatedAt };
+          return { leadId, created, rev: record.rev };
+        });
+
+        return sendJson(res, 200, {
+          ok: true,
+          leadId: stateResult.leadId,
+          created: stateResult.created,
+          contactedAt: todayStr,
+          nextFollowUpDate: followUpDate,
+          replyCountRecorded
+        }, cors);
+      }
+
+      if (pathname === "/api/fishpond/ext/mark-peer" && req.method === "POST") {
+        const cors = clipCorsHeaders(req);
+        if (checkClipRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "请求过于频繁，请稍后再试" }, cors);
+        }
+        const session = getSession(req);
+        const tokenOk = verifyClipToken(req);
+        if (!session && !tokenOk) {
+          return sendJson(res, 401, { error: "收客密钥无效或未登录，请重新绑定插件连接码" }, cors);
+        }
+        const body = await readJsonBody(req, 128 * 1024).catch(() => ({}));
+        const nickname = String(body.nickname || "").trim().slice(0, 80);
+        if (!nickname) {
+          return sendJson(res, 400, { error: "请提供需要拉黑的同行昵称" }, cors);
+        }
+        const reason = FISHPOND_FEEDBACK_REASON_MAP[String(body.reason || "peer_seller")] ? String(body.reason || "peer_seller") : "peer_seller";
+        const platform = String(body.platform || "社媒").trim().slice(0, 30);
+        const title = String(body.postTitle || body.title || "").trim().slice(0, 120);
+        const sourceUrl = String(body.url || body.sourceUrl || "").trim().slice(0, 300);
+        const snippet = sanitizeForbiddenText(String(body.commentText || body.text || "").trim()).slice(0, 160);
+
+        const entry = {
+          id: `fb_ext_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`,
+          direction: "negative",
+          reason,
+          reasonLabel: FISHPOND_FEEDBACK_REASON_MAP[reason],
+          name: nickname,
+          title,
+          platform,
+          sourceUrl,
+          snippet,
+          createdAt: new Date().toISOString()
+        };
+
+        // 同步清理收件箱同昵称项
+        await withPatrolWriteLock(() => {
+          const prev = readAutoPatrolState();
+          const normNick = nickname.toLowerCase();
+          const nextInbox = prev.inbox.filter((it) => String(it.nickname || "").trim().toLowerCase() !== normNick);
+          if (nextInbox.length === prev.inbox.length) return prev;
+          return saveAutoPatrolState({ ...prev, inbox: nextInbox });
+        });
+
+        const saved = await withFeedbackWriteLock(() => {
+          const cur = readFishpondFeedback();
+          const normNick = nickname.toLowerCase();
+          const filtered = cur.items.filter((it) => String(it.name || "").trim().toLowerCase() !== normNick);
+          return saveFishpondFeedback({ items: [entry, ...filtered].slice(0, 240) });
+        });
+
+        return sendJson(res, 200, {
+          ok: true,
+          blocked: true,
+          nickname,
+          reason,
+          reasonLabel: entry.reasonLabel,
+          totalFeedbackCount: saved.items.length
+        }, cors);
+      }
+
+      if (pathname === "/api/fishpond/ext/watchlist" && req.method === "GET") {
+        const cors = clipCorsHeaders(req);
+        if (checkClipRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "请求过于频繁，请稍后再试" }, cors);
+        }
+        const session = getSession(req);
+        const tokenOk = verifyClipToken(req);
+        if (!session && !tokenOk) {
+          return sendJson(res, 401, { error: "收客密钥无效或未登录，请重新绑定插件连接码" }, cors);
+        }
+        const stateObj = readStateSnapshotSafe();
+        const rawPosts = Array.isArray(stateObj?.fishpondPosts) ? stateObj.fishpondPosts : [];
+        const validPosts = rawPosts
+          .filter((p) => p && !p.isDemo && /^https?:\/\//i.test(String(p.url || "").trim()))
+          .sort((a, b) => String(a.lastCheckedAt || "").localeCompare(String(b.lastCheckedAt || "")));
+        const MAX_PER_RUN = 8;
+        const posts = validPosts.slice(0, MAX_PER_RUN).map((p) => ({
+          id: String(p.id || ""),
+          title: String(p.title || "常看热帖").slice(0, 80),
+          platform: String(p.platform || "社媒").slice(0, 30),
+          model: String(p.model || "").slice(0, 40),
+          url: String(p.url || "").trim(),
+          lastCheckedAt: String(p.lastCheckedAt || ""),
+          lastPatrolNote: String(p.lastPatrolNote || "")
+        }));
+        const feedback = readFishpondFeedback();
+        const recentBlockedNicknames = feedback.items
+          .filter((it) => it && it.direction !== "positive" && it.reason !== "wrong_phone" && it.name)
+          .map((it) => String(it.name).trim())
+          .filter(Boolean)
+          .slice(0, 120);
+        const patrol = readAutoPatrolState();
+        return sendJson(res, 200, {
+          ok: true,
+          posts,
+          totalCount: validPosts.length,
+          maxPerRun: MAX_PER_RUN,
+          recentBlockedNicknames,
+          lastExtPatrolSummary: patrol.lastExtPatrolSummary || null
+        }, cors);
+      }
+
+      if (pathname === "/api/fishpond/ext/watchlist/report" && req.method === "POST") {
+        const cors = clipCorsHeaders(req);
+        if (checkClipRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "请求过于频繁，请稍后再试" }, cors);
+        }
+        const session = getSession(req);
+        const tokenOk = verifyClipToken(req);
+        if (!session && !tokenOk) {
+          return sendJson(res, 401, { error: "收客密钥无效或未登录，请重新绑定插件连接码" }, cors);
+        }
+        const body = await readJsonBody(req, 128 * 1024).catch(() => ({}));
+        const postId = String(body.postId || "").trim();
+        const checkedAt = beijingDateTimeMinute();
+        const addedCount = Math.max(0, Number(body.addedCount) || 0);
+        const totalExtracted = Math.max(0, Number(body.totalExtracted) || 0);
+        const filteredNoiseCount = Math.max(0, Number(body.filteredNoiseCount) || 0);
+        const status = String(body.status || "ok").trim().slice(0, 20);
+        const patrolNote = status === "error"
+          ? `巡检跳过（${String(body.error || "页面未加载完毕").slice(0, 40)}）`
+          : addedCount > 0
+            ? `新收 ${addedCount} 位买家 · 滤 ${filteredNoiseCount} 条水贴`
+            : totalExtracted > 0
+              ? `发现 ${totalExtracted} 位买家（已去重）`
+              : `已慢巡 · 暂无新增问卡评论`;
+
+        let updatedPost = false;
+        if (postId) {
+          updatedPost = await withStateWriteLock(() => {
+            if (!fs.existsSync(stateFile)) return false;
+            const prevRec = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+            const prevState = prevRec?.state && typeof prevRec.state === "object" ? prevRec.state : prevRec;
+            const posts = Array.isArray(prevState?.fishpondPosts) ? [...prevState.fishpondPosts] : [];
+            const idx = posts.findIndex((p) => p && String(p.id) === postId);
+            if (idx < 0) return false;
+            posts[idx] = {
+              ...posts[idx],
+              lastCheckedAt: checkedAt,
+              lastPatrolNote: patrolNote
+            };
+            const nextState = { ...prevState, fishpondPosts: posts };
+            const currentRev = Number(prevRec?.rev) || 0;
+            const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: nextState };
+            atomicWriteJson(stateFile, record);
+            stateRevCache = { exists: true, rev: record.rev, updatedAt: record.updatedAt };
+            return true;
+          });
+        }
+
+        if (body.summary && typeof body.summary === "object") {
+          await withPatrolWriteLock(() => {
+            const cur = readAutoPatrolState();
+            return saveAutoPatrolState({
+              ...cur,
+              lastExtPatrolSummary: {
+                finishedAt: checkedAt,
+                checkedCount: Math.max(0, Number(body.summary.checkedCount) || 0),
+                totalAdded: Math.max(0, Number(body.summary.totalAdded) || 0),
+                totalNoise: Math.max(0, Number(body.summary.totalNoise) || 0),
+                stoppedEarly: Boolean(body.summary.stoppedEarly)
+              }
+            });
+          });
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          postId,
+          updatedPost,
+          lastCheckedAt: checkedAt,
+          lastPatrolNote: patrolNote
         }, cors);
       }
 

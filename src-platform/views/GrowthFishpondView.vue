@@ -897,7 +897,7 @@
                   <div class="fp-bookmark-head">
                     <div>
                       <strong>常看热帖 / 招采栏目收藏夹</strong>
-                      <span class="small muted" style="margin-left:8px">把经常有人问卡的网址存下来，一键打开配合插件抓新评</span>
+                      <span class="small muted" style="margin-left:8px">存好活跃找卡网址后，可在浏览器插件点「一键慢巡常看热帖夹」（每次 1 临时页、6~10 秒拟人停顿、上限 8 篇）</span>
                     </div>
                     <button type="button" class="btn btn-sm btn-pri" @click="showAddPost = !showAddPost">
                       {{ showAddPost ? '收起表单' : '+ 添加常看网址' }}
@@ -937,7 +937,8 @@
                         </div>
                         <div class="fp-post-meta small muted">
                           <span v-if="post.model">默认按「{{ post.model }}」补全买家卡型</span>
-                          <span>{{ post.lastCheckedAt ? `上次查看：${post.lastCheckedAt}` : '尚未打开查看' }}</span>
+                          <span>{{ post.lastCheckedAt ? `上次巡检：${post.lastCheckedAt}` : '尚未巡检' }}</span>
+                          <span v-if="post.lastPatrolNote" style="color:var(--pri)">· {{ post.lastPatrolNote }}</span>
                         </div>
                       </div>
                       <div class="fp-post-ops" @click.stop>

@@ -1,4 +1,5 @@
 const STORAGE_KEY = "suanli_clipper_cfg";
+let patrolPollTimer = null;
 
 function detectPlatform(url = "") {
   if (/xiaohongshu\.com|xhslink\.com/i.test(url)) return "小红书";
@@ -38,6 +39,18 @@ function parseQuickPairCode(raw = "") {
     if (serverUrl && clipToken) return { serverUrl, clipToken };
   }
   return null;
+}
+
+function sendBg(message) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(message, (resp) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: "扩展后台初始化中，请重试" });
+        return;
+      }
+      resolve(resp || { ok: false, error: "无响应" });
+    });
+  });
 }
 
 // 注入到当前打开页面的只读 DOM 提取函数（仅读取用户肉眼可见的评论与正文）
@@ -112,18 +125,14 @@ function extractPageSnapshotInTab() {
         const hostReplied = subNodes.some((sub) => hasOwnAuthorTag(sub));
         const allItems = Array.from(parentEl.querySelectorAll(".comment-item, [class*='comment-item']"));
         const mainItem = allItems.find((n) => !subSet.has(n)) || null;
-        if (mainItem) {
-          extractOneXhsItem(mainItem, { hostReplied });
-        }
+        if (mainItem) extractOneXhsItem(mainItem, { hostReplied });
         subNodes.forEach((sub) => extractOneXhsItem(sub, { hostReplied: false }));
       });
     } else {
-      const items = document.querySelectorAll(".comment-item, [class*='comment-item']");
-      items.forEach((el) => extractOneXhsItem(el, { hostReplied: false }));
+      document.querySelectorAll(".comment-item, [class*='comment-item']").forEach((el) => extractOneXhsItem(el, { hostReplied: false }));
     }
   } else if (/tieba\.baidu\.com/i.test(url)) {
-    const floors = document.querySelectorAll(".l_post, [data-field*='author']");
-    floors.forEach((el) => {
+    document.querySelectorAll(".l_post, [data-field*='author']").forEach((el) => {
       const nickEl = el.querySelector(".p_author_name, .d_name a");
       const textEl = el.querySelector(".d_post_content, .j_d_post_content");
       const timeEl = el.querySelector(".tail-info");
@@ -131,15 +140,13 @@ function extractPageSnapshotInTab() {
       const bioEl = el.querySelector(".d_badge_title, .p_badge");
       if (textEl) pushComment(nickEl?.textContent, textEl.textContent, timeEl?.textContent, { isAuthor, bio: bioEl?.textContent });
     });
-    const subReplies = document.querySelectorAll(".lzl_single_post");
-    subReplies.forEach((el) => {
+    document.querySelectorAll(".lzl_single_post").forEach((el) => {
       const nickEl = el.querySelector("a.j_user_card");
       const textEl = el.querySelector(".lzl_content_main");
       if (textEl) pushComment(nickEl?.textContent, textEl.textContent, "", { isAuthor: false });
     });
   } else if (/zhihu\.com/i.test(url)) {
-    const commentNodes = document.querySelectorAll("[class*='CommentContent'], .CommentItemV2, .List-item");
-    commentNodes.forEach((el) => {
+    document.querySelectorAll("[class*='CommentContent'], .CommentItemV2, .List-item").forEach((el) => {
       const nickEl = el.querySelector(".UserLink-link, .AuthorInfo-name a, a[href*='/people/']");
       const textEl = el.querySelector(".RichText, .CommentContent, p");
       const bioEl = el.querySelector(".AuthorInfo-badgeText, .UserItem-title");
@@ -182,7 +189,12 @@ function showResult(type, htmlText) {
 
 async function loadConfig() {
   const stored = await chrome.storage.local.get(STORAGE_KEY);
-  return stored[STORAGE_KEY] || { serverUrl: "", clipToken: "" };
+  const cfg = stored[STORAGE_KEY] || {};
+  return {
+    serverUrl: cfg.serverUrl || "",
+    clipToken: cfg.clipToken || "",
+    inlineReplyEnabled: cfg.inlineReplyEnabled !== false
+  };
 }
 
 function renderConnStatus(cfg) {
@@ -198,16 +210,96 @@ function renderConnStatus(cfg) {
   }
 }
 
+function renderPatrolState(st = {}) {
+  const progressWrap = document.getElementById("patrolProgressWrap");
+  const progressBar = document.getElementById("patrolProgressBar");
+  const phaseText = document.getElementById("patrolPhaseText");
+  const lastMsg = document.getElementById("patrolLastMsg");
+  const startBtn = document.getElementById("startPatrolBtn");
+  const stopBtn = document.getElementById("stopPatrolBtn");
+
+  if (st.running) {
+    const total = Math.max(1, Number(st.total) || 1);
+    const cur = Math.min(total, Math.max(0, Number(st.currentIndex) || 0));
+    const pct = Math.max(8, Math.round((cur / total) * 100));
+    progressWrap.classList.remove("hidden");
+    progressBar.style.width = `${pct}%`;
+    phaseText.textContent = st.phaseText || `正在慢巡第 ${cur}/${total} 篇…`;
+    lastMsg.classList.add("hidden");
+    startBtn.disabled = true;
+    startBtn.textContent = `后台慢巡中 (${cur}/${total})…`;
+    stopBtn.classList.remove("hidden");
+    return true;
+  }
+
+  progressWrap.classList.add("hidden");
+  startBtn.disabled = false;
+  startBtn.textContent = "一键慢速巡检常看热帖夹";
+  stopBtn.classList.add("hidden");
+  if (st.lastMessage) {
+    lastMsg.textContent = st.lastMessage;
+    lastMsg.classList.remove("hidden");
+    if (st.addedCount > 0) {
+      document.getElementById("openAppWrap").classList.remove("hidden");
+    }
+  }
+  return false;
+}
+
+async function refreshWatchlistMeta() {
+  const countPill = document.getElementById("watchlistCountPill");
+  const res = await sendBg({ type: "EXT_FETCH_WATCHLIST" });
+  if (!res?.ok) {
+    countPill.textContent = "未连接";
+    return;
+  }
+  const posts = Array.isArray(res.data?.posts) ? res.data.posts : [];
+  const total = Number(res.data?.totalCount) || posts.length;
+  countPill.textContent = total > 8 ? `每次 8 / 共 ${total} 篇` : `${posts.length} 篇可巡`;
+}
+
+function startPollingPatrolState() {
+  if (patrolPollTimer) clearInterval(patrolPollTimer);
+  patrolPollTimer = setInterval(async () => {
+    const res = await sendBg({ type: "EXT_GET_PATROL_STATE" });
+    if (res?.ok && res.state) {
+      const stillRunning = renderPatrolState(res.state);
+      if (!stillRunning) {
+        clearInterval(patrolPollTimer);
+        patrolPollTimer = null;
+        refreshWatchlistMeta();
+      }
+    }
+  }, 1000);
+}
+
 async function init() {
   const cfg = await loadConfig();
   document.getElementById("serverUrlInput").value = cfg.serverUrl || "";
   document.getElementById("clipTokenInput").value = cfg.clipToken || "";
+  document.getElementById("inlineToggle").checked = cfg.inlineReplyEnabled !== false;
   renderConnStatus(cfg);
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const tabUrl = tab?.url || "";
   document.getElementById("siteBadge").textContent = detectPlatform(tabUrl);
   document.getElementById("pageTitle").textContent = tab?.title || tabUrl || "未识别当前标签页";
+
+  if (cfg.serverUrl && cfg.clipToken) {
+    refreshWatchlistMeta();
+  }
+  const patrolRes = await sendBg({ type: "EXT_GET_PATROL_STATE" });
+  if (patrolRes?.ok && patrolRes.state) {
+    const running = renderPatrolState(patrolRes.state);
+    if (running) startPollingPatrolState();
+  }
+
+  document.getElementById("inlineToggle").addEventListener("change", async (e) => {
+    const latest = await loadConfig();
+    await chrome.storage.local.set({
+      [STORAGE_KEY]: { ...latest, inlineReplyEnabled: Boolean(e.target.checked) }
+    });
+  });
 
   document.getElementById("quickPairInput").addEventListener("input", (e) => {
     const parsed = parseQuickPairCode(e.target.value);
@@ -218,6 +310,7 @@ async function init() {
   });
 
   document.getElementById("saveCfgBtn").addEventListener("click", async () => {
+    const latest = await loadConfig();
     const quick = parseQuickPairCode(document.getElementById("quickPairInput").value);
     const serverUrl = quick?.serverUrl || normalizeBaseUrl(document.getElementById("serverUrlInput").value);
     const clipToken = quick?.clipToken || document.getElementById("clipTokenInput").value.trim();
@@ -227,20 +320,53 @@ async function init() {
       msgEl.textContent = "请填写正确的平台网址和专属收客密钥";
       return;
     }
-    const next = { serverUrl, clipToken };
+    const next = { ...latest, serverUrl, clipToken };
     await chrome.storage.local.set({ [STORAGE_KEY]: next });
     document.getElementById("serverUrlInput").value = serverUrl;
     document.getElementById("clipTokenInput").value = clipToken;
     document.getElementById("quickPairInput").value = "";
     renderConnStatus(next);
+    refreshWatchlistMeta();
     msgEl.style.color = "#0F6E51";
-    msgEl.textContent = "连接设置已保存！现在可直接点上方按钮收客。";
+    msgEl.textContent = "连接设置已保存！现在可抓取、慢巡或原网页答疑。";
   });
 
   document.getElementById("openAppBtn").addEventListener("click", async () => {
     const latest = await loadConfig();
     if (!latest.serverUrl) return;
     await chrome.tabs.create({ url: `${latest.serverUrl}/platform.html#/fishpond` });
+  });
+
+  document.getElementById("startPatrolBtn").addEventListener("click", async () => {
+    const latest = await loadConfig();
+    if (!latest.serverUrl || !latest.clipToken) {
+      document.getElementById("settingsBox").open = true;
+      showResult("warn", "请先在下方「平台连接设置」粘贴专属连接码并保存。");
+      return;
+    }
+    const startBtn = document.getElementById("startPatrolBtn");
+    startBtn.disabled = true;
+    startBtn.textContent = "正在拉取常看热帖清单…";
+    const res = await sendBg({ type: "EXT_START_WATCHLIST_PATROL" });
+    if (!res?.ok) {
+      startBtn.disabled = false;
+      startBtn.textContent = "一键慢速巡检常看热帖夹";
+      showResult("err", res?.error || "启动慢巡失败，请检查平台连接");
+      return;
+    }
+    if (res.empty && res.state) {
+      renderPatrolState(res.state);
+      return;
+    }
+    const stRes = await sendBg({ type: "EXT_GET_PATROL_STATE" });
+    if (stRes?.ok && stRes.state) renderPatrolState(stRes.state);
+    startPollingPatrolState();
+  });
+
+  document.getElementById("stopPatrolBtn").addEventListener("click", async () => {
+    await sendBg({ type: "EXT_STOP_WATCHLIST_PATROL" });
+    const stRes = await sendBg({ type: "EXT_GET_PATROL_STATE" });
+    if (stRes?.ok && stRes.state) renderPatrolState(stRes.state);
   });
 
   document.getElementById("clipBtn").addEventListener("click", async () => {
@@ -291,7 +417,7 @@ async function init() {
       if (data.totalExtracted > 0) {
         const addedNote = data.addedCount > 0
           ? `新收进工作台 ${data.addedCount} 位真买家`
-          : `提取到 ${data.totalExtracted} 位买家（均已在工作台收件箱中，已自动去重）`;
+          : `提取到 ${data.totalExtracted} 位买家（均已在工作台鱼塘中，已自动去重）`;
         const aiTag = data.aiFiltered ? " · AI 已语义去伪" : "";
         showResult("ok", `抓取成功！${addedNote} · 自动过滤 ${data.filteredNoiseCount || 0} 条水贴/同行${aiTag}。`);
         document.getElementById("openAppWrap").classList.remove("hidden");
@@ -306,5 +432,9 @@ async function init() {
     }
   });
 }
+
+window.addEventListener("unload", () => {
+  if (patrolPollTimer) clearInterval(patrolPollTimer);
+});
 
 init();

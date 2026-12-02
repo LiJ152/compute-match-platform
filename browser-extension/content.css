@@ -1,0 +1,224 @@
+/* 算力整合平台 · 原网页评论旁极小「答疑」浮标与0切窗气泡样式（绝不遮挡正文、零模糊滤镜） */
+.sl-fp-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 1px 7px;
+  height: 20px;
+  line-height: 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(19, 78, 94, 0.28);
+  background: rgba(235, 246, 249, 0.82);
+  color: #134E5E;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: "Segoe UI Variable", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  opacity: 0.68;
+  vertical-align: middle;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.sl-fp-inline-btn:hover {
+  opacity: 1;
+  background: #DCEFF4;
+  border-color: #1E5D70;
+}
+
+.sl-fp-inline-btn.is-done {
+  background: #ECFDF5;
+  border-color: #6EE7B7;
+  color: #065F46;
+  opacity: 0.92;
+}
+
+.sl-fp-popover {
+  position: fixed;
+  z-index: 2147483640;
+  width: 348px;
+  max-width: calc(100vw - 24px);
+  border-radius: 12px;
+  border: 1px solid #C8DCE5;
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18);
+  font-family: "Segoe UI Variable", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+.sl-fp-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: #F4F9FB;
+  border-bottom: 1px solid #E2EDF2;
+}
+
+.sl-fp-pop-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0F3E4D;
+  min-width: 0;
+}
+
+.sl-fp-pop-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-fp-pop-close {
+  border: 0;
+  background: transparent;
+  color: #64748B;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.sl-fp-pop-close:hover {
+  color: #0F172A;
+}
+
+.sl-fp-pop-body {
+  padding: 10px 12px 11px;
+  display: grid;
+  gap: 8px;
+}
+
+.sl-fp-pop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.sl-fp-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #E6F4F7;
+  color: #134E5E;
+}
+
+.sl-fp-pill.ok {
+  background: #ECFDF5;
+  color: #065F46;
+}
+
+.sl-fp-pop-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 78px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px solid #CBD5E1;
+  background: #FCFDFE;
+  color: #0F172A;
+  font-size: 12.5px;
+  line-height: 1.5;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.sl-fp-pop-textarea:focus {
+  outline: none;
+  border-color: #1E5D70;
+}
+
+.sl-fp-pop-tip {
+  font-size: 11px;
+  color: #64748B;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sl-fp-pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sl-fp-btn-pri {
+  flex: 1;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #164E5F;
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sl-fp-btn-pri:hover:not(:disabled) {
+  background: #1D6175;
+}
+
+.sl-fp-btn-pri:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.sl-fp-btn-ghost {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sl-fp-btn-ghost:hover:not(:disabled) {
+  background: #F8FAFC;
+}
+
+.sl-fp-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #EEF3F7;
+}
+
+.sl-fp-status-msg {
+  font-size: 11.5px;
+  color: #065F46;
+  font-weight: 600;
+}
+
+.sl-fp-status-msg.err {
+  color: #B91C1C;
+}
+
+.sl-fp-peer-btn {
+  border: 0;
+  background: transparent;
+  color: #94A3B8;
+  font-size: 11px;
+  padding: 2px 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sl-fp-peer-btn:hover {
+  color: #DC2626;
+}

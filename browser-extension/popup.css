@@ -3,15 +3,15 @@
 }
 body {
   margin: 0;
-  width: 360px;
+  width: 368px;
   font-family: "Segoe UI Variable", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   background: #F4F8FA;
   color: #0F172A;
 }
 .ext-shell {
-  padding: 14px;
+  padding: 13px;
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 .ext-head {
   display: flex;
@@ -39,7 +39,7 @@ h1 {
 }
 .ext-sub {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #64748B;
 }
 .ext-badge {
@@ -52,19 +52,19 @@ h1 {
   white-space: nowrap;
 }
 .ext-page-card {
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 10px;
   background: #FFFFFF;
   border: 1px solid #DCE7EE;
   display: grid;
-  gap: 4px;
+  gap: 3px;
 }
 .ext-page-label {
   font-size: 11px;
   color: #64748B;
 }
 .ext-page-title {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #1E293B;
   line-height: 1.4;
@@ -75,16 +75,16 @@ h1 {
 }
 .ext-action-card {
   display: grid;
-  gap: 7px;
+  gap: 6px;
 }
 .ext-btn-primary {
   width: 100%;
-  min-height: 42px;
+  min-height: 40px;
   border: 0;
   border-radius: 10px;
   background: linear-gradient(180deg, #1E5D70 0%, #134250 100%);
   color: #FFFFFF;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(19, 66, 80, 0.22);
@@ -98,12 +98,12 @@ h1 {
 }
 .ext-btn-secondary {
   width: 100%;
-  min-height: 36px;
+  min-height: 35px;
   border: 1px solid #BBD4DF;
   border-radius: 9px;
   background: #EBF5F8;
   color: #134E5E;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -112,13 +112,13 @@ h1 {
   font-size: 11px;
   color: #64748B;
   text-align: center;
-  line-height: 1.45;
+  line-height: 1.4;
 }
 .ext-result {
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 10px;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.48;
 }
 .ext-result.ok {
   background: #ECFDF5;
@@ -136,8 +136,142 @@ h1 {
   color: #991B1B;
 }
 .hidden {
-  display: none;
+  display: none !important;
 }
+
+/* 常看热帖一键慢巡卡片 */
+.ext-patrol-card {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #D5E4EC;
+  display: grid;
+  gap: 8px;
+}
+.ext-patrol-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ext-patrol-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0F3E4D;
+}
+.ext-patrol-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #64748B;
+  line-height: 1.35;
+}
+.ext-pill-mini {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #EEF6F9;
+  color: #134E5E;
+  white-space: nowrap;
+}
+.ext-progress-wrap {
+  display: grid;
+  gap: 5px;
+}
+.ext-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #E2EDF2;
+  overflow: hidden;
+}
+.ext-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: #16657A;
+  transition: width 0.25s ease;
+}
+.ext-progress-text {
+  font-size: 11.5px;
+  color: #134E5E;
+  line-height: 1.4;
+}
+.ext-patrol-msg {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #F4F9FB;
+  border: 1px solid #DCEAF0;
+  font-size: 11.5px;
+  color: #1E293B;
+  line-height: 1.45;
+}
+.ext-patrol-actions {
+  display: flex;
+  gap: 6px;
+}
+.ext-btn-patrol {
+  flex: 1;
+  min-height: 34px;
+  border: 1px solid #1E5D70;
+  border-radius: 8px;
+  background: #F0F8FA;
+  color: #134E5E;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ext-btn-patrol:hover:not(:disabled) {
+  background: #E1F1F5;
+}
+.ext-btn-patrol:disabled {
+  opacity: 0.58;
+  cursor: wait;
+}
+.ext-btn-stop {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid #FECACA;
+  border-radius: 8px;
+  background: #FEF2F2;
+  color: #B91C1C;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 原网页答疑浮标总开关 */
+.ext-toggle-card {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid #DCE7EE;
+}
+.ext-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+.ext-toggle-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1E293B;
+}
+.ext-toggle-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #64748B;
+  line-height: 1.35;
+}
+.ext-toggle-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: #164E5F;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
 .ext-settings {
   border-radius: 10px;
   background: #FFFFFF;
@@ -146,7 +280,7 @@ h1 {
 }
 .ext-settings summary {
   list-style: none;
-  padding: 10px 12px;
+  padding: 9px 11px;
   font-size: 12.5px;
   font-weight: 600;
   color: #334155;
@@ -167,11 +301,10 @@ h1 {
   color: #166534;
 }
 .ext-settings-body {
-  padding: 0 12px 12px;
+  padding: 9px 11px 11px;
   display: grid;
   gap: 8px;
   border-top: 1px solid #EEF3F7;
-  padding-top: 10px;
 }
 .ext-field {
   display: grid;
@@ -181,11 +314,11 @@ h1 {
 }
 .ext-field input {
   width: 100%;
-  min-height: 34px;
+  min-height: 33px;
   padding: 0 9px;
   border-radius: 8px;
   border: 1px solid #CBD5E1;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #0F172A;
 }
 .ext-divider {
@@ -194,19 +327,16 @@ h1 {
   text-align: center;
 }
 .ext-btn-save {
-  min-height: 34px;
+  min-height: 33px;
   border: 1px solid #1E5D70;
   border-radius: 8px;
   background: #FFFFFF;
-  color: #1E5D70;
+  color: #134E5E;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
-.ext-btn-save:hover {
-  background: #F0F8FA;
-}
 .ext-cfg-msg {
   font-size: 11.5px;
-  color: #0F6E51;
+  min-height: 15px;
 }

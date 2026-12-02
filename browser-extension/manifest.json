@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "算力整合平台 · 一键找客助手",
-  "version": "1.0.0",
-  "description": "浏览小红书、知乎、贴吧、B站或招采网页时，一键提取当前页找卡买家并自动洗掉水贴送入算力整合平台。",
+  "name": "算力整合平台 · 一键找客与答疑助手",
+  "version": "2.0.0",
+  "description": "在小红书、知乎、贴吧原网页评论旁提供0切窗脱敏答疑浮标、同行一键拉黑，以及常看热帖夹一键慢速拟人巡检。",
   "permissions": [
     "activeTab",
     "scripting",
@@ -15,6 +15,21 @@
     "https://*/*",
     "http://*/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.xiaohongshu.com/*",
+        "*://*.zhihu.com/*",
+        "*://tieba.baidu.com/*"
+      ],
+      "css": ["content.css"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -22,7 +37,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "算力找客助手 · 一键收本页买家",
+    "default_title": "算力找客助手 · 收客 / 慢巡热帖 / 原网页答疑",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",
