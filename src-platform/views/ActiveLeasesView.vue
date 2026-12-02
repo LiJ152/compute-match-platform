@@ -5,6 +5,7 @@
         <b>{{ activeLeases.length }}</b> 单在租 · <b>{{ totalMachines }}</b> 台服务器运行中<template v-if="expiring30Count"> · <b class="text-amber">{{ expiring30Count }}</b> 单 30 天内到期</template>
       </template>
       <template #actions>
+        <button class="btn" type="button" @click="exportLeasesCsv">导出表格</button>
         <button class="btn btn-pri" type="button" @click="openBackfillModal">+ 补录在租老单</button>
       </template>
     </PageHeader>
@@ -454,6 +455,7 @@ import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RollingNumber from '../components/RollingNumber.vue'
+import { buildLeasesCsv, triggerCsvDownload } from '../store/export-csv.js'
 
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 const SETTLED_SET = new Set(['已付清', '已支付', '已收付', '已收款', '已结清'])
@@ -615,6 +617,14 @@ const filteredRows = computed(() => {
 })
 const shownMachines = computed(() => filteredRows.value.reduce((s, r) => s + r.machines, 0))
 const shownCards = computed(() => filteredRows.value.reduce((s, r) => s + r.cards, 0))
+
+function exportLeasesCsv() {
+  const deals = filteredRows.value.map(r => r.deal)
+  const csv = buildLeasesCsv(deals, props.state, { role: props.state.role })
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+  triggerCsvDownload(csv, `在租台账-${today}.csv`)
+  emit('notify', props.state.role === 'boss' ? `已导出 ${deals.length} 笔在租台账 (.csv)` : `已导出脱敏在租台账 (.csv)`)
+}
 
 // 行内收当期服务费
 function collectNextNode(row) {

@@ -2,9 +2,10 @@
   <section class="page">
     <PageHeader title="需求全表">
       <template #subtitle>
-        共 <b>{{ state.demands.length }}</b> 条客户需求档案
+        共 <b>{{ baseDemands.length }}</b> 条客户需求档案
       </template>
       <template #actions>
+        <button class="btn" type="button" @click="exportDemandsCsv">导出表格</button>
         <button class="btn" type="button" @click="$emit('navigate','match')">快速配货</button>
         <button class="btn btn-pri" type="button" @click="$emit('record', { mode: 'manual', manualTab: 'demand' })">+ 新建需求</button>
       </template>
@@ -227,6 +228,7 @@ import RegionPicker from '../components/RegionPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
+import { buildDemandsCsv, triggerCsvDownload } from '../store/export-csv.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
@@ -276,6 +278,13 @@ const filtered = computed(() => baseDemands.value.filter(d => {
   const matchesQuery = !q || [d.customerName, d.model, d.modelText, d.customerBrand, d.customerBrandCustom, regionLabel(d.region), d.owner, ...(d.contacts || []).flatMap(c => [c.name, c.phone, c.wechat].filter(Boolean))].join(' ').toLowerCase().includes(q)
   return matchesQuery && (!statusFilter.value || d.status === statusFilter.value) && (!invoiceFilter.value || d.invoiceRequirement === invoiceFilter.value)
 }))
+
+function exportDemandsCsv() {
+  const csv = buildDemandsCsv(filtered.value, { role: props.state.role })
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+  triggerCsvDownload(csv, `需求台账-${today}.csv`)
+  emit('notify', props.state.role === 'boss' ? `已导出 ${filtered.value.length} 条需求表格 (.csv)` : `已导出脱敏需求表格 (.csv)`)
+}
 
 function addRegionRule() {
   if (!regionRule.name.trim()) return

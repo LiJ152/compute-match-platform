@@ -154,6 +154,11 @@
                 <kbd>Ctrl K</kbd>
               </button>
 
+              <button class="btn topbar-ai-reply-btn" type="button" title="Alt+R 在任意页面随时唤起 AI 微信回话助手" @click="openGlobalAiReply">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                <span>AI 回话</span>
+              </button>
+
               <button class="btn btn-pri topbar-cta" type="button" title="Ctrl+Shift+V 一键读取剪贴板微信文本并 AI 拆单" @click="openRecordFromClipboard(false)">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
                 AI 粘贴录单
@@ -281,6 +286,16 @@
       @logout="onLogout"
     />
 
+    <GlobalAiReplyModal
+      v-if="showAiReplyModal"
+      :open="showAiReplyModal"
+      :state="state"
+      :initial-deal-id="currentDealContextId"
+      @close="showAiReplyModal = false"
+      @notify="notify"
+      @open-settings="(tab) => { showAiReplyModal = false; openSettings(tab || 'ai') }"
+    />
+
     <!-- 409 多设备冲突三选一弹窗 -->
     <div v-if="showConflictModal" class="modal-backdrop" @click.self="showConflictModal = false">
       <section class="modal-card" style="width:min(520px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="云端数据版本冲突">
@@ -317,10 +332,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { isSuccessToastText } from './motion.js'
 import { state, cloudSyncStatus, getCloudRev, hasUnsyncedLocalChanges, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, syncAfterVisibilityReturn, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
-import LoginView from './views/LoginView.vue'
-import DashboardView from './views/DashboardView.vue'
-import DealBoardView from './views/DealBoardView.vue'
-import MatchHallView from './views/MatchHallView.vue'
 function reloadOnceForChunkError() {
   try {
     const key = 'suanli_chunk_reload_at'
@@ -345,6 +356,10 @@ function safeAsyncComponent(loader) {
     }
   })
 }
+const LoginView = safeAsyncComponent(() => import('./views/LoginView.vue'))
+const DashboardView = safeAsyncComponent(() => import('./views/DashboardView.vue'))
+const DealBoardView = safeAsyncComponent(() => import('./views/DealBoardView.vue'))
+const MatchHallView = safeAsyncComponent(() => import('./views/MatchHallView.vue'))
 const DemandListView = safeAsyncComponent(() => import('./views/DemandListView.vue'))
 const DemandDetailView = safeAsyncComponent(() => import('./views/DemandDetailView.vue'))
 const ResourceListView = safeAsyncComponent(() => import('./views/ResourceListView.vue'))
@@ -356,6 +371,7 @@ const GrowthFishpondView = safeAsyncComponent(() => import('./views/GrowthFishpo
 const SpecBuilderView = safeAsyncComponent(() => import('./views/SpecBuilderView.vue'))
 const RecordDrawer = safeAsyncComponent(() => import('./components/RecordDrawer.vue'))
 const GlobalSettingsModal = safeAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
+const GlobalAiReplyModal = safeAsyncComponent(() => import('./components/GlobalAiReplyModal.vue'))
 const EntityProfileDrawer = safeAsyncComponent(() => import('./components/EntityProfileDrawer.vue'))
 const PriceUnitConverter = safeAsyncComponent(() => import('./components/PriceUnitConverter.vue'))
 
@@ -373,7 +389,13 @@ const profileQuery = ref(null)
 const sidebarCollapsed = ref(typeof window !== 'undefined' ? window.innerWidth <= 1240 : false)
 const showConverterModal = ref(false)
 const showGlobalSettings = ref(false)
+const showAiReplyModal = ref(false)
 const showConflictModal = ref(false)
+const currentDealContextId = computed(() => (page.value === 'deal-detail' && selectedId.value ? String(selectedId.value) : ''))
+function openGlobalAiReply() {
+  showSearch.value = false
+  showAiReplyModal.value = true
+}
 const settingsTab = ref('appearance')
 const recordOpen = ref(false)
 const recordDrawerRef = ref(null)
@@ -707,6 +729,13 @@ function keyboard(event) {
     toggleSearch()
     return
   }
+  if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'r') {
+    if (page.value !== 'login') {
+      event.preventDefault()
+      openGlobalAiReply()
+    }
+    return
+  }
   if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v') {
     const tag = document.activeElement?.tagName
     if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
@@ -718,6 +747,7 @@ function keyboard(event) {
   if (event.key === 'Escape') {
     if (event.defaultPrevented) return
     if (showConflictModal.value) { event.preventDefault(); event.stopImmediatePropagation(); showConflictModal.value = false; return }
+    if (showAiReplyModal.value) { event.preventDefault(); event.stopImmediatePropagation(); showAiReplyModal.value = false; return }
     if (showSearch.value) { event.preventDefault(); event.stopImmediatePropagation(); showSearch.value = false; return }
     if (showConverterModal.value) { event.preventDefault(); event.stopImmediatePropagation(); showConverterModal.value = false; return }
     if (showGlobalSettings.value) { event.preventDefault(); event.stopImmediatePropagation(); showGlobalSettings.value = false; return }
@@ -890,6 +920,16 @@ let lastRippleX = -999
 let lastRippleY = -999
 const ripples = []
 
+let lastAutoNarrow = typeof window !== 'undefined' ? window.innerWidth <= 1100 : false
+function onViewportResize() {
+  syncFxCanvasSize()
+  const isNarrow = window.innerWidth <= 1100
+  if (isNarrow !== lastAutoNarrow) {
+    lastAutoNarrow = isNarrow
+    sidebarCollapsed.value = isNarrow
+  }
+}
+
 function syncFxCanvasSize() {
   const cvs = fxCanvasRef.value
   if (!cvs) return
@@ -1030,7 +1070,7 @@ function onAmbientPointerLeave() {
 onMounted(async () => {
   window.addEventListener('pointermove', onAmbientPointerMove, { passive: true })
   window.addEventListener('pointerdown', onAmbientPointerDown, { passive: true })
-  window.addEventListener('resize', syncFxCanvasSize, { passive: true })
+  window.addEventListener('resize', onViewportResize, { passive: true })
   document.addEventListener('mouseleave', onAmbientPointerLeave, { passive: true })
   window.addEventListener('keydown', keyboard, true)
   window.addEventListener('beforeunload', onUnloadSync)
@@ -1061,7 +1101,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('pointermove', onAmbientPointerMove)
   window.removeEventListener('pointerdown', onAmbientPointerDown)
-  window.removeEventListener('resize', syncFxCanvasSize)
+  window.removeEventListener('resize', onViewportResize)
   document.removeEventListener('mouseleave', onAmbientPointerLeave)
   if (glowRaf) window.cancelAnimationFrame(glowRaf)
   window.removeEventListener('keydown', keyboard, true)
@@ -1077,6 +1117,12 @@ onUnmounted(() => {
 
 <style scoped>
 .nav-count-inline { font-style: normal; font-size: 0.85rem; opacity: 0.85; }
+.topbar-ai-reply-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 36px; padding: 0 12px;
+  border-color: #C7DCE3; background: #F1F8FA; color: #134E5E; font-weight: 600;
+}
+.topbar-ai-reply-btn:hover { background: #E3F2F6; border-color: var(--brand); }
 .companion-switch {
   display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px;
   border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ink-2); font-size: 0.86rem;

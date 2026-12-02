@@ -7,6 +7,7 @@
           <button :class="['board-seg-btn', { active: view === 'kanban' }]" type="button" @click="view = 'kanban'">4 列看板</button>
           <button :class="['board-seg-btn', { active: view === 'list' }]" type="button" @click="view = 'list'">列表</button>
         </div>
+        <button class="btn" type="button" @click="exportDealsCsv">导出表格</button>
         <button class="btn btn-pri" type="button" @click="$emit('navigate', 'new-deal')">+ 新建商机</button>
       </template>
       <template #tabs>
@@ -279,6 +280,7 @@ import { useRouter } from 'vue-router'
 import { formatLocalDate } from '../data.js'
 import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
+import { buildDealsCsv, triggerCsvDownload } from '../store/export-csv.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify'])
@@ -398,6 +400,13 @@ const filteredDeals = computed(() => baseDeals.value.filter(deal => {
   }
   return true
 }))
+
+function exportDealsCsv() {
+  const csv = buildDealsCsv(filteredDeals.value, props.state, { role: props.state.role })
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+  triggerCsvDownload(csv, `在谈商机台账-${today}.csv`)
+  emit('notify', props.state.role === 'boss' ? `已导出 ${filteredDeals.value.length} 笔商机表格 (.csv)` : `已导出脱敏商机表格 (.csv)`)
+}
 
 function dealPriorityRank(deal) {
   if (isOverdue(deal)) return 0

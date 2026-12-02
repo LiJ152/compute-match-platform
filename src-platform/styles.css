@@ -504,11 +504,18 @@ button { cursor: pointer; }
 .span-3 { grid-column: span 3; }
 .span-4 { grid-column: span 4; }
 
-.table-wrap { width: 100%; overflow: auto; border-radius: 0 0 var(--r) var(--r); }
-.table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.table-wrap {
+  width: 100%;
+  overflow: auto;
+  max-height: min(72vh, 760px);
+  border-radius: 0 0 var(--r) var(--r);
+}
+.table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .table th {
+  position: sticky; top: 0; z-index: 4;
   min-height: 40px; padding: 9px 14px; border-bottom: 1px solid var(--line);
   background: #EEF3F8; color: var(--ink); text-align: left; font-size: 0.86rem; font-weight: 600; white-space: nowrap;
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 .table td {
   min-height: 52px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft);
@@ -794,17 +801,28 @@ button { cursor: pointer; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 960px) {
-  .side-rail { width: 64px; flex: 0 0 64px; padding: 16px 8px 14px; }
+/* 960px 微信半屏并排办公专项精修：左微信右平台，零横向溢出、按钮不挤爆 */
+@media (max-width: 1020px) {
+  .workspace-main { min-width: 0; overflow-x: clip; }
+  .side-rail { width: 64px; flex: 0 0 64px; padding: 14px 8px; }
   .ambient-cursor-glow, .ambient-fx-canvas { left: 64px; }
   .ambient-fx-canvas { width: calc(100vw - 64px); }
   .rail-brand-title, .rail-label, .rail-badge, .rail-section-label, .rail-summary-card { display: none; }
   .rail-brand { justify-content: center; padding: 4px; }
   .rail-item { justify-content: center; padding: 10px 0; }
-  .crumb-sub, .topbar-sub { display: none; }
-  .search-trigger { width: clamp(160px, 24vw, 220px); }
-  .ph-title { font-size: 1.42rem; }
-  .ph-tabs { gap: 18px; }
+  .topbar-inner { padding: 0 16px; gap: 8px; }
+  .topbar-global-tools { gap: 6px; }
+  .crumb-sub, .topbar-sub, .search-trigger kbd { display: none; }
+  .search-trigger { width: clamp(148px, 22vw, 210px); padding: 0 10px; }
+  .topbar-ai-reply-btn, .topbar-cta { white-space: nowrap; padding-left: 11px; padding-right: 11px; }
+  .page { padding: 12px 16px 32px; }
+  .ph-title { font-size: 1.4rem; }
+  .ph-top { flex-wrap: wrap; gap: 10px; }
+  .ph-actions { flex-wrap: wrap; gap: 6px; }
+  .ph-tabs { gap: 16px; overflow-x: auto; }
+  .toolbar { flex-wrap: wrap; gap: 8px; }
+  .toolbar .input { width: min(210px, 100%) !important; }
+  .table { min-width: 780px; }
   .kanban-4col, .hall-split, .hero-split { grid-template-columns: 1fr !important; }
 }
 @media (max-width: 760px) {

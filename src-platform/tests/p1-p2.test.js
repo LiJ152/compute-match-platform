@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  escapeCsvCell,
+  buildDemandsCsv,
+  buildResourcesCsv,
+  buildDealsCsv,
+  buildLeasesCsv
+} from "../store/export-csv.js";
+import {
+  buildDesensitizedNodeCompareSpec,
+  buildRigBasketCompareSpec
+} from "../store/compare-canvas.js";
+
+const ROOT = path.resolve(import.meta.dirname, "../..");
+const FORBIDDEN_RE = /(?:锁货|锁库存|锁量|锁定|保证现货)/;
+
+test("P1-1: CSV 导出防公式注入、含 UTF-8 BOM 且演示模式严格隐藏底价/供应方/净赚", () => {
+  assert.equal(escapeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
+  assert.equal(escapeCsvCell("+1+2"), "'+1+2");
+  assert.equal(escapeCsvCell("含逗号,文本"), '"含逗号,文本"');
+
+  const sampleResources = [
+    {
+      id: "res_1",
+      supplierName: "秘密上游机房有限公司",
+      sourceTier: "一手直签",
+      modelText: "H200 8卡整机",
+      cardsPerMachine: 8,
+      rentableMachines: 4,
+      region: { province: "上海市", city: "嘉定区" },
+      clusterNetwork: "IB 400G",
+      deliveryMode: "现货可测",
+      quotes: [{ amount: 128000, unit: "元 / 台 / 月", invoiceType: "专票", validUntil: "2026-12-30" }],
+      stockStatus: "可租",
+      verifiedStatus: "已书面核验"
+    }
+  ];
+
+  const bossCsv = buildResourcesCsv(sampleResources, { role: "boss" });
+  assert.ok(bossCsv.startsWith("\uFEFF"), "CSV 必须带 UTF-8 BOM 防 Excel 乱码");
+  assert.match(bossCsv, /秘密上游机房有限公司/);
+  assert.match(bossCsv, /128000/);
+
+  const demoCsv = buildResourcesCsv(sampleResources, { role: "demo" });
+  assert.doesNotMatch(demoCsv, /秘密上游机房有限公司/, "演示模式导出绝不能泄露供应方名");
+  assert.doesNotMatch(demoCsv, /128000/, "演示模式导出绝不能泄露底价");
+  assert.match(demoCsv, /演示模式已隐藏/);
+
+  const sampleDemands = [{ id: "dm_1", customerName: "某多模态公司", modelText: "H200", machineCount: 2, budget: 150000, budgetPeriod: "月" }];
+  assert.doesNotMatch(buildDemandsCsv(sampleDemands, { role: "demo" }), /150000/);
+
+  const sampleDeals = [
+    {
+      id: "dl_1",
+      demandId: "dm_1",
+      resourceId: "res_1",
+      customerName: "某多模态公司",
+      stage: "谈判",
+      contract: { quantity: 2, rentMonths: 6, customerTotalAmount: 1800000 },
+      fee: { amount: 90000 },
+      profit: { netProfit: 72000 }
+    }
+  ];
+  const state = { demands: sampleDemands, resources: sampleResources };
+  const dealsDemoCsv = buildDealsCsv(sampleDeals, state, { role: "demo" });
+  assert.doesNotMatch(dealsDemoCsv, /1800000|90000|72000|秘密上游机房有限公司/);
+
+  const leasesDemoCsv = buildLeasesCsv(sampleDeals, state, { role: "demo" });
+  assert.doesNotMatch(leasesDemoCsv, /1800000|90000|72000/);
+});
+
+test("P1-2: 多节点与装机对比长图严格脱敏（0机房真名/0原始底价/0违禁词）", () => {
+  const resources = [
+    {
+      id: "r_a",
+      supplierName: "绝密华东IDC直供",
+      modelText: "H200 8卡整机 保证现货",
+      cardsPerMachine: 8,
+      rentableMachines: 3,
+      region: { province: "浙江省", city: "杭州市" },
+      clusterNetwork: "IB 400G（8卡高速互联）",
+      deliveryMode: "可先锁货测试",
+      trialSupported: true,
+      feeInclusions: { electricityIncluded: true },
+      quotes: [{ amount: 100000, unit: "元 / 台 / 月", invoiceType: "专票", validUntil: "2026-12-28" }]
+    },
+    {
+      id: "r_b",
+      supplierName: "绝密华北渠道商",
+      modelText: "H100 8卡整机",
+      cardsPerMachine: 8,
+      rentableMachines: 2,
+      region: "北京亦庄机房",
+      clusterNetwork: "RoCE 200G",
+      deliveryMode: "7日内交付",
+      trialSupported: true,
+      quotes: [{ amount: 80000, unit: "元 / 台 / 月", invoiceType: "专票" }]
+    }
+  ];
+
+  const nodeSpec = buildDesensitizedNodeCompareSpec(resources);
+  const serialized = JSON.stringify(nodeSpec);
+  assert.equal(nodeSpec.columns.length, 2);
+  assert.equal(nodeSpec.columns[0].region, "华东节点");
+  assert.equal(nodeSpec.columns[1].region, "华北节点");
+  assert.doesNotMatch(serialized, /绝密华东IDC直供|绝密华北渠道商|亦庄/, "绝不能泄露机房真名与供应方名");
+  assert.doesNotMatch(serialized, /100000|80000|10\.0万|8\.0万/, "绝不能直接泄露原始底价");
+  assert.doesNotMatch(serialized, FORBIDDEN_RE, "对比长图必须彻底清洗违禁词");
+  assert.match(nodeSpec.columns[0].priceRange, /10\.8~11\.5万/);
+
+  const rigSpec = buildRigBasketCompareSpec([
+    {
+      modelLabel: "H200 8卡",
+      sceneName: "大模型微调",
+      scaleText: "2 台 × 8 卡",
+      vramText: "2,256 GB 总显存",
+      networkText: "NVLink + IB 400G",
+      powerText: "约 20 kW",
+      fitText: "70B 全参微调（保证现货）",
+      monthlyBudgetText: "约 ¥280,000/月"
+    }
+  ]);
+  assert.doesNotMatch(JSON.stringify(rigSpec), FORBIDDEN_RE);
+});
+
+test("P1-3: 新增弹窗组件源码零违禁词检查", () => {
+  for (const rel of [
+    "src-platform/components/ComparePosterModal.vue",
+    "src-platform/components/GlobalAiReplyModal.vue",
+    "src-platform/store/compare-canvas.js",
+    "src-platform/store/export-csv.js"
+  ]) {
+    const content = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    // 跳过正则定义行
+    const cleaned = content.replace(/const FORBIDDEN[^;\n]+/g, "");
+    assert.doesNotMatch(cleaned, FORBIDDEN_RE, `${rel} 不得包含业务违禁词`);
+  }
+});

@@ -2,9 +2,10 @@
   <section class="page">
     <PageHeader title="货源全表">
       <template #subtitle>
-        共 <b>{{ state.resources.length }}</b> 批可调度机房与同行货源
+        共 <b>{{ baseResources.length }}</b> 批可调度机房与同行货源
       </template>
       <template #actions>
+        <button class="btn" type="button" @click="exportResourcesCsv">导出表格</button>
         <button v-if="state.role === 'boss'" class="btn" type="button" @click="openCatalogEditor">维护型号字典</button>
         <button :class="showForm ? 'btn' : 'btn btn-pri'" type="button" @click="showForm ? cancelForm() : $emit('record', { mode: 'manual', manualTab: 'resource' })">{{ showForm ? '收起编辑' : '+ 新建货源' }}</button>
       </template>
@@ -175,17 +176,41 @@
         <button :class="['qv-pill', { active: quickView === 'high_credit' }]" type="button" @click="quickView = 'high_credit'">高信用 <span class="qv-count">{{ quickCounts.high_credit }}</span></button>
       </div>
       <div class="toolbar">
-        <input v-model="query" class="input" style="width:230px" placeholder="搜索供应方、型号、地域" />
+        <input v-model="query" class="input" style="width:220px" placeholder="搜索供应方、型号、地域" />
         <select v-model="categoryFilter" class="select"><option value="">GPU / NPU 全部</option><option>GPU</option><option>NPU</option></select>
         <select v-model="stockFilter" class="select"><option value="">全部库存状态</option><option>可租</option><option>待确认</option><option>建议复核</option><option>已过期</option><option>暂不可用</option></select>
         <select v-model="verifiedFilter" class="select"><option value="">全部核验状态</option><option>已书面核验</option><option>待书面材料</option><option>待核验</option><option>过期·暂不可用</option></select>
+        <button
+          v-if="expiringSoonResources.length"
+          class="btn btn-sm"
+          type="button"
+          title="将所有已过期或 7 天内即将到期的货源批量顺延 7 天有效期"
+          @click="batchRenewExpiringSoon"
+        >批量续期 7 天 ({{ expiringSoonResources.length }})</button>
         <span class="toolbar-spacer"></span>
         <span class="muted small">{{ filtered.length }} 批货源</span>
       </div>
+      <div v-if="selectedIds.length" class="batch-bar">
+        <span class="small">已选 <b>{{ selectedIds.length }}</b> 批货源</span>
+        <div class="batch-bar-ops">
+          <button class="btn btn-sm" type="button" @click="batchRenewSelected">所选顺延 7 天</button>
+          <button
+            class="btn btn-sm btn-pri"
+            type="button"
+            :disabled="selectedIds.length < 2 || selectedIds.length > 4"
+            :title="selectedIds.length < 2 ? '请勾选 2~4 批货源生成脱敏对比长图' : selectedIds.length > 4 ? '单张对比长图最多支持 4 批货源' : '一键生成脱敏多节点微信高清对比长图'"
+            @click="openNodeComparePoster"
+          >生成多节点对比长图 ({{ selectedIds.length }}/4)</button>
+          <button class="link-button small" type="button" @click="selectedIds = []">取消选择</button>
+        </div>
+      </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:20%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:15%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:10%">核验状态</th><th style="width:228px;text-align:right">操作</th></tr></thead>
+        <thead><tr><th style="width:36px;text-align:center"><input type="checkbox" aria-label="全选当前列表货源" :checked="allFilteredSelected" @change="toggleSelectAllFiltered" /></th><th style="width:20%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:15%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:10%">核验状态</th><th style="width:228px;text-align:right">操作</th></tr></thead>
         <tbody>
           <tr v-for="(resource, rIdx) in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
+            <td style="text-align:center" @click.stop>
+              <input type="checkbox" :aria-label="`选择 ${resource.supplierName}`" :checked="selectedIds.includes(resource.id)" @change="toggleSelectOne(resource.id)" />
+            </td>
             <td>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0">
                 <span class="row-title" style="flex:0 1 auto" :title="resource.supplierName">{{ resource.supplierName }}</span>
@@ -234,7 +259,7 @@
             </td>
           </tr>
           <tr v-if="!filtered.length">
-            <td colspan="7" class="empty">
+            <td colspan="8" class="empty">
               <strong>没有符合条件的货源</strong>
               <div>{{ hasActiveFilters ? '可重置筛选条件查看全部货源，或点右上角新建货源。' : '点击右上角新建货源或粘贴参数表自动录单。' }}</div>
               <button v-if="hasActiveFilters" class="btn btn-sm" type="button" style="margin-top:10px" @click="resetFilters">一键重置筛选</button>
@@ -254,6 +279,14 @@
       :initial-invoice="currentQuote(quoteTarget)?.invoiceType || quoteTarget.invoiceType || '专票'"
       :initial-valid-until="currentQuote(quoteTarget)?.validUntil || ''"
       @close="quoteTarget = null"
+      @notify="$emit('notify', $event)"
+    />
+
+    <ComparePosterModal
+      :open="showComparePoster"
+      :spec="comparePosterSpec"
+      filename-prefix="多节点算力对比单"
+      @close="showComparePoster = false"
       @notify="$emit('notify', $event)"
     />
 
@@ -287,8 +320,11 @@ import RegionPicker from '../components/RegionPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import ComparePosterModal from '../components/ComparePosterModal.vue'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
+import { buildResourcesCsv, triggerCsvDownload } from '../store/export-csv.js'
+import { buildDesensitizedNodeCompareSpec } from '../store/compare-canvas.js'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['notify', 'record', 'open-profile'])
@@ -490,6 +526,82 @@ onUnmounted(() => {
 })
 
 function openQuoteFor(resource) { quoteTarget.value = resource }
+const selectedIds = ref([])
+const showComparePoster = ref(false)
+const comparePosterSpec = ref(null)
+
+const expiringSoonResources = computed(() => {
+  const cutoff = new Date(Date.now() + 8 * 3600 * 1000 + 7 * 86_400_000).toISOString().slice(0, 10)
+  return baseResources.value.filter(r => {
+    if (r.listingStatus === '下架') return false
+    const q = currentQuote(r)
+    if (r.stockStatus === '已过期' || r.stockStatus === '建议复核') return true
+    if (q?.validUntil && q.validUntil <= cutoff) return true
+    return false
+  })
+})
+
+const allFilteredSelected = computed(() => filtered.value.length > 0 && filtered.value.every(r => selectedIds.value.includes(r.id)))
+
+function toggleSelectOne(id) {
+  if (selectedIds.value.includes(id)) {
+    selectedIds.value = selectedIds.value.filter(x => x !== id)
+  } else {
+    selectedIds.value = [...selectedIds.value, id]
+  }
+}
+
+function toggleSelectAllFiltered() {
+  if (allFilteredSelected.value) {
+    selectedIds.value = []
+  } else {
+    selectedIds.value = filtered.value.map(r => r.id)
+  }
+}
+
+function batchRenewExpiringSoon() {
+  const targets = expiringSoonResources.value
+  if (!targets.length) return
+  let okCount = 0
+  targets.forEach(r => {
+    try {
+      props.api.renewResourceValidity(r.id, 7)
+      okCount += 1
+    } catch {}
+  })
+  emit('notify', `已批量将 ${okCount} 批临期/过期货源有效期顺延 7 天`)
+}
+
+function batchRenewSelected() {
+  if (!selectedIds.value.length) return
+  let okCount = 0
+  selectedIds.value.forEach(id => {
+    try {
+      props.api.renewResourceValidity(id, 7)
+      okCount += 1
+    } catch {}
+  })
+  selectedIds.value = []
+  emit('notify', `已批量将所选 ${okCount} 批货源有效期顺延 7 天`)
+}
+
+function openNodeComparePoster() {
+  const picked = baseResources.value.filter(r => selectedIds.value.includes(r.id)).slice(0, 4)
+  if (picked.length < 2) {
+    emit('notify', '请至少勾选 2 批货源生成多节点对比长图')
+    return
+  }
+  comparePosterSpec.value = buildDesensitizedNodeCompareSpec(picked)
+  showComparePoster.value = true
+}
+
+function exportResourcesCsv() {
+  const csv = buildResourcesCsv(filtered.value, { role: props.state.role })
+  const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+  triggerCsvDownload(csv, `货源台账-${today}.csv`)
+  emit('notify', props.state.role === 'boss' ? `已导出 ${filtered.value.length} 批货源表格 (.csv)` : `已导出脱敏货源表格 (.csv)`)
+}
+
 function renew7Days(resource) {
   try {
     props.api.renewResourceValidity(resource.id, 7)
@@ -545,6 +657,11 @@ function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过
 </script>
 
 <style scoped>
+.batch-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 14px; background: #EFF7F9; border-bottom: 1px solid #CEE2EA;
+}
+.batch-bar-ops { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .resource-form, .catalog-editor { margin-bottom: 13px; }
 .catalog-json { min-height: 250px; font-family: var(--font-mono); white-space: pre; overflow: auto; }
 .quick-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 5px; }

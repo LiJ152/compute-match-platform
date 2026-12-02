@@ -803,6 +803,7 @@
           <span class="muted">横向对比显存、功耗与月租预算，一键发给客户选型</span>
         </div>
         <div class="actions">
+          <button class="btn btn-sm btn-orange" type="button" @click="openRigComparePoster">生成微信对比长图</button>
           <button class="btn btn-sm btn-pri" type="button" @click="copyCompareText">一键复制多方案对比建议</button>
           <button class="btn btn-sm" type="button" @click="compareBasket = []">清空对比篮</button>
         </div>
@@ -850,6 +851,14 @@
       :initial-invoice="form.taxMode === 'untaxed' ? '待补' : '专票'"
       :initial-price-mode="form.taxMode === 'untaxed' ? '未税' : '含税'"
       @close="showQuoteModal = false"
+      @notify="(msg) => $emit('notify', msg)"
+    />
+
+    <ComparePosterModal
+      :open="showComparePoster"
+      :spec="comparePosterSpec"
+      filename-prefix="算力装机多方案对比"
+      @close="showComparePoster = false"
       @notify="(msg) => $emit('notify', msg)"
     />
 
@@ -965,6 +974,8 @@ import {
 import { SERVER_BRANDS } from '../store/catalog.js'
 import { formatRegionDisplay } from '../data.js'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import ComparePosterModal from '../components/ComparePosterModal.vue'
+import { buildRigBasketCompareSpec } from '../store/compare-canvas.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import RollingNumber from '../components/RollingNumber.vue'
 
@@ -1740,6 +1751,24 @@ async function copyCompareText() {
   } catch {
     emit('notify', '复制失败，请检查浏览器剪贴板权限')
   }
+}
+
+const showComparePoster = ref(false)
+const comparePosterSpec = ref(null)
+function openRigComparePoster() {
+  if (!compareBasket.value.length) return
+  const normalized = compareBasket.value.map((item) => ({
+    modelLabel: item.title,
+    sceneName: item.config?.scenario || '推荐选型',
+    scaleText: `${item.config?.machineCount || 1} 台 × ${item.result?.effectiveCardsPerMachine || 8} 卡`,
+    vramText: `${Number(item.result?.totalVramGb || 0).toLocaleString('zh-CN')} GB 总显存`,
+    networkText: item.config?.interconnect || item.config?.clusterNetwork || '高速互联',
+    powerText: `约 ${item.result?.totalPowerKw || 0} kW`,
+    fitText: item.llmSummary || '支持大模型微调与推理',
+    monthlyBudgetText: `约 ${money(item.result?.totalMonthly || 0)}/月（${item.result?.taxLabel || '含税'}）`
+  }))
+  comparePosterSpec.value = buildRigBasketCompareSpec(normalized)
+  showComparePoster.value = true
 }
 
 function parseSimpleContact(rawText, fallbackName) {

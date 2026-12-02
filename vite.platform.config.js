@@ -23,6 +23,20 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: path.resolve(root, 'platform.html'),
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/vue') || id.includes('node_modules/@vue') || id.includes('node_modules/vue-router')) {
+            return 'vendor-vue'
+          }
+          if (id.includes('/store/spec-kb.js') || id.includes('\\store\\spec-kb.js')) return 'chunk-spec-kb'
+          if (id.includes('/store/growth.js') || id.includes('\\store\\growth.js')) return 'chunk-growth'
+          if (id.includes('/store/xhs-canvas.js') || id.includes('\\store\\xhs-canvas.js') || id.includes('/store/compare-canvas.js') || id.includes('\\store\\compare-canvas.js')) {
+            return 'chunk-canvas'
+          }
+          if (id.includes('/store/export-csv.js') || id.includes('\\store\\export-csv.js')) return 'chunk-export'
+          return undefined
+        },
+      },
     },
   },
 })
