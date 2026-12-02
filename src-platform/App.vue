@@ -252,6 +252,7 @@
 
     <RecordDrawer
       v-if="recordOpen"
+      ref="recordDrawerRef"
       :state="state"
       :api="api"
       :deal-id="recordDealId"
@@ -315,7 +316,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { isSuccessToastText } from './motion.js'
-import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hasUnsyncedLocalChanges, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, syncAfterVisibilityReturn, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DealBoardView from './views/DealBoardView.vue'
@@ -375,6 +376,7 @@ const showGlobalSettings = ref(false)
 const showConflictModal = ref(false)
 const settingsTab = ref('appearance')
 const recordOpen = ref(false)
+const recordDrawerRef = ref(null)
 const recordDealId = ref('')
 const recordInitialText = ref('')
 const recordAutoParse = ref(false)
@@ -719,7 +721,13 @@ function keyboard(event) {
     if (showSearch.value) { event.preventDefault(); event.stopImmediatePropagation(); showSearch.value = false; return }
     if (showConverterModal.value) { event.preventDefault(); event.stopImmediatePropagation(); showConverterModal.value = false; return }
     if (showGlobalSettings.value) { event.preventDefault(); event.stopImmediatePropagation(); showGlobalSettings.value = false; return }
-    if (recordOpen.value) { event.preventDefault(); event.stopImmediatePropagation(); recordOpen.value = false; return }
+    if (recordOpen.value) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (recordDrawerRef.value?.requestClose) recordDrawerRef.value.requestClose()
+      else recordOpen.value = false
+      return
+    }
     if (profileQuery.value) { event.preventDefault(); event.stopImmediatePropagation(); profileQuery.value = null }
   }
 }
@@ -738,6 +746,7 @@ async function loadCloudState(defaultPassword = false) {
     }
     if (!res.ok) {
       // 服务器读取出错时绝不上传本机数据，避免演示/旧数据覆盖云端真实数据
+      cloudSyncStatus.value = 'error'
       notify('读取云端数据失败，未上传本机数据；请检查服务器后重试')
       if (page.value === 'login') go('dashboard')
       return
@@ -770,6 +779,7 @@ async function loadCloudState(defaultPassword = false) {
     if (page.value === 'login') go('dashboard')
     if (defaultPassword) notify('当前正在使用默认密码，建议到「系统设置 → 账号与安全」修改密码')
   } catch {
+    cloudSyncStatus.value = 'error'
     notify('读取云端数据失败，未上传本机数据；当前暂用本机缓存')
   }
 }
@@ -831,12 +841,20 @@ function onUnloadSync() {
   flushCloudSyncKeepalive()
 }
 function onVisibilityChange() {
-  if (document.visibilityState === 'hidden') flushCloudSyncKeepalive()
+  if (document.visibilityState === 'hidden') {
+    flushCloudSyncKeepalive()
+  } else if (document.visibilityState === 'visible' && cloudMode.value && page.value !== 'login') {
+    syncAfterVisibilityReturn().then(() => pollCloudRev()).catch(() => {})
+  }
 }
 function onPlatformError(event) {
   if (event?.detail) notify('系统提示：' + event.detail)
 }
 async function refreshFromCloud() {
+  if (hasUnsyncedLocalChanges()) {
+    const confirmed = window.confirm('本机还有未同步到云端的修改，加载云端最新版本将覆盖本机未同步改动。\n确定要放弃本机未同步修改并加载云端最新吗？')
+    if (!confirmed) return
+  }
   const ok = await loadCloudLatest()
   if (ok) {
     remoteNewRev.value = 0

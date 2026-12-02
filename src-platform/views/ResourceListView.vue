@@ -203,7 +203,8 @@
               <span class="row-sub">{{ resource.deliveryMode || '交付待补' }}</span>
             </td>
             <td>
-              <span class="num">{{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount) + ' ' + currentQuote(resource).unit : '待报价' }}</span>
+              <span v-if="state.role === 'boss'" class="num">{{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount) + ' ' + currentQuote(resource).unit : '待报价' }}</span>
+              <span v-else class="small muted">底价已隐藏（演示模式）</span>
               <span v-if="isQuoteExpired(resource)" class="tag red" style="margin-left:4px">需重新核价</span>
               <span class="row-sub">{{ currentQuote(resource)?.validUntil ? '有效至 ' + currentQuote(resource).validUntil : '有效期待补' }}</span>
             </td>

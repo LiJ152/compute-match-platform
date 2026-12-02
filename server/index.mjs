@@ -2,6 +2,8 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
+import dns from "node:dns";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +40,37 @@ const UPLOAD_EXT_MIME = {
   ".gif": "image/gif",
   ".pdf": "application/pdf"
 };
+const COMPRESSIBLE_EXTS = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg"]);
+const SECURITY_BASE_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+};
+
+function verifyUploadMagicBytes(buf, mimeType) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) return false;
+  if (mimeType === "image/png") {
+    return buf.length >= 8
+      && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+      && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+  }
+  if (mimeType === "image/jpeg") {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mimeType === "image/gif") {
+    return buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38;
+  }
+  if (mimeType === "image/webp") {
+    return buf.length >= 12
+      && buf.subarray(0, 4).toString("ascii") === "RIFF"
+      && buf.subarray(8, 12).toString("ascii") === "WEBP";
+  }
+  if (mimeType === "application/pdf") {
+    return buf.length >= 5 && buf.subarray(0, 5).toString("ascii") === "%PDF-";
+  }
+  return false;
+}
 
 function normalizeAiAmount(val) {
   if (typeof val === "number" && Number.isFinite(val)) return val;
@@ -773,6 +806,29 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
 
 const MAX_PAGE_EXCERPT_BYTES = 512 * 1024;
 
+async function readBoundedText(resp, maxBytes = MAX_PAGE_EXCERPT_BYTES) {
+  if (resp.body && typeof resp.body.getReader === "function") {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const remain = maxBytes - totalBytes;
+      if (value.byteLength > remain) {
+        if (remain > 0) chunks.push(Buffer.from(value.subarray(0, remain)));
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(Buffer.from(value));
+      totalBytes += value.byteLength;
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  }
+  return (await resp.text()).slice(0, maxBytes);
+}
+
 async function fetchPagePriceExcerpt(url) {
   if (!url || !/^https?:\/\//i.test(url)) return "";
   try {
@@ -781,6 +837,7 @@ async function fetchPagePriceExcerpt(url) {
     for (let hop = 0; hop <= 3; hop += 1) {
       const parsed = new URL(currentUrl);
       if (!/^https?:$/i.test(parsed.protocol) || isPrivateOrMetadataHost(parsed.hostname)) return "";
+      if (!(await isPublicDnsHost(parsed.hostname))) return "";
       resp = await fetchWithTimeout(currentUrl, {
         redirect: "manual",
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" }
@@ -807,28 +864,7 @@ async function fetchPagePriceExcerpt(url) {
       await resp.body?.cancel?.().catch(() => {});
       return "";
     }
-    let html = "";
-    if (resp.body && typeof resp.body.getReader === "function") {
-      const reader = resp.body.getReader();
-      const chunks = [];
-      let totalBytes = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        const remain = MAX_PAGE_EXCERPT_BYTES - totalBytes;
-        if (value.byteLength > remain) {
-          if (remain > 0) chunks.push(Buffer.from(value.subarray(0, remain)));
-          await reader.cancel().catch(() => {});
-          break;
-        }
-        chunks.push(Buffer.from(value));
-        totalBytes += value.byteLength;
-      }
-      html = Buffer.concat(chunks).toString("utf8");
-    } else {
-      html = (await resp.text()).slice(0, MAX_PAGE_EXCERPT_BYTES);
-    }
+    const html = await readBoundedText(resp, MAX_PAGE_EXCERPT_BYTES);
     const body = html
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
@@ -901,13 +937,26 @@ function verifyPassword(password, salt, expectedHex) {
 
 function atomicWriteJson(filePath, data, mode = null) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  const writeOpts = mode != null ? { encoding: "utf8", mode } : "utf8";
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), writeOpts);
-  if (mode != null) {
-    try { fs.chmodSync(tmpPath, mode); } catch {}
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  const payload = JSON.stringify(data, null, 2);
+  let fd = null;
+  try {
+    fd = fs.openSync(tmpPath, "w", mode != null ? mode : 0o666);
+    fs.writeFileSync(fd, payload, "utf8");
+    try { fs.fsyncSync(fd); } catch {}
+    fs.closeSync(fd);
+    fd = null;
+    if (mode != null) {
+      try { fs.chmodSync(tmpPath, mode); } catch {}
+    }
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch {}
+    }
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw err;
   }
-  fs.renameSync(tmpPath, filePath);
 }
 
 function parseCookies(header) {
@@ -947,15 +996,27 @@ function verifySession(token, secret) {
 }
 
 function sendJson(res, status, data, extraHeaders = {}) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
+  const raw = Buffer.from(JSON.stringify(data), "utf8");
+  const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "SAMEORIGIN",
+    ...SECURITY_BASE_HEADERS,
     ...extraHeaders
-  });
-  res.end(body);
+  };
+  if (res._acceptsGzip && raw.length >= 1024 && !headers["Content-Encoding"]) {
+    try {
+      const gz = zlib.gzipSync(raw, { level: 6 });
+      headers["Content-Encoding"] = "gzip";
+      headers["Vary"] = headers["Vary"] ? `${headers["Vary"]}, Accept-Encoding` : "Accept-Encoding";
+      headers["Content-Length"] = String(gz.length);
+      res.writeHead(status, headers);
+      res.end(gz);
+      return;
+    } catch {}
+  }
+  headers["Content-Length"] = String(raw.length);
+  res.writeHead(status, headers);
+  res.end(raw);
 }
 
 function readBody(req, maxBytes = 20 * 1024 * 1024) {
@@ -1007,14 +1068,27 @@ function getClientIp(req) {
 }
 
 function isPrivateOrMetadataHost(hostname) {
-  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!h) return true;
-  if (h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "0:0:0:0:0:0:0:1" || h === "0.0.0.0" || h === "::" || h === "metadata.google.internal" || h.endsWith(".internal") || h.endsWith(".local")) return true;
-  if (h.startsWith("::ffff:")) {
-    const mapped = h.slice("::ffff:".length);
-    if (isPrivateOrMetadataHost(mapped)) return true;
+  if (
+    h === "localhost" || h.endsWith(".localhost")
+    || h === "::1" || h === "0:0:0:0:0:0:0:1"
+    || h === "0.0.0.0" || h === "::" || h === "0:0:0:0:0:0:0:0"
+    || h === "metadata.google.internal" || h.endsWith(".internal") || h.endsWith(".local")
+  ) return true;
+  // IPv6-mapped IPv4 (dotted form ::ffff:169.254.169.254 or hex form ::ffff:a9fe:a9fe)
+  const v6Dotted = h.match(/^(?:::(?:ffff:)?|(?:0*:){0,5}ffff:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (v6Dotted) return isPrivateOrMetadataHost(v6Dotted[1]);
+  const v6Hex = h.match(/^(?:::(?:ffff:)?|(?:0*:){0,5}ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (v6Hex) {
+    const hi = parseInt(v6Hex[1], 16);
+    const lo = parseInt(v6Hex[2], 16);
+    const mappedV4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+    return isPrivateOrMetadataHost(mappedV4);
   }
-  if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
+  if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("ff")) return true;
+  // Reject integer / hex / octal shorthand IPv4 hostnames (e.g. 2130706433, 0x7f000001)
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(h)) return true;
   const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!ipv4) return false;
   const [, a, b] = ipv4.map(Number);
@@ -1023,6 +1097,62 @@ function isPrivateOrMetadataHost(hostname) {
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+const TRUSTED_PUBLIC_API_HOSTS = new Set(["api.deepseek.com", "api.openai.com", "api.tavily.com", "api.bochaai.com"]);
+const dnsPublicCache = new Map();
+
+async function isPublicDnsHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (isPrivateOrMetadataHost(h)) return false;
+  if (TRUSTED_PUBLIC_API_HOSTS.has(h)) return true;
+  const cached = dnsPublicCache.get(h);
+  if (cached && Date.now() - cached.at < 60_000) return cached.ok;
+  try {
+    const records = await dns.promises.lookup(h, { all: true });
+    if (Array.isArray(records) && records.length) {
+      const ok = records.every((r) => !isPrivateOrMetadataHost(r.address));
+      if (dnsPublicCache.size >= 200) {
+        const oldestKey = dnsPublicCache.keys().next().value;
+        if (oldestKey !== undefined) dnsPublicCache.delete(oldestKey);
+      }
+      dnsPublicCache.set(h, { ok, at: Date.now() });
+      return ok;
+    }
+  } catch {
+    // 离线或单测 mock fetch 场景由 fetch 自身处理；域名直连时若 DNS 解析到私网地址会被上面拦截
+  }
+  return true;
+}
+
+function isCrossSiteMutationRequest(req, pathname) {
+  const method = String(req.method || "GET").toUpperCase();
+  if (!["POST", "PUT", "DELETE", "PATCH"].includes(method)) return false;
+  // 登录与浏览器扩展 clip 接口有各自独立鉴权机制，不走 cookie CSRF 同源拦截
+  if (pathname === "/api/auth/login" || pathname === "/api/fishpond/clip") return false;
+  const secFetchSite = String(req.headers["sec-fetch-site"] || "").trim().toLowerCase();
+  if (secFetchSite) {
+    if (secFetchSite === "same-origin" || secFetchSite === "none") return false;
+    if (secFetchSite === "cross-site") return true;
+  }
+  const origin = String(req.headers.origin || "").trim();
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+  if (origin && host) {
+    try {
+      const originUrl = new URL(origin);
+      const originHost = originUrl.host.toLowerCase();
+      if (originHost === host) return false;
+      // 本地开发代理场景（如 Vite 5180 代理到 127.0.0.1:3080）：仅在环回来源且 Origin 同为本机环回时放行
+      const remoteLoopback = isLoopbackAddr(req.socket?.remoteAddress);
+      const originLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(originUrl.hostname.toLowerCase());
+      if (remoteLoopback && originLoopback) return false;
+      return true;
+    } catch {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -1084,6 +1214,10 @@ export function createPlatformServer(options = {}) {
   async function callDeepSeek({ baseUrl, apiKey, model, messages, temperature = 0.2, jsonMode = false }) {
     const cleanBase = validateAiBaseUrl(baseUrl || "https://api.deepseek.com");
     const endpoint = cleanBase.endsWith("/chat/completions") ? cleanBase : `${cleanBase}/chat/completions`;
+    const parsedEp = new URL(endpoint);
+    if (parsedEp.protocol === "https:" && !(await isPublicDnsHost(parsedEp.hostname))) {
+      throw new Error("API 地址不允许指向内网或保留地址");
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
@@ -1095,6 +1229,7 @@ export function createPlatformServer(options = {}) {
       if (jsonMode) payload.response_format = { type: "json_object" };
       const resp = await fetch(endpoint, {
         method: "POST",
+        redirect: "manual",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${apiKey}`
@@ -1102,6 +1237,10 @@ export function createPlatformServer(options = {}) {
         body: JSON.stringify(payload),
         signal: controller.signal
       });
+      if (resp.status >= 300 && resp.status < 400) {
+        await resp.body?.cancel?.().catch(() => {});
+        throw new Error("AI 接口拒绝重定向响应，请检查 API 地址");
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
         const errMsg = data?.error?.message || data?.message || `DeepSeek 接口返回 HTTP ${resp.status}`;
@@ -1262,6 +1401,7 @@ export function createPlatformServer(options = {}) {
       for (let hop = 0; hop <= 2; hop += 1) {
         const parsed = new URL(currentUrl);
         if (!/^https?:$/i.test(parsed.protocol) || isPrivateOrMetadataHost(parsed.hostname)) return "";
+        if (!(await isPublicDnsHost(parsed.hostname))) return "";
         const resp = await fetchWithTimeout(currentUrl, {
           redirect: "manual",
           headers: {
@@ -1278,7 +1418,12 @@ export function createPlatformServer(options = {}) {
           continue;
         }
         if (!resp.ok) return "";
-        return (await resp.text()).slice(0, MAX_PAGE_EXCERPT_BYTES);
+        const contentType = String(resp.headers.get("content-type") || "").toLowerCase();
+        if (contentType && /^(?:image|video|audio)\/|application\/(?:octet-stream|zip|pdf)/i.test(contentType)) {
+          await resp.body?.cancel?.().catch(() => {});
+          return "";
+        }
+        return await readBoundedText(resp, MAX_PAGE_EXCERPT_BYTES);
       }
       return "";
     } catch {
@@ -1691,6 +1836,10 @@ export function createPlatformServer(options = {}) {
       filteredJunkCount,
       leads: ruleLeads.map(({ idx: _omit, ...rest }) => rest)
     };
+    if (discoverCache.size >= 100) {
+      const oldestKey = discoverCache.keys().next().value;
+      if (oldestKey !== undefined) discoverCache.delete(oldestKey);
+    }
     discoverCache.set(cacheKey, { at: Date.now(), payload });
     return { ...payload, cached: false, fromCache: false };
   }
@@ -1739,10 +1888,12 @@ export function createPlatformServer(options = {}) {
     };
   }
 
+  let fallbackClipToken = "";
   function readAutoPatrolState() {
     if (!fs.existsSync(autopatrolFile)) {
       const init = defaultAutoPatrolState();
-      try { atomicWriteJson(autopatrolFile, init, 0o600); } catch {}
+      if (!fallbackClipToken) fallbackClipToken = init.clipToken;
+      init.clipToken = fallbackClipToken;
       return init;
     }
     try {
@@ -1755,10 +1906,10 @@ export function createPlatformServer(options = {}) {
       const scenes = Array.isArray(saved.scenes) && saved.scenes.length
         ? [...new Set(saved.scenes.map((s) => (s === "ai_company" ? "policy_company" : s)).filter((s) => validScenes.includes(s)))]
         : fallback.scenes;
-      const clipToken = String(saved.clipToken || "").trim() || fallback.clipToken;
+      const clipToken = String(saved.clipToken || "").trim() || fallbackClipToken || fallback.clipToken;
+      if (!fallbackClipToken) fallbackClipToken = clipToken;
       const todayStr = beijingDate();
       const rawInbox = Array.isArray(saved.inbox) ? saved.inbox : [];
-      let inboxChanged = false;
       const cleanInbox = rawInbox
         .filter((it) => !shouldPurgeInvalidLead(it, { today: todayStr, maxDays: 60 }))
         .slice(0, 80)
@@ -1773,12 +1924,11 @@ export function createPlatformServer(options = {}) {
             nextDaysLeft = Math.round((new Date(`${fixedDl}T00:00:00Z`).getTime() - new Date(`${todayStr}T00:00:00Z`).getTime()) / 86_400_000);
           }
           if (nextSummary !== (it.summary || "") || nextRaw !== (it.rawText || "") || nextDeadline !== (it.deadline || "")) {
-            inboxChanged = true;
             return { ...it, summary: nextSummary.slice(0, 160), rawText: nextRaw.slice(0, 220), deadline: nextDeadline, daysLeft: nextDaysLeft };
           }
           return it;
         });
-      const next = {
+      return {
         enabled: saved.enabled !== undefined ? Boolean(saved.enabled) : true,
         hours: hours.length ? hours : fallback.hours,
         scenes: scenes.length ? scenes : fallback.scenes,
@@ -1791,10 +1941,6 @@ export function createPlatformServer(options = {}) {
         lastNewCount: Number(saved.lastNewCount) || 0,
         inbox: cleanInbox
       };
-      if (cleanInbox.length !== rawInbox.length || inboxChanged) {
-        try { atomicWriteJson(autopatrolFile, next, 0o600); } catch {}
-      }
-      return next;
     } catch {
       return defaultAutoPatrolState();
     }
@@ -1897,21 +2043,24 @@ export function createPlatformServer(options = {}) {
           await new Promise((r) => setTimeout(r, 900));
         }
       }
-      const { saved, addedCount } = mergeIntoPatrolInbox(collected, { origin: "auto_patrol" });
-      const finalState = saveAutoPatrolState({
-        ...saved,
-        lastRunAt: nowIso,
-        lastRunSlot: slot,
-        lastStatus: "ok",
-        lastError: "",
-        lastNewCount: addedCount
+      const { saved, addedCount } = await withPatrolWriteLock(() => {
+        const merged = mergeIntoPatrolInbox(collected, { origin: "auto_patrol" });
+        const finalState = saveAutoPatrolState({
+          ...merged.saved,
+          lastRunAt: nowIso,
+          lastRunSlot: slot,
+          lastStatus: "ok",
+          lastError: "",
+          lastNewCount: merged.addedCount
+        });
+        return { saved: finalState, addedCount: merged.addedCount };
       });
       return {
         ok: true,
         addedCount,
         totalScanned,
         totalFiltered,
-        state: finalState
+        state: saved
       };
     })();
     try {
@@ -1985,14 +2134,17 @@ export function createPlatformServer(options = {}) {
       }
 
       const suggestions = sanitizeMarketSuggestions(parsed?.suggestions);
-      const next = saveMarketState({
-        ...prev,
-        lastRunAt: nowIso,
-        lastRunDate: beijingDate(),
-        lastStatus: "ok",
-        lastError: "",
-        lastSnippetsCount: snippets.length,
-        pendingSuggestions: suggestions
+      const next = await withMarketWriteLock(() => {
+        const latest = readMarketState();
+        return saveMarketState({
+          ...latest,
+          lastRunAt: nowIso,
+          lastRunDate: beijingDate(),
+          lastStatus: "ok",
+          lastError: "",
+          lastSnippetsCount: snippets.length,
+          pendingSuggestions: suggestions
+        });
       });
       return sanitizeMarketState(next);
     })();
@@ -2007,6 +2159,9 @@ export function createPlatformServer(options = {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(backupDir, { recursive: true });
   fs.mkdirSync(uploadsDir, { recursive: true });
+  if (!fs.existsSync(autopatrolFile)) {
+    try { atomicWriteJson(autopatrolFile, defaultAutoPatrolState(), 0o600); } catch {}
+  }
 
   function loadOrInitAuth() {
     if (fs.existsSync(authFile)) {
@@ -2029,7 +2184,7 @@ export function createPlatformServer(options = {}) {
   let auth = loadOrInitAuth();
   if (auth.tokenVersion == null) auth.tokenVersion = 0;
 
-  // 登录限流：同一 IP 15 分钟内最多 10 次失败
+  // 登录限流：同一 IP 15 分钟内最多 10 次失败（上限 2000 个 IP 键防止内存膨胀）
   const loginAttempts = new Map();
   function loginBlocked(ip) {
     const nowMs = Date.now();
@@ -2038,6 +2193,10 @@ export function createPlatformServer(options = {}) {
     }
     const rec = loginAttempts.get(ip);
     if (!rec || nowMs > rec.resetAt) {
+      if (loginAttempts.size >= 2000) {
+        const oldestKey = loginAttempts.keys().next().value;
+        if (oldestKey !== undefined) loginAttempts.delete(oldestKey);
+      }
       loginAttempts.set(ip, { count: 0, resetAt: nowMs + 15 * 60 * 1000 });
       return false;
     }
@@ -2062,7 +2221,7 @@ export function createPlatformServer(options = {}) {
     return false;
   }
 
-  // 轻量滑动窗口速率限制器（按 IP 隔离）
+  // 轻量滑动窗口速率限制器（按 IP 隔离，上限 2000 键）
   function createRateLimiter(limit, windowMs = 60_000) {
     const buckets = new Map();
     return (key) => {
@@ -2075,6 +2234,10 @@ export function createPlatformServer(options = {}) {
       }
       const list = buckets.get(key) || [];
       if (list.length >= limit) return true;
+      if (!buckets.has(key) && buckets.size >= 2000) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey !== undefined) buckets.delete(oldestKey);
+      }
       list.push(nowMs);
       buckets.set(key, list);
       return false;
@@ -2083,12 +2246,27 @@ export function createPlatformServer(options = {}) {
   const checkPasswordRateLimit = createRateLimiter(Number(options.passwordRateLimitPerMinute ?? 10));
   const checkMarketSyncRateLimit = createRateLimiter(Number(options.marketSyncRateLimitPerMinute ?? 6));
   const checkUploadRateLimit = createRateLimiter(Number(options.uploadRateLimitPerMinute ?? 30));
+  const checkClipRateLimit = createRateLimiter(Number(options.clipRateLimitPerMinute ?? 60));
 
-  // state.json 串行写入队列，防止并发请求覆盖/损坏
+  // 各核心 JSON 落盘串行队列，防止并发请求覆盖/损坏
   let stateWriteChain = Promise.resolve();
   function withStateWriteLock(fn) {
     const next = stateWriteChain.then(fn, fn);
     stateWriteChain = next.catch(() => {});
+    return next;
+  }
+
+  let marketWriteChain = Promise.resolve();
+  function withMarketWriteLock(fn) {
+    const next = marketWriteChain.then(fn, fn);
+    marketWriteChain = next.catch(() => {});
+    return next;
+  }
+
+  let patrolWriteChain = Promise.resolve();
+  function withPatrolWriteLock(fn) {
+    const next = patrolWriteChain.then(fn, fn);
+    patrolWriteChain = next.catch(() => {});
     return next;
   }
 
@@ -2100,28 +2278,105 @@ export function createPlatformServer(options = {}) {
     return next;
   }
 
+  let stateRevCache = null;
+  function getCachedStateRev() {
+    if (stateRevCache) return stateRevCache;
+    if (!fs.existsSync(stateFile)) {
+      stateRevCache = { exists: false, rev: 0, updatedAt: null };
+      return stateRevCache;
+    }
+    try {
+      const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      stateRevCache = { exists: true, rev: Number(raw.rev) || 0, updatedAt: raw.updatedAt || null };
+      return stateRevCache;
+    } catch {
+      return { exists: false, rev: 0, updatedAt: null };
+    }
+  }
+
+  function runUploadCleanup() {
+    return withUploadCleanupLock(() => {
+      const minAgeMs = Number(options.uploadCleanupMinAgeMs ?? 24 * 3600 * 1000);
+      const referenced = new Set();
+      const collectRefs = (raw) => {
+        if (!raw) return;
+        const re = /\/api\/uploads\/([a-zA-Z0-9._-]+)/g;
+        let m;
+        while ((m = re.exec(raw)) !== null) {
+          referenced.add(m[1]);
+        }
+      };
+      if (fs.existsSync(stateFile)) {
+        try { collectRefs(fs.readFileSync(stateFile, "utf8")); } catch {}
+      }
+      if (fs.existsSync(backupDir)) {
+        for (const bName of fs.readdirSync(backupDir)) {
+          if (!bName.endsWith(".json")) continue;
+          try { collectRefs(fs.readFileSync(path.join(backupDir, bName), "utf8")); } catch {}
+        }
+      }
+      const files = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
+      let scanned = 0;
+      let removed = 0;
+      let freedBytes = 0;
+      let keptRecent = 0;
+      const nowMs = Date.now();
+      for (const name of files) {
+        if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.endsWith(".tmp")) continue;
+        const full = path.join(uploadsDir, name);
+        let st;
+        try {
+          st = fs.statSync(full);
+        } catch {
+          continue;
+        }
+        if (!st.isFile()) continue;
+        scanned += 1;
+        if (referenced.has(name)) continue;
+        if (minAgeMs > 0 && nowMs - st.mtimeMs < minAgeMs) {
+          keptRecent += 1;
+          continue;
+        }
+        try {
+          fs.unlinkSync(full);
+          removed += 1;
+          freedBytes += st.size;
+        } catch {}
+      }
+      return { ok: true, scanned, removed, freedBytes, keptRecent };
+    });
+  }
+
   function bumpTokenVersion() {
     auth = { ...auth, tokenVersion: (auth.tokenVersion || 0) + 1 };
     atomicWriteJson(authFile, auth, 0o600);
   }
 
   const beijingDate = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const rollingBackupMinIntervalMs = Number(options.rollingBackupMinIntervalMs ?? 10 * 60 * 1000);
+  let lastRollingBackupAt = 0;
 
-  function writeBackups(prevRecord, newRecord) {
-    // 每次覆盖前保留旧版本滚动快照（最近 20 份）
-    if (prevRecord) {
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      atomicWriteJson(path.join(backupDir, `prev-${stamp}.json`), prevRecord);
-      const prevs = fs.readdirSync(backupDir).filter((f) => f.startsWith("prev-")).sort();
-      while (prevs.length > 20) {
-        try { fs.unlinkSync(path.join(backupDir, prevs.shift())); } catch {}
+  function writeBackups(prevRecord, newRecord, { forceRolling = false } = {}) {
+    try {
+      // 滚动快照按节流间隔写入（默认至少隔 10 分钟一份，防止频繁自动同步 1 小时冲刷光 20 份历史）
+      const nowMs = Date.now();
+      if (prevRecord && (forceRolling || lastRollingBackupAt === 0 || nowMs - lastRollingBackupAt >= rollingBackupMinIntervalMs)) {
+        const stamp = new Date(nowMs).toISOString().replace(/[:.]/g, "-");
+        atomicWriteJson(path.join(backupDir, `prev-${stamp}.json`), prevRecord);
+        lastRollingBackupAt = nowMs;
+        const prevs = fs.readdirSync(backupDir).filter((f) => f.startsWith("prev-")).sort();
+        while (prevs.length > 20) {
+          try { fs.unlinkSync(path.join(backupDir, prevs.shift())); } catch {}
+        }
       }
-    }
-    // 每日备份按北京时间换日，始终保留当天最新一次保存
-    atomicWriteJson(path.join(backupDir, `${beijingDate()}.json`), newRecord);
-    const days = fs.readdirSync(backupDir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
-    while (days.length > 30) {
-      try { fs.unlinkSync(path.join(backupDir, days.shift())); } catch {}
+      // 每日备份按北京时间换日，始终保留当天最新一次保存
+      atomicWriteJson(path.join(backupDir, `${beijingDate()}.json`), newRecord);
+      const days = fs.readdirSync(backupDir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+      while (days.length > 30) {
+        try { fs.unlinkSync(path.join(backupDir, days.shift())); } catch {}
+      }
+    } catch (err) {
+      console.error("[suanli-platform] backup write warning:", err?.message || err);
     }
   }
 
@@ -2147,10 +2402,20 @@ export function createPlatformServer(options = {}) {
 
   const server = http.createServer(async (req, res) => {
     try {
+      res._acceptsGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
       const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
       const pathname = urlObj.pathname;
       if (pathname === "/api/health" && req.method === "GET") {
-        return sendJson(res, 200, { ok: true, mode: "cloud" });
+        try {
+          fs.accessSync(dataDir, fs.constants.R_OK | fs.constants.W_OK);
+          return sendJson(res, 200, { ok: true, mode: "cloud", uptimeSec: Math.floor(process.uptime()) });
+        } catch {
+          return sendJson(res, 503, { ok: false, error: "数据目录不可读写" });
+        }
+      }
+
+      if (pathname.startsWith("/api/") && isCrossSiteMutationRequest(req, pathname)) {
+        return sendJson(res, 403, { error: "拒绝跨站写请求（Origin / Fetch-Site 校验未通过）" });
       }
 
       if (pathname === "/api/auth/me" && req.method === "GET") {
@@ -2223,11 +2488,7 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/state/rev" && req.method === "GET") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        if (!fs.existsSync(stateFile)) {
-          return sendJson(res, 200, { exists: false, rev: 0, updatedAt: null });
-        }
-        const raw = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-        return sendJson(res, 200, { exists: true, rev: Number(raw.rev) || 0, updatedAt: raw.updatedAt || null });
+        return sendJson(res, 200, getCachedStateRev());
       }
 
       if (pathname === "/api/backups" && req.method === "GET") {
@@ -2274,8 +2535,9 @@ export function createPlatformServer(options = {}) {
           const prev = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")) : null;
           const currentRev = Number(prev?.rev) || 0;
           const nextRec = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
-          if (prev) writeBackups(prev, nextRec);
           atomicWriteJson(stateFile, nextRec);
+          stateRevCache = { exists: true, rev: nextRec.rev, updatedAt: nextRec.updatedAt };
+          if (prev) writeBackups(prev, nextRec, { forceRolling: true });
           return nextRec;
         });
         return sendJson(res, 200, { ok: true, rev: record.rev, updatedAt: record.updatedAt, state: payload });
@@ -2605,12 +2867,15 @@ export function createPlatformServer(options = {}) {
         } else if (typeof body.searchApiKey === "string" && body.searchApiKey.trim()) {
           nextKey = body.searchApiKey.trim();
         }
-        const saved = saveMarketState({
-          ...prev,
-          autoSyncEnabled: body.autoSyncEnabled !== undefined ? Boolean(body.autoSyncEnabled) : prev.autoSyncEnabled,
-          syncHour: nextSyncHour,
-          searchProvider: nextProvider,
-          searchApiKey: nextKey
+        const saved = await withMarketWriteLock(() => {
+          const cur = readMarketState();
+          return saveMarketState({
+            ...cur,
+            autoSyncEnabled: body.autoSyncEnabled !== undefined ? Boolean(body.autoSyncEnabled) : cur.autoSyncEnabled,
+            syncHour: nextSyncHour,
+            searchProvider: nextProvider,
+            searchApiKey: body.clearSearchKey ? "" : (typeof body.searchApiKey === "string" && body.searchApiKey.trim() ? body.searchApiKey.trim() : cur.searchApiKey)
+          });
         });
         return sendJson(res, 200, { ok: true, ...sanitizeMarketState(saved) });
       }
@@ -2633,16 +2898,18 @@ export function createPlatformServer(options = {}) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const body = await readJsonBody(req).catch(() => ({}));
-        const prev = readMarketState();
         const removeKeys = Array.isArray(body?.keys) && body.keys.length > 0
           ? new Set(body.keys.map((k) => String(k || "").trim()))
           : null;
-        const nextSuggestions = removeKeys
-          ? prev.pendingSuggestions.filter((item) => !removeKeys.has(item.key))
-          : [];
-        const saved = saveMarketState({
-          ...prev,
-          pendingSuggestions: nextSuggestions
+        const saved = await withMarketWriteLock(() => {
+          const cur = readMarketState();
+          const nextSuggestions = removeKeys
+            ? cur.pendingSuggestions.filter((item) => !removeKeys.has(item.key))
+            : [];
+          return saveMarketState({
+            ...cur,
+            pendingSuggestions: nextSuggestions
+          });
         });
         return sendJson(res, 200, { ok: true, ...sanitizeMarketState(saved) });
       }
@@ -2708,6 +2975,9 @@ export function createPlatformServer(options = {}) {
 
       if (pathname === "/api/fishpond/clip" && req.method === "POST") {
         const cors = clipCorsHeaders(req);
+        if (checkClipRateLimit(getClientIp(req))) {
+          return sendJson(res, 429, { error: "收客推送过于频繁，请 1 分钟后再试" }, cors);
+        }
         const session = getSession(req);
         const tokenOk = verifyClipToken(req);
         if (!session && !tokenOk) {
@@ -2721,7 +2991,7 @@ export function createPlatformServer(options = {}) {
           comments: body.comments,
           rawText: body.rawText
         });
-        const { addedCount, addedItems } = mergeIntoPatrolInbox(parsed.leads, { origin: "extension" });
+        const { addedCount, addedItems } = await withPatrolWriteLock(() => mergeIntoPatrolInbox(parsed.leads, { origin: "extension" }));
         return sendJson(res, 200, {
           ok: true,
           platform: parsed.platform,
@@ -2757,22 +3027,24 @@ export function createPlatformServer(options = {}) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const body = await readJsonBody(req).catch(() => ({}));
-        const prev = readAutoPatrolState();
-        const validScenes = ["gov_tender", "bid_winner", "web_buyer", "policy_company"];
-        const nextHours = Array.isArray(body.hours) && body.hours.length
-          ? [...new Set(body.hours.map((h) => Number(h)).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
-          : prev.hours;
-        const nextScenes = Array.isArray(body.scenes) && body.scenes.length
-          ? [...new Set(body.scenes.map((s) => (s === "ai_company" ? "policy_company" : s)).filter((s) => validScenes.includes(s)))]
-          : prev.scenes;
-        const nextToken = body.rotateClipToken ? crypto.randomBytes(20).toString("hex") : prev.clipToken;
-        const saved = saveAutoPatrolState({
-          ...prev,
-          enabled: body.enabled !== undefined ? Boolean(body.enabled) : prev.enabled,
-          hours: nextHours.length ? nextHours : prev.hours,
-          scenes: nextScenes.length ? nextScenes : prev.scenes,
-          keyword: body.keyword !== undefined ? String(body.keyword || "").trim().slice(0, 40) : prev.keyword,
-          clipToken: nextToken
+        const saved = await withPatrolWriteLock(() => {
+          const prev = readAutoPatrolState();
+          const validScenes = ["gov_tender", "bid_winner", "web_buyer", "policy_company"];
+          const nextHours = Array.isArray(body.hours) && body.hours.length
+            ? [...new Set(body.hours.map((h) => Number(h)).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
+            : prev.hours;
+          const nextScenes = Array.isArray(body.scenes) && body.scenes.length
+            ? [...new Set(body.scenes.map((s) => (s === "ai_company" ? "policy_company" : s)).filter((s) => validScenes.includes(s)))]
+            : prev.scenes;
+          const nextToken = body.rotateClipToken ? crypto.randomBytes(20).toString("hex") : prev.clipToken;
+          return saveAutoPatrolState({
+            ...prev,
+            enabled: body.enabled !== undefined ? Boolean(body.enabled) : prev.enabled,
+            hours: nextHours.length ? nextHours : prev.hours,
+            scenes: nextScenes.length ? nextScenes : prev.scenes,
+            keyword: body.keyword !== undefined ? String(body.keyword || "").trim().slice(0, 40) : prev.keyword,
+            clipToken: nextToken
+          });
         });
         return sendJson(res, 200, {
           ok: true,
@@ -2812,11 +3084,13 @@ export function createPlatformServer(options = {}) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const body = await readJsonBody(req).catch(() => ({}));
-        const prev = readAutoPatrolState();
-        const nextInbox = body.all
-          ? []
-          : prev.inbox.filter((item) => !(Array.isArray(body.inboxIds) && body.inboxIds.includes(item.inboxId)));
-        const saved = saveAutoPatrolState({ ...prev, inbox: nextInbox });
+        const saved = await withPatrolWriteLock(() => {
+          const prev = readAutoPatrolState();
+          const nextInbox = body.all
+            ? []
+            : prev.inbox.filter((item) => !(Array.isArray(body.inboxIds) && body.inboxIds.includes(item.inboxId)));
+          return saveAutoPatrolState({ ...prev, inbox: nextInbox });
+        });
         return sendJson(res, 200, { ok: true, inbox: saved.inbox });
       }
 
@@ -2846,6 +3120,7 @@ export function createPlatformServer(options = {}) {
           }
           const record = { updatedAt: new Date().toISOString(), rev: currentRev + 1, state: payload };
           atomicWriteJson(stateFile, record);
+          stateRevCache = { exists: true, rev: record.rev, updatedAt: record.updatedAt };
           writeBackups(prev, record);
           return { conflict: false, record };
         });
@@ -2858,56 +3133,7 @@ export function createPlatformServer(options = {}) {
       if (pathname === "/api/uploads/cleanup" && req.method === "POST") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
-        const result = await withUploadCleanupLock(() => {
-          const minAgeMs = Number(options.uploadCleanupMinAgeMs ?? 24 * 3600 * 1000);
-          const referenced = new Set();
-          const collectRefs = (raw) => {
-            if (!raw) return;
-            const re = /\/api\/uploads\/([a-zA-Z0-9._-]+)/g;
-            let m;
-            while ((m = re.exec(raw)) !== null) {
-              referenced.add(m[1]);
-            }
-          };
-          if (fs.existsSync(stateFile)) {
-            try { collectRefs(fs.readFileSync(stateFile, "utf8")); } catch {}
-          }
-          if (fs.existsSync(backupDir)) {
-            for (const bName of fs.readdirSync(backupDir)) {
-              if (!bName.endsWith(".json")) continue;
-              try { collectRefs(fs.readFileSync(path.join(backupDir, bName), "utf8")); } catch {}
-            }
-          }
-          const files = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
-          let scanned = 0;
-          let removed = 0;
-          let freedBytes = 0;
-          let keptRecent = 0;
-          const nowMs = Date.now();
-          for (const name of files) {
-            if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.endsWith(".tmp")) continue;
-            const full = path.join(uploadsDir, name);
-            let st;
-            try {
-              st = fs.statSync(full);
-            } catch {
-              continue;
-            }
-            if (!st.isFile()) continue;
-            scanned += 1;
-            if (referenced.has(name)) continue;
-            if (minAgeMs > 0 && nowMs - st.mtimeMs < minAgeMs) {
-              keptRecent += 1;
-              continue;
-            }
-            try {
-              fs.unlinkSync(full);
-              removed += 1;
-              freedBytes += st.size;
-            } catch {}
-          }
-          return { ok: true, scanned, removed, freedBytes, keptRecent };
-        });
+        const result = await runUploadCleanup();
         return sendJson(res, 200, result);
       }
 
@@ -2935,11 +3161,19 @@ export function createPlatformServer(options = {}) {
         if (buf.length > MAX_UPLOAD_BYTES) {
           return sendJson(res, 413, { error: "文件过大（上限 5MB）" });
         }
+        if (!verifyUploadMagicBytes(buf, mimeType)) {
+          return sendJson(res, 400, { error: "文件内容与声明类型不匹配，已拒绝上传" });
+        }
         const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString("hex")}${ext}`;
         const destPath = path.join(uploadsDir, id);
-        const tmpPath = `${destPath}.${process.pid}.${Date.now()}.tmp`;
-        fs.writeFileSync(tmpPath, buf);
-        fs.renameSync(tmpPath, destPath);
+        const tmpPath = `${destPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+        try {
+          fs.writeFileSync(tmpPath, buf);
+          fs.renameSync(tmpPath, destPath);
+        } catch (err) {
+          try { fs.unlinkSync(tmpPath); } catch {}
+          throw err;
+        }
         return sendJson(res, 201, {
           ok: true,
           id,
@@ -2966,21 +3200,39 @@ export function createPlatformServer(options = {}) {
         if (!uploadPath.startsWith(uploadsDir + path.sep)) {
           return sendJson(res, 403, { error: "Forbidden" });
         }
-        if (!fs.existsSync(uploadPath) || fs.statSync(uploadPath).isDirectory()) {
+        let stat;
+        try {
+          stat = fs.statSync(uploadPath);
+        } catch {
+          return sendJson(res, 404, { error: "文件不存在" });
+        }
+        if (stat.isDirectory()) {
           return sendJson(res, 404, { error: "文件不存在" });
         }
         const ext = path.extname(uploadPath).toLowerCase();
         res.writeHead(200, {
           "Content-Type": UPLOAD_EXT_MIME[ext] || "application/octet-stream",
+          "Content-Length": String(stat.size),
+          "Content-Disposition": `inline; filename="${id}"`,
+          "Content-Security-Policy": "default-src 'none'; sandbox",
           "Cache-Control": "private, max-age=86400",
-          "X-Content-Type-Options": "nosniff",
-          "X-Frame-Options": "SAMEORIGIN"
+          ...SECURITY_BASE_HEADERS
         });
-        fs.createReadStream(uploadPath).pipe(res);
+        const stream = fs.createReadStream(uploadPath);
+        stream.on("error", () => {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        });
+        stream.pipe(res);
         return;
       }
 
-      // 静态资源托管
+      // 未知 /api/* 路径直接返回 404 JSON，避免误吐 SPA HTML
+      if (pathname.startsWith("/api/")) {
+        return sendJson(res, 404, { error: "接口不存在：" + pathname });
+      }
+
+      // 静态资源托管（支持 ETag 304 协商与原生 Gzip 压缩）
       let decodedPath = pathname;
       try {
         decodedPath = decodeURIComponent(pathname);
@@ -3003,18 +3255,48 @@ export function createPlatformServer(options = {}) {
         res.end("dist-platform/platform.html not found. Run vite build first.");
         return;
       }
+      const stat = fs.statSync(filePath);
       const ext = path.extname(filePath).toLowerCase();
       const assetsDir = path.resolve(distDir, "assets");
       const cacheControl = filePath.startsWith(assetsDir + path.sep)
         ? "public, max-age=2592000, immutable"
         : "no-cache";
-      res.writeHead(200, {
+      const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      if (req.headers["if-none-match"] === etag) {
+        res.writeHead(304, {
+          "ETag": etag,
+          "Cache-Control": cacheControl,
+          ...SECURITY_BASE_HEADERS
+        });
+        res.end();
+        return;
+      }
+      const useGzip = Boolean(res._acceptsGzip && COMPRESSIBLE_EXTS.has(ext) && stat.size >= 1024);
+      const staticHeaders = {
         "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
         "Cache-Control": cacheControl,
-        "X-Content-Type-Options": "nosniff",
-        "X-Frame-Options": "SAMEORIGIN"
+        "ETag": etag,
+        ...SECURITY_BASE_HEADERS
+      };
+      if (useGzip) {
+        staticHeaders["Content-Encoding"] = "gzip";
+        staticHeaders["Vary"] = "Accept-Encoding";
+      } else {
+        staticHeaders["Content-Length"] = String(stat.size);
+      }
+      res.writeHead(200, staticHeaders);
+      const fileStream = fs.createReadStream(filePath);
+      fileStream.on("error", () => {
+        if (!res.headersSent) res.writeHead(500);
+        res.end();
       });
-      fs.createReadStream(filePath).pipe(res);
+      if (useGzip) {
+        const gzip = zlib.createGzip({ level: 6 });
+        gzip.on("error", () => res.end());
+        fileStream.pipe(gzip).pipe(res);
+      } else {
+        fileStream.pipe(res);
+      }
     } catch (err) {
       const code = Number(err?.statusCode) || 500;
       if (code >= 500) {
@@ -3064,9 +3346,24 @@ export function createPlatformServer(options = {}) {
   }, 20 * 60 * 1000);
   patrolTimer.unref?.();
 
+  const uploadGcTimer = setInterval(() => {
+    runUploadCleanup().catch((err) => {
+      console.error("[suanli-platform] auto upload gc failed:", err?.message || err);
+    });
+  }, 24 * 60 * 60 * 1000);
+  uploadGcTimer.unref?.();
+
+  server.drainWrites = () => Promise.allSettled([
+    stateWriteChain,
+    marketWriteChain,
+    patrolWriteChain,
+    uploadCleanupChain
+  ]);
+
   server.on("close", () => {
     clearInterval(marketTimer);
     clearInterval(patrolTimer);
+    clearInterval(uploadGcTimer);
   });
 
   return server;
@@ -3080,4 +3377,23 @@ if (isMain) {
   server.listen(port, host, () => {
     console.log(`[suanli-platform] running at http://${host}:${port}`);
   });
+
+  let shuttingDown = false;
+  const gracefulShutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[suanli-platform] received ${signal}, draining in-flight writes...`);
+    const forceExit = setTimeout(() => process.exit(0), 10000);
+    forceExit.unref?.();
+    server.close(async () => {
+      try {
+        await server.drainWrites?.();
+      } finally {
+        clearTimeout(forceExit);
+        process.exit(0);
+      }
+    });
+  };
+  process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+  process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 }

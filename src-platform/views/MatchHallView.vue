@@ -197,9 +197,10 @@
                   <strong class="hall-primary-spec">{{ displayModel(r) }} · <span class="nowrap-unit">可租 {{ r.rentableMachines || 0 }} 台</span></strong>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-                  <strong class="hall-primary-price num" :style="isQuoteExpired(r) ? 'color:var(--ink-3)' : 'color:#15805B'">
+                  <strong v-if="state.role === 'boss'" class="hall-primary-price num" :style="isQuoteExpired(r) ? 'color:var(--ink-3)' : 'color:#15805B'">
                     {{ currentQuote(r)?.amount ? money(currentQuote(r).amount) + ' ' + currentQuote(r).unit : '待报价' }}
                   </strong>
+                  <span v-else class="small muted">底价已隐藏</span>
                   <span v-if="isQuoteExpired(r)" class="tag red" style="min-height:20px;padding:1px 6px;font-size:11px">已过期</span>
                 </div>
               </div>
@@ -254,10 +255,11 @@
                   <span class="tag" :class="tone(item.conclusion)">{{ item.conclusion }}</span>
                 </div>
                 <div style="text-align:right;flex-shrink:0">
-                  <strong class="hall-primary-price num" :style="currentQuote(item.resource)?.status === '已过期' ? 'opacity:0.55;text-decoration:line-through' : 'color:#15805B'">
+                  <strong v-if="state.role === 'boss'" class="hall-primary-price num" :style="currentQuote(item.resource)?.status === '已过期' ? 'opacity:0.55;text-decoration:line-through' : 'color:#15805B'">
                     {{ currentQuote(item.resource)?.amount ? money(currentQuote(item.resource).amount) + ' ' + currentQuote(item.resource).unit : '待报价' }}
                   </strong>
-                  <div v-if="spreadHint(item.resource)" class="small" :class="/超出/.test(spreadHint(item.resource)) ? 'text-red' : 'text-teal'">{{ /超出/.test(spreadHint(item.resource)) ? '⚠ ' : '' }}{{ spreadHint(item.resource) }}</div>
+                  <span v-else class="small muted">底价已隐藏</span>
+                  <div v-if="state.role === 'boss' && spreadHint(item.resource)" class="small" :class="/超出/.test(spreadHint(item.resource)) ? 'text-red' : 'text-teal'">{{ /超出/.test(spreadHint(item.resource)) ? '⚠ ' : '' }}{{ spreadHint(item.resource) }}</div>
                 </div>
               </div>
               <div class="hall-item-sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -332,7 +334,7 @@
           <div v-for="(res, idx) in compareResources" :key="res.id" style="display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);border:1px solid var(--line-soft)">
             <div>
               <strong>节点 {{ String.fromCharCode(65 + idx) }} · {{ regionText(res.region) }}</strong>
-              <div class="small muted">上游：{{ res.supplierName }} · 底价 {{ currentQuote(res)?.amount ? money(currentQuote(res).amount) + ' ' + currentQuote(res).unit : '待报价' }}</div>
+              <div class="small muted">上游：{{ res.supplierName }} · {{ state.role === 'boss' ? ('底价 ' + (currentQuote(res)?.amount ? money(currentQuote(res).amount) + ' ' + currentQuote(res).unit : '待报价')) : '底价已隐藏' }}</div>
             </div>
             <label class="field" style="margin:0">
               <span>对外报价（元）</span>

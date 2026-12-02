@@ -53,7 +53,7 @@ if (Test-Path $Bundle) { Remove-Item $Bundle -Force }
 tar -czf $Bundle dist-platform server deploy
 
 Write-Host "==> 3. 上传到 ${User}@${ServerHost}:${RemoteDir} ..." -ForegroundColor Cyan
-ssh @SshOpts "${User}@${ServerHost}" "mkdir -p ${RemoteDir}/server-data && rm -rf ${RemoteDir}/dist-platform"
+ssh @SshOpts "${User}@${ServerHost}" "mkdir -p ${RemoteDir}/server-data"
 if ($LASTEXITCODE -ne 0) { throw "SSH 连接失败" }
 scp @SshOpts $Bundle "${User}@${ServerHost}:/tmp/suanli-deploy.tar.gz"
 if ($LASTEXITCODE -ne 0) { throw "SCP 上传失败" }
@@ -82,8 +82,23 @@ if [ "`$NEED_NODE" -eq 1 ]; then
   apt-get install -y nodejs
 fi
 
-tar -xzf /tmp/suanli-deploy.tar.gz -C ${RemoteDir}
+STAGE_DIR="/tmp/suanli-stage-`$`$"
+rm -rf "`$STAGE_DIR"
+mkdir -p "`$STAGE_DIR"
+tar -xzf /tmp/suanli-deploy.tar.gz -C "`$STAGE_DIR"
 rm -f /tmp/suanli-deploy.tar.gz
+
+# 原子切换 dist-platform / server / deploy，杜绝部署中途页面 404
+rm -rf "${RemoteDir}/dist-platform.old"
+if [ -d "${RemoteDir}/dist-platform" ]; then
+  mv "${RemoteDir}/dist-platform" "${RemoteDir}/dist-platform.old"
+fi
+mv "`$STAGE_DIR/dist-platform" "${RemoteDir}/dist-platform"
+rm -rf "${RemoteDir}/dist-platform.old"
+rm -rf "${RemoteDir}/server" "${RemoteDir}/deploy"
+mv "`$STAGE_DIR/server" "${RemoteDir}/server"
+mv "`$STAGE_DIR/deploy" "${RemoteDir}/deploy"
+rm -rf "`$STAGE_DIR"
 
 if [ ! -f ${RemoteDir}/.env ]; then
   if [ -z "${AdminPass}" ]; then
@@ -106,10 +121,31 @@ fi
 
 cp ${RemoteDir}/deploy/suanli-platform.service /etc/systemd/system/suanli-platform.service
 id -u www-data >/dev/null 2>&1 || useradd --system --no-create-home www-data
-chown -R www-data:www-data ${RemoteDir}
+# 最小权限隔离：代码只读归 root:www-data，仅 server-data 与 .env 授权给运行用户
+chown -R root:www-data ${RemoteDir}/dist-platform ${RemoteDir}/server ${RemoteDir}/deploy
+chmod -R a+rX,go-w ${RemoteDir}/dist-platform ${RemoteDir}/server ${RemoteDir}/deploy
+chown -R www-data:www-data ${RemoteDir}/server-data
+chmod 750 ${RemoteDir}/server-data
+chown root:www-data ${RemoteDir}/.env
+chmod 640 ${RemoteDir}/.env
 systemctl daemon-reload
 systemctl enable suanli-platform
 systemctl restart suanli-platform
+
+# 启动后自动健康探活，确保服务真正就绪
+HEALTH_OK=0
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  if curl -fsS "http://127.0.0.1:${Port}/api/health" >/dev/null 2>&1; then
+    HEALTH_OK=1
+    break
+  fi
+  sleep 1
+done
+if [ "`$HEALTH_OK" -ne 1 ]; then
+  echo "ERROR: /api/health 探活失败，请查看 journalctl -u suanli-platform" >&2
+  systemctl status suanli-platform --no-pager -l | tail -n 20 >&2
+  exit 1
+fi
 
 if [ -n "${Domain}" ]; then
   if ! command -v caddy >/dev/null 2>&1; then

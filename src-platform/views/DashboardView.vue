@@ -619,7 +619,7 @@ const actionList = computed(() => {
         tagTone: isLate ? 'red' : 'amber',
         dot: isLate ? 'red' : 'amber',
         title: `${deal.title} · ${node.name || '服务费节点'}`,
-        sub: `${node.amount ? money(node.amount) + ' · ' : ''}${node.invoiceStatus || '未开票'} · 计划 ${node.plannedAt}`,
+        sub: `${props.state.role === 'boss' && node.amount ? money(node.amount) + ' · ' : ''}${node.invoiceStatus || '未开票'} · 计划 ${node.plannedAt}`,
         quickType: 'fee-collect'
       })
     })
@@ -728,7 +728,7 @@ const actionList = computed(() => {
       tagTone: expired || (diff !== null && diff < 0) ? 'red' : 'amber',
       dot: expired || (diff !== null && diff < 0) ? 'red' : 'amber',
       title: `核价：${r.supplierName || '未命名机房'} · ${r.modelText || r.model || '算力机器'}`,
-      sub: `${q?.amount ? money(q.amount) + ' ' + q.unit : '待报价'} · 联系上游确认最新底价与可租台数`,
+      sub: `${props.state.role === 'boss' ? (q?.amount ? money(q.amount) + ' ' + q.unit : '待报价') : '底价已隐藏'} · 联系上游确认最新底价与可租台数`,
       quickType: 'renew'
     })
   })

@@ -366,3 +366,86 @@ test("回归：商机全流程事实驱动自动推进（建单带入底价→�
   // 服务费结清后，下一步不再提示催收尾款
   assert.match(data.state.deals.find((d) => d.id === deal.id)?.nextStep || "", /已结清/);
 });
+
+test("P0-1: 云同步串行队列防并发假 409、forceCloudPush 更新指纹与登出不回写空缓存", async () => {
+  data.setCloudSyncEnabled(false);
+  data.hydrateFromCloud({ demands: [], resources: [], deals: [] }, 10);
+  data.setCloudSyncEnabled(true);
+
+  const origFetch = globalThis.fetch;
+  const sentBaseRevs = [];
+  let rev = 10;
+  let releaseFirst;
+  const firstPending = new Promise((resolve) => { releaseFirst = resolve; });
+
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sentBaseRevs.push(body.baseRev ?? null);
+    if (sentBaseRevs.length === 1) {
+      await firstPending;
+    }
+    if (body.baseRev != null && body.baseRev !== rev) {
+      return { ok: false, status: 409, json: async () => ({ rev }) };
+    }
+    rev += 1;
+    return { ok: true, status: 200, json: async () => ({ ok: true, rev }) };
+  };
+
+  try {
+    data.saveDemand({ customerName: "并发编辑一" });
+    const p1 = data.flushCloudSync();
+    // 在第一笔请求飞行途中立刻改第二笔并触发同步：必须排队等待第一笔拿到新 rev=11 后再发，绝不发重复 baseRev=10
+    data.saveDemand({ customerName: "并发编辑二" });
+    const p2 = data.flushCloudSync();
+    releaseFirst();
+    const [ok1, ok2] = await Promise.all([p1, p2]);
+    assert.equal(ok1, true);
+    assert.equal(ok2, true);
+    assert.deepEqual(sentBaseRevs, [10, 11]);
+    assert.equal(data.getCloudRev(), 12);
+    assert.equal(data.hasUnsyncedLocalChanges(), false);
+
+    // forceCloudPush 成功后同步更新 lastSyncedFingerprint，不再残留未同步标记
+    data.saveDemand({ customerName: "强制推送校验" });
+    assert.equal(data.hasUnsyncedLocalChanges(), true);
+    const forced = await data.forceCloudPush();
+    assert.equal(forced, true);
+    assert.equal(data.hasUnsyncedLocalChanges(), false);
+  } finally {
+    data.setCloudSyncEnabled(false);
+    globalThis.fetch = origFetch;
+  }
+
+  // 登出清空后即使经历 microtask flush 也不得把空状态写回 localStorage
+  data.clearLocalBusinessState();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(values.get("算力整合平台-v2.2"), undefined);
+});
+
+test("P0-2: 删除单据级联清理孤儿跟进/凭据/附件，且演示隐私模式 CSV 彻底脱敏", () => {
+  data.clearLocalBusinessState();
+  const inter = data.saveIntermediary({ name: "同行乙", type: "公司" });
+  const deal = data.saveDeal({
+    title: "级联清理与脱敏测试单",
+    fee: { amount: 25000, taxRate: 6 },
+    intermediaryFees: [{ intermediaryId: inter.id, amount: 5000, payer: "平台", fee: { amount: 5000, invoiceType: "专票", taxRate: 6 } }]
+  });
+  data.addFollowUp("deal", deal.id, { content: "已沟通报价" });
+  data.saveAttachment("deal", deal.id, { name: "quote.png", url: "/api/uploads/upl_test_1.png", size: 1234 });
+  data.addEvidence("deal", deal.id, { sourceType: "书面证明", note: "报价单截图" });
+  assert.ok(data.state.followups.some((f) => f.entityId === deal.id));
+  assert.ok(data.state.attachments.some((a) => a.entityId === deal.id));
+  assert.ok(data.state.evidence.some((e) => e.entityId === deal.id));
+
+  // 隐私模式（role=me）导出 CSV 不得泄露服务费、税率、返佣或净收入数字
+  const meCsv = data.buildFinancialCsv({ includeDemo: true, role: "me" });
+  assert.ok(!meCsv.includes("25000"), "隐私模式 CSV 不得包含服务费金额");
+  assert.ok(!meCsv.includes("5000"), "隐私模式 CSV 不得包含同行返佣金额");
+  assert.match(meCsv, /\*\*\*/);
+
+  // 删除商机后，其挂载的跟进、凭据、附件与历史全部级联清零
+  data.deleteDeal(deal.id);
+  assert.equal(data.state.followups.some((f) => f.entityId === deal.id), false);
+  assert.equal(data.state.attachments.some((a) => a.entityId === deal.id), false);
+  assert.equal(data.state.evidence.some((e) => e.entityId === deal.id), false);
+});

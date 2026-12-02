@@ -17,7 +17,7 @@
         </div>
       </div>
 
-      <div v-if="upstreamBasePrice > 0" class="markup-box">
+      <div v-if="state.role === 'boss' && upstreamBasePrice > 0" class="markup-box">
         <div class="markup-head">
           <span>内部加价测算 <small class="muted">（仅本窗口可见，绝不会出现在对客文案与报价图中）</small></span>
           <strong class="num">上游参考底价：¥{{ upstreamBasePrice.toLocaleString('zh-CN') }} {{ upstreamBaseUnit }}</strong>

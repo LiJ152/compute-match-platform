@@ -25,7 +25,10 @@
             <div>
               <div class="small muted">最新底价</div>
               <div class="hero-price num" :class="{ expired: latestQuote?.status === '已过期' }">
-                {{ latestQuote?.amount ? '¥' + Number(latestQuote.amount).toLocaleString('zh-CN') + ' ' + latestQuote.unit : '待报价' }}
+                <template v-if="isBoss">
+                  {{ latestQuote?.amount ? '¥' + Number(latestQuote.amount).toLocaleString('zh-CN') + ' ' + latestQuote.unit : '待报价' }}
+                </template>
+                <span v-else class="small muted" style="font-size:0.95rem;font-weight:500">底价已隐藏（演示模式）</span>
                 <span v-if="latestQuote?.status === '已过期'" class="tag red" style="margin-left:6px;font-size:11px">已过期</span>
               </div>
               <div class="small muted" style="margin-top:2px">
@@ -136,7 +139,8 @@
               <div v-if="(resource.quotes || []).length" class="quote-list">
                 <div v-for="q in [...resource.quotes].reverse()" :key="q.id" class="quote-row-card">
                   <div>
-                    <b>v{{ q.version || 1 }} · ¥{{ Number(q.amount || 0).toLocaleString('zh-CN') }} {{ q.unit }}</b>
+                    <b v-if="isBoss">v{{ q.version || 1 }} · ¥{{ Number(q.amount || 0).toLocaleString('zh-CN') }} {{ q.unit }}</b>
+                    <b v-else>v{{ q.version || 1 }} · 底价已隐藏（演示模式）</b>
                     <small>{{ q.priceMode }}<template v-if="isBoss && q.taxRate != null"> · 税率 {{ q.taxRate }}%</template> · {{ q.invoiceType || '票种待补' }} · {{ q.sourceType || '来源待补' }} · 有效至 {{ q.validUntil || '待补' }}</small>
                   </div>
                   <span class="tag" :class="q.status === '有效' ? 'teal' : q.status === '已过期' ? 'red' : q.status === '已被新版本取代' ? 'gray' : 'amber'">{{ q.status || '草稿' }}</span>

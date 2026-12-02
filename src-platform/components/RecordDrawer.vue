@@ -1,5 +1,5 @@
 <template>
-  <div class="record-modal-backdrop" @click.self="$emit('close')">
+  <div class="record-modal-backdrop" @click.self="requestClose">
     <aside
       class="record-modal"
       :class="{ 'manual-single': entryMode === 'manual' || Boolean(matchPreview) || Boolean(batchSavedSummary) }"
@@ -50,9 +50,20 @@
             type="button"
             @click="showConverter = !showConverter"
           >{{ showConverter ? '收起换算' : '单价换算' }}</button>
-          <button class="drawer-close" aria-label="关闭" @click="$emit('close')">×</button>
+          <button class="drawer-close" aria-label="关闭" @click="requestClose">×</button>
         </div>
       </header>
+
+      <!-- 上次未保存草稿一键恢复条 -->
+      <div v-if="restorableDraft && !matchPreview && !batchSavedSummary" class="draft-restore-bar" role="status">
+        <span class="small">
+          <b>检测到上次未保存的录单草稿</b>（{{ restorableDraftSummary }}），可一键恢复继续填完
+        </span>
+        <div class="draft-restore-actions">
+          <button class="btn btn-sm btn-pri" type="button" @click="restoreSavedDraft">恢复上次草稿</button>
+          <button class="btn btn-sm" type="button" @click="discardSavedDraft">丢弃</button>
+        </div>
+      </div>
 
       <!-- ==================== 状态二 B：群聊批量入库成功 & 可配对商机直通车 ==================== -->
       <div v-if="batchSavedSummary" class="match-result-workspace">
@@ -982,7 +993,7 @@
 
         <div v-else-if="entryMode === 'batch'" class="drawer-save-actions">
           <button v-if="batchResult || sourceText" class="btn" type="button" @click="resetToInput">清空重来</button>
-          <button class="btn" type="button" @click="$emit('close')">取消</button>
+          <button class="btn" type="button" @click="requestClose">取消</button>
           <button
             v-if="checkedBatchDemandCount > 0 && api.saveFishpondLeads"
             class="btn"
@@ -1000,7 +1011,7 @@
 
         <div v-else class="drawer-save-actions">
           <button v-if="entryMode === 'paste' && (draft || sourceText)" class="btn" type="button" @click="resetToInput">清空重来</button>
-          <button class="btn" type="button" @click="$emit('close')">取消</button>
+          <button class="btn" type="button" @click="requestClose">取消</button>
 
           <!-- 当场新建并回填（供新建商机页使用） -->
           <button
@@ -1035,7 +1046,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { DEMO, SPEC_DEMO, GROUP_DEMO, analyzeChat, detectGroupChatPaste, analyzeGroupChat, decodeChatFileBuffer, evaluateBatchResourcePriceTruth } from '../chatparse.js'
 import {
   CUSTOMER_BRANDS, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES,
@@ -1048,6 +1059,8 @@ import DatePicker from './DatePicker.vue'
 import ModelSpecPicker from './ModelSpecPicker.vue'
 
 const PREFS_KEY = 'suanli_intake_prefs_v1'
+const RECORD_DRAFT_KEY = '算力整合平台-v2.2:record-drawer-draft'
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000
 const MODEL_CHIPS = ['H200 8卡', 'H100 8卡', 'H800 8卡', 'A100 8卡', 'RTX 4090 8卡', '昇腾 910B']
 
 const props = defineProps({
@@ -1128,6 +1141,131 @@ const matchedFollowUpDate = ref('')
 const aiFollowUpLoading = ref(false)
 
 const selected = ref({ summary: true, next: true, stock: true, quote: true, intent: true, demand: true, resource: true })
+const restorableDraft = ref(null)
+let draftSaveTimer = null
+
+const isBossRole = computed(() => props.state.role === 'boss')
+
+const hasUnsavedInput = computed(() => {
+  if (matchPreview.value || batchSavedSummary.value) return false
+  if (String(sourceText.value || '').trim().length > 0) return true
+  if (batchLeads.value.length > 0) return true
+  const d = draft.value
+  if (!d) return false
+  if (String(d.summary || '').trim()) return true
+  if (d.demand && (
+    String(d.demand.customerName || '').trim()
+    || String(d.demand.modelText || '').trim()
+    || Number(d.demand.budget) > 0
+    || Number(d.demand.machineCount) > 0
+    || String(d.demand.purpose || '').trim()
+  )) return true
+  if (d.resource && (
+    String(d.resource.supplierName || '').trim()
+    || String(d.resource.modelText || '').trim()
+    || Number(d.resource.quoteAmount) > 0
+    || Number(d.resource.rentableMachines) > 0
+  )) return true
+  return false
+})
+
+const restorableDraftSummary = computed(() => {
+  const rd = restorableDraft.value
+  if (!rd) return ''
+  if (rd.entryMode === 'batch') return `群聊文本 ${String(rd.sourceText || '').trim().length} 字`
+  if (rd.entryMode === 'manual') {
+    const name = rd.draft?.demand?.customerName || rd.draft?.resource?.supplierName || ''
+    const model = rd.draft?.demand?.modelText || rd.draft?.resource?.modelText || ''
+    return [name, model].filter(Boolean).join(' · ') || '手填表单'
+  }
+  const snippet = String(rd.sourceText || '').trim().slice(0, 18)
+  return snippet ? `「${snippet}${String(rd.sourceText || '').trim().length > 18 ? '…' : ''}」` : '拆单草稿'
+})
+
+function loadSavedDraftFromStorage() {
+  try {
+    const raw = localStorage.getItem(RECORD_DRAFT_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    if (!parsed.savedAt || Date.now() - Number(parsed.savedAt) > DRAFT_TTL_MS) {
+      localStorage.removeItem(RECORD_DRAFT_KEY)
+      return null
+    }
+    const hasContent = Boolean(
+      String(parsed.sourceText || '').trim()
+      || parsed.draft?.demand?.customerName
+      || parsed.draft?.demand?.modelText
+      || parsed.draft?.resource?.supplierName
+      || parsed.draft?.resource?.modelText
+    )
+    return hasContent ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function saveDraftNow() {
+  clearTimeout(draftSaveTimer)
+  if (props.dealId || props.quickPickOnly || matchPreview.value || batchSavedSummary.value) return
+  try {
+    if (!hasUnsavedInput.value) {
+      localStorage.removeItem(RECORD_DRAFT_KEY)
+      return
+    }
+    const payload = {
+      savedAt: Date.now(),
+      entryMode: entryMode.value,
+      manualTab: manualTab.value,
+      sourceText: String(sourceText.value || '').slice(0, 30000),
+      sourceGroup: String(sourceGroup.value || '').slice(0, 80),
+      draft: entryMode.value === 'manual' && draft.value ? cloneJson(draft.value) : null
+    }
+    localStorage.setItem(RECORD_DRAFT_KEY, JSON.stringify(payload))
+  } catch {}
+}
+
+function clearSavedDraft() {
+  clearTimeout(draftSaveTimer)
+  restorableDraft.value = null
+  try { localStorage.removeItem(RECORD_DRAFT_KEY) } catch {}
+}
+
+function restoreSavedDraft() {
+  const rd = restorableDraft.value
+  if (!rd) return
+  entryMode.value = ['paste', 'batch', 'manual'].includes(rd.entryMode) ? rd.entryMode : 'paste'
+  if (['demand', 'resource', 'both'].includes(rd.manualTab)) manualTab.value = rd.manualTab
+  sourceGroup.value = rd.sourceGroup || ''
+  sourceText.value = rd.sourceText || ''
+  if (entryMode.value === 'manual' && rd.draft) {
+    draft.value = cloneJson(rd.draft)
+    ensureManualDraft()
+    syncUnitBudgetFromDraft()
+  } else if (entryMode.value === 'paste' && sourceText.value.trim()) {
+    prepare(true)
+  } else if (entryMode.value === 'batch' && sourceText.value.trim()) {
+    prepareBatch(true)
+  }
+  restorableDraft.value = null
+  emit('notify', '已恢复上次未保存的录单草稿')
+}
+
+function discardSavedDraft() {
+  clearSavedDraft()
+  emit('notify', '已清理上次暂存草稿')
+}
+
+function requestClose() {
+  if (hasUnsavedInput.value) {
+    const confirmed = window.confirm('当前还有未入库的录单内容，确定要关闭吗？\n点「确定」将先帮你暂存草稿再关闭（下次打开可一键恢复）；点「取消」继续编辑。')
+    if (!confirmed) return
+    saveDraftNow()
+  }
+  emit('close')
+}
+
+defineExpose({ requestClose })
 
 function makeBlankDemand() {
   const p = loadIntakePrefs()
@@ -1481,6 +1619,7 @@ function switchToBackfill(mode, id) {
 }
 
 function resetToInput() {
+  clearSavedDraft()
   sourceText.value = ''
   manualSingleOverride.value = false
   draft.value = null
@@ -1553,6 +1692,16 @@ watch(() => props.initialText, value => {
   }
 })
 onMounted(() => {
+  if (!props.dealId && !props.quickPickOnly) {
+    const saved = loadSavedDraftFromStorage()
+    if (saved) {
+      const initTrim = String(props.initialText || '').trim()
+      const savedTrim = String(saved.sourceText || '').trim()
+      if (!initTrim || initTrim !== savedTrim) {
+        restorableDraft.value = saved
+      }
+    }
+  }
   if (props.initialText && props.autoParse) {
     onMainParseTrigger()
   } else if (entryMode.value === 'manual') {
@@ -1564,6 +1713,27 @@ onMounted(() => {
   } else {
     nextTick(() => textareaRef.value?.focus())
   }
+})
+
+watch(
+  [entryMode, manualTab, sourceText, sourceGroup, draft],
+  () => {
+    if (props.dealId || props.quickPickOnly || matchPreview.value || batchSavedSummary.value) return
+    // 若用户正在查看"上次草稿"恢复条且尚未主动编辑（或仅由初始剪贴板填入），不覆盖旧草稿
+    if (restorableDraft.value && String(sourceText.value || '').trim() === String(props.initialText || '').trim()) {
+      return
+    }
+    if (hasUnsavedInput.value && restorableDraft.value) {
+      restorableDraft.value = null
+    }
+    clearTimeout(draftSaveTimer)
+    draftSaveTimer = setTimeout(() => saveDraftNow(), 300)
+  },
+  { deep: true }
+)
+
+onUnmounted(() => {
+  clearTimeout(draftSaveTimer)
 })
 
 async function pasteAndPrepare() {
@@ -1864,11 +2034,11 @@ function persistNewEntities() {
 function save(goMatch = false) {
   try {
     if (entryMode.value === 'paste' && targetMode.value === 'resource') {
-      if (mergeIntoResource()) emit('saved', '已将解析字段补充到所选老货源')
+      if (mergeIntoResource()) { clearSavedDraft(); emit('saved', '已将解析字段补充到所选老货源') }
       return
     }
     if (entryMode.value === 'paste' && targetMode.value === 'demand') {
-      if (mergeIntoDemand()) emit('saved', '已将解析字段补充到所选老需求')
+      if (mergeIntoDemand()) { clearSavedDraft(); emit('saved', '已将解析字段补充到所选老需求') }
       return
     }
 
@@ -1896,6 +2066,7 @@ function save(goMatch = false) {
       }
     }
     const msg = changes.length ? '已保存：' + changes.join('、') : '没有勾选要保存的内容'
+    clearSavedDraft()
     emit('record-created', { demandId: savedDemand?.id || '', resourceId: savedResource?.id || '', demand: savedDemand, resource: savedResource })
     if (goMatch && (savedDemand?.id || savedResource?.id)) {
       emit('saved-and-match', { message: msg + '，已直达快速配货', demandId: savedDemand?.id || '', resourceId: savedResource?.id || '' })
@@ -1908,6 +2079,7 @@ function save(goMatch = false) {
 function saveAndPick() {
   try {
     const { savedDemand, savedResource } = persistNewEntities()
+    clearSavedDraft()
     emit('record-created', { demandId: savedDemand?.id || '', resourceId: savedResource?.id || '', demand: savedDemand, resource: savedResource })
     emit('notify', savedDemand ? `已创建并选中客户「${savedDemand.customerName}」` : `已创建并选中机房「${savedResource.supplierName}」`)
     emit('close')
@@ -1947,6 +2119,7 @@ function saveBothAndCreateDeal(openQuote = false) {
   try {
     const { savedDemand, savedResource } = persistNewEntities()
     if (!savedDemand || !savedResource) return
+    clearSavedDraft()
     emit('record-created', { demandId: savedDemand.id, resourceId: savedResource.id, demand: savedDemand, resource: savedResource })
     const evalRes = props.api.evaluateMatch(savedDemand, savedResource, { model: true, quantity: true, region: true, invoice: true }, props.state.role)
     createDealPair(savedDemand, savedResource, evalRes, openQuote)
@@ -1958,6 +2131,7 @@ function saveBothAndCreateDeal(openQuote = false) {
 function saveAndShowMatches() {
   try {
     const { savedDemand, savedResource } = persistNewEntities()
+    clearSavedDraft()
     emit('record-created', { demandId: savedDemand?.id || '', resourceId: savedResource?.id || '', demand: savedDemand, resource: savedResource })
     if (savedDemand) {
       const qty = savedDemand.machineCount ? `${savedDemand.machineCount} 台` : (savedDemand.totalCards ? `${savedDemand.totalCards} 卡` : '数量待补')
@@ -2010,9 +2184,9 @@ const matchRecommendations = computed(() => {
           hardCount: evalRes.hardReasons?.length || 0,
           name: resource.supplierName || '未命名机房',
           specText: `${resource.modelText || resource.model || '型号待补'} · 可租 ${resource.rentableMachines || 0} 台`,
-          priceText: q?.amount ? `¥${Number(q.amount).toLocaleString('zh-CN')} ${q.unit}` : '待报价',
+          priceText: isBossRole.value ? (q?.amount ? `¥${Number(q.amount).toLocaleString('zh-CN')} ${q.unit}` : '待报价') : '底价已隐藏',
           regionText: regionDisplay(resource.region),
-          spreadHint: props.api.computeSpreadHint ? props.api.computeSpreadHint(dem, resource) : '',
+          spreadHint: isBossRole.value && props.api.computeSpreadHint ? props.api.computeSpreadHint(dem, resource) : '',
           quoteAmount: Number(q?.amount) || Infinity
         }
       })
@@ -2036,7 +2210,7 @@ const matchRecommendations = computed(() => {
         specText: `${demand.modelText || demand.model || '规格待补'} · ${demand.machineCount ? demand.machineCount + ' 台' : (demand.totalCards ? demand.totalCards + ' 卡' : '数量待补')}`,
         priceText: demand.budget ? `预算 ¥${Number(demand.budget).toLocaleString('zh-CN')}/${demand.budgetPeriod || '月'}` : '预算待补',
         regionText: regionDisplay(demand.region),
-        spreadHint: props.api.computeSpreadHint ? props.api.computeSpreadHint(demand, res) : '',
+        spreadHint: isBossRole.value && props.api.computeSpreadHint ? props.api.computeSpreadHint(demand, res) : '',
         budgetNum: Number(demand.budget) || 0
       }
     })
@@ -2756,8 +2930,8 @@ function saveBatchLeads() {
           conclusion: evalRes.conclusion,
           demandName: d.customerName || '买方客户',
           resourceName: r.supplierName || '卖方机房',
-          specSummary: `${d.modelText || d.model} · 需 ${d.machineCount ? d.machineCount + ' 台' : (d.totalCards ? d.totalCards + ' 卡' : '待定')} ↔ 可租 ${r.rentableMachines || 0} 台${q?.amount ? `（底价 ¥${Number(q.amount).toLocaleString('zh-CN')}）` : ''}`,
-          spreadHint: props.api.computeSpreadHint ? props.api.computeSpreadHint(d, r) : '',
+          specSummary: `${d.modelText || d.model} · 需 ${d.machineCount ? d.machineCount + ' 台' : (d.totalCards ? d.totalCards + ' 卡' : '待定')} ↔ 可租 ${r.rentableMachines || 0} 台${isBossRole.value && q?.amount ? `（底价 ¥${Number(q.amount).toLocaleString('zh-CN')}）` : ''}`,
+          spreadHint: isBossRole.value && props.api.computeSpreadHint ? props.api.computeSpreadHint(d, r) : '',
           scoreRank: rank[evalRes.conclusion] ?? 9
         })
       }
@@ -2773,6 +2947,7 @@ function saveBatchLeads() {
     if (createdPeers) summaryParts.push(`归档 ${createdPeers} 位同行名片`)
     if (updatedRecords) summaryParts.push(`更新 ${updatedRecords} 条老记录`)
 
+    clearSavedDraft()
     batchSavedSummary.value = {
       title: summaryParts.join('、') || '已完成入库',
       subtitle: cleanGroup ? `来源群：${cleanGroup}` : '',
@@ -2975,6 +3150,7 @@ function commitMatchedDealFollowUp() {
       nextFollowUpAt: matchedFollowUpDate.value
     })
   }
+  clearSavedDraft()
   emit('saved', `已记入商机「${hit.dealTitle}」时间线${matchedFollowUpDate.value ? '，下次跟进 ' + matchedFollowUpDate.value : ''}`)
 }
 
@@ -3370,6 +3546,14 @@ function bindMatchedDealFull() {
   font-size: 0.84rem; line-height: 1.55; display: grid; gap: 3px;
 }
 .matched-deal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.draft-restore-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 9px 18px;
+  background: #FFFBEB;
+  border-bottom: 1px solid #FDE68A;
+  color: #92400E;
+}
+.draft-restore-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 
 @media (max-width: 880px) {
   .record-modal { height: 92vh; }

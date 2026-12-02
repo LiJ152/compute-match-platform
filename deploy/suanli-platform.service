@@ -11,6 +11,10 @@ EnvironmentFile=-/opt/suanli-platform/.env
 ExecStart=/usr/bin/node /opt/suanli-platform/server/index.mjs
 Restart=always
 RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/suanli-platform/server-data
 
 [Install]
 WantedBy=multi-user.target

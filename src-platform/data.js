@@ -361,6 +361,7 @@ function normalizeLoaded(value) {
   result.fishpondLeads = result.fishpondLeads
     .filter((l) => l && (l.status === "converted" || l.status === "contacted" || !isStaleOrMediaDirtyLead(l)))
     .map((l) => healFishpondLeadRecord(l));
+  if (result.fieldHistory.length > 500) result.fieldHistory = result.fieldHistory.slice(0, 500);
   result.role = value.role === "me" ? "me" : "boss";
   return result;
 }
@@ -402,17 +403,19 @@ let localPersistTimer = null;
 let cloudRev = null;
 let lastSavedFingerprint = "";
 let lastSyncedFingerprint = "";
+let cloudSyncInFlight = null;
+let pendingCloudSync = false;
+let lastBeaconFingerprint = "";
+let beaconSentSinceLastRevCheck = false;
+const KEEPALIVE_SAFE_BYTES = 60_000;
 
 function businessFingerprint() {
-  const prevStatus = state.settings?.saveStatus;
-  if (state.settings) state.settings.saveStatus = "saved";
-  let snap = "";
-  try {
-    snap = JSON.stringify(state);
-  } finally {
-    if (state.settings && prevStatus !== undefined) state.settings.saveStatus = prevStatus;
-  }
-  return snap;
+  return JSON.stringify(state, function (key, value) {
+    if (key === "saveStatus" && this && typeof this === "object" && "hideDemo" in this) {
+      return "saved";
+    }
+    return value;
+  });
 }
 
 function writeLocalStorageNow(serialized = null) {
@@ -430,36 +433,60 @@ function writeLocalStorageNow(serialized = null) {
 
 export async function flushCloudSync() {
   if (!cloudSyncEnabled || typeof fetch !== "function") return false;
-  const fp = businessFingerprint();
-  if (lastSyncedFingerprint && fp === lastSyncedFingerprint && cloudSyncStatus.value !== "error" && cloudSyncStatus.value !== "conflict") {
-    cloudSyncStatus.value = "synced";
-    return true;
+  if (cloudSyncInFlight) {
+    pendingCloudSync = true;
+    return cloudSyncInFlight;
   }
-  cloudSyncStatus.value = "syncing";
+  const run = (async () => {
+    let lastOk = true;
+    do {
+      pendingCloudSync = false;
+      if (!cloudSyncEnabled) return false;
+      const fp = businessFingerprint();
+      if (lastSyncedFingerprint && fp === lastSyncedFingerprint && cloudSyncStatus.value !== "error" && cloudSyncStatus.value !== "conflict") {
+        cloudSyncStatus.value = "synced";
+        lastOk = true;
+        continue;
+      }
+      cloudSyncStatus.value = "syncing";
+      try {
+        const res = await fetch("/api/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state, baseRev: cloudRev })
+        });
+        if (res.status === 401) {
+          cloudSyncEnabled = false;
+          cloudSyncStatus.value = "authExpired";
+          pendingCloudSync = false;
+          return false;
+        }
+        if (res.status === 409) {
+          cloudSyncStatus.value = "conflict";
+          pendingCloudSync = false;
+          return false;
+        }
+        if (!res.ok) throw new Error("云端同步失败");
+        const data = await res.json().catch(() => null);
+        if (data && data.rev != null) cloudRev = data.rev;
+        lastSyncedFingerprint = fp;
+        lastBeaconFingerprint = "";
+        beaconSentSinceLastRevCheck = false;
+        cloudSyncStatus.value = "synced";
+        lastOk = true;
+      } catch {
+        cloudSyncStatus.value = "error";
+        pendingCloudSync = false;
+        return false;
+      }
+    } while (pendingCloudSync && cloudSyncEnabled);
+    return lastOk;
+  })();
+  cloudSyncInFlight = run;
   try {
-    const res = await fetch("/api/state", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ state, baseRev: cloudRev })
-    });
-    if (res.status === 401) {
-      cloudSyncEnabled = false;
-      cloudSyncStatus.value = "authExpired";
-      return false;
-    }
-    if (res.status === 409) {
-      cloudSyncStatus.value = "conflict";
-      return false;
-    }
-    if (!res.ok) throw new Error("云端同步失败");
-    const data = await res.json().catch(() => null);
-    if (data && data.rev != null) cloudRev = data.rev;
-    lastSyncedFingerprint = fp;
-    cloudSyncStatus.value = "synced";
-    return true;
-  } catch {
-    cloudSyncStatus.value = "error";
-    return false;
+    return await run;
+  } finally {
+    if (cloudSyncInFlight === run) cloudSyncInFlight = null;
   }
 }
 
@@ -482,6 +509,7 @@ export async function loadCloudLatest() {
 // 冲突时以本机版本强制覆盖云端（由用户确认后调用）
 export async function forceCloudPush() {
   if (typeof fetch !== "function") return false;
+  const fp = businessFingerprint();
   cloudSyncStatus.value = "syncing";
   try {
     const res = await fetch("/api/state", {
@@ -492,6 +520,9 @@ export async function forceCloudPush() {
     if (!res.ok) throw new Error("强制同步失败");
     const data = await res.json().catch(() => null);
     if (data && data.rev != null) cloudRev = data.rev;
+    lastSyncedFingerprint = fp;
+    lastBeaconFingerprint = "";
+    beaconSentSinceLastRevCheck = false;
     cloudSyncStatus.value = "synced";
     return true;
   } catch {
@@ -500,12 +531,19 @@ export async function forceCloudPush() {
   }
 }
 
+export function hasUnsyncedLocalChanges() {
+  if (!cloudSyncEnabled && cloudSyncStatus.value !== "conflict" && cloudSyncStatus.value !== "error") return false;
+  const fp = businessFingerprint();
+  return Boolean(lastSyncedFingerprint && fp !== lastSyncedFingerprint);
+}
+
 export function setCloudSyncEnabled(enabled) {
   cloudSyncEnabled = Boolean(enabled);
   if (cloudSyncEnabled) {
     skipNextCloudPush = false;
   } else {
     clearTimeout(cloudSyncTimer);
+    pendingCloudSync = false;
     cloudSyncStatus.value = "idle";
   }
 }
@@ -519,46 +557,93 @@ export function getCloudRev() {
 }
 
 export function flushCloudSyncKeepalive() {
-  writeLocalStorageNow();
+  const fp = businessFingerprint();
+  writeLocalStorageNow(fp);
   if (!cloudSyncEnabled) return false;
   clearTimeout(cloudSyncTimer);
-  const fp = businessFingerprint();
   if (lastSyncedFingerprint && fp === lastSyncedFingerprint) return true;
   const payload = JSON.stringify({ state, baseRev: cloudRev });
-  try {
-    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-      const ok = navigator.sendBeacon("/api/state/beacon", new Blob([payload], { type: "application/json" }));
-      if (ok) return true;
+  const byteLen = typeof Blob !== "undefined"
+    ? new Blob([payload]).size
+    : (typeof Buffer !== "undefined" ? Buffer.byteLength(payload, "utf8") : payload.length * 2);
+  if (byteLen <= KEEPALIVE_SAFE_BYTES) {
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+        const ok = navigator.sendBeacon("/api/state/beacon", new Blob([payload], { type: "application/json" }));
+        if (ok) {
+          lastBeaconFingerprint = fp;
+          beaconSentSinceLastRevCheck = true;
+          return true;
+        }
+      }
+    } catch {}
+    if (typeof fetch !== "function") return false;
+    try {
+      fetch("/api/state", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true
+      }).catch(() => {});
+      lastBeaconFingerprint = fp;
+      beaconSentSinceLastRevCheck = true;
+      return true;
+    } catch {
+      return false;
     }
-  } catch {}
-  if (typeof fetch !== "function") return false;
-  try {
-    fetch("/api/state", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: payload,
-      keepalive: true
-    }).catch(() => {});
-    return true;
-  } catch {
-    return false;
   }
+  // 超过浏览器 64KB keepalive 上限时改走普通 PUT（切回前台时也会由 syncAfterVisibilityReturn 兜底校准）
+  if (typeof fetch !== "function") return false;
+  flushCloudSync().catch(() => {});
+  return true;
+}
+
+export async function syncAfterVisibilityReturn() {
+  if (!cloudSyncEnabled || typeof fetch !== "function") return false;
+  if (beaconSentSinceLastRevCheck) {
+    beaconSentSinceLastRevCheck = false;
+    try {
+      const res = await fetch("/api/state/rev");
+      if (res.ok) {
+        const info = await res.json().catch(() => null);
+        const currentFp = businessFingerprint();
+        if (info?.exists && info.rev != null && lastBeaconFingerprint && currentFp === lastBeaconFingerprint && cloudRev != null && Number(info.rev) === Number(cloudRev) + 1) {
+          cloudRev = Number(info.rev);
+          lastSyncedFingerprint = lastBeaconFingerprint;
+          lastBeaconFingerprint = "";
+          cloudSyncStatus.value = "synced";
+          return true;
+        }
+      }
+    } catch {}
+  }
+  if (hasUnsyncedLocalChanges()) {
+    return flushCloudSync();
+  }
+  return true;
 }
 
 export function clearLocalBusinessState() {
   setCloudSyncEnabled(false);
+  clearTimeout(localPersistTimer);
+  clearTimeout(cloudSyncTimer);
   cloudRev = null;
+  lastSyncedFingerprint = "";
+  lastBeaconFingerprint = "";
+  beaconSentSinceLastRevCheck = false;
   skipNextCloudPush = true;
   const empty = emptyState();
   Object.keys(state).forEach((key) => {
     if (!Object.prototype.hasOwnProperty.call(empty, key)) delete state[key];
   });
   Object.assign(state, empty);
+  // 立即更新已保存指纹为当前空态，防止 post-flush watcher 把空态重新写回 localStorage
+  lastSavedFingerprint = businessFingerprint();
   try {
     globalThis.localStorage?.removeItem(STORAGE_KEY);
     globalThis.localStorage?.removeItem("算力整合平台-v2.2:new-deal-draft");
+    globalThis.localStorage?.removeItem("算力整合平台-v2.2:record-drawer-draft");
   } catch {}
-  skipNextCloudPush = false;
 }
 
 export function hydrateFromCloud(remoteState, rev = null) {
@@ -573,7 +658,9 @@ export function hydrateFromCloud(remoteState, rev = null) {
   const fp = businessFingerprint();
   lastSavedFingerprint = fp;
   lastSyncedFingerprint = fp;
-  writeLocalStorageNow();
+  lastBeaconFingerprint = "";
+  beaconSentSinceLastRevCheck = false;
+  writeLocalStorageNow(fp);
   cloudSyncStatus.value = "synced";
   return true;
 }
@@ -589,10 +676,10 @@ function persist() {
   if (typeof window !== "undefined") {
     clearTimeout(localPersistTimer);
     localPersistTimer = setTimeout(() => {
-      writeLocalStorageNow();
+      writeLocalStorageNow(fp);
     }, 250);
   } else {
-    writeLocalStorageNow();
+    writeLocalStorageNow(fp);
   }
   if (cloudSyncEnabled && !shouldSkipPush && fp !== lastSyncedFingerprint) {
     cloudSyncStatus.value = "syncing";
@@ -710,7 +797,8 @@ function changes(type, entity, old, input) {
     list.push(record);
     state.fieldHistory.unshift(record);
   });
-  entity.fieldChanges = [...(old.fieldChanges || []), ...list];
+  if (state.fieldHistory.length > 500) state.fieldHistory.length = 500;
+  entity.fieldChanges = [...(old.fieldChanges || []), ...list].slice(-80);
   return list;
 }
 
@@ -1907,11 +1995,19 @@ export function addEvidence(entityType, entityId, input = {}) {
   return evidence;
 }
 
+function purgeEntityChildren(entityType, entityId) {
+  state.followups = (state.followups || []).filter((f) => !(f.entityType === entityType && f.entityId === entityId));
+  state.evidence = (state.evidence || []).filter((e) => !(e.entityType === entityType && e.entityId === entityId));
+  state.attachments = (state.attachments || []).filter((a) => !(a.entityType === entityType && a.entityId === entityId));
+  state.fieldHistory = (state.fieldHistory || []).filter((h) => !(h.entityType === entityType && h.entityId === entityId));
+}
+
 export function deleteDemand(id) {
   const activeDeal = state.deals.find((d) => d.status !== "已关闭" && d.demandId === id);
   if (activeDeal) throw new Error("该需求已关联进行中商机，请先关闭或删除对应商机后再删除。");
   state.demands = state.demands.filter((d) => d.id !== id);
   state.matches = state.matches.filter((m) => m.demandId !== id);
+  purgeEntityChildren("demand", id);
   persist();
   return true;
 }
@@ -1926,6 +2022,7 @@ export function deleteResource(id) {
     }
   });
   state.matches = state.matches.filter((m) => m.resourceId !== id);
+  purgeEntityChildren("resource", id);
   persist();
   return true;
 }
@@ -1935,6 +2032,7 @@ export function deleteDeal(id) {
   state.matches.forEach((m) => {
     if (m.dealId === id) m.dealId = "";
   });
+  purgeEntityChildren("deal", id);
   persist();
   return true;
 }
@@ -2113,8 +2211,8 @@ export function resetSpecBenchmark(modelKey = "") {
   return state.settings.specBenchmarks;
 }
 
-export function changeTaxConfig(patch = {}) {
-  if (state.role !== "boss") throw new Error("只有老板或财务视角可以修改税率参数。");
+export function changeTaxConfig(patch = {}, options = {}) {
+  if (state.role !== "boss" && !options.allowInPrivacyMode) throw new Error("只有老板或财务视角可以修改税率参数。");
   state.taxConfig = {
     ...state.taxConfig, ...patch,
     defaults: { ...state.taxConfig.defaults, ...(patch.defaults || {}) },
@@ -2562,7 +2660,14 @@ export function buildFinancialCsv({ includeDemo = false, role } = {}) {
     rows.push([
       d.title, customer, resNames, STAGES[d.stage] || d.stage, d.status || "进行中",
       leaseStart, leaseMonths,
-      feeGross, feeTaxRate, feeReceivable, intermediaryNames, intGross, intPayable, canSeeNet ? net : "***", leaseEnd, String(d.createdAt || "").slice(0, 10)
+      canSeeNet ? feeGross : "***",
+      canSeeNet ? feeTaxRate : "***",
+      canSeeNet ? feeReceivable : "***",
+      intermediaryNames,
+      canSeeNet ? intGross : "***",
+      canSeeNet ? intPayable : "***",
+      canSeeNet ? net : "***",
+      leaseEnd, String(d.createdAt || "").slice(0, 10)
     ].map(esc).join(","));
   });
   return "\uFEFF" + rows.join("\r\n");

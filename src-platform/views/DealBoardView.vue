@@ -442,7 +442,7 @@ function dealOverviewLine(deal) {
   const up = latestDealQuote(deal, 'upstream')
   const priceParts = []
   if (cu) priceParts.push(`卖${shortPrice(cu.amount)}`)
-  if (up) priceParts.push(`底${shortPrice(up.amount)}`)
+  if (up && props.state.role === 'boss') priceParts.push(`底${shortPrice(up.amount)}`)
   if (priceParts.length) parts.push(priceParts.join(' / '))
   return parts.join(' · ')
 }

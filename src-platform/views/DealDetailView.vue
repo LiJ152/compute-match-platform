@@ -51,10 +51,10 @@
     <div v-if="deal.status === '已关闭'" class="banner red">
       <b>已关闭</b><span>{{ deal.closedReason || '关闭原因未记录' }}</span>
     </div>
-    <div v-if="priceInverted" class="banner red" style="margin-top:8px">
+    <div v-if="canSeeNet && priceInverted" class="banner red" style="margin-top:8px">
       <b>价格倒挂预警</b><span>同单位下对客报价（{{ currentQuote('customer')?.amount }}）低于上游报价（{{ currentQuote('upstream')?.amount }}），请核对金额或单位。</span>
     </div>
-    <div v-if="intermediaryOverLimit" class="banner red" style="margin-top:8px">
+    <div v-if="canSeeNet && intermediaryOverLimit" class="banner red" style="margin-top:8px">
       <b>中介费用超限预警</b><span>当前中介费用占服务费 {{ intermediaryRatioPercent }}%，已超过 {{ state.taxConfig.intermediaryLimitRatio ?? 60 }}% 预警阈值。</span>
     </div>
     <div v-if="expiredWarnings.length" class="banner" style="margin-top:8px">
@@ -174,9 +174,12 @@
                     <strong class="bridge-entity" :title="resourceNames || '资源待补'">{{ resourceNames || '资源待补' }}</strong>
                   </div>
                   <div class="bridge-side-quote">
-                    <strong v-if="currentQuote('upstream')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('upstream').amount) }}</strong>
-                    <span v-else class="bridge-pending">待报价</span>
-                    <small v-if="currentQuote('upstream')?.amount != null" class="bridge-unit">{{ currentQuote('upstream')?.unit || '' }}</small>
+                    <template v-if="canSeeNet">
+                      <strong v-if="currentQuote('upstream')?.amount != null" class="bridge-amount num">{{ moneyQuote(currentQuote('upstream').amount) }}</strong>
+                      <span v-else class="bridge-pending">待报价</span>
+                      <small v-if="currentQuote('upstream')?.amount != null" class="bridge-unit">{{ currentQuote('upstream')?.unit || '' }}</small>
+                    </template>
+                    <span v-else class="bridge-pending">底价已隐藏</span>
                   </div>
                 </div>
               </div>
@@ -193,14 +196,15 @@
                 </div>
                 <div class="quote-current" v-if="currentQuote(side.key)">
                   <div class="quote-current-head">
-                    <b class="num">v{{ currentQuote(side.key).version }} · {{ moneyQuote(currentQuote(side.key).amount) }} {{ currentQuote(side.key).unit }}</b>
+                    <b v-if="side.key !== 'upstream' || canSeeNet" class="num">v{{ currentQuote(side.key).version }} · {{ moneyQuote(currentQuote(side.key).amount) }} {{ currentQuote(side.key).unit }}</b>
+                    <b v-else class="muted">v{{ currentQuote(side.key).version }} · 底价已隐藏（演示模式）</b>
                     <span class="tag" :class="quoteTone(currentQuote(side.key).status)">{{ currentQuote(side.key).status }}</span>
                   </div>
                   <small>{{ currentQuote(side.key).priceMode }}<template v-if="canSeeNet"> · 税率 {{ currentQuote(side.key).taxRate }}%</template> · {{ currentQuote(side.key).invoiceType }} · 有效期 {{ currentQuote(side.key).validUntil || '待补' }}</small>
                   <small>书面依据：{{ evidenceLabel(currentQuote(side.key).evidenceId) }}</small>
                 </div>
                 <div v-else class="empty compact-empty">暂无报价版本</div>
-                <div v-if="canEdit" class="quick-quote-box">
+                <div v-if="canEdit && (side.key !== 'upstream' || canSeeNet)" class="quick-quote-box">
                   <div class="small muted" style="margin-bottom:6px">{{ currentQuote(side.key) ? `改价：录入${side.label}新报价（旧版本自动保留）` : `录入首版${side.label}报价` }}</div>
                   <div class="quick-quote-row">
                     <input v-model="quoteForms[side.key].amount" class="input num" type="number" min="0" step="0.01" placeholder="金额（元）" @keydown.enter.prevent="addQuote(side.key)" />
@@ -222,7 +226,7 @@
                     </div>
                   </details>
                 </div>
-                <details v-if="quoteHistory(side.key).length > 1" class="quote-history fin-more">
+                <details v-if="quoteHistory(side.key).length > 1 && (side.key !== 'upstream' || canSeeNet)" class="quote-history fin-more">
                   <summary>查看历史 {{ quoteHistory(side.key).length }} 版</summary>
                   <div v-for="item in quoteHistory(side.key)" :key="item.id" class="history-row">
                     <span class="num">v{{ item.version }} · {{ moneyQuote(item.amount) }} {{ item.unit }}</span>
@@ -339,12 +343,18 @@
           <div class="fin-summary">
             <div class="fin-sum-cell">
               <span>服务费（我收）</span>
-              <strong class="num"><RollingNumber :value="liveFeeAmount" format="money2" /></strong>
+              <strong class="num">
+                <RollingNumber v-if="canSeeNet" :value="liveFeeAmount" format="money2" />
+                <template v-else>已隐藏</template>
+              </strong>
             </div>
             <span class="fin-op" aria-hidden="true">−</span>
             <div class="fin-sum-cell">
               <span>分给同行</span>
-              <strong class="num"><RollingNumber :value="canSeeNet ? liveProfit.intermediaryCostsAmount : liveIntermediaryTotal" format="money2" /></strong>
+              <strong class="num">
+                <RollingNumber v-if="canSeeNet" :value="liveProfit.intermediaryCostsAmount" format="money2" />
+                <template v-else>已隐藏</template>
+              </strong>
             </div>
             <template v-if="canSeeNet">
               <span class="fin-op" aria-hidden="true">−</span>
@@ -364,12 +374,13 @@
           </div>
           <div class="fin-summary-foot">
             <span class="small muted">
-              <template v-if="!(liveFeeAmount > 0)">还没定服务费，在下方第 2 步填一个数，这里会实时算出到手多少</template>
-              <template v-else>已收款 {{ settledNodeSummary }}<template v-if="canSeeNet"> · 净利率 {{ (Number(liveProfit.netProfitMargin || 0) * 100).toFixed(1) }}%</template></template>
+              <template v-if="!canSeeNet">对外演示隐私模式已生效，服务费、同行分佣与利润明细均已隐藏（可在右上角系统设置切回全权限）</template>
+              <template v-else-if="!(liveFeeAmount > 0)">还没定服务费，在下方第 2 步填一个数，这里会实时算出到手多少</template>
+              <template v-else>已收款 {{ settledNodeSummary }} · 净利率 {{ (Number(liveProfit.netProfitMargin || 0) * 100).toFixed(1) }}%</template>
             </span>
             <div class="actions">
               <button v-if="canSeeNet" class="link-button" type="button" @click="showTaxDetail = !showTaxDetail">{{ showTaxDetail ? '收起税费明细 ▴' : '看税费明细 ▾' }}</button>
-              <button class="link-button" type="button" @click="copyInternalSettlement">复制财务对账单</button>
+              <button v-if="canSeeNet" class="link-button" type="button" @click="copyInternalSettlement">复制财务对账单</button>
             </div>
           </div>
           <div v-if="canSeeNet && showTaxDetail" class="form-grid cols-3 fin-tax-detail">
@@ -478,7 +489,7 @@
             </div>
 
             <!-- 第 2 步：定服务费 -->
-            <div class="fin-step" :class="{ done: finStepDone.fee }">
+            <div v-if="canSeeNet" class="fin-step" :class="{ done: finStepDone.fee }">
               <div class="fin-step-head">
                 <i class="fin-step-no">{{ finStepDone.fee ? '✓' : '2' }}</i>
                 <b>定服务费</b>
@@ -518,7 +529,7 @@
             </div>
 
             <!-- 第 3 步：收服务费 -->
-            <div class="fin-step" :class="{ done: finStepDone.paid }">
+            <div v-if="canSeeNet" class="fin-step" :class="{ done: finStepDone.paid }">
               <div class="fin-step-head">
                 <i class="fin-step-no">{{ finStepDone.paid ? '✓' : '3' }}</i>
                 <b>收服务费</b>
@@ -573,7 +584,7 @@
           </div>
         </section>
 
-        <section class="card">
+        <section v-if="canSeeNet" class="card">
           <div class="card-h">
             <b>同行分佣</b>
             <span>{{ (deal.intermediaryFees || []).length ? `${deal.intermediaryFees.length} 家同行参与分佣` : '这单没有同行分钱可直接跳过' }}</span>

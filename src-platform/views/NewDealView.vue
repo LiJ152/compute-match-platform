@@ -95,11 +95,14 @@
                 </div>
                 <div class="pick-sub">
                   <span>{{ modelText(row.resource) }} · 可租 {{ row.resource.rentableMachines ?? '待补' }} 台</span>
-                  <span v-if="row.spreadHint" :class="/超出/.test(row.spreadHint) ? 'text-red' : 'text-teal'">· {{ row.spreadHint }}</span>
+                  <span v-if="state.role === 'boss' && row.spreadHint" :class="/超出/.test(row.spreadHint) ? 'text-red' : 'text-teal'">· {{ row.spreadHint }}</span>
                 </div>
               </div>
               <div class="pick-right num" style="color:#15805B">
-                {{ row.quote?.amount ? `¥${Number(row.quote.amount).toLocaleString('zh-CN')} ${row.quote.unit}` : '待报价' }}
+                <template v-if="state.role === 'boss'">
+                  {{ row.quote?.amount ? `¥${Number(row.quote.amount).toLocaleString('zh-CN')} ${row.quote.unit}` : '待报价' }}
+                </template>
+                <span v-else class="small muted">底价已隐藏</span>
               </div>
             </label>
             <div v-if="!sortedResources.length" class="empty">
@@ -140,7 +143,10 @@
             <div class="field">
               <span>上游参考底价</span>
               <div class="static-price num">
-                {{ upstreamQuote ? `¥${Number(upstreamQuote.amount).toLocaleString('zh-CN')} ${upstreamQuote.unit}` : '暂未选机房或待报价' }}
+                <template v-if="state.role === 'boss'">
+                  {{ upstreamQuote ? `¥${Number(upstreamQuote.amount).toLocaleString('zh-CN')} ${upstreamQuote.unit}` : '暂未选机房或待报价' }}
+                </template>
+                <span v-else class="small muted">底价已隐藏（演示模式）</span>
               </div>
             </div>
             <label class="field">
@@ -155,7 +161,7 @@
             </div>
           </div>
 
-          <div v-if="upstreamQuote" class="markup-pill-row">
+          <div v-if="state.role === 'boss' && upstreamQuote" class="markup-pill-row">
             <span class="small muted">快捷加价：</span>
             <button type="button" class="chip-btn" :class="{ active: markupPref === 'pct_3' }" @click="applyMarkupPreset('pct_3')">+3%</button>
             <button type="button" class="chip-btn" :class="{ active: markupPref === 'pct_5' }" @click="applyMarkupPreset('pct_5')">+5%</button>
@@ -166,7 +172,7 @@
               {{ spreadSummary }}
             </span>
           </div>
-          <div v-if="isPriceInverted" class="small text-red">⚠ 对客报价低于上游底价，请确认金额或单位</div>
+          <div v-if="state.role === 'boss' && isPriceInverted" class="small text-red">⚠ 对客报价低于上游底价，请确认金额或单位</div>
         </div>
 
         <!-- 下一步行动与跟进日期 -->

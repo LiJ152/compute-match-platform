@@ -765,3 +765,126 @@ test("群聊 AI 批量精拆归一化：同时清洗需求、货源与同行名�
   assert.equal(res.items[2].intermediary.wechat, "zhou_gpu");
   assert.ok(!res.items[2].intermediary.notes.includes("锁量"));
 });
+
+test("P0后端加固：原生Gzip+ETag304、未知API返回404、IPv6十六进制SSRF、上传魔数校验、CSRF拦截与滚动备份节流", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-p0-hardening-"));
+  const distDir = path.join(tmpDir, "dist");
+  const assetsDir = path.join(distDir, "assets");
+  fs.mkdirSync(assetsDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "platform.html"), "<!doctype html><html><body>ok</body></html>", "utf8");
+  const bigJs = `console.log("${"x".repeat(4000)}");`;
+  fs.writeFileSync(path.join(assetsDir, "bundle-p0.js"), bigJs, "utf8");
+
+  const server = createPlatformServer({ dataDir: tmpDir, distDir, rollingBackupMinIntervalMs: 600_000 });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    // 1. /api/health 返回 uptimeSec 与安全头
+    const healthRes = await fetch(`${base}/api/health`);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    const healthData = await healthRes.json();
+    assert.equal(healthData.ok, true);
+    assert.equal(typeof healthData.uptimeSec, "number");
+
+    // 2. 未知 /api/* 返回 JSON 404，不再误吐 SPA HTML
+    const notFoundApi = await fetch(`${base}/api/nonexistent/route`);
+    assert.equal(notFoundApi.status, 404);
+    assert.match(notFoundApi.headers.get("content-type") || "", /application\/json/);
+
+    // 3. 静态大文件自动 Gzip 压缩 + ETag / 304 命中
+    const assetRes = await fetch(`${base}/assets/bundle-p0.js`, { headers: { "Accept-Encoding": "gzip" } });
+    assert.equal(assetRes.status, 200);
+    assert.equal(assetRes.headers.get("content-encoding"), "gzip");
+    const etag = assetRes.headers.get("etag");
+    assert.ok(etag);
+    assert.equal(await assetRes.text(), bigJs);
+
+    const notModRes = await fetch(`${base}/assets/bundle-p0.js`, { headers: { "If-None-Match": etag } });
+    assert.equal(notModRes.status, 304);
+
+    // 登录拿到 Cookie
+    const loginRes = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Suanli@2026" })
+    });
+    const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+    // 4. 跨站 Origin / Sec-Fetch-Site CSRF 拦截返回 403
+    const csrfOrigin = await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "https://evil.example" },
+      body: JSON.stringify({ state: { demands: [], resources: [], deals: [] } })
+    });
+    assert.equal(csrfOrigin.status, 403);
+
+    const csrfFetchSite = await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie, "Sec-Fetch-Site": "cross-site" },
+      body: JSON.stringify({ state: { demands: [], resources: [], deals: [] } })
+    });
+    assert.equal(csrfFetchSite.status, 403);
+
+    // 本机开发代理（Vite 5180 -> 127.0.0.1:3080）同源写请求应正常放行
+    const devProxyPut = await fetch(`${base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie, Origin: "http://localhost:5180", "Sec-Fetch-Site": "same-origin" },
+      body: JSON.stringify({ state: { demands: [], resources: [], deals: [] } })
+    });
+    assert.equal(devProxyPut.status, 200);
+
+    // 5. IPv6 映射十六进制内网 SSRF 拦截
+    for (const badV6 of ["https://[::ffff:a9fe:a9fe]", "https://[::ffff:7f00:1]"]) {
+      const ssrfRes = await fetch(`${base}/api/ai/config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ baseUrl: badV6 })
+      });
+      assert.equal(ssrfRes.status, 400);
+    }
+
+    // 6. 上传文件魔数校验：伪装成 PNG 的文本必须被拒，真实 PNG 允许并带沙箱 CSP 头
+    const fakePng = `data:image/png;base64,${Buffer.from("<html><script>alert(1)</script></html>").toString("base64")}`;
+    const fakeUp = await fetch(`${base}/api/uploads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ dataUrl: fakePng, fileName: "fake.png" })
+    });
+    assert.equal(fakeUp.status, 400);
+
+    const realPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const realUp = await fetch(`${base}/api/uploads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ dataUrl: realPng, fileName: "real.png" })
+    });
+    assert.equal(realUp.status, 201);
+    const upData = await realUp.json();
+    const getUp = await fetch(`${base}${upData.url}`, { headers: { Cookie: cookie } });
+    assert.equal(getUp.status, 200);
+    assert.match(getUp.headers.get("content-security-policy") || "", /sandbox/);
+    assert.match(getUp.headers.get("content-disposition") || "", /inline/);
+
+    // 7. 滚动备份节流：短时间连存 4 次仅生成 1 份 prev-* 滚动快照，避免冲刷掉所有历史槽位
+    for (let i = 1; i <= 4; i++) {
+      const r = await fetch(`${base}/api/state`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ state: { demands: [{ id: `d_${i}`, customerName: `客_${i}` }], resources: [], deals: [] } })
+      });
+      assert.equal(r.status, 200);
+    }
+    const prevFiles = fs.readdirSync(path.join(tmpDir, "backups")).filter((f) => f.startsWith("prev-"));
+    assert.equal(prevFiles.length, 1);
+
+    // 8. GET /api/state/rev 缓存版本号准确命中
+    const revRes = await fetch(`${base}/api/state/rev`, { headers: { Cookie: cookie } });
+    assert.equal(revRes.status, 200);
+    assert.equal((await revRes.json()).rev, 5);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

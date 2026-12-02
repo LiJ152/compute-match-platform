@@ -37,17 +37,18 @@
       </button>
       <div class="card lease-kpi-card profit-card">
         <div class="lease-kpi-top">
-          <span>{{ state.role === 'boss' ? '在租预计税后净赚' : '待收分期服务费' }}</span>
-          <span class="tag teal">{{ state.role === 'boss' ? '实时测算' : '待收汇总' }}</span>
+          <span>{{ state.role === 'boss' ? '在租预计税后净赚' : '在租履约状态' }}</span>
+          <span class="tag teal">{{ state.role === 'boss' ? '实时测算' : '演示脱敏' }}</span>
         </div>
         <div class="lease-kpi-val num text-teal">
-          <RollingNumber :value="state.role === 'boss' ? totalNetIncome : totalPendingFee" format="money0" />
+          <RollingNumber v-if="state.role === 'boss'" :value="totalNetIncome" format="money0" />
+          <template v-else><RollingNumber :value="activeLeases.length - overdueLeaseCount" /> <small>单正常</small></template>
         </div>
         <div class="lease-kpi-sub">
           <template v-if="state.role === 'boss'">
             {{ totalPendingFee > 0 ? `另有待收分期服务费 ${money0(totalPendingFee)}` : '当前分期服务费已收齐' }}
           </template>
-          <template v-else>未结清分期服务费合计</template>
+          <template v-else>对外演示已自动隐藏底价、差价与服务费金额</template>
         </div>
       </div>
     </div>
@@ -83,8 +84,8 @@
               <th style="width:22%">客户与在租机器</th>
               <th style="width:20%">所在机房</th>
               <th style="width:22%">租期进度与倒计时</th>
-              <th style="width:16%">单价与月差价</th>
-              <th style="width:11%">服务费状态</th>
+              <th style="width:16%">{{ state.role === 'boss' ? '单价与月差价' : '对客单价' }}</th>
+              <th style="width:11%">{{ state.role === 'boss' ? '服务费状态' : '履约状态' }}</th>
               <th style="width:144px;text-align:right">操作</th>
             </tr>
           </thead>
@@ -140,16 +141,17 @@
               <!-- 4. 单价与月差价 -->
               <td class="num">
                 <div class="price-main">{{ row.customerQuoteText }}</div>
-                <div class="row-sub">
+                <div v-if="state.role === 'boss'" class="row-sub">
                   <span>底价 {{ row.upstreamShortText }}</span>
-                  <span v-if="state.role === 'boss' && row.monthlySpread > 0" class="spread-pos"> · 月差 +{{ money0(row.monthlySpread) }}</span>
+                  <span v-if="row.monthlySpread > 0" class="spread-pos"> · 月差 +{{ money0(row.monthlySpread) }}</span>
                 </div>
+                <div v-else class="row-sub muted-light">底价与差价已隐藏</div>
               </td>
 
               <!-- 5. 服务费状态 -->
               <td class="status-cell" @click.stop>
                 <span v-if="row.fullySettled" class="tag teal">✓ 账目已清</span>
-                <div v-else style="display:grid;gap:4px;justify-items:start">
+                <div v-else-if="state.role === 'boss'" style="display:grid;gap:4px;justify-items:start">
                   <span class="small">{{ row.feeProgressText }}</span>
                   <button
                     v-if="row.nextUnpaidNode"
@@ -159,6 +161,7 @@
                   >收当期 {{ money0(row.nextUnpaidNode.amount) }}</button>
                   <span v-else-if="row.hasUnsettledIntermediary" class="tag amber">分佣待结</span>
                 </div>
+                <span v-else class="tag gray">履约进行中</span>
               </td>
 
               <!-- 6. 操作列（单行紧凑，无截断省略号残影） -->

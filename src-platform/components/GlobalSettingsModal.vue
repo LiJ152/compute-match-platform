@@ -49,12 +49,12 @@
             <div class="setting-row">
               <div class="setting-copy">
                 <strong>对外演示隐私模式</strong>
-                <small>投屏给客户或外人看时，可切为「隐藏净收入」保护底价利润</small>
+                <small>投屏给客户或外人看时，可切为「隐藏底价与利润」全站自动隐藏上游底价、差价、服务费、同行返佣与净收入</small>
               </div>
               <div class="setting-ctrl">
                 <div class="role-pills">
                   <button type="button" :class="{ selected: state.role === 'boss' }" @click="setRole('boss')">全权限（默认）</button>
-                  <button type="button" :class="{ selected: state.role !== 'boss' }" @click="setRole('me')">隐藏净收入</button>
+                  <button type="button" :class="{ selected: state.role !== 'boss' }" @click="setRole('me')">隐藏底价与利润</button>
                 </div>
               </div>
             </div>
@@ -226,7 +226,7 @@
             <div class="backup-grid">
               <button class="btn btn-pri" type="button" @click="downloadBackup(false)">导出真实业务备份 (.json)</button>
               <button class="btn" type="button" @click="downloadBackup(true)">导出全量备份（含演示）(.json)</button>
-              <button class="btn" type="button" @click="downloadCsv">导出财务对账单 (.csv)</button>
+              <button v-if="state.role === 'boss'" class="btn" type="button" @click="downloadCsv">导出财务对账单 (.csv)</button>
               <label class="btn backup-upload">
                 从 JSON 备份文件恢复
                 <input type="file" accept=".json,application/json" hidden @change="onImportBackup" />
@@ -671,25 +671,20 @@ function confirmResetDemo() {
 }
 
 function saveBusiness() {
-  const prevRole = props.state.role
   try {
-    // 单人平台下即使用户切在隐私演示态也允许保存自身配置，保存后还原原显示态
-    props.state.role = 'boss'
     props.api.changeTaxConfig({
       ...taxForm,
       defaults: { ...taxForm.defaults },
       confirmationStatus: '待财务确认'
-    })
+    }, { allowInPrivacyMode: true })
     props.api.saveSettings({
       netIncomeTarget: Number(netIncomeTarget.value) || 1000000,
       lowBudgetThreshold: Number(lowBudgetThreshold.value) >= 0 ? Number(lowBudgetThreshold.value) : 100000,
       lowBudgetBasis: lowBudgetBasis.value
     })
-    props.state.role = prevRole
     emit('saved', '业务规则与税率设置已保存')
     emit('close')
   } catch (error) {
-    props.state.role = prevRole
     emit('notify', error.message || '设置保存失败')
   }
 }
