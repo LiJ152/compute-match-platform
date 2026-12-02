@@ -19,6 +19,11 @@ import {
   isSameFishpondBuyer,
   parseFishpondInput,
   formatRangeLivePrice,
+  resolveLeadPlaybookMode,
+  buildEnterpriseLookupLinks,
+  describeLeadIdentityBadge,
+  isStaleOrMediaDirtyLead,
+  scoreFishpondLeadPriority,
   buildFishpondOutreachTexts,
   getXhsRecommendedSources,
   buildXhsCopyPack,
@@ -43,6 +48,7 @@ import {
   markFishpondLeadContacted,
   linkFishpondLeadToDemand,
   convertFishpondLeadToDemand,
+  purgeDirtyFishpondLeads,
   saveXhsPublishLog,
   deleteXhsPublishLog,
   exportBackupData,
@@ -57,6 +63,8 @@ import {
   parseCcgpSearchHtml,
   parseTenderDetailHtml,
   isStaleDiscoveryItem,
+  evaluateLeadReachability,
+  shouldPurgeInvalidLead,
   parseClippedSocialPayload
 } from "../../server/index.mjs";
 
@@ -969,4 +977,173 @@ test("14. 浏览器插件一键收客与后台自动巡客收件箱闭环：MV3�
     await new Promise((resolve) => srv.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("15. 深度业务纠偏：门户融资旧闻(2024腾讯新闻)双保险拦截与清理、可触达分级门禁、四类客户专属话术分流与企业一键查号闭环", () => {
+  reseedDemoState();
+  resetDemo();
+
+  // 1) 真实复现并拦截「穹彻智能 2024-09-06 腾讯新闻融资通稿」
+  const prUrl = "https://new.qq.com/rain/a/20240906A01XYZ00";
+  const prTitle = "独家首发丨卢策吾联合创立具身智能公司穹彻智能，已完成天使轮和Pre-A轮融资_腾讯新闻";
+  assert.equal(isJunkOrSellerAd({ title: prTitle, url: prUrl }), true, "腾讯新闻融资通稿必须在源头被拦截");
+  assert.equal(isJunkOrSellerAd({ title: "某大模型公司宣布完成数亿元A轮融资-36氪", url: "https://36kr.com/p/12345" }), true);
+
+  // 即使标题和链接伪装成普通网页，抓回正文暴露 2024-09-06 发布时间也必须二次检出并拦截
+  const disguisedHtml = `
+    <html><body>
+      <h1>穹彻智能具身智能大脑研发动态</h1>
+      <div>DeepTech深科技 2024-09-06 10:02 发布于 北京</div>
+      <p>近日，具身智能领域初创公司宣布完成累计数亿元融资。</p>
+    </body></html>
+  `;
+  const parsedPrDetail = parseTenderDetailHtml(disguisedHtml, "穹彻智能研发动态");
+  assert.equal(parsedPrDetail.publishedAt, "2024-09-06", "正文里的 2024-09-06 发布时间必须被准确提取");
+  assert.equal(
+    isStaleDiscoveryItem({ publishedAt: parsedPrDetail.publishedAt, url: "https://example.org/p/1", title: "穹彻智能研发动态" }, { maxDays: 60, today: "2026-12-02" }),
+    true,
+    "抓正文后暴露 2024 年旧日期必须当场淘汰"
+  );
+  assert.equal(
+    shouldPurgeInvalidLead({
+      sourceKind: "web_lead",
+      platform: "算力券 / 融资备案",
+      nickname: "穹彻智能",
+      postTitle: prTitle,
+      sourceUrl: prUrl,
+      rawText: "DeepTech深科技 2024-09-06 10:02 发布于 北京"
+    }, { today: "2026-12-02" }),
+    true,
+    "收件箱脏数据巡检必须清除历史缓存的腾讯新闻旧稿"
+  );
+
+  // 本地已存脏数据一键净化（保留正常客户与已联系记录，仅清门户旧闻）
+  saveFishpondLeads([
+    {
+      sourceKind: "web_lead",
+      platform: "算力券 / 融资备案",
+      nickname: "穹彻智能",
+      postTitle: prTitle,
+      sourceUrl: prUrl,
+      rawText: "独家首发 2024-09-06 10:02 发布于 北京 已完成天使轮融资",
+      isDemo: false
+    },
+    {
+      sourceKind: "tender",
+      leadSubKind: "gov_tender",
+      platform: "中国政府采购网",
+      nickname: "山东水利职业学院",
+      postTitle: "算力服务器采购公告",
+      phone: "0531-67800509",
+      budget: 985000,
+      isDemo: false
+    }
+  ]);
+  assert.equal(isStaleOrMediaDirtyLead(state.fishpondLeads.find((l) => l.nickname === "穹彻智能"), { today: "2026-12-02" }), true);
+  const purgedCount = purgeDirtyFishpondLeads({ today: "2026-12-02" });
+  assert.equal(purgedCount, 1);
+  assert.ok(!state.fishpondLeads.some((l) => l.nickname === "穹彻智能"));
+  assert.ok(state.fishpondLeads.some((l) => l.nickname === "山东水利职业学院"));
+
+  // 2) 可触达分级门禁：有电话 -> direct_contact；实名企业 -> named_entity；无主体无入口 -> unreachable
+  assert.equal(evaluateLeadReachability({ nickname: "山东水利职业学院", phone: "0531-67800509" }).reachabilityLevel, "direct_contact");
+  assert.equal(evaluateLeadReachability({ nickname: "北京信创达科技有限公司", sourceKind: "web_lead" }).reachabilityLevel, "named_entity");
+  assert.equal(evaluateLeadReachability({ nickname: "潜在算力采购方", sourceKind: "web_lead", sourceUrl: "https://blog.example.com/a" }).reachabilityLevel, "unreachable");
+
+  // 3) 四类买家身份自动切换专属话术，彻底杜绝招采/中标企业显示「评论区防屏蔽回复」
+  const mockResource = {
+    id: "res_test_h200",
+    supplierName: "克拉玛依核心机房",
+    model: "H200 8卡",
+    modelText: "H200 8卡",
+    region: { province: "新疆", city: "克拉玛依" },
+    clusterNetwork: "IB 3.2T 高速互联",
+    feeInclusions: { electricityIncluded: true },
+    trialSupported: true,
+    quotes: [{ amount: 138000, unit: "元 / 台 / 月" }]
+  };
+
+  // 模式 A：高校/政企招采单
+  const tenderPack = buildFishpondOutreachTexts({
+    lead: {
+      sourceKind: "tender",
+      leadSubKind: "gov_tender",
+      nickname: "山东水利职业学院",
+      contactName: "张老师",
+      postTitle: "山东水利职业学院算力服务器采购项目",
+      modelText: "H200 8卡",
+      phone: "0531-67800509"
+    },
+    resource: mockResource,
+    role: "boss"
+  });
+  assert.equal(tenderPack.playbookMode, "tender_bid");
+  assert.ok(!tenderPack.step1.title.includes("评论区"), "招采单绝不能显示评论区防屏蔽回复");
+  assert.match(tenderPack.step1.title, /核标电话开场白/);
+  assert.match(tenderPack.step2.title, /公对公正式商务配置/);
+  assert.ok(!tenderPack.step2.text.includes("哈喽"), "公对公报价函绝不能用轻浮口吻");
+  assert.equal(tenderPack.checklist.length, 3);
+
+  // 模式 B：刚中标集成商 / 算力券企业（含一键查号链接与非老板视角底价隐藏）
+  const winnerPack = buildFishpondOutreachTexts({
+    lead: {
+      sourceKind: "web_lead",
+      leadSubKind: "bid_winner",
+      platform: "中标集成商公示",
+      nickname: "北京信创达科技有限公司",
+      winnerCompany: "北京信创达科技有限公司",
+      postTitle: "某智算中心建设项目中标公告",
+      modelText: "H200 8卡"
+    },
+    resource: mockResource,
+    role: "sales"
+  });
+  assert.equal(winnerPack.playbookMode, "enterprise_b2b");
+  assert.ok(!winnerPack.step1.title.includes("评论区"));
+  assert.match(winnerPack.step1.text, /祝贺贵司近期中标/);
+  assert.equal(winnerPack.lookupLinks.length, 3, "未附电话的实名中标企业必须生成爱企查/企查查/招采电话一键检索链接");
+  assert.ok(winnerPack.lookupLinks[0].url.includes(encodeURIComponent("北京信创达科技有限公司")));
+  assert.equal(winnerPack.internalHint, null, "非 boss 视角严格隐藏底价核算");
+
+  // 模式 C：小红书/知乎社媒活人评论
+  const socialPack = buildFishpondOutreachTexts({
+    lead: {
+      sourceKind: "comment",
+      platform: "小红书",
+      nickname: "上海多模态小周",
+      modelText: "H200 8卡"
+    },
+    resource: mockResource,
+    role: "boss"
+  });
+  assert.equal(socialPack.playbookMode, "social_comment");
+  assert.match(socialPack.step1.title, /评论区防屏蔽回复/);
+  assert.ok(!/\d/.test(socialPack.step1.text), "社媒评论回复严格不含任何数字");
+
+  // 模式 D：微信群聊半熟买家（验证语 <= 28 字）
+  const groupPack = buildFishpondOutreachTexts({
+    lead: {
+      sourceKind: "group_warm",
+      platform: "微信群聊",
+      nickname: "深圳推理王总",
+      modelText: "4090 八卡整机"
+    },
+    resource: mockResource,
+    role: "boss"
+  });
+  assert.equal(groupPack.playbookMode, "wechat_group");
+  assert.ok(groupPack.step1.text.length <= 28, `微信好友验证语必须 <=28 字，实际 ${groupPack.step1.text.length} 字`);
+
+  // 四种模式全量违禁词扫描：0 命中
+  for (const pack of [tenderPack, winnerPack, socialPack, groupPack]) {
+    assert.ok(!/(锁货|锁库存|锁量|锁定|保证现货)/.test(`${pack.step1.text}\n${pack.step2.text}`));
+  }
+
+  // 4) 队列优先级打分：带电话急标 > 未回社媒买家 > 普通无电话线索
+  const sUrgentTender = scoreFishpondLeadPriority({ sourceKind: "tender", phone: "0531-67800509", daysLeft: 2, needLevel: "high", budget: 985000 }, { today: "2026-12-02" });
+  const sSocialFresh = scoreFishpondLeadPriority({ sourceKind: "comment", hostReplied: false, needLevel: "high" }, { today: "2026-12-02" });
+  const sPlainB2b = scoreFishpondLeadPriority({ sourceKind: "web_lead", leadSubKind: "bid_winner", nickname: "某集成商公司" }, { today: "2026-12-02" });
+  assert.ok(sUrgentTender > sSocialFresh && sSocialFresh > sPlainB2b);
+  assert.equal(describeLeadIdentityBadge({ sourceKind: "web_lead", leadSubKind: "bid_winner", nickname: "北京信创达科技有限公司" }).categoryLabel, "中标总包");
+  assert.equal(LIVE_DISCOVERY_SCENES[3].id, "policy_company");
 });

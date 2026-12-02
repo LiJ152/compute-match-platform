@@ -291,28 +291,28 @@ export function extractLikelyDateFromItem({ publishedAt = "", url = "", title = 
   };
 
   const pub = String(publishedAt || "").trim();
-  const pubM = pub.match(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  const pubM = pub.match(/(20[12]\d)[-/.年](\d{1,2})[-/.月](\d{1,2})/);
   if (pubM) {
     const iso = tryIso(pubM[1], pubM[2], pubM[3]);
     if (iso) return iso;
   }
 
   const u = String(url || "");
-  const urlFullM = u.match(/(?:\/|[_-])(20\d{2})\/(\d{2})(\d{2})\//)
-    || u.match(/(?:\/|[_-])(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:\/|\.|_|-|$)/)
-    || u.match(/t(20\d{2})(\d{2})(\d{2})_/);
+  const urlFullM = u.match(/(?:\/|[_-])(20[12]\d)\/(\d{2})(\d{2})\//)
+    || u.match(/(?:\/|[_-])(20[12]\d)[-/](\d{1,2})[-/](\d{1,2})(?:\/|\.|_|-|$)/)
+    || u.match(/t(20[12]\d)(\d{2})(\d{2})_/);
   if (urlFullM) {
     const iso = tryIso(urlFullM[1], urlFullM[2], urlFullM[3]);
     if (iso) return iso;
   }
-  const urlYmM = u.match(/\/(20\d{2})(\d{2})\//);
+  const urlYmM = u.match(/\/(20[12]\d)(\d{2})\//);
   if (urlYmM) {
     const iso = tryIso(urlYmM[1], urlYmM[2], 15);
     if (iso) return iso;
   }
 
   const text = `${title || ""} ${snippet || ""}`;
-  const textM = text.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);
+  const textM = text.match(/(20[12]\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);
   if (textM) {
     const iso = tryIso(textM[1], textM[2], textM[3]);
     if (iso) return iso;
@@ -322,11 +322,16 @@ export function extractLikelyDateFromItem({ publishedAt = "", url = "", title = 
 
 export function isStaleDiscoveryItem(item = {}, { maxDays = 30, today = new Date().toISOString().slice(0, 10) } = {}) {
   const iso = extractLikelyDateFromItem(item);
+  const curYear = Number(String(today).slice(0, 4)) || 2026;
+  const curMonth = Number(String(today).slice(5, 7)) || 12;
   if (!iso) {
-    // 标题或 URL 中明确带有明显过期旧年份（早于当前年份 2 年及以上）
-    const curYear = Number(String(today).slice(0, 4)) || 2026;
-    const yrM = `${item.url || ""} ${item.title || ""}`.match(/(?:\/|[^0-9])(20[12]\d)(?:\/|年)/);
-    if (yrM && Number(yrM[1]) <= curYear - 2) return true;
+    // 标题、摘要或 URL 中带有历史旧年份（例如当前已是下半年或最大窗口 <=90 天，往年文章一律视为陈旧）
+    const yrMatches = [...`${item.url || ""} ${item.title || ""} ${item.snippet || ""}`.matchAll(/(?:\/|[^0-9])(20[12]\d)(?:\/|年|-|\.)/g)];
+    for (const m of yrMatches) {
+      const y = Number(m[1]);
+      if (y <= curYear - 2) return true;
+      if (y === curYear - 1 && (curMonth >= 4 || maxDays <= 60)) return true;
+    }
     return false;
   }
   const itemMs = new Date(`${iso}T00:00:00Z`).getTime();
@@ -368,14 +373,17 @@ function parseBingRssItems(xml) {
 
 const JUNK_OR_SELLER_AD_RE = /(?:百度百科|汉典|维基百科|汉语文字|到底是什么|架构及运行机制|入门教程|算力租赁公司推荐|算力租赁厂家|联系方式推荐|公司电话\||哪家好|哪家便宜|出租平台排行|服务器直销|现货出售|二手显卡批发)/i;
 const JUNK_URL_HOST_RE = /(?:baike\.baidu\.com|zdic\.net|wikipedia\.org|qcc\.com|aiqicha\.baidu\.com|tianyancha\.com\/company)/i;
+// 泛科技媒体与门户新闻黑名单：杜绝把无联系方式的融资公关通稿、门户旧闻当成销售线索
+const MEDIA_PORTAL_HOST_RE = /(?:^|\.|\/)(?:new\.qq\.com|news\.qq\.com|view\.inews\.qq\.com|qq\.com\/rain|163\.com|sohu\.com|sina\.com\.cn|36kr\.com|toutiao\.com|baijiahao\.baidu\.com|thepaper\.cn|huxiu\.com|tmtpost\.com|jiemian\.com|cls\.cn|eastmoney\.com|xueqiu\.com|ifeng\.com|hexun\.com|leiphone\.com|qbitai\.com|jiqizhixin\.com|chinaz\.com|zol\.com\.cn|pconline\.com\.cn|ithome\.com|mydrivers\.com|pedaily\.cn|cyzone\.cn|iyiou\.com)(?:\/|$)/i;
+const PR_NEWS_TITLE_RE = /(?:独家首发|首发[|丨：:]|宣布完成.{0,20}融资|完成(?:数?[千亿百]万|天使轮|种子轮|Pre-?A\+?|A\+?轮|B\+?轮|C轮|战略)[^，。]{0,12}融资|获(?:数?[千亿百]万|天使轮|Pre-?A|A轮)[^，。]{0,10}(?:融资|投资)|_腾讯新闻|-腾讯网|_网易(?:新闻|订阅|号|科技)?|_搜狐(?:网|科技)?|_新浪(?:财经|科技|新闻)?|-36氪|_百家号|_澎湃新闻|创始人专访|对话创始人|深度研报|行业研究报告|盘点\s*\d+\s*家)/i;
 
 export function isJunkOrSellerAd({ title = "", snippet = "", url = "" } = {}) {
   const t = String(title || "").trim();
   const s = String(snippet || "").trim();
   const u = String(url || "").trim();
   if (!t && !s) return true;
-  if (JUNK_URL_HOST_RE.test(u)) return true;
-  if (JUNK_OR_SELLER_AD_RE.test(t)) return true;
+  if (JUNK_URL_HOST_RE.test(u) || MEDIA_PORTAL_HOST_RE.test(u)) return true;
+  if (JUNK_OR_SELLER_AD_RE.test(t) || PR_NEWS_TITLE_RE.test(t) || PR_NEWS_TITLE_RE.test(s)) return true;
   // 标题里连发 3 个以上竖线堆积关键词的典型黑帽 SEO 卖卡垃圾页
   if ((t.match(/\|/g) || []).length >= 3) return true;
   return false;
@@ -397,7 +405,7 @@ export function parseSoSearchHtml(html = "") {
       || (block.match(/<div\b[^>]*class="[^"]*\bres-rich\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i) || [])[1]
       || "";
     const snippet = stripHtmlAndCompact(descHtml, 240);
-    const dateMatch = `${title} ${snippet}`.match(/(202[5-9][-/年.]\d{1,2}[-/月.]\d{1,2}|\d+\s*(?:小时|天)前)/);
+    const dateMatch = `${title} ${snippet}`.match(/(20[12]\d[-/年.]\d{1,2}[-/月.]\d{1,2}|\d+\s*(?:分钟|小时|天)前)/);
     const pubDate = dateMatch ? dateMatch[1].replace(/[年.]/g, "-").replace(/月/g, "-").replace(/日/g, "") : "";
     if (!title || !url) continue;
     if (isJunkOrSellerAd({ title, snippet, url })) continue;
@@ -447,8 +455,9 @@ export function parseCcgpSearchHtml(html = "") {
 }
 
 export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
+  const rawHtml = String(html || "");
   const clean = decodeHtmlEntities(
-    String(html || "")
+    rawHtml
       .replace(/<!--[\s\S]*?-->/g, " ")
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
@@ -457,19 +466,40 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   ).trim();
   if (!clean) return null;
 
+  // 从网页 meta 标签、JSON-LD 或正文发布栏二次提取真实发布日期（拦截标题未标年份的 2024 等陈年旧稿）
+  let publishedAt = "";
+  const normYmd = (y, m, d) => {
+    const yr = Number(y);
+    const mo = Number(m);
+    const dy = Number(d);
+    if (yr < 2018 || yr > 2035 || mo < 1 || mo > 12 || dy < 1 || dy > 31) return "";
+    return `${yr}-${String(mo).padStart(2, "0")}-${String(dy).padStart(2, "0")}`;
+  };
+  const metaPubM = rawHtml.match(/(?:article:published_time|publishdate|pubdate|og:release_date|datePublished|publishTime|pub_time)["'\s:=]+(20[12]\d)[-/年.](\d{1,2})[-/月.](\d{1,2})/i);
+  if (metaPubM) {
+    publishedAt = normYmd(metaPubM[1], metaPubM[2], metaPubM[3]);
+  }
+  if (!publishedAt) {
+    const bodyPubM = clean.match(/(?:发布时间|发布日期|发稿时间|成文日期|公示日期|公示时间|公告日期|发文日期|挂网时间)[:：\s]*(20[12]\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/)
+      || clean.match(/(20[12]\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:发布|来源)?/);
+    if (bodyPubM) {
+      publishedAt = normYmd(bodyPubM[1], bodyPubM[2], bodyPubM[3]);
+    }
+  }
+
   const modelHit = (`${fallbackTitle} ${clean}`).match(/(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|RTX\s*5090|RTX\s*4090D?|4090|910[BC]?|Atlas\s*800[TI]?\s*A2|昇腾\s*910[BC]?)/i);
   const modelText = modelHit ? modelHit[1].replace(/\s+/g, " ").trim() : (/昇腾|国产算力/.test(fallbackTitle + clean) ? "昇腾 910B" : "GPU算力服务器");
 
   // 提取预算金额（支持 98.50万元 / ￥120万元 / 预算金额：850,000元）
   let budget = null;
-  const wanMatch = clean.match(/(?:预算金额|最高限价|采购预算|中标金额|成交金额)[^0-9￥¥]{0,18}[￥¥]?\s*(\d+(?:\.\d+)?)\s*万元/)
+  const wanMatch = clean.match(/(?:预算金额|最高限价|采购预算|中标金额|成交金额|预计采购金额|补贴金额)[^0-9￥¥]{0,18}[￥¥]?\s*(\d+(?:\.\d+)?)\s*万元/)
     || clean.match(/预算金额\(万元\)[^0-9]{0,24}(\d+(?:\.\d+)?)/)
     || clean.match(/[￥¥]\s*(\d+(?:\.\d+)?)\s*万元/);
   if (wanMatch) {
     const v = Math.round(Number(wanMatch[1]) * 10000);
     if (Number.isFinite(v) && v >= 5000 && v <= 500_000_000) budget = v;
   } else {
-    const yuanMatch = clean.match(/(?:预算金额|最高限价|中标金额|成交金额)[^0-9￥¥]{0,16}[￥¥]?\s*([0-9]{2,3}(?:,[0-9]{3})+|[0-9]{5,9})(?:\.\d+)?\s*元/);
+    const yuanMatch = clean.match(/(?:预算金额|最高限价|中标金额|成交金额|预计采购金额)[^0-9￥¥]{0,16}[￥¥]?\s*([0-9]{2,3}(?:,[0-9]{3})+|[0-9]{5,9})(?:\.\d+)?\s*元/);
     if (yuanMatch) {
       const v = Math.round(Number(yuanMatch[1].replace(/,/g, "")));
       if (Number.isFinite(v) && v >= 5000 && v <= 500_000_000) budget = v;
@@ -478,27 +508,30 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
 
   // 提取截止日期
   let deadline = "";
-  const dlMatch = clean.match(/(?:提交响应文件|投标截止|响应文件截止|报价截止|开标时间|获取采购文件)[^2]{0,35}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/)
+  const dlMatch = clean.match(/(?:提交响应文件|投标截止|响应文件截止|报价截止|开标时间|获取采购文件|公示期至|截止时间)[^2]{0,35}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/)
     || clean.match(/于\s*(?:[^2]{0,10})?(202\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^。；]{0,16}(?:前|截止|开标)/);
   if (dlMatch) {
     deadline = `${dlMatch[1]}-${String(dlMatch[2]).padStart(2, "0")}-${String(dlMatch[3]).padStart(2, "0")}`;
   }
 
-  // 提取采购人 / 中标供应商 / 联系电话
-  const buyerMatch = clean.match(/(?:采购人信息\s*名\s*称|采购单位|采购人名称|采购人)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|院|公司|集团))/);
+  // 提取采购人 / 中标供应商 / 代理机构 / 算力券获补企业 / 联系电话
+  const buyerMatch = clean.match(/(?:采购人信息\s*名\s*称|采购单位|采购人名称|采购人|预算单位)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|院|公司|集团))/);
   const winnerMatch = clean.match(/(?:中标（成交）信息[\s\S]{0,40}?供应商名称|供应商名称|中标人名称|成交供应商|中标供应商)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,38}?(?:公司|集团|院|中心))/);
-  const contactBlockIdx = clean.search(/对本次招标提出询问|凡对本次采购提出询问|联系人及联系方式|项目联系人/);
-  const contactScope = contactBlockIdx >= 0 ? clean.slice(contactBlockIdx, contactBlockIdx + 500) : clean.slice(-700);
+  const agentMatch = clean.match(/(?:采购代理机构信息\s*名\s*称|采购代理机构|招标代理机构|代理机构名称)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:公司|中心|事务所|集团))/);
+  const subsidyMatch = clean.match(/(?:拟支持|拟发放|拟兑现|算力券|补贴名单)[\s\S]{0,140}?([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,32}?(?:科技有限公司|智能科技有限公司|人工智能有限公司|信息技术有限公司|数据科技有限公司|股份有限公司|有限责任公司|有限公司))/);
+  const contactBlockIdx = clean.search(/对本次招标提出询问|凡对本次采购提出询问|联系人及联系方式|项目联系人|联系方式/);
+  const contactScope = contactBlockIdx >= 0 ? clean.slice(contactBlockIdx, contactBlockIdx + 540) : clean.slice(-760);
   const phoneMatch = contactScope.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/);
   const personMatch = contactScope.match(/(?:项目联系人|联\s*系\s*人)[:：\s]\s*([\u4e00-\u9fa5]{2,5})/);
   const emailMatch = clean.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
 
-  // 跳过官招网顶部导航栏与面包屑，优先从“中标（成交）信息 / 项目概况 / 一、项目编号”起截取正文摘要
+  // 跳过官招网及地方政务网顶部导航栏与面包屑，优先从“中标（成交）信息 / 项目概况 / 一、项目编号”起截取正文摘要
   const bodyCleaned = clean
-    .replace(/^[\s\S]{0,420}?当前位置[:：]\s*首页[^一项目]{0,80}/, "")
+    .replace(/^[\s\S]{0,480}?(?:您当前的位置|当前位置)[:：]\s*首页[^一项目关于公示]{0,90}/, "")
     .replace(/财政部唯一指定政府采购信息网络发布媒体[\s\S]{0,220}?(?:当前位置[:：][^一项目]{0,80}|公告)/g, "")
+    .replace(/网站无障碍[\s\S]{0,120}?(?:政务公开|通知公告)/g, "")
     .trim();
-  const anchorOrder = ["中标（成交）信息", "中标(成交)信息", "成交信息", "项目概况", "一、项目基本情况", "一、项目编号", "一、采购项目"];
+  const anchorOrder = ["中标（成交）信息", "中标(成交)信息", "成交信息", "采购意向公开", "项目概况", "一、项目基本情况", "一、项目编号", "一、采购项目"];
   let startIdx = -1;
   for (const anchor of anchorOrder) {
     const pos = bodyCleaned.indexOf(anchor);
@@ -511,8 +544,11 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   const excerpt = excerptRaw.replace(/&[a-z#0-9]{1,8}$/i, "").trim();
 
   return {
+    publishedAt,
     buyerUnit: buyerMatch ? buyerMatch[1].trim() : "",
     winnerCompany: winnerMatch ? winnerMatch[1].trim() : "",
+    agentName: agentMatch ? agentMatch[1].trim() : "",
+    subsidyCompany: subsidyMatch ? subsidyMatch[1].trim() : "",
     modelText,
     budget,
     deadline,
@@ -521,6 +557,65 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
     contactEmail: emailMatch ? emailMatch[1].trim() : "",
     excerpt
   };
+}
+
+const GENERIC_PLACEHOLDER_NAME_RE = /^(?:潜在算力采购方|采购需求单位|中标集成商|获补企业|企业|公司|未知单位|待确认|社媒买家|评论区访客)$/;
+const CONCRETE_ORG_SUFFIX_RE = /(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|办|院|公司|集团|事务所|银行|电信|移动|联通)$/;
+
+export function evaluateLeadReachability(lead = {}) {
+  const phone = String(lead.phone || lead.contactPhone || "").trim();
+  const wechat = String(lead.wechat || "").trim();
+  const email = String(lead.email || lead.contactEmail || "").trim();
+  const url = String(lead.sourceUrl || "").trim();
+  const name = String(lead.nickname || "").trim();
+  const platform = String(lead.platform || "").trim();
+  const isOfficialUrl = /ccgp\.gov\.cn|\.gov\.cn|\.edu\.cn/i.test(url);
+  const isSocial = lead.sourceKind === "comment" || /(?:小红书|知乎|贴吧|B站|抖音|CSDN)/i.test(platform);
+
+  if (phone || wechat || email) {
+    return {
+      reachabilityLevel: "direct_contact",
+      reachabilityLabel: phone ? "有直拨电话" : (wechat ? "有微信号" : "有联系邮箱")
+    };
+  }
+  if (isSocial && (url || lead.sourceKind === "comment")) {
+    return {
+      reachabilityLevel: "social_reply",
+      reachabilityLabel: "原帖可互动"
+    };
+  }
+  const hasConcreteEntity = name.length >= 4 && !GENERIC_PLACEHOLDER_NAME_RE.test(name) && CONCRETE_ORG_SUFFIX_RE.test(name);
+  if (hasConcreteEntity || isOfficialUrl) {
+    return {
+      reachabilityLevel: "named_entity",
+      reachabilityLabel: "实名单位·可查号"
+    };
+  }
+  return {
+    reachabilityLevel: "unreachable",
+    reachabilityLabel: "缺少触达入口"
+  };
+}
+
+export function shouldPurgeInvalidLead(item = {}, { today = new Date().toISOString().slice(0, 10), maxDays = 60 } = {}) {
+  if (!item || typeof item !== "object") return true;
+  if (item.origin === "extension" || item.sourceKind === "comment" || item.sourceKind === "group_warm") {
+    return false;
+  }
+  const title = String(item.postTitle || item.title || "").trim();
+  const snippet = String(item.rawText || item.summary || "").trim();
+  const url = String(item.sourceUrl || "").trim();
+  if (isJunkOrSellerAd({ title, snippet, url })) return true;
+  if (isStaleDiscoveryItem({
+    publishedAt: item.publishedAt || item.metaTime || "",
+    url,
+    title,
+    snippet
+  }, { maxDays, today })) {
+    return true;
+  }
+  const reach = evaluateLeadReachability(item);
+  return reach.reachabilityLevel === "unreachable";
 }
 
 const CLIP_NOISE_RE = /^(?:蹲|同蹲|蹲一个|蹲一下|插眼|马住|mark|收藏|已藏|赞|好厉害|学习了|感谢分享|谢谢分享|厉害|牛+|666+|哈哈哈+|确实|有道理|支持|顶|帮顶|已私|私你了|私信你了|滴滴|dd|\+1|[\s，,。.！!？?~～…👍🙏🔥❤️💪])+$/iu;
@@ -1224,7 +1319,8 @@ export function createPlatformServer(options = {}) {
   }
 
   async function discoverRealLeads({ scene = "gov_tender", keyword = "", days = 30, forceRefresh = false } = {}) {
-    const cleanScene = ["gov_tender", "bid_winner", "web_buyer", "ai_company"].includes(scene) ? scene : "gov_tender";
+    const normalizedScene = scene === "ai_company" ? "policy_company" : scene;
+    const cleanScene = ["gov_tender", "bid_winner", "web_buyer", "policy_company"].includes(normalizedScene) ? normalizedScene : "gov_tender";
     const cleanKw = String(keyword || "").trim().slice(0, 40);
     const numDays = Number(days);
     const cleanDays = numDays === 3 ? 3 : (numDays === 7 ? 7 : 30);
@@ -1239,8 +1335,8 @@ export function createPlatformServer(options = {}) {
 
     const todayStr = beijingDate();
     const curYear = todayStr.slice(0, 4);
-    const maxAgeDays = cleanScene === "ai_company"
-      ? (cleanDays <= 7 ? 45 : 90)
+    const maxAgeDays = cleanScene === "policy_company"
+      ? (cleanDays <= 7 ? 35 : 75)
       : (cleanDays <= 3 ? 7 : (cleanDays <= 7 ? 16 : 45));
     const marketCfg = readMarketState();
     const freshness = cleanDays <= 7 ? "oneWeek" : "oneMonth";
@@ -1284,6 +1380,7 @@ export function createPlatformServer(options = {}) {
           url: it.url,
           publishedAt: it.publishedAt,
           buyerHint: it.buyerHint,
+          agentHint: it.agentHint || "",
           snippet: it.snippet,
           isOfficialTender: true
         });
@@ -1301,16 +1398,17 @@ export function createPlatformServer(options = {}) {
           url: it.url,
           publishedAt: it.pubDate || extractLikelyDateFromItem(it),
           buyerHint: "",
+          agentHint: "",
           snippet: it.snippet,
           isOfficialTender: /ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/.test(it.url)
         });
       }
     } else {
-      const queries = cleanScene === "ai_company"
+      const queries = cleanScene === "policy_company"
         ? [
-          `${curYear} 算力券 拟支持 企业 名单 公示 ${cleanKw}`.trim(),
-          `${curYear} 大模型 AI 具身智能 完成融资 天使轮 A轮 ${cleanKw}`.trim(),
-          `${curYear} 生成式人工智能服务 已备案 信息 公示 ${cleanKw}`.trim()
+          `${curYear} 算力券 拟发放 企业名单 公示 ${cleanKw}`.trim(),
+          `${curYear} 算力服务器 智算 采购意向公开 预算 ${cleanKw}`.trim(),
+          `${curYear} 算力补贴 智算券 拟支持 公示 名单 ${cleanKw}`.trim()
         ]
         : [
           `${curYear} 算力服务器 租赁 询价 比选 公告 ${cleanKw}`.trim(),
@@ -1327,11 +1425,12 @@ export function createPlatformServer(options = {}) {
             continue;
           }
           rawPool.push({
-            sourceChannel: cleanScene === "ai_company" ? "算力券 / 融资备案" : "全网求租寻源",
+            sourceChannel: cleanScene === "policy_company" ? "算力券与采购意向" : "全网求租寻源",
             title: it.title,
             url: it.url,
             publishedAt: it.pubDate || extractLikelyDateFromItem(it),
             buyerHint: "",
+            agentHint: "",
             snippet: it.snippet,
             isOfficialTender: /ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/.test(it.url)
           });
@@ -1353,6 +1452,7 @@ export function createPlatformServer(options = {}) {
             url: it.url,
             publishedAt: it.pubDate || "",
             buyerHint: it.author || "",
+            agentHint: "",
             snippet: it.snippet,
             isOfficialTender: false
           });
@@ -1371,7 +1471,7 @@ export function createPlatformServer(options = {}) {
       if (uniquePool.length >= 10) break;
     }
 
-    // 2. 并发抓取前 8 条详情正文，提取真实采购人、预算万元、截止时间与电话
+    // 2. 并发抓取前 8 条详情正文，提取真实采购人、中标人、预算万元、发布日期、截止时间与电话
     await Promise.all(uniquePool.slice(0, 8).map(async (row) => {
       if (!row.url) return;
       const html = await fetchSafeHtml(row.url, 5500);
@@ -1386,73 +1486,129 @@ export function createPlatformServer(options = {}) {
       return s;
     };
 
-    // 3. 构造规则基准候选卡片
-    let ruleLeads = uniquePool.map((row, idx) => {
+    // 3. 抓正文后二次门禁：淘汰正文暴露的历史旧稿（如 2024 年新闻）、门户公关软文、以及既无电话也无实名主体的死胡同网页
+    let ruleLeads = [];
+    for (let idx = 0; idx < uniquePool.length; idx++) {
+      const row = uniquePool[idx];
       const d = row.detail || {};
+      const effectivePubDate = d.publishedAt || row.publishedAt || "";
+      const combinedSnippet = `${row.snippet || ""} ${d.excerpt || ""}`.trim();
+
+      if (isJunkOrSellerAd({ title: row.title, snippet: combinedSnippet, url: row.url })) {
+        filteredJunkCount += 1;
+        continue;
+      }
+      if (isStaleDiscoveryItem({
+        publishedAt: effectivePubDate,
+        url: row.url,
+        title: row.title,
+        snippet: combinedSnippet
+      }, { maxDays: maxAgeDays, today: todayStr })) {
+        filteredJunkCount += 1;
+        continue;
+      }
+
       const validHint = cleanBuyerCandidate(row.buyerHint);
       const titleFallback = row.title
-        .replace(/(?:竞争性谈判|竞争性磋商|公开招标|询价公告|采购公告|中标公告|成交公告|项目).*$/, "")
+        .replace(/^(?:关于|公示|转发关于|通知|公告)[:：\s]*/, "")
+        .replace(/(?:竞争性谈判|竞争性磋商|公开招标|询价公告|采购公告|中标公告|成交公告|结果公告|采购意向公开|算力券|项目).*$/, "")
         .trim()
         .slice(0, 28);
+
+      const isSocialCommunity = row.sourceChannel === "CSDN 技术社区";
+      const leadSubKind = cleanScene === "bid_winner"
+        ? "bid_winner"
+        : cleanScene === "policy_company"
+          ? (/采购意向/.test(row.title) ? "gov_tender" : "policy_subsidy")
+          : isSocialCommunity
+            ? "social_post"
+            : (cleanScene === "gov_tender" || row.isOfficialTender ? "gov_tender" : "enterprise_inquiry");
+
       const unitName = cleanScene === "bid_winner"
         ? (cleanBuyerCandidate(d.winnerCompany) || validHint || titleFallback || "中标集成商")
-        : (cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "采购需求单位");
+        : cleanScene === "policy_company"
+          ? (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "算力券公示单位")
+          : (cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "采购需求单位");
+
       let daysLeft = null;
       let isExpired = false;
       if (d.deadline) {
         daysLeft = Math.round((new Date(d.deadline + "T00:00:00Z").getTime() - new Date(todayStr + "T00:00:00Z").getTime()) / 86_400_000);
         if (daysLeft < 0) isExpired = true;
       }
+      if (isExpired) {
+        filteredJunkCount += 1;
+        continue;
+      }
+
       const cleanTitle = sanitizeForbiddenText(row.title).slice(0, 110);
       const cleanPhone = d.contactPhone || "";
       const cleanEmail = d.contactEmail || "";
-      const cleanPub = row.publishedAt || "";
-      return {
+      const candidate = {
         idx,
-        sourceKind: cleanScene === "gov_tender" || row.isOfficialTender ? "tender" : "web_lead",
+        sourceKind: isSocialCommunity ? "comment" : ((cleanScene === "gov_tender" || (row.isOfficialTender && leadSubKind === "gov_tender")) ? "tender" : "web_lead"),
+        leadSubKind,
         platform: row.sourceChannel,
         nickname: sanitizeForbiddenText(unitName).slice(0, 60) || "潜在算力采购方",
+        buyerUnit: sanitizeForbiddenText(d.buyerUnit || row.buyerHint || "").slice(0, 60),
+        winnerCompany: sanitizeForbiddenText(d.winnerCompany || "").slice(0, 60),
+        agentName: sanitizeForbiddenText(d.agentName || row.agentHint || "").slice(0, 60),
         title: cleanTitle,
         postTitle: cleanTitle,
         sourceUrl: row.url || "",
-        publishedAt: cleanPub,
-        metaTime: cleanPub,
+        publishedAt: effectivePubDate,
+        metaTime: effectivePubDate,
         modelText: sanitizeForbiddenText(d.modelText || cleanKw || "GPU算力服务器"),
         budget: d.budget || null,
         deadline: d.deadline || "",
         daysLeft,
-        isExpired,
+        isExpired: false,
         contactName: sanitizeForbiddenText(d.contactName || ""),
         phone: cleanPhone,
         contactPhone: cleanPhone,
         email: cleanEmail,
         contactEmail: cleanEmail,
-        needLevel: (d.budget >= 200000 || cleanPhone || row.isOfficialTender) ? "high" : "normal",
-        reasonWhyReal: cleanScene === "bid_winner"
-          ? "近期刚中标智算/算力相关项目，集成商常需对外寻源现成整机补齐交付"
-          : (row.isOfficialTender ? "官方公开采购/询价项目，预算与采购主体明确" : "公开算力询价与求租线索"),
+        needLevel: (d.budget >= 100000 || cleanPhone || (row.isOfficialTender && leadSubKind === "gov_tender")) ? "high" : "normal",
+        reasonWhyReal: leadSubKind === "bid_winner"
+          ? "近期刚中标智算/算力项目，总包集成商常需对外寻源现成整机配合交付验收"
+          : leadSubKind === "policy_subsidy"
+            ? "政府算力券补贴公示或采购意向单位，需在窗口期内对接合规专票机房签约"
+            : isSocialCommunity
+              ? "技术社区近期真实算力求租/选型讨论，可直接跟帖互动或私信对接"
+              : (row.isOfficialTender ? "官方公开采购/询价项目，预算与采购主体明确" : "公开算力询价与比选需求"),
         summary: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 160),
         rawText: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 220)
       };
-    }).filter((item) => !item.isExpired);
+
+      const reach = evaluateLeadReachability(candidate);
+      if (reach.reachabilityLevel === "unreachable") {
+        filteredJunkCount += 1;
+        continue;
+      }
+      candidate.reachabilityLevel = reach.reachabilityLevel;
+      candidate.reachabilityLabel = reach.reachabilityLabel;
+      ruleLeads.push(candidate);
+    }
 
     // 4. 若已配置 DeepSeek，再过一道大模型真伪质检门禁（踢掉漏网的卖卡软文/纯新闻，并写出切入打法）
     const aiCfg = readAiConfig();
     let aiFiltered = false;
     if (aiCfg.apiKey && ruleLeads.length > 0) {
       try {
-        const sceneAuditRule = cleanScene === "ai_company"
-          ? "当前场景是【新获算力券补贴、刚通过生成式AI备案、或刚完成融资的 AI/大模型/具身智能团队】。请保留所有包含真实获补/融资/备案企业名单或政府算力券公示的条目（哪怕原文没直接写采购GPU），仅剔除卖卡广告、百科词条和毫无主体对象的空泛行业评论。"
-          : "请审核以下抓取到的网页候选条目，剔除【同行卖算力广告、科普文章、无关新闻、纯买办公电脑】等无效信息，只保留真正有 GPU/算力租赁采购意向、中标集成商外采需求或扩充算力的真实目标客户。";
+        const sceneAuditRule = cleanScene === "policy_company"
+          ? "当前场景是【政府算力券拟发放/支持企业公示名单、高校或国企智算采购意向公开】。只保留官方补贴公示名单、明确获补企业或真实采购意向披露；坚决剔除一切科技媒体融资新闻、创始人专访、行业盘点、同行卖算力广告和无明确主体的泛资讯。"
+          : "请审核以下抓取到的网页候选条目，剔除【同行卖算力广告、科普文章、媒体融资新闻、纯买办公电脑】等无效信息，只保留真正有 GPU/算力租赁采购意向、中标集成商外采需求或扩充算力的真实目标客户。";
         const sys = [
           `你是资深算力居间经纪人的线索质检官。${sceneAuditRule}`,
-          "对保留的条目返回 JSON：{ \"kept\": [ { \"idx\": 原序号数字, \"buyerName\": \"真实采购单位、中标集成商或公司中文名（禁止填纯英文数字账号，≤30字）\", \"modelText\": \"推断所需卡型或算力类型\", \"needLevel\": \"high 或 normal\", \"reasonWhyReal\": \"≤45字大白话说明为什么值得联系及切入点\" } ] }",
+          "对保留的条目返回 JSON：{ \"kept\": [ { \"idx\": 原序号数字, \"buyerName\": \"真实采购单位、中标集成商或获补企业中文全称（禁止填纯英文数字账号或媒体名，≤30字）\", \"modelText\": \"推断所需卡型或算力类型\", \"needLevel\": \"high 或 normal\", \"reasonWhyReal\": \"≤45字大白话说明为什么值得联系及切入点\" } ] }",
           "严禁编造原文没有的电话或预算；严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
         ].join("\n");
         const compactInput = ruleLeads.map((r) => ({
           idx: r.idx,
           title: r.title,
           unit: r.nickname,
+          url: r.sourceUrl,
+          publishedAt: r.publishedAt,
           budget: r.budget,
           deadline: r.deadline,
           phone: r.phone,
@@ -1476,13 +1632,18 @@ export function createPlatformServer(options = {}) {
             const hit = keptMap.get(base.idx);
             if (!hit) continue;
             const aiBuyer = cleanBuyerCandidate(hit.buyerName);
-            nextLeads.push({
+            const updated = {
               ...base,
               nickname: sanitizeForbiddenText(aiBuyer || base.nickname).slice(0, 60) || base.nickname,
               modelText: sanitizeForbiddenText(hit.modelText || base.modelText).slice(0, 40) || base.modelText,
               needLevel: hit.needLevel === "high" ? "high" : base.needLevel,
               reasonWhyReal: sanitizeForbiddenText(hit.reasonWhyReal || base.reasonWhyReal).slice(0, 90)
-            });
+            };
+            const reach = evaluateLeadReachability(updated);
+            if (reach.reachabilityLevel === "unreachable") continue;
+            updated.reachabilityLevel = reach.reachabilityLevel;
+            updated.reachabilityLabel = reach.reachabilityLabel;
+            nextLeads.push(updated);
           }
           filteredJunkCount += Math.max(0, beforeLen - nextLeads.length);
           ruleLeads = nextLeads;
@@ -1492,6 +1653,15 @@ export function createPlatformServer(options = {}) {
         // AI 超时或失败时平滑保留规则提取结果，绝不白屏报错
       }
     }
+
+    // 按直拨电话 > 临期急单 > 10万+预算大单排序
+    ruleLeads.sort((a, b) => {
+      const aDirect = a.phone ? 0 : (a.email ? 1 : 2);
+      const bDirect = b.phone ? 0 : (b.email ? 1 : 2);
+      if (aDirect !== bDirect) return aDirect - bDirect;
+      if (a.daysLeft != null && b.daysLeft != null && a.daysLeft !== b.daysLeft) return a.daysLeft - b.daysLeft;
+      return (Number(b.budget) || 0) - (Number(a.budget) || 0);
+    });
 
     const payload = {
       ok: true,
@@ -1540,7 +1710,7 @@ export function createPlatformServer(options = {}) {
     return {
       enabled: true,
       hours: [8, 13],
-      scenes: ["gov_tender", "bid_winner", "web_buyer", "ai_company"],
+      scenes: ["gov_tender", "bid_winner", "web_buyer", "policy_company"],
       keyword: "",
       clipToken: crypto.randomBytes(20).toString("hex"),
       lastRunAt: "",
@@ -1564,12 +1734,15 @@ export function createPlatformServer(options = {}) {
       const hours = Array.isArray(saved.hours) && saved.hours.length
         ? [...new Set(saved.hours.map((h) => Number(h)).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
         : fallback.hours;
-      const validScenes = ["gov_tender", "bid_winner", "web_buyer", "ai_company"];
+      const validScenes = ["gov_tender", "bid_winner", "web_buyer", "policy_company"];
       const scenes = Array.isArray(saved.scenes) && saved.scenes.length
-        ? saved.scenes.filter((s) => validScenes.includes(s))
+        ? [...new Set(saved.scenes.map((s) => (s === "ai_company" ? "policy_company" : s)).filter((s) => validScenes.includes(s)))]
         : fallback.scenes;
       const clipToken = String(saved.clipToken || "").trim() || fallback.clipToken;
-      return {
+      const todayStr = beijingDate();
+      const rawInbox = Array.isArray(saved.inbox) ? saved.inbox : [];
+      const cleanInbox = rawInbox.filter((it) => !shouldPurgeInvalidLead(it, { today: todayStr, maxDays: 60 })).slice(0, 80);
+      const next = {
         enabled: saved.enabled !== undefined ? Boolean(saved.enabled) : true,
         hours: hours.length ? hours : fallback.hours,
         scenes: scenes.length ? scenes : fallback.scenes,
@@ -1580,8 +1753,12 @@ export function createPlatformServer(options = {}) {
         lastStatus: String(saved.lastStatus || ""),
         lastError: String(saved.lastError || ""),
         lastNewCount: Number(saved.lastNewCount) || 0,
-        inbox: Array.isArray(saved.inbox) ? saved.inbox.slice(0, 80) : []
+        inbox: cleanInbox
       };
+      if (cleanInbox.length !== rawInbox.length) {
+        try { atomicWriteJson(autopatrolFile, next, 0o600); } catch {}
+      }
+      return next;
     } catch {
       return defaultAutoPatrolState();
     }
@@ -1664,14 +1841,14 @@ export function createPlatformServer(options = {}) {
       const collected = [];
       let totalScanned = 0;
       let totalFiltered = 0;
-      const scenes = prev.scenes.length ? prev.scenes : ["gov_tender", "bid_winner", "web_buyer", "ai_company"];
+      const scenes = prev.scenes.length ? prev.scenes : ["gov_tender", "bid_winner", "web_buyer", "policy_company"];
       for (let i = 0; i < scenes.length; i++) {
         const sc = scenes[i];
         try {
           const res = await discoverRealLeads({
             scene: sc,
             keyword: prev.keyword,
-            days: sc === "ai_company" ? 30 : 7,
+            days: sc === "policy_company" || sc === "ai_company" ? 30 : 7,
             forceRefresh
           });
           totalScanned += Number(res.scannedCount) || 0;
@@ -2545,12 +2722,12 @@ export function createPlatformServer(options = {}) {
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const body = await readJsonBody(req).catch(() => ({}));
         const prev = readAutoPatrolState();
-        const validScenes = ["gov_tender", "bid_winner", "web_buyer", "ai_company"];
+        const validScenes = ["gov_tender", "bid_winner", "web_buyer", "policy_company"];
         const nextHours = Array.isArray(body.hours) && body.hours.length
           ? [...new Set(body.hours.map((h) => Number(h)).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
           : prev.hours;
         const nextScenes = Array.isArray(body.scenes) && body.scenes.length
-          ? body.scenes.filter((s) => validScenes.includes(s))
+          ? [...new Set(body.scenes.map((s) => (s === "ai_company" ? "policy_company" : s)).filter((s) => validScenes.includes(s)))]
           : prev.scenes;
         const nextToken = body.rotateClipToken ? crypto.randomBytes(20).toString("hex") : prev.clipToken;
         const saved = saveAutoPatrolState({

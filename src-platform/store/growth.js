@@ -264,15 +264,15 @@ export const LIVE_DISCOVERY_SCENES = [
   },
   {
     id: "web_buyer",
-    label: "全网企业求租与选型",
+    label: "全网企业求租与技术帖",
     badge: "实名买方",
-    desc: "全网检索正在发询价函、比选公告或公开寻找裸金属算力集群的企业与科研团队，自动剔除卖卡广告"
+    desc: "扫描企业公开询价比选与 CSDN 等技术社区近期算力求租帖，自动拦截卖卡广告与门户软文"
   },
   {
-    id: "ai_company",
-    label: "新备案与融资AI团队",
-    badge: "预算充足",
-    desc: "追踪刚完成生成式大模型备案或新一轮融资的 AI 团队名单，抢先递上算力方案"
+    id: "policy_company",
+    label: "政府算力券 & 采购意向",
+    badge: "政策红利",
+    desc: "紧盯各地经信/科技部门刚公示的算力券获批企业名单与提前挂网的智算采购意向公开"
   }
 ];
 
@@ -785,6 +785,173 @@ export const OUTREACH_ANGLES = [
   { id: "remote_test", label: "远程实测切入" }
 ];
 
+export const TENDER_CALL_ANGLES = [
+  { id: "lease_scope", label: "核实租赁与卡型" },
+  { id: "poc_delivery", label: "远程测试与交付期" }
+];
+
+export const B2B_CALL_ANGLES = [
+  { id: "subcontract", label: "中标外采补货切入" },
+  { id: "voucher", label: "算力券机房核销切入" }
+];
+
+export function resolveLeadPlaybookMode(lead = {}) {
+  const sk = String(lead.sourceKind || "").trim();
+  const sub = String(lead.leadSubKind || "").trim();
+  const plat = String(lead.platform || "").trim();
+  const title = String(lead.postTitle || lead.title || "").trim();
+
+  if (sk === "group_warm" || /微信群|群聊/.test(plat)) {
+    return "wechat_group";
+  }
+  if (sub === "bid_winner" || sub === "policy_subsidy" || sub === "enterprise_inquiry") {
+    return "enterprise_b2b";
+  }
+  if (sub === "gov_tender") {
+    return "tender_bid";
+  }
+  if (sub === "social_post") {
+    return "social_comment";
+  }
+  if (/中标|成交|集成商|算力券|补贴|融资|备案|全网求租/.test(`${plat} ${title}`) && sk !== "comment") {
+    return "enterprise_b2b";
+  }
+  if (sk === "tender") {
+    return "tender_bid";
+  }
+  if (sk === "web_lead") {
+    return /(?:小红书|知乎|贴吧|B站|抖音|CSDN)/i.test(plat) ? "social_comment" : "enterprise_b2b";
+  }
+  return "social_comment";
+}
+
+export function buildEnterpriseLookupLinks(companyName = "") {
+  const clean = String(companyName || "")
+    .replace(/[【】\[\]《》()（）]/g, " ")
+    .replace(/^(?:潜在算力采购方|采购需求单位|中标集成商|算力券公示单位|获补企业|社媒买家|评论区访客)$/, "")
+    .trim();
+  if (!clean || clean.length < 2) return [];
+  return [
+    {
+      id: "aiqicha",
+      label: "去爱企查搜电话",
+      url: `https://aiqicha.baidu.com/s?q=${encodeURIComponent(clean)}`
+    },
+    {
+      id: "qcc",
+      label: "去企查查搜电话",
+      url: `https://www.qcc.com/web/search?key=${encodeURIComponent(clean)}`
+    },
+    {
+      id: "bid_phone",
+      label: "搜该公司招采电话",
+      url: `https://www.so.com/s?q=${encodeURIComponent(`"${clean}" 联系电话 OR 采购 OR 招标`)}`
+    }
+  ];
+}
+
+export function describeLeadIdentityBadge(lead = {}) {
+  const mode = resolveLeadPlaybookMode(lead);
+  const combined = `${lead.leadSubKind || ""} ${lead.platform || ""} ${lead.postTitle || ""}`;
+
+  let categoryLabel = "社媒评论";
+  let categoryColor = "gray";
+  if (mode === "wechat_group") {
+    categoryLabel = "微信群客";
+    categoryColor = "teal";
+  } else if (mode === "tender_bid") {
+    categoryLabel = "官招询价";
+    categoryColor = "blue";
+  } else if (mode === "enterprise_b2b") {
+    if (lead.leadSubKind === "bid_winner" || /中标|成交|集成商/.test(combined)) {
+      categoryLabel = "中标总包";
+      categoryColor = "teal";
+    } else if (lead.leadSubKind === "policy_subsidy" || /算力券|补贴|采购意向/.test(combined)) {
+      categoryLabel = "算力券企业";
+      categoryColor = "amber";
+    } else {
+      categoryLabel = "企业寻源";
+      categoryColor = "teal";
+    }
+  } else {
+    categoryLabel = lead.platform || "社媒评论";
+    categoryColor = "gray";
+  }
+
+  let reachLabel = "原帖可互动";
+  let reachColor = "gray";
+  if (lead.phone) {
+    reachLabel = "有直拨电话";
+    reachColor = "teal";
+  } else if (lead.wechat) {
+    reachLabel = "有微信号";
+    reachColor = "teal";
+  } else if (lead.email) {
+    reachLabel = "有联系邮箱";
+    reachColor = "blue";
+  } else if (mode === "social_comment") {
+    if (!lead.hostReplied && lead.status === "fresh") {
+      reachLabel = "还没人回他";
+      reachColor = "red";
+    } else {
+      reachLabel = "原帖可互动";
+      reachColor = "gray";
+    }
+  } else if (mode === "wechat_group") {
+    reachLabel = "群内可加微";
+    reachColor = "teal";
+  } else {
+    reachLabel = "实名单位·可查号";
+    reachColor = "amber";
+  }
+
+  return {
+    mode,
+    categoryLabel,
+    categoryColor,
+    reachLabel,
+    reachColor
+  };
+}
+
+export function isStaleOrMediaDirtyLead(lead = {}, { today = dateToday() } = {}) {
+  if (!lead || lead.isDemo) return false;
+  if (lead.sourceKind === "comment" || lead.sourceKind === "group_warm") return false;
+  const text = `${lead.postTitle || ""} ${lead.rawText || ""} ${lead.summary || ""}`;
+  const url = String(lead.sourceUrl || "");
+  if (/(?:腾讯新闻|腾讯网|网易新闻|网易订阅|网易号|搜狐科技|搜狐网|新浪财经|新浪科技|36氪|百家号|澎湃新闻|独家首发|宣布[\s\S]{0,20}融资|完成[\s\S]{0,20}(?:天使轮|种子轮|Pre-?\s*A|A\+?轮|B\+?轮)[\s\S]{0,12}融资)/i.test(text)) {
+    return true;
+  }
+  if (/(?:new\.qq\.com|news\.qq\.com|view\.inews\.qq\.com|qq\.com\/rain|163\.com|sohu\.com|sina\.com\.cn|36kr\.com|toutiao\.com|baijiahao\.baidu\.com|thepaper\.cn|huxiu\.com|tmtpost\.com)/i.test(url)) {
+    return true;
+  }
+  const curYear = Number(String(today).slice(0, 4)) || 2026;
+  const dateM = `${lead.metaTime || ""} ${lead.publishedAt || ""} ${text}`.match(/(20[12]\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);
+  if (dateM) {
+    const yr = Number(dateM[1]);
+    if (yr <= curYear - 2) return true;
+  }
+  return false;
+}
+
+export function scoreFishpondLeadPriority(lead = {}, { today = dateToday() } = {}) {
+  let score = 0;
+  const mode = resolveLeadPlaybookMode(lead);
+  if (lead.nextFollowAt && lead.nextFollowAt <= today && lead.status !== "converted" && lead.status !== "archived") {
+    score += 500;
+  }
+  if (lead.daysLeft != null && Number(lead.daysLeft) >= 0 && Number(lead.daysLeft) <= 3) {
+    score += 350;
+  }
+  if (lead.phone) score += 220;
+  else if (lead.wechat || lead.email) score += 140;
+  if (mode === "social_comment" && !lead.hostReplied) score += 180;
+  if (lead.needLevel === "high") score += 90;
+  if (Number(lead.budget) >= 100000) score += 70;
+  score -= Math.min(80, (Number(lead.daysAgo) || 0) * 10);
+  return score;
+}
+
 export function buildFishpondOutreachTexts({
   lead = {},
   resource = null,
@@ -792,6 +959,7 @@ export function buildFishpondOutreachTexts({
   variantIndex = 0,
   marginRate = 0.08
 } = {}) {
+  const playbookMode = resolveLeadPlaybookMode(lead);
   const model = resource?.modelText || resource?.model || lead?.modelText || "八卡整机";
   const regionNode = maskRegionLabel(resource?.region);
   const quote = getActiveResourceQuote(resource);
@@ -824,28 +992,156 @@ export function buildFishpondOutreachTexts({
     }
   ];
 
-  const idx = ((Number(variantIndex) || 0) % commentVariants.length + commentVariants.length) % commentVariants.length;
-  const chosenComment = commentVariants[idx];
+  const commentIdx = ((Number(variantIndex) || 0) % commentVariants.length + commentVariants.length) % commentVariants.length;
+  const chosenComment = commentVariants[commentIdx];
 
   // 严格清洗评论话术确保不含数字与敏感词
   const sanitizedComment = sanitizePublicCopy(chosenComment.text, { includePublic: true }).text.replace(/\d+/g, "");
 
-  // 主页/私聊活口报价（可含区间活口价、含税专票、试机支持；绝不泄露供应商名和底价）
-  const leadName = lead?.contactName || lead?.nickname || "老板";
-  const isTender = lead?.sourceKind === "tender";
-  const dmLines = isTender
-    ? [
-        `${leadName}您好，看到贵单位近期有 ${model} 算力租赁询价需求，我们专业做高校与政企一线机房直签对接（单列正规服务费、供需直签）。`,
-        `目前${regionNode}有同规格整机资源可实时核实排期：${netFeature}，${inclPower}${canTrial ? "，支持先开远程测试窗口跑通模型" : ""}。`,
-        `市场参考活口价在 ${liveRange}（视租期与台数可再谈），如需详细配置单与资质材料我随时发您。`
-      ]
-    : [
-        `哈喽${leadName}，刚看到您在了解 ${model} 算力，手头刚好有${regionNode}一手合规机房资源，供需直签可开专票。`,
-        `这套配置主打 ${netFeature}、${inclPower}${canTrial ? "，而且支持先远程实测跑脚本再确认排期" : ""}。`,
-        `近期市场区间大概在 ${liveRange}（按台数和租期还有谈的空间），您这边大概需要几台、租几个月？我帮您按实际场景核个精准方案。`
-      ];
+  const leadName = lead?.contactName || lead?.nickname || "老师";
+  const shortProject = String(lead?.postTitle || lead?.nickname || `${model}算力项目`).replace(/\s+/g, " ").slice(0, 28);
+  const lookupTarget = lead?.winnerCompany || lead?.nickname || "";
+  const lookupLinks = playbookMode === "enterprise_b2b" ? buildEnterpriseLookupLinks(lookupTarget) : [];
 
-  const dmQuote = sanitizePublicCopy(dmLines.join("\n"), { includePublic: false }).text;
+  let step1 = null;
+  let step2 = null;
+  let checklist = [];
+
+  if (playbookMode === "tender_bid") {
+    checklist = [
+      "问清接受裸金属整机租赁响应，还是要求硬件买断供货",
+      "核实同档次合规卡型（如 H20 / 昇腾 910B）能否参与响应",
+      "确认标书获取截止时间、远程压测要求与结算账期"
+    ];
+    const tenderCalls = [
+      {
+        angle: "核实租赁与卡型",
+        text: `${leadName}您好，我们在公开招采平台看到贵单位发布的「${shortProject}」公告。我们专注高校与政企一线合规机房直签对接，目前${regionNode}有 ${model} 整机排期（${netFeature}，${inclPower}）。冒昧跟您核实两点：一是本项目接受裸金属整机租赁响应还是要求硬件采购？二是方不方便先发一份详细节点参数单供技术老师评估？`
+      },
+      {
+        angle: "远程测试与交付期",
+        text: `${leadName}您好，看到贵单位正在推进「${shortProject}」，我们对接的${regionNode}合规机房近期正好有 ${model} 整机可排期，可开正规专票${canTrial ? "并支持签约前远程实测模型吞吐" : ""}。想向您请教下响应文件获取方式及期望交付上线节点，我们好按要求准备商务与配置材料。`
+      }
+    ];
+    const tIdx = ((Number(variantIndex) || 0) % tenderCalls.length + tenderCalls.length) % tenderCalls.length;
+    const chosenCall = tenderCalls[tIdx];
+    const formalQuoteLines = [
+      `【商务配置与参考报价函】`,
+      `致：${lead?.nickname || leadName}`,
+      `针对贵单位「${shortProject}」算力需求，现提供合规机房直签方案参考：`,
+      `1. 推荐配置：${regionNode} · ${model}（${netFeature}）`,
+      `2. 商务口径：供需直签、${inclPower}${canTrial ? "，支持正式签约前开远程测试窗口核验吞吐" : ""}`,
+      `3. 参考报价：${liveRange}（可按实际台数与租期专项核定优惠方案）`,
+      `如需完整硬件参数清单、机房等级资质或参与正式比选报价，请随时告知。`
+    ];
+    step1 = {
+      title: "① 打给采购老师 / 代理的核标电话开场白",
+      badge: chosenCall.angle,
+      angles: TENDER_CALL_ANGLES,
+      activeIdx: tIdx,
+      text: sanitizePublicCopy(chosenCall.text, { includePublic: false }).text,
+      hint: "通话控制在 60 秒内，重点确认租赁口径并要到标书或接收配置单的邮箱/微信"
+    };
+    step2 = {
+      title: "② 公对公正式商务配置与参考报价函",
+      badge: liveRange,
+      text: sanitizePublicCopy(formalQuoteLines.join("\n"), { includePublic: false }).text
+    };
+  } else if (playbookMode === "enterprise_b2b") {
+    const isPolicy = lead.leadSubKind === "policy_subsidy" || /算力券|补贴|采购意向/.test(`${lead.leadSubKind || ""} ${lead.platform || ""} ${lead.postTitle || ""}`);
+    checklist = isPolicy
+      ? [
+          "先点上方按钮查出该公司官网或招采联系电话并回填保存",
+          "确认对方算力券核销要求（是否限定本地节点或指定专票科目）",
+          "主动提供短时远程实测窗口，降低算法团队迁移顾虑"
+        ]
+      : [
+          "先点上方按钮查出中标公司采购部/招采电话（或打原公告代理电话问总包对接人）",
+          "问清项目中标算力部分是否需要外部合规整机补齐交付",
+          "强调供需直签或总包分包均可配合，保护集成商合理利润空间"
+        ];
+    const defaultB2bIdx = variantIndex === 0 && isPolicy ? 1 : variantIndex;
+    const b2bCalls = [
+      {
+        angle: "中标外采补货",
+        text: `${lead?.nickname || "贵司"}采购负责人您好，祝贺贵司近期中标「${shortProject}」！我们长期深耕一线合规智算机房资源直连，目前${regionNode}有 ${model} 整机可协调排期（${netFeature}，${inclPower}）。如果贵司在项目交付中需要外部现成整机补齐算力或配合压测验收，我们可提供渠道合作底价并全力配合交付节点。`
+      },
+      {
+        angle: "算力券机房核销",
+        text: `${lead?.nickname || "贵司"}负责老师您好，看到贵单位近期公示的算力相关项目动态。我们对接的${regionNode}合规智算机房资质齐全、${inclPower}，满足各地算力补贴合同与发票核销要求，目前有 ${model} 裸金属整机可排期${canTrial ? "（支持先远程跑通脚本再签约）" : ""}，看是否方便发份配置单供贵司备选对比？`
+      }
+    ];
+    const bIdx = ((Number(defaultB2bIdx) || 0) % b2bCalls.length + b2bCalls.length) % b2bCalls.length;
+    const chosenB2b = b2bCalls[bIdx];
+    const b2bQuoteLines = [
+      `${lead?.nickname || leadName}您好，附上咱们刚沟通的 ${regionNode} ${model} 渠道对接参考方案：`,
+      `• 节点与网络：${regionNode}合规机房，${netFeature}`,
+      `• 票据与电费：${inclPower}，供需直签或配合总包交付验收均可`,
+      `• 验机保障：${canTrial ? "支持先开远程测试窗口跑通实测吞吐，验收达标再起算租期" : "硬件参数透明可核验"}`,
+      `• 渠道参考区间：${liveRange}（按实际台数与周期可申请专项合作价）`,
+      `您这边确定具体卡数和交付时间后随时发我，我帮贵司核定精准排期。`
+    ];
+    step1 = {
+      title: "① 供应链补货 / 算力券对接电话开场白",
+      badge: chosenB2b.angle,
+      angles: B2B_CALL_ANGLES,
+      activeIdx: bIdx,
+      text: sanitizePublicCopy(chosenB2b.text, { includePublic: false }).text,
+      hint: "找到总包采购部或技术负责人后直奔主题：有合规现成机房可配合验收与开票"
+    };
+    step2 = {
+      title: "② 渠道合作 / 企业对接方案与区间参考价",
+      badge: liveRange,
+      text: sanitizePublicCopy(b2bQuoteLines.join("\n"), { includePublic: false }).text
+    };
+  } else if (playbookMode === "wechat_group") {
+    const shortCall = String(lead?.contactName || lead?.nickname || "老板").slice(0, 6);
+    const shortModel = String(model).replace(/\s*八卡整机|\s*整机/g, "").slice(0, 8);
+    const rawVerify = sanitizePublicCopy(
+      `${shortCall}您好，同在算力群，有${shortModel}含税机房排期，加您备个份`,
+      { includePublic: false }
+    ).text.slice(0, 28);
+    const groupDmLines = [
+      `${shortCall}您好！刚在群里看到您在问 ${model}，手头正好有${regionNode}一手合规机房排期（供需直签、${inclPower}）。`,
+      `这套机器主打 ${netFeature}${canTrial ? "，支持先远程跑测试脚本验吞吐" : ""}。`,
+      `目前市场含税区间大概在 ${liveRange}（按台数和租期还能谈），您大概计划什么时候上机、用几台？我给您拉个实在配置单。`
+    ];
+    step1 = {
+      title: "① 微信群内加好友验证申请语",
+      badge: `${rawVerify.length}字 · 防超限`,
+      angles: [],
+      activeIdx: 0,
+      text: rawVerify,
+      hint: "已严控在微信好友验证框 28 字上限内，复制后直接在群里点头像添加"
+    };
+    step2 = {
+      title: "② 通过好友后首条配置与含税区间报价",
+      badge: liveRange,
+      text: sanitizePublicCopy(groupDmLines.join("\n"), { includePublic: false }).text
+    };
+  } else {
+    const socialDmLines = [
+      `哈喽${leadName}，刚看到您在了解 ${model} 算力，手头刚好有${regionNode}一手合规机房资源，供需直签可开专票。`,
+      `这套配置主打 ${netFeature}、${inclPower}${canTrial ? "，而且支持先远程实测跑脚本再确认排期" : ""}。`,
+      `近期市场区间大概在 ${liveRange}（按台数和租期还有谈的空间），您这边大概需要几台、租几个月？我帮您按实际场景核个精准方案。`
+    ];
+    step1 = {
+      title: "① 评论区防屏蔽回复",
+      badge: chosenComment.angle,
+      angles: OUTREACH_ANGLES,
+      activeIdx: commentIdx,
+      text: sanitizedComment,
+      hint: "严格不含数字与微信号，直接回复原帖不被平台折叠吞评"
+    };
+    step2 = {
+      title: "② 私信 / 加微后发脱敏活口价",
+      badge: liveRange,
+      text: sanitizePublicCopy(socialDmLines.join("\n"), { includePublic: false }).text
+    };
+  }
+
+  // 兼容旧字段：dmQuote 始终返回当前模式的正式/私聊报价文本；commentText 保持纯洁 0 数字公域防吞评文本
+  const dmQuote = step2.text;
 
   // 仅 boss 视角展示内部底价毛利参考（绝不混入可复制话术）
   let internalHint = null;
@@ -861,10 +1157,15 @@ export function buildFishpondOutreachTexts({
   }
 
   return {
-    angle: chosenComment.angle,
-    variantIndex: idx,
+    playbookMode,
+    angle: step1.badge,
+    variantIndex: step1.activeIdx,
     commentText: sanitizedComment,
     dmQuote,
+    step1,
+    step2,
+    checklist,
+    lookupLinks,
     regionNode,
     liveRange,
     internalHint

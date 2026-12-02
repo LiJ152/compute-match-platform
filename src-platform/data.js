@@ -57,6 +57,8 @@ import {
   RADAR_TIME_RANGES,
   LIVE_DISCOVERY_SCENES,
   OUTREACH_ANGLES,
+  TENDER_CALL_ANGLES,
+  B2B_CALL_ANGLES,
   scanCopyCompliance,
   sanitizePublicCopy,
   splitCopyHighlightSegments,
@@ -67,6 +69,11 @@ import {
   isSameFishpondBuyer,
   parseFishpondInput,
   formatRangeLivePrice,
+  resolveLeadPlaybookMode,
+  buildEnterpriseLookupLinks,
+  describeLeadIdentityBadge,
+  isStaleOrMediaDirtyLead,
+  scoreFishpondLeadPriority,
   buildFishpondOutreachTexts,
   getXhsRecommendedSources,
   buildXhsCopyPack,
@@ -97,10 +104,13 @@ export {
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
-  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, OUTREACH_ANGLES, scanCopyCompliance, sanitizePublicCopy,
+  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, OUTREACH_ANGLES, TENDER_CALL_ANGLES, B2B_CALL_ANGLES,
+  scanCopyCompliance, sanitizePublicCopy,
   splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
   extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
-  formatRangeLivePrice, buildFishpondOutreachTexts, getXhsRecommendedSources,
+  formatRangeLivePrice, resolveLeadPlaybookMode, buildEnterpriseLookupLinks, describeLeadIdentityBadge,
+  isStaleOrMediaDirtyLead, scoreFishpondLeadPriority,
+  buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
   fishpondLeadChannel, buildFishpondWeeklyStats, getDueFishpondFollowups, addDaysIso, checkXhsRepeat
@@ -346,6 +356,9 @@ function normalizeLoaded(value) {
   result.resources.forEach((r) => {
     if (r && r.region) r.region = normalizeRegionRecord(r.region);
   });
+  result.fishpondLeads = result.fishpondLeads.filter((l) =>
+    l && (l.status === "converted" || l.status === "contacted" || !isStaleOrMediaDirtyLead(l))
+  );
   result.role = value.role === "me" ? "me" : "boss";
   return result;
 }
@@ -2609,10 +2622,14 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
     const item = {
       id: raw.id || makeId("flead"),
       sourceKind: raw.sourceKind || "comment",
+      leadSubKind: String(raw.leadSubKind || "").trim(),
       postId: raw.postId || postId || "",
       postTitle: String(raw.postTitle || "").trim(),
       platform: String(raw.platform || "小红书").trim(),
       nickname: String(raw.nickname || raw.contactName || "潜客").trim(),
+      buyerUnit: String(raw.buyerUnit || "").trim(),
+      winnerCompany: String(raw.winnerCompany || "").trim(),
+      agentName: String(raw.agentName || "").trim(),
       contactName: String(raw.contactName || raw.nickname || "").trim(),
       phone: String(raw.phone || "").trim(),
       wechat: String(raw.wechat || "").trim(),
@@ -2628,7 +2645,10 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       isExpired: Boolean(raw.isExpired),
       hostReplied: Boolean(raw.hostReplied),
       daysAgo: Number(raw.daysAgo) || 0,
+      publishedAt: String(raw.publishedAt || "").trim(),
       metaTime: String(raw.metaTime || "").trim(),
+      reachabilityLevel: String(raw.reachabilityLevel || "").trim(),
+      reachabilityLabel: String(raw.reachabilityLabel || "").trim(),
       needLevel: raw.needLevel || "normal",
       status: raw.status || "fresh",
       rawText: String(raw.rawText || "").trim(),
@@ -2653,6 +2673,14 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       if (!existing.phone && item.phone) existing.phone = item.phone;
       if (!existing.wechat && item.wechat) existing.wechat = item.wechat;
       if (!existing.email && item.email) existing.email = item.email;
+      if (!existing.leadSubKind && item.leadSubKind) existing.leadSubKind = item.leadSubKind;
+      if (!existing.buyerUnit && item.buyerUnit) existing.buyerUnit = item.buyerUnit;
+      if (!existing.winnerCompany && item.winnerCompany) existing.winnerCompany = item.winnerCompany;
+      if (!existing.agentName && item.agentName) existing.agentName = item.agentName;
+      if (item.reachabilityLevel === "direct_contact" || !existing.reachabilityLevel) {
+        existing.reachabilityLevel = item.reachabilityLevel;
+        existing.reachabilityLabel = item.reachabilityLabel;
+      }
       if ((!existing.contactName || existing.contactName === existing.nickname) && item.contactName) {
         existing.contactName = item.contactName;
       }
@@ -2804,6 +2832,22 @@ export function deleteFishpondLead(id) {
   state.fishpondLeads = (state.fishpondLeads || []).filter((l) => l.id !== id);
   persist();
   return true;
+}
+
+export function purgeDirtyFishpondLeads({ today = dateToday() } = {}) {
+  const before = Array.isArray(state.fishpondLeads) ? state.fishpondLeads.length : 0;
+  if (!before) return 0;
+  const kept = state.fishpondLeads.filter((l) => {
+    if (!l) return false;
+    if (l.status === "converted" || l.status === "contacted") return true;
+    return !isStaleOrMediaDirtyLead(l, { today });
+  });
+  const removed = before - kept.length;
+  if (removed > 0) {
+    state.fishpondLeads = kept;
+    persist();
+  }
+  return removed;
 }
 
 export function linkFishpondLeadToDemand(leadId, demandId, overrides = {}) {
@@ -3026,6 +3070,7 @@ export const platformData = {
   markFishpondLeadContacted,
   linkFishpondLeadToDemand,
   deleteFishpondLead,
+  purgeDirtyFishpondLeads,
   convertFishpondLeadToDemand,
   saveXhsPublishLog,
   deleteXhsPublishLog

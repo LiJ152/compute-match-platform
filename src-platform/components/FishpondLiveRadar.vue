@@ -130,6 +130,9 @@
               <span class="tag" :class="item.sourceKind === 'tender' ? 'blue' : 'teal'">
                 {{ item.platform || (item.sourceKind === 'tender' ? '官招公告' : '全网买方') }}
               </span>
+              <span v-if="item.reachabilityLabel" class="tag" :class="item.phone ? 'teal' : 'amber'">
+                {{ item.reachabilityLabel }}
+              </span>
               <span v-if="item.deadline" :class="['tag', item.daysLeft !== null && item.daysLeft <= 3 ? 'red' : 'amber']">
                 截止 {{ item.deadline }}{{ item.daysLeft !== null ? `（剩${item.daysLeft}天）` : '' }}
               </span>
@@ -191,6 +194,14 @@
               title="点击复制邮箱"
               @click="$emit('copy-contact', item.email, `已复制邮箱 ${item.email}`)"
             >邮箱：{{ item.email }} 复制</button>
+            <a
+              v-if="!item.phone && primaryLookupUrl(item)"
+              :href="primaryLookupUrl(item)"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="fp-copy-chip"
+              style="text-decoration:none"
+            >查该单位电话 ↗</a>
           </div>
 
           <p v-if="item.summary && item.summary !== item.postTitle" class="fp-disc-summary">{{ item.summary }}</p>
@@ -209,7 +220,7 @@
 
     <!-- 诚实直达条：需要登录看实时评论区的社区直跳原站搜索 -->
     <div class="fp-community-strip">
-      <span class="small muted">需要看实时评论区？直达原平台站内搜（看到找卡热帖复制评论贴到下方第 ② 步）：</span>
+      <span class="small muted">去刷小红书 / 知乎 / 贴吧实时评论区（配合右上角浏览器收客插件 1 秒送回工作台）：</span>
       <div class="fp-community-links">
         <a
           v-for="link in communityLinks"
@@ -233,6 +244,7 @@ import { computed, ref, watch } from 'vue'
 import {
   LIVE_DISCOVERY_SCENES,
   buildCommunityDirectLinks,
+  buildEnterpriseLookupLinks,
   isSameFishpondBuyer
 } from '../data.js'
 
@@ -288,9 +300,15 @@ const unsavedLeads = computed(() =>
   discoveredLeads.value.filter((item) => !findSavedMatch(item))
 )
 
+function primaryLookupUrl(item) {
+  if (!item || item.sourceKind === 'comment') return ''
+  const links = buildEnterpriseLookupLinks(item.winnerCompany || item.nickname || '')
+  return links[0]?.url || ''
+}
+
 function selectScene(nextScene) {
   scene.value = nextScene
-  if (nextScene === 'ai_company' && days.value < 30) {
+  if ((nextScene === 'policy_company' || nextScene === 'ai_company') && days.value < 30) {
     days.value = 30
   }
   if (hasSearched.value && !loading.value) {

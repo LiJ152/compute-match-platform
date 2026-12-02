@@ -109,17 +109,17 @@
               v-for="lead in displayedLeads"
               :key="lead.id"
               :data-lead-id="lead.id"
-              :class="['fp-q-item', { active: activeLead?.id === lead.id, urgent: lead.status === 'fresh' && !lead.hostReplied }]"
+              :class="['fp-q-item', { active: activeLead?.id === lead.id, urgent: isUrgentQueueLead(lead) }]"
               @click="selectLead(lead)"
             >
               <div class="fp-q-top">
                 <div class="fp-q-title-row">
-                  <span class="tag" :class="lead.sourceKind === 'tender' ? 'blue' : (lead.sourceKind === 'group_warm' || lead.sourceKind === 'web_lead') ? 'teal' : 'gray'">
-                    {{ lead.sourceKind === 'tender' ? '招采' : lead.sourceKind === 'group_warm' ? '群聊' : (lead.platform || '社媒') }}
+                  <span class="tag" :class="leadIdentity(lead).categoryColor">
+                    {{ leadIdentity(lead).categoryLabel }}
                   </span>
                   <strong class="fp-q-name">{{ lead.nickname }}</strong>
                 </div>
-                <span v-if="lead.needLevel === 'high'" class="tag teal">高意向</span>
+                <span :class="['tag', leadIdentity(lead).reachColor]">{{ leadIdentity(lead).reachLabel }}</span>
               </div>
 
               <div class="fp-q-meta small">
@@ -127,12 +127,12 @@
                 <span v-if="lead.machineCount">· {{ lead.machineCount }} 台</span>
                 <span v-else-if="lead.totalCards">· {{ lead.totalCards }} 卡</span>
                 <span v-if="lead.budget" class="fp-q-budget">· ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
-                <span v-if="lead.phone" class="fp-q-phone">· 有电话</span>
+                <span v-if="lead.phone" class="fp-q-phone">· {{ lead.phone }}</span>
               </div>
 
               <div class="fp-q-tags">
                 <span v-if="lead.isDemo" class="tag gray">样例体验</span>
-                <span v-if="lead.status === 'fresh' && !lead.hostReplied && lead.sourceKind === 'comment'" class="fp-unreplied-pill">还没人回他</span>
+                <span v-if="lead.needLevel === 'high'" class="tag teal">高意向</span>
                 <span
                   v-if="lead.nextFollowAt && lead.status !== 'converted' && lead.status !== 'archived'"
                   :class="['tag', lead.nextFollowAt < todayStr ? 'red' : (lead.nextFollowAt === todayStr ? 'amber' : 'blue')]"
@@ -167,8 +167,11 @@
             <div class="fp-detail-head">
               <div class="fp-detail-title-block">
                 <div class="fp-detail-badges">
-                  <span class="tag" :class="activeLead.sourceKind === 'tender' ? 'blue' : (activeLead.sourceKind === 'group_warm' || activeLead.sourceKind === 'web_lead') ? 'teal' : 'gray'">
-                    {{ activeLead.sourceKind === 'tender' ? '招采公告' : activeLead.sourceKind === 'group_warm' ? '群聊买家' : (activeLead.platform || '社媒评论') }}
+                  <span class="tag" :class="leadIdentity(activeLead).categoryColor">
+                    {{ leadIdentity(activeLead).categoryLabel }}
+                  </span>
+                  <span class="tag" :class="leadIdentity(activeLead).reachColor">
+                    {{ leadIdentity(activeLead).reachLabel }}
                   </span>
                   <span v-if="activeLead.isDemo" class="tag gray">样例体验</span>
                   <span v-if="activeLead.needLevel === 'high'" class="tag teal">高意向</span>
@@ -178,7 +181,9 @@
                 </div>
                 <h2 class="fp-detail-name">{{ activeLead.nickname }}</h2>
                 <div class="small muted">
-                  {{ activeLead.postTitle ? `来源：${activeLead.postTitle}` : '' }}
+                  {{ activeLead.postTitle && activeLead.postTitle !== activeLead.nickname ? `来源：${activeLead.postTitle}` : '' }}
+                  {{ activeLead.buyerUnit && activeLead.buyerUnit !== activeLead.nickname ? ` · 采购业主：${activeLead.buyerUnit}` : '' }}
+                  {{ activeLead.agentName ? ` · 代理：${activeLead.agentName}` : '' }}
                   {{ activeLead.metaTime ? ` · ${activeLead.metaTime}` : '' }}
                   {{ activeLead.contactedAt ? ` · 已联系 ${activeLead.contactedAt.slice(5)}` : '' }}
                 </div>
@@ -191,7 +196,7 @@
                   target="_blank"
                   rel="noopener noreferrer"
                   class="btn btn-sm"
-                >查看原公告 ↗</a>
+                >{{ outreachPack.playbookMode === 'social_comment' ? '打开原帖 ↗' : '查看原公告 ↗' }}</a>
                 <button
                   type="button"
                   :class="['btn', 'btn-sm', showEditLead ? 'btn-pri' : '']"
@@ -239,11 +244,37 @@
                 @click="copyText(activeLead.email, `已复制邮箱 ${activeLead.email}`)"
               >邮箱：{{ activeLead.email }} 复制</button>
               <button
-                v-if="activeLead.sourceKind === 'comment'"
+                v-if="outreachPack.playbookMode === 'social_comment'"
                 type="button"
                 class="fp-contact-btn"
                 @click="copyNickname(activeLead)"
-              >复制昵称找他</button>
+              >复制昵称搜主页</button>
+            </div>
+
+            <!-- 实名企业 / 中标集成商缺电话时：10 秒查号跳板 + 免开表单 1 秒回填 -->
+            <div
+              v-if="outreachPack.playbookMode === 'enterprise_b2b' && outreachPack.lookupLinks.length && !activeLead.phone"
+              class="fp-lookup-bridge"
+            >
+              <div class="fp-lookup-links">
+                <span class="small"><b>找采购电话：</b></span>
+                <a
+                  v-for="lk in outreachPack.lookupLinks"
+                  :key="lk.id"
+                  :href="lk.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="fp-lookup-btn"
+                >{{ lk.label }} ↗</a>
+              </div>
+              <form class="fp-quick-phone-form" @submit.prevent="saveQuickPhone">
+                <input
+                  v-model="quickPhoneDraft"
+                  class="input fp-quick-phone-input"
+                  placeholder="查到手机号/座机贴这里保存"
+                />
+                <button type="submit" class="btn btn-sm btn-pri" :disabled="!quickPhoneDraft.trim()">保存电话</button>
+              </form>
             </div>
 
             <!-- 原文与判真依据 -->
@@ -319,41 +350,62 @@
               <span v-if="!candidateResources.length" class="small muted">货源库暂无在架机器，已按通用口吻生成</span>
             </div>
 
-            <!-- 两步现成联系话术 -->
+            <!-- 政企核标 / 企业合作电话必问要点条 -->
+            <div v-if="outreachPack.checklist && outreachPack.checklist.length" class="fp-checklist-strip small">
+              <b>沟通前必对 3 件事：</b>
+              <span v-for="(tip, idx) in outreachPack.checklist" :key="idx" class="fp-check-item">
+                {{ idx + 1 }}. {{ tip }}
+              </span>
+            </div>
+
+            <!-- 按客户身份自动切换的两步实战联系话术 -->
             <div class="fp-outreach-grid">
               <div class="fp-script-box">
                 <div class="fp-script-head">
                   <div>
-                    <strong>① 评论区防屏蔽回复</strong>
-                    <span class="tag teal" style="margin-left:6px">{{ outreachPack.angle }}</span>
+                    <strong>{{ outreachPack.step1.title }}</strong>
+                    <span class="tag teal" style="margin-left:6px">{{ outreachPack.step1.badge }}</span>
                   </div>
                   <div class="fp-inline-btns">
-                    <button type="button" class="btn btn-sm" @click="cycleVariant">换个说法</button>
-                    <button type="button" class="btn btn-sm btn-pri" @click="copyOutreachAndMark(outreachPack.commentText, '已复制评论回复')">复制回复</button>
+                    <button
+                      v-if="outreachPack.step1.angles && outreachPack.step1.angles.length > 1"
+                      type="button"
+                      class="btn btn-sm"
+                      @click="cycleVariant"
+                    >换个切入点</button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-pri"
+                      @click="copyOutreachAndMark(outreachPack.step1.text, `已复制「${outreachPack.step1.title.replace(/^[①②]\s*/, '')}」`)"
+                    >{{ step1CopyLabel }}</button>
                   </div>
                 </div>
-                <div class="fp-angle-tabs">
+                <div v-if="outreachPack.step1.angles && outreachPack.step1.angles.length > 1" class="fp-angle-tabs">
                   <button
-                    v-for="(ang, idx) in OUTREACH_ANGLES"
+                    v-for="(ang, idx) in outreachPack.step1.angles"
                     :key="ang.id"
                     type="button"
-                    :class="['mini-seg-btn', { active: outreachVariant === idx }]"
+                    :class="['mini-seg-btn', { active: outreachPack.step1.activeIdx === idx }]"
                     @click="outreachVariant = idx"
                   >{{ ang.label }}</button>
                 </div>
-                <div class="fp-script-body">{{ outreachPack.commentText }}</div>
-                <div class="small muted">不含数字与微信号，不被平台折叠</div>
+                <div class="fp-script-body pre-wrap">{{ outreachPack.step1.text }}</div>
+                <div class="small muted">{{ outreachPack.step1.hint }}</div>
               </div>
 
               <div class="fp-script-box">
                 <div class="fp-script-head">
                   <div>
-                    <strong>② 私信 / 电话后发脱敏报价</strong>
-                    <span class="tag blue" style="margin-left:6px">{{ outreachPack.liveRange }}</span>
+                    <strong>{{ outreachPack.step2.title }}</strong>
+                    <span class="tag blue" style="margin-left:6px">{{ outreachPack.step2.badge }}</span>
                   </div>
-                  <button type="button" class="btn btn-sm btn-pri" @click="copyOutreachAndMark(outreachPack.dmQuote, '已复制私聊参考报价')">复制报价</button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-pri"
+                    @click="copyOutreachAndMark(outreachPack.step2.text, '已复制参考报价方案')"
+                  >复制报价方案</button>
                 </div>
-                <div class="fp-script-body pre-wrap">{{ outreachPack.dmQuote }}</div>
+                <div class="fp-script-body pre-wrap">{{ outreachPack.step2.text }}</div>
                 <div v-if="outreachPack.internalHint && state.role === 'boss'" class="fp-boss-hint small">
                   内部核算（仅自己可见）：对应「{{ outreachPack.internalHint.supplierName }}」底价 ¥{{ outreachPack.internalHint.basePrice.toLocaleString('zh-CN') }}，预估单台月差价约 ¥{{ outreachPack.internalHint.estMonthlySpread.toLocaleString('zh-CN') }}+
                 </div>
@@ -874,6 +926,9 @@ import { renderXhsCoverCanvas } from '../store/xhs-canvas.js'
 import {
   OUTREACH_ANGLES,
   parseFishpondInput,
+  resolveLeadPlaybookMode,
+  describeLeadIdentityBadge,
+  scoreFishpondLeadPriority,
   buildFishpondOutreachTexts,
   getXhsRecommendedSources,
   buildXhsCopyPack,
@@ -1333,25 +1388,38 @@ const allVisibleLeads = computed(() =>
     .map(l => ({ ...l, _effectiveStatus: effectiveLeadStatus(l) }))
 )
 
+function leadIdentity(lead) {
+  return describeLeadIdentityBadge(lead || {})
+}
+
+function isUrgentQueueLead(lead) {
+  if (!lead) return false
+  if (lead.nextFollowAt && lead.nextFollowAt <= todayStr.value && lead.status !== 'converted' && lead.status !== 'archived') return true
+  if (lead.daysLeft != null && Number(lead.daysLeft) >= 0 && Number(lead.daysLeft) <= 3) return true
+  const mode = resolveLeadPlaybookMode(lead)
+  return lead.status === 'fresh' && mode === 'social_comment' && !lead.hostReplied
+}
+
 const freshLeads = computed(() =>
   allVisibleLeads.value
     .filter(l => l._effectiveStatus === 'fresh')
-    .sort((a, b) => {
-      if (a.hostReplied !== b.hostReplied) return a.hostReplied ? 1 : -1
-      if (a.needLevel !== b.needLevel) return a.needLevel === 'high' ? -1 : 1
-      return (a.daysAgo || 0) - (b.daysAgo || 0)
-    })
+    .sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value }) - scoreFishpondLeadPriority(a, { today: todayStr.value }))
 )
-const contactedLeads = computed(() => allVisibleLeads.value.filter(l => l._effectiveStatus === 'contacted'))
+const contactedLeads = computed(() =>
+  allVisibleLeads.value
+    .filter(l => l._effectiveStatus === 'contacted')
+    .sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value }) - scoreFishpondLeadPriority(a, { today: todayStr.value }))
+)
 const convertedLeads = computed(() => allVisibleLeads.value.filter(l => l._effectiveStatus === 'converted'))
 const archivedLeads = computed(() => allVisibleLeads.value.filter(l => l._effectiveStatus === 'archived'))
 
 const channelFilter = ref('all')
 const channelFilters = [
-  { id: 'all', label: '全部渠道' },
-  { id: 'tender', label: '招采 / 中标' },
-  { id: 'social', label: '小红书 / 知乎 / 贴吧' },
-  { id: 'group', label: '微信群聊' }
+  { id: 'all', label: '全部' },
+  { id: 'tender_bid', label: '官招询价' },
+  { id: 'enterprise_b2b', label: '中标与算力券' },
+  { id: 'social_comment', label: '小红书 / 社媒' },
+  { id: 'wechat_group', label: '微信群聊' }
 ]
 
 const displayedLeads = computed(() => {
@@ -1363,11 +1431,7 @@ const displayedLeads = computed(() => {
         ? archivedLeads.value
         : freshLeads.value
   if (channelFilter.value === 'all') return base
-  return base.filter((l) => {
-    if (channelFilter.value === 'tender') return l.sourceKind === 'tender' || l.sourceKind === 'web_lead'
-    if (channelFilter.value === 'group') return l.sourceKind === 'group_warm'
-    return l.sourceKind === 'comment'
-  })
+  return base.filter((l) => resolveLeadPlaybookMode(l) === channelFilter.value)
 })
 
 const activeLead = computed(() =>
@@ -1406,6 +1470,28 @@ const outreachPack = computed(() =>
   })
 )
 
+const step1CopyLabel = computed(() => {
+  const m = outreachPack.value.playbookMode
+  if (m === 'social_comment') return '复制回复'
+  if (m === 'wechat_group') return '复制验证语'
+  return '复制电话稿'
+})
+
+const quickPhoneDraft = ref('')
+
+function saveQuickPhone() {
+  if (!activeLead.value) return
+  const clean = quickPhoneDraft.value.trim()
+  if (!clean) return
+  try {
+    props.api.updateFishpondLeadFields(activeLead.value.id, { phone: clean })
+    quickPhoneDraft.value = ''
+    emit('notify', `已保存电话 ${clean}，可直接点击复制拨打`)
+  } catch (err) {
+    emit('notify', err?.message || '保存电话失败')
+  }
+}
+
 const leadListRef = ref(null)
 const showEditLead = ref(false)
 const editLeadForm = ref({
@@ -1443,6 +1529,7 @@ function fillEditLeadForm(lead) {
 
 watch(() => activeLead.value?.id, () => {
   const lead = activeLead.value
+  quickPhoneDraft.value = ''
   noteDraft.value = {
     text: '',
     nextFollowAt: lead?.nextFollowAt || ''
@@ -1511,7 +1598,8 @@ function submitFollowNote() {
 }
 
 function cycleVariant() {
-  outreachVariant.value = (outreachVariant.value + 1) % OUTREACH_ANGLES.length
+  const len = outreachPack.value?.step1?.angles?.length || OUTREACH_ANGLES.length
+  outreachVariant.value = (outreachVariant.value + 1) % Math.max(1, len)
 }
 
 function markLeadStatus(lead, nextStatus, label) {
@@ -1900,7 +1988,15 @@ watch(() => [props.selectedId, route.query?.lead, route.query?.focus, route.quer
   applyRouteDeepLink()
 })
 
+watch(() => (props.state.fishpondLeads || []).length, () => {
+  props.api.purgeDirtyFishpondLeads?.({ today: todayStr.value })
+}, { immediate: true })
+
 onMounted(() => {
+  const purged = props.api.purgeDirtyFishpondLeads?.({ today: todayStr.value }) || 0
+  if (purged > 0) {
+    emit('notify', `已自动清理 ${purged} 条历史无效门户新闻或超期旧闻`)
+  }
   if (visiblePosts.value.length) selectedPostId.value = visiblePosts.value[0].id
   applyXhsSource(xhsSources.value[0] || {})
   loadAutoPatrol()
@@ -1981,10 +2077,13 @@ onUnmounted(() => {
   padding: 16px;
   display: grid;
   gap: 12px;
+  min-width: 0;
+  overflow: hidden;
 }
 .fp-queue-head {
   display: grid;
   gap: 10px;
+  min-width: 0;
 }
 .fp-channel-bar {
   display: flex;
@@ -2009,9 +2108,12 @@ onUnmounted(() => {
 }
 .fp-queue-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   max-height: 680px;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 2px;
 }
 .fp-q-item {
@@ -2020,7 +2122,10 @@ onUnmounted(() => {
   background: #FFFFFF;
   padding: 12px 13px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
+  box-sizing: border-box;
   cursor: pointer;
   transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
 }
@@ -2040,16 +2145,28 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+}
+.fp-q-top > .tag {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .fp-q-title-row {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 0;
+}
+.fp-q-title-row > .tag {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .fp-q-name {
   font-size: 0.94rem;
   color: var(--ink);
+  min-width: 0;
+  flex: 1 1 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2059,6 +2176,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+  min-width: 0;
   color: var(--ink-2);
 }
 .fp-q-budget {
@@ -2074,12 +2192,16 @@ onUnmounted(() => {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 .fp-q-preview {
   margin: 0;
   font-size: 0.82rem;
   color: var(--ink-3);
   line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -2170,6 +2292,66 @@ onUnmounted(() => {
 }
 .fp-contact-btn:hover {
   background: #DBEAFE;
+}
+.fp-lookup-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+}
+.fp-lookup-links {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  color: #78350F;
+}
+.fp-lookup-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid #FCD34D;
+  color: #92400E;
+  font-size: 0.81rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.fp-lookup-btn:hover {
+  background: #FEF3C7;
+  border-color: #F59E0B;
+}
+.fp-quick-phone-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fp-quick-phone-input {
+  width: 185px;
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 0.83rem;
+  background: #FFFFFF;
+}
+.fp-checklist-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #F0F8FA;
+  border: 1px solid #CDE2EA;
+  color: var(--brand-ink);
+}
+.fp-check-item {
+  color: var(--ink-2);
 }
 .fp-detail-quote-box {
   display: grid;

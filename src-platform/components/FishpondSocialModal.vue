@@ -28,7 +28,7 @@
         </div>
 
         <!-- 模式 A：浏览器插件 3 步连接 -->
-        <div v-if="mode === 'extension'" class="fp-sm-body">
+        <div v-if="mode === 'extension'" class="fp-sm-body fp-sm-body-ext">
           <div class="fp-ext-banner">
             <strong>为什么用浏览器插件收小红书 / 知乎 / 贴吧？</strong>
             <p class="small muted" style="margin:4px 0 0">
@@ -98,7 +98,7 @@
         </div>
 
         <!-- 模式 B：手工粘贴评论/招采文本 -->
-        <div v-else class="fp-sm-body">
+        <div v-else class="fp-sm-body fp-sm-body-paste">
           <div class="fp-sample-strip">
             <span class="small muted">想先试试效果？填入演示文本（不计入真实周战绩）：</span>
             <button type="button" class="chip-btn" @click="$emit('fill-sample', 'comment')">小红书评论样例</button>
@@ -204,12 +204,16 @@ function copyPairCode() {
   -webkit-backdrop-filter: none;
 }
 .fp-social-modal {
-  width: min(680px, calc(100% - 32px));
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
+  width: min(680px, calc(100vw - 32px));
+  height: min(560px, calc(100vh - 48px));
+  min-height: min(560px, calc(100vh - 48px));
+  max-height: min(560px, calc(100vh - 48px));
+  box-sizing: border-box;
+  overflow: hidden;
   transform: none;
   display: grid;
-  gap: 14px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 12px;
 }
 .fp-sm-head {
   padding: 0 0 10px;
@@ -241,8 +245,13 @@ function copyPairCode() {
   box-shadow: 0 1px 4px rgba(15, 36, 46, 0.10);
 }
 .fp-sm-body {
-  display: grid;
-  gap: 12px;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding-right: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .fp-ext-banner {
   padding: 12px 14px;
@@ -304,7 +313,8 @@ function copyPairCode() {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding-top: 6px;
+  margin-top: auto;
+  padding-top: 8px;
   border-top: 1px dashed #DCE6EF;
 }
 .fp-comm-pill {
@@ -332,7 +342,9 @@ function copyPairCode() {
   border: 1px solid #E1EAF1;
 }
 .fp-sm-textarea {
-  min-height: 185px;
+  flex: 1 1 180px;
+  min-height: 150px;
+  resize: none;
   line-height: 1.65;
 }
 .fp-sm-actions {
