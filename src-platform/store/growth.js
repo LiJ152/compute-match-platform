@@ -298,6 +298,13 @@ export function buildCommunityDirectLinks(extraKeyword = "") {
       url: `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(zhihuKw)}`
     },
     {
+      id: "tieba",
+      platform: "百度贴吧",
+      label: "贴吧站内搜",
+      hint: "直达百度贴吧算力/GPU求租讨论帖，用浏览器插件一键抓取",
+      url: `https://tieba.baidu.com/f/search/res?ie=utf-8&qw=${encodeURIComponent(kw ? `${kw} 算力 租` : "算力 租 GPU 4090")}`
+    },
+    {
       id: "bilibili",
       platform: "B站",
       label: "B站最新搜",

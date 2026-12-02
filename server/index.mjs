@@ -523,6 +523,142 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   };
 }
 
+const CLIP_NOISE_RE = /^(?:蹲|同蹲|蹲一个|蹲一下|插眼|马住|mark|收藏|已藏|赞|好厉害|学习了|感谢分享|谢谢分享|厉害|牛+|666+|哈哈哈+|确实|有道理|支持|顶|帮顶|已私|私你了|私信你了|滴滴|dd|\+1|[\s，,。.！!？?~～…👍🙏🔥❤️💪])+$/iu;
+const CLIP_INTENT_RE = /(?:租|算力|机房|整机|八卡|8卡|4卡|多卡|几台|报价|多少钱|价格|预算|试机|测试|微调|训练|推理|显存|专票|含税|包电|怎么联系|有货|能接|求推|推荐|太贵|缺卡|找|问下|咨询|H200|H100|H800|H20|B200|A100|A800|4090|5090|910B|昇腾|L40)/i;
+const CLIP_MODEL_RE = /(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|(?:RTX\s*)?(?:5090|4090D?|3090)|910[BC]?|Atlas\s*800[TI]?\s*A2|昇腾\s*910[BC]?)/i;
+
+export function parseClippedSocialPayload({ platform = "", title = "", url = "", comments = [], rawText = "" } = {}) {
+  const cleanUrl = String(url || "").trim();
+  const cleanPlatform = String(platform || "").trim()
+    || (/xiaohongshu\.com|xhslink\.com/i.test(cleanUrl) ? "小红书"
+      : /zhihu\.com/i.test(cleanUrl) ? "知乎"
+        : /tieba\.baidu\.com/i.test(cleanUrl) ? "贴吧"
+          : /bilibili\.com/i.test(cleanUrl) ? "B站"
+            : /csdn\.net/i.test(cleanUrl) ? "CSDN"
+              : /douyin\.com/i.test(cleanUrl) ? "抖音" : "社媒插件");
+  const cleanTitle = sanitizeForbiddenText(String(title || "").trim()).slice(0, 110);
+  const titleModel = (cleanTitle.match(CLIP_MODEL_RE) || [])[1] || "";
+
+  const normalizedComments = [];
+  if (Array.isArray(comments) && comments.length > 0) {
+    for (const c of comments) {
+      if (!c || typeof c !== "object") continue;
+      const text = sanitizeForbiddenText(String(c.text || c.content || "").trim());
+      if (!text || text.length < 3) continue;
+      normalizedComments.push({
+        nickname: sanitizeForbiddenText(String(c.nickname || c.author || "社媒买家").trim()).slice(0, 40) || "社媒买家",
+        text,
+        time: String(c.time || "").trim().slice(0, 32),
+        isAuthor: Boolean(c.isAuthor)
+      });
+    }
+  } else if (typeof rawText === "string" && rawText.trim()) {
+    const blocks = rawText.trim().split(/\r?\n\s*\r?\n/);
+    for (const blk of blocks) {
+      const lines = blk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length === 0) continue;
+      if (lines.length === 1) {
+        normalizedComments.push({ nickname: "社媒买家", text: sanitizeForbiddenText(lines[0]), time: "", isAuthor: false });
+      } else {
+        const nick = lines[0].replace(/[:：]$/, "").trim();
+        const body = sanitizeForbiddenText(lines.slice(1).join(" "));
+        normalizedComments.push({
+          nickname: nick.slice(0, 40) || "社媒买家",
+          text: body,
+          time: "",
+          isAuthor: /作者|博主|楼主/.test(nick)
+        });
+      }
+    }
+  }
+
+  let filteredNoiseCount = 0;
+  const leads = [];
+  const seen = new Set();
+
+  const buildLeadFromText = ({ nickname, text, time, isPostLevel = false }) => {
+    const modelM = text.match(CLIP_MODEL_RE);
+    const modelText = (modelM ? modelM[1] : titleModel || "待沟通卡型").replace(/\s+/g, " ").trim();
+    const machineM = text.match(/(\d+)\s*台/);
+    const cardsM = text.match(/(\d+)\s*卡/);
+    const monthsM = text.match(/(?:租|包)?\s*(\d+)\s*个?月|半年/);
+    const rentMonths = monthsM ? (monthsM[0] === "半年" ? 6 : Number(monthsM[1])) : null;
+    const budgetM = text.match(/(?:预算|大概|左右|以内|不超过)[^0-9]{0,6}(\d+(?:\.\d+)?)\s*(万|w|W|元)/i)
+      || text.match(/(\d+(?:\.\d+)?)\s*(万|w|W)\s*(?:左右|以内|预算)/i);
+    let budget = null;
+    if (budgetM) {
+      const n = Number(budgetM[1]);
+      if (Number.isFinite(n) && n > 0) budget = /万|w|W/.test(budgetM[2]) ? Math.round(n * 10000) : Math.round(n);
+    }
+    const phone = (text.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/) || [])[1] || "";
+    const email = (text.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/) || [])[1] || "";
+    const wxM = text.match(/(?:微信|vx|wx)[号：:\s]*([A-Za-z][A-Za-z0-9_-]{4,24})/i);
+    const wechat = wxM ? wxM[1] : "";
+    const highIntent = Boolean(machineM || budget || phone || wechat || /报价|多少钱|急找|求租|包月|含税|专票|试机/.test(text));
+    return {
+      sourceKind: "comment",
+      platform: cleanPlatform,
+      nickname,
+      postTitle: cleanTitle || `${cleanPlatform}实采帖子`,
+      sourceUrl: cleanUrl,
+      modelText,
+      inheritedFromPost: !modelM && Boolean(titleModel),
+      machineCount: machineM ? Number(machineM[1]) : null,
+      totalCards: cardsM ? Number(cardsM[1]) : null,
+      rentMonths: Number.isFinite(rentMonths) && rentMonths > 0 ? rentMonths : null,
+      budget,
+      phone,
+      wechat,
+      email,
+      metaTime: time || "刚通过插件采集",
+      hostReplied: false,
+      needLevel: highIntent ? "high" : "normal",
+      reasonWhyReal: isPostLevel
+        ? `在${cleanPlatform}发帖询问算力租用，适合直接评论破冰或私信对接`
+        : `在${cleanPlatform}热帖评论区主动询价/找卡，意向鲜活`,
+      rawText: text.slice(0, 260),
+      summary: text.slice(0, 140)
+    };
+  };
+
+  for (const item of normalizedComments) {
+    if (item.isAuthor || /^回复\s*@/.test(item.text) || CLIP_NOISE_RE.test(item.text)) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    if (!CLIP_INTENT_RE.test(item.text)) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    const dedupKey = `${item.nickname.toLowerCase()}|${item.text.slice(0, 32).toLowerCase()}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    leads.push(buildLeadFromText(item));
+    if (leads.length >= 25) break;
+  }
+
+  // 若评论区里还没筛出买家，但主贴标题/正文自身就是在求租找卡，则把发帖人作为线索收入
+  if (leads.length === 0 && cleanTitle && CLIP_INTENT_RE.test(`${cleanTitle} ${rawText.slice(0, 400)}`)) {
+    const bodyExcerpt = sanitizeForbiddenText(String(rawText || cleanTitle).trim()).slice(0, 220);
+    if (!isJunkOrSellerAd({ title: cleanTitle, snippet: bodyExcerpt, url: cleanUrl })) {
+      leads.push(buildLeadFromText({
+        nickname: `${cleanPlatform}发帖买家`,
+        text: `${cleanTitle}${bodyExcerpt && bodyExcerpt !== cleanTitle ? `：${bodyExcerpt}` : ""}`,
+        time: "刚通过插件采集",
+        isPostLevel: true
+      }));
+    }
+  }
+
+  return {
+    platform: cleanPlatform,
+    title: cleanTitle,
+    url: cleanUrl,
+    leads,
+    filteredNoiseCount
+  };
+}
+
 const MAX_PAGE_EXCERPT_BYTES = 512 * 1024;
 
 async function fetchPagePriceExcerpt(url) {
@@ -788,6 +924,7 @@ export function createPlatformServer(options = {}) {
   const stateFile = path.join(dataDir, "state.json");
   const aiConfigFile = path.join(dataDir, "ai-config.json");
   const marketFile = path.join(dataDir, "market-prices.json");
+  const autopatrolFile = path.join(dataDir, "fishpond-autopatrol.json");
   const backupDir = path.join(dataDir, "backups");
   const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
@@ -1200,6 +1337,27 @@ export function createPlatformServer(options = {}) {
           });
         }
       }
+
+      // 全网求租场景额外并入 CSDN 公开最新算力技术讨论
+      if (cleanScene === "web_buyer") {
+        const csdnItems = await fetchCsdnCandidates(cleanKw || "GPU 算力租赁 4090");
+        for (const it of csdnItems) {
+          scannedCount += 1;
+          if (isJunkOrSellerAd(it) || isStaleDiscoveryItem({ ...it, publishedAt: it.pubDate }, { maxDays: maxAgeDays, today: todayStr })) {
+            filteredJunkCount += 1;
+            continue;
+          }
+          rawPool.push({
+            sourceChannel: "CSDN 技术社区",
+            title: it.title,
+            url: it.url,
+            publishedAt: it.pubDate || "",
+            buyerHint: it.author || "",
+            snippet: it.snippet,
+            isOfficialTender: false
+          });
+        }
+      }
     }
 
     // URL 去重
@@ -1348,6 +1506,206 @@ export function createPlatformServer(options = {}) {
     };
     discoverCache.set(cacheKey, { at: Date.now(), payload });
     return { ...payload, cached: false, fromCache: false };
+  }
+
+  async function fetchCsdnCandidates(keyword = "GPU 算力租赁") {
+    try {
+      const url = `https://so.csdn.net/api/v3/search?q=${encodeURIComponent(keyword)}&t=all&p=1&s=new&tm=30`;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        const r = await fetch(url, {
+          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" },
+          signal: ctrl.signal
+        });
+        if (!r.ok) return [];
+        const data = await r.json().catch(() => ({}));
+        const list = Array.isArray(data?.result_vos) ? data.result_vos : [];
+        return list.slice(0, 6).map((row) => ({
+          title: stripHtmlAndCompact(row.title || "", 110),
+          snippet: stripHtmlAndCompact(row.description || row.digest || "", 200),
+          url: String(row.url || "").trim(),
+          pubDate: String(row.create_time_str || "").slice(0, 10),
+          author: String(row.nickname || row.author || "").trim()
+        })).filter((x) => x.title && /^https?:\/\//i.test(x.url));
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return [];
+    }
+  }
+
+  function defaultAutoPatrolState() {
+    return {
+      enabled: true,
+      hours: [8, 13],
+      scenes: ["gov_tender", "bid_winner", "web_buyer", "ai_company"],
+      keyword: "",
+      clipToken: crypto.randomBytes(20).toString("hex"),
+      lastRunAt: "",
+      lastRunSlot: "",
+      lastStatus: "",
+      lastError: "",
+      lastNewCount: 0,
+      inbox: []
+    };
+  }
+
+  function readAutoPatrolState() {
+    if (!fs.existsSync(autopatrolFile)) {
+      const init = defaultAutoPatrolState();
+      try { atomicWriteJson(autopatrolFile, init, 0o600); } catch {}
+      return init;
+    }
+    try {
+      const saved = JSON.parse(fs.readFileSync(autopatrolFile, "utf8"));
+      const fallback = defaultAutoPatrolState();
+      const hours = Array.isArray(saved.hours) && saved.hours.length
+        ? [...new Set(saved.hours.map((h) => Number(h)).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
+        : fallback.hours;
+      const validScenes = ["gov_tender", "bid_winner", "web_buyer", "ai_company"];
+      const scenes = Array.isArray(saved.scenes) && saved.scenes.length
+        ? saved.scenes.filter((s) => validScenes.includes(s))
+        : fallback.scenes;
+      const clipToken = String(saved.clipToken || "").trim() || fallback.clipToken;
+      return {
+        enabled: saved.enabled !== undefined ? Boolean(saved.enabled) : true,
+        hours: hours.length ? hours : fallback.hours,
+        scenes: scenes.length ? scenes : fallback.scenes,
+        keyword: String(saved.keyword || "").trim().slice(0, 40),
+        clipToken,
+        lastRunAt: String(saved.lastRunAt || ""),
+        lastRunSlot: String(saved.lastRunSlot || ""),
+        lastStatus: String(saved.lastStatus || ""),
+        lastError: String(saved.lastError || ""),
+        lastNewCount: Number(saved.lastNewCount) || 0,
+        inbox: Array.isArray(saved.inbox) ? saved.inbox.slice(0, 80) : []
+      };
+    } catch {
+      return defaultAutoPatrolState();
+    }
+  }
+
+  function saveAutoPatrolState(next) {
+    atomicWriteJson(autopatrolFile, next, 0o600);
+    return next;
+  }
+
+  function verifyClipToken(req) {
+    const authHeader = String(req.headers.authorization || "").trim();
+    const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
+    if (!bearer) return false;
+    const expected = readAutoPatrolState().clipToken;
+    if (!expected) return false;
+    const a = Buffer.from(bearer);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  function clipCorsHeaders(req) {
+    const origin = String(req.headers.origin || "").trim();
+    if (/^(?:chrome|moz|edge)-extension:\/\//i.test(origin)) {
+      return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Vary": "Origin"
+      };
+    }
+    return {};
+  }
+
+  function mergeIntoPatrolInbox(newLeads = [], { origin = "auto_patrol" } = {}) {
+    const prev = readAutoPatrolState();
+    const inbox = Array.isArray(prev.inbox) ? [...prev.inbox] : [];
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    const isDup = (cur, inc) => {
+      if (cur.sourceUrl && inc.sourceUrl && norm(cur.sourceUrl) === norm(inc.sourceUrl)) {
+        if (cur.sourceKind === "comment" || inc.sourceKind === "comment") {
+          return norm(cur.nickname) === norm(inc.nickname);
+        }
+        return true;
+      }
+      if (cur.phone && inc.phone && cur.phone.replace(/\D/g, "") === inc.phone.replace(/\D/g, "")) return true;
+      return norm(cur.platform) === norm(inc.platform) && norm(cur.nickname) === norm(inc.nickname) && norm(cur.modelText) === norm(inc.modelText);
+    };
+
+    const nowIso = new Date().toISOString();
+    let addedCount = 0;
+    const addedItems = [];
+    for (const lead of Array.isArray(newLeads) ? newLeads : []) {
+      if (!lead || typeof lead !== "object") continue;
+      if (inbox.some((cur) => isDup(cur, lead))) continue;
+      const entry = {
+        ...lead,
+        inboxId: `inb_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
+        origin,
+        collectedAt: nowIso
+      };
+      inbox.unshift(entry);
+      addedItems.push(entry);
+      addedCount += 1;
+    }
+    const trimmed = inbox.slice(0, 80);
+    const saved = saveAutoPatrolState({ ...prev, inbox: trimmed });
+    return { saved, addedCount, addedItems };
+  }
+
+  let autoPatrolPromise = null;
+  async function runAutoPatrolSweep({ forceRefresh = false } = {}) {
+    if (autoPatrolPromise) return autoPatrolPromise;
+    autoPatrolPromise = (async () => {
+      const prev = readAutoPatrolState();
+      const nowIso = new Date().toISOString();
+      const nowBj = new Date(Date.now() + 8 * 3600 * 1000);
+      const slot = `${nowBj.toISOString().slice(0, 10)}@${nowBj.getUTCHours()}`;
+      const collected = [];
+      let totalScanned = 0;
+      let totalFiltered = 0;
+      const scenes = prev.scenes.length ? prev.scenes : ["gov_tender", "bid_winner", "web_buyer", "ai_company"];
+      for (let i = 0; i < scenes.length; i++) {
+        const sc = scenes[i];
+        try {
+          const res = await discoverRealLeads({
+            scene: sc,
+            keyword: prev.keyword,
+            days: sc === "ai_company" ? 30 : 7,
+            forceRefresh
+          });
+          totalScanned += Number(res.scannedCount) || 0;
+          totalFiltered += Number(res.filteredAdCount) || 0;
+          if (Array.isArray(res.leads)) {
+            collected.push(...res.leads.slice(0, 6));
+          }
+        } catch {}
+        if (i < scenes.length - 1) {
+          await new Promise((r) => setTimeout(r, 900));
+        }
+      }
+      const { saved, addedCount } = mergeIntoPatrolInbox(collected, { origin: "auto_patrol" });
+      const finalState = saveAutoPatrolState({
+        ...saved,
+        lastRunAt: nowIso,
+        lastRunSlot: slot,
+        lastStatus: "ok",
+        lastError: "",
+        lastNewCount: addedCount
+      });
+      return {
+        ok: true,
+        addedCount,
+        totalScanned,
+        totalFiltered,
+        state: finalState
+      };
+    })();
+    try {
+      return await autoPatrolPromise;
+    } finally {
+      autoPatrolPromise = null;
+    }
   }
 
   let marketSyncPromise = null;
@@ -2129,6 +2487,126 @@ export function createPlatformServer(options = {}) {
         }
       }
 
+      if (pathname === "/api/fishpond/clip" && req.method === "OPTIONS") {
+        res.writeHead(204, { ...clipCorsHeaders(req), "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+
+      if (pathname === "/api/fishpond/clip" && req.method === "POST") {
+        const cors = clipCorsHeaders(req);
+        const session = getSession(req);
+        const tokenOk = verifyClipToken(req);
+        if (!session && !tokenOk) {
+          return sendJson(res, 401, { error: "收客密钥无效或未登录，请从平台重新复制专属收客密钥" }, cors);
+        }
+        const body = await readJsonBody(req, 2 * 1024 * 1024).catch(() => ({}));
+        const parsed = parseClippedSocialPayload({
+          platform: body.platform,
+          title: body.title,
+          url: body.url,
+          comments: body.comments,
+          rawText: body.rawText
+        });
+        const { addedCount, addedItems } = mergeIntoPatrolInbox(parsed.leads, { origin: "extension" });
+        return sendJson(res, 200, {
+          ok: true,
+          platform: parsed.platform,
+          totalExtracted: parsed.leads.length,
+          addedCount,
+          filteredNoiseCount: parsed.filteredNoiseCount,
+          leads: addedItems.length ? addedItems : parsed.leads
+        }, cors);
+      }
+
+      if (pathname === "/api/fishpond/autopatrol" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const st = readAutoPatrolState();
+        return sendJson(res, 200, {
+          ok: true,
+          enabled: st.enabled,
+          hours: st.hours,
+          scenes: st.scenes,
+          keyword: st.keyword,
+          clipToken: st.clipToken,
+          clipTokenMasked: maskApiKey(st.clipToken),
+          lastRunAt: st.lastRunAt,
+          lastRunSlot: st.lastRunSlot,
+          lastStatus: st.lastStatus,
+          lastError: st.lastError,
+          lastNewCount: st.lastNewCount,
+          inbox: st.inbox
+        });
+      }
+
+      if (pathname === "/api/fishpond/autopatrol/config" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const prev = readAutoPatrolState();
+        const validScenes = ["gov_tender", "bid_winner", "web_buyer", "ai_company"];
+        const nextHours = Array.isArray(body.hours) && body.hours.length
+          ? [...new Set(body.hours.map((h) => Number(h)).filter((h) => Number.isInteger(h) && h >= 0 && h <= 23))].sort((a, b) => a - b)
+          : prev.hours;
+        const nextScenes = Array.isArray(body.scenes) && body.scenes.length
+          ? body.scenes.filter((s) => validScenes.includes(s))
+          : prev.scenes;
+        const nextToken = body.rotateClipToken ? crypto.randomBytes(20).toString("hex") : prev.clipToken;
+        const saved = saveAutoPatrolState({
+          ...prev,
+          enabled: body.enabled !== undefined ? Boolean(body.enabled) : prev.enabled,
+          hours: nextHours.length ? nextHours : prev.hours,
+          scenes: nextScenes.length ? nextScenes : prev.scenes,
+          keyword: body.keyword !== undefined ? String(body.keyword || "").trim().slice(0, 40) : prev.keyword,
+          clipToken: nextToken
+        });
+        return sendJson(res, 200, {
+          ok: true,
+          enabled: saved.enabled,
+          hours: saved.hours,
+          scenes: saved.scenes,
+          keyword: saved.keyword,
+          clipToken: saved.clipToken,
+          clipTokenMasked: maskApiKey(saved.clipToken),
+          lastRunAt: saved.lastRunAt,
+          lastStatus: saved.lastStatus,
+          lastNewCount: saved.lastNewCount,
+          inbox: saved.inbox
+        });
+      }
+
+      if (pathname === "/api/fishpond/autopatrol/run" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        try {
+          const result = await runAutoPatrolSweep({ forceRefresh: Boolean(body.forceRefresh) });
+          return sendJson(res, 200, {
+            ok: true,
+            addedCount: result.addedCount,
+            totalScanned: result.totalScanned,
+            totalFiltered: result.totalFiltered,
+            lastRunAt: result.state.lastRunAt,
+            inbox: result.state.inbox
+          });
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.message || "自动巡客失败，请稍后重试" });
+        }
+      }
+
+      if (pathname === "/api/fishpond/autopatrol/inbox/dismiss" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const prev = readAutoPatrolState();
+        const nextInbox = body.all
+          ? []
+          : prev.inbox.filter((item) => !(Array.isArray(body.inboxIds) && body.inboxIds.includes(item.inboxId)));
+        const saved = saveAutoPatrolState({ ...prev, inbox: nextInbox });
+        return sendJson(res, 200, { ok: true, inbox: saved.inbox });
+      }
+
       if (pathname === "/api/state" && req.method === "GET") {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
@@ -2357,7 +2835,26 @@ export function createPlatformServer(options = {}) {
       });
   }, 30 * 60 * 1000);
   marketTimer.unref?.();
-  server.on("close", () => clearInterval(marketTimer));
+
+  const patrolTimer = setInterval(() => {
+    const st = readAutoPatrolState();
+    if (!st.enabled || autoPatrolPromise) return;
+    const nowBj = new Date(Date.now() + 8 * 3600 * 1000);
+    const today = nowBj.toISOString().slice(0, 10);
+    const hour = nowBj.getUTCHours();
+    if (!st.hours.includes(hour)) return;
+    const slot = `${today}@${hour}`;
+    if (st.lastRunSlot === slot) return;
+    runAutoPatrolSweep({ forceRefresh: false }).catch((err) => {
+      console.error("[suanli-platform] auto patrol failed:", err?.message || err);
+    });
+  }, 20 * 60 * 1000);
+  patrolTimer.unref?.();
+
+  server.on("close", () => {
+    clearInterval(marketTimer);
+    clearInterval(patrolTimer);
+  });
 
   return server;
 }

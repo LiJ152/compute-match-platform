@@ -2,10 +2,12 @@
   <section class="card fp-live-radar-card">
     <div class="fp-step-head">
       <div class="fp-step-title-row">
-        <span class="fp-step-num">1</span>
+        <span class="fp-step-num" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </span>
         <div>
-          <strong class="fp-step-title">站内直搜全国真实找卡客户</strong>
-          <p class="fp-step-sub">直连全国高校/医院/政企官招库与国内采购网页，自动抠出预算、截止日和采购电话，把卖卡广告与百科噪音直接拦在门外</p>
+          <strong class="fp-step-title">按场景与机型实时精搜全国买方</strong>
+          <p class="fp-step-sub">直连全国高校/医院/政企官招库、CSDN 技术社区与各地算力券公示，自动抠出预算、截止日和采购电话</p>
         </div>
       </div>
 

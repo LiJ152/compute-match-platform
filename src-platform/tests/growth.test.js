@@ -56,7 +56,8 @@ import {
   parseSoSearchHtml,
   parseCcgpSearchHtml,
   parseTenderDetailHtml,
-  isStaleDiscoveryItem
+  isStaleDiscoveryItem,
+  parseClippedSocialPayload
 } from "../../server/index.mjs";
 
 test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规替换，且新旧 .vue 源码零业务违禁词", () => {
@@ -82,8 +83,10 @@ test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规�
   for (const rel of [
     "../views/GrowthFishpondView.vue",
     "../components/FishpondLiveRadar.vue",
+    "../components/FishpondSocialModal.vue",
     "../components/GlobalSettingsModal.vue",
     "../store/xhs-canvas.js",
+    "../../browser-extension/popup.js",
     "../views/DashboardView.vue",
     "../components/RecordDrawer.vue",
     "../App.vue"
@@ -675,9 +678,10 @@ test("12. 同买家本地快筛+AI精拆原地合并(零重卡) + 样例默认�
 
   assert.equal(LIVE_DISCOVERY_SCENES.length, 4);
   const directLinks = buildCommunityDirectLinks("H200");
-  assert.equal(directLinks.length, 4);
+  assert.equal(directLinks.length, 5);
   assert.ok(directLinks.some((l) => l.url.includes("xiaohongshu.com/search_result")));
   assert.ok(directLinks.some((l) => l.url.includes("zhihu.com/search")));
+  assert.ok(directLinks.some((l) => l.url.includes("tieba.baidu.com")));
   assert.ok(directLinks.some((l) => l.url.includes("search.bilibili.com")));
   assert.ok(directLinks.some((l) => l.url.includes("search.ccgp.gov.cn")));
 
@@ -846,6 +850,121 @@ test("13. 服务端真客引擎：官招列表与详情提取、国内网页解�
     assert.equal(r1.status, 401);
     const r2 = await fetch(`${baseUrl}/api/market/test`, { method: "POST", body: "{}" });
     assert.equal(r2.status, 401);
+    const r3 = await fetch(`${baseUrl}/api/fishpond/autopatrol`);
+    assert.equal(r3.status, 401);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("14. 浏览器插件一键收客与后台自动巡客收件箱闭环：MV3清单校验、评论清洗、密钥鉴权与轮换", async () => {
+  // 1) 校验 browser-extension Manifest V3 文件与图标实体完整存在
+  const extRoot = new URL("../../browser-extension/", import.meta.url);
+  const manifest = JSON.parse(fs.readFileSync(new URL("manifest.json", extRoot), "utf8"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.ok(manifest.action?.default_popup);
+  assert.ok(fs.existsSync(new URL(manifest.action.default_popup, extRoot)));
+  for (const iconRel of Object.values(manifest.icons || {})) {
+    assert.ok(fs.existsSync(new URL(iconRel, extRoot)), `缺失插件图标文件: ${iconRel}`);
+  }
+
+  // 2) 校验社媒插件评论清洗器（过滤水贴与作者自回、提取真实找卡买家并做违禁词脱敏）
+  const clipped = parseClippedSocialPayload({
+    platform: "小红书",
+    title: "2026年H200八卡整机算力租赁避坑记录",
+    url: "https://www.xiaohongshu.com/explore/demo123",
+    comments: [
+      { nickname: "杭州视觉团队李总", text: "请问2台H200八卡整机租6个月含税专票什么价？能提前锁货吗？微信：hz_ai_li", time: "10分钟前", isAuthor: false },
+      { nickname: "路过用户", text: "蹲一个", time: "5分钟前", isAuthor: false },
+      { nickname: "原帖博主", text: "已私发你", time: "3分钟前", isAuthor: true }
+    ]
+  });
+  assert.equal(clipped.leads.length, 1);
+  assert.equal(clipped.filteredNoiseCount, 2);
+  assert.equal(clipped.leads[0].nickname, "杭州视觉团队李总");
+  assert.equal(clipped.leads[0].machineCount, 2);
+  assert.equal(clipped.leads[0].rentMonths, 6);
+  assert.equal(clipped.leads[0].wechat, "hz_ai_li");
+  assert.ok(!/(锁货|锁库存|锁量|锁定|保证现货)/.test(clipped.leads[0].rawText));
+
+  // 3) 服务端完整收客闭环：登录拿专属密钥 -> 插件携带 Bearer 推送入收件箱 -> 密钥轮换旧钥失效 -> 忽略/认领清空
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-ext-test-"));
+  const srv = createPlatformServer({ dataDir: tmpDir, adminUser: "admin", adminPass: "TestPass@2026" });
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "TestPass@2026" })
+    });
+    const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+    const apRes = await fetch(`${baseUrl}/api/fishpond/autopatrol`, { headers: { Cookie: cookie } });
+    assert.equal(apRes.status, 200);
+    const apData = await apRes.json();
+    assert.equal(apData.ok, true);
+    assert.ok(apData.clipToken && apData.clipToken.length >= 20);
+
+    // 伪造密钥必须被拦截
+    const badClip = await fetch(`${baseUrl}/api/fishpond/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer wrong-token", Origin: "chrome-extension://testext" },
+      body: JSON.stringify({ platform: "贴吧", title: "测试", url: "https://tieba.baidu.com/p/1", comments: [] })
+    });
+    assert.equal(badClip.status, 401);
+    assert.equal(badClip.headers.get("access-control-allow-origin"), "chrome-extension://testext");
+
+    // 正确密钥推送真实评论入收件箱
+    const okClip = await fetch(`${baseUrl}/api/fishpond/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apData.clipToken}`, Origin: "chrome-extension://testext" },
+      body: JSON.stringify({
+        platform: "百度贴吧",
+        title: "急租4090八卡整机",
+        url: "https://tieba.baidu.com/p/888999",
+        comments: [
+          { nickname: "成都算法周工", text: "我们也要租2台4090整机包月，预算7万左右，电话13800138000" },
+          { nickname: "水军", text: "666" }
+        ]
+      })
+    });
+    assert.equal(okClip.status, 200);
+    const clipJson = await okClip.json();
+    assert.equal(clipJson.addedCount, 1);
+    assert.equal(clipJson.filteredNoiseCount, 1);
+
+    // 查询收件箱确认已入池且标记为插件来源
+    const apAfter = await (await fetch(`${baseUrl}/api/fishpond/autopatrol`, { headers: { Cookie: cookie } })).json();
+    assert.equal(apAfter.inbox.length, 1);
+    assert.equal(apAfter.inbox[0].origin, "extension");
+    assert.equal(apAfter.inbox[0].nickname, "成都算法周工");
+    assert.equal(apAfter.inbox[0].phone, "13800138000");
+
+    // 认领/清空收件箱
+    const disRes = await fetch(`${baseUrl}/api/fishpond/autopatrol/inbox/dismiss`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ inboxIds: [apAfter.inbox[0].inboxId] })
+    });
+    assert.equal((await disRes.json()).inbox.length, 0);
+
+    // 轮换密钥后旧密钥立刻失效
+    const rotRes = await fetch(`${baseUrl}/api/fishpond/autopatrol/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ rotateClipToken: true, enabled: false })
+    });
+    const rotData = await rotRes.json();
+    assert.equal(rotData.enabled, false);
+    assert.notEqual(rotData.clipToken, apData.clipToken);
+    const oldTokenTry = await fetch(`${baseUrl}/api/fishpond/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apData.clipToken}` },
+      body: JSON.stringify({ platform: "知乎", title: "测试", url: "https://zhihu.com/q/1", comments: [] })
+    });
+    assert.equal(oldTokenTry.status, 401);
   } finally {
     await new Promise((resolve) => srv.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });

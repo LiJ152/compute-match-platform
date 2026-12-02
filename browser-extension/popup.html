@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>算力找客助手</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="ext-shell">
+      <header class="ext-head">
+        <div class="ext-brand">
+          <span class="ext-dot"></span>
+          <div>
+            <h1>算力找客助手</h1>
+            <p class="ext-sub">一键把本页问卡评论送入工作台</p>
+          </div>
+        </div>
+        <span id="siteBadge" class="ext-badge">检测中</span>
+      </header>
+
+      <section class="ext-page-card">
+        <div class="ext-page-label">当前正在浏览</div>
+        <div id="pageTitle" class="ext-page-title">读取当前标签页…</div>
+      </section>
+
+      <section class="ext-action-card">
+        <button id="clipBtn" type="button" class="ext-btn-primary">
+          一键抓取本页找卡买家
+        </button>
+        <p class="ext-tip">仅读取你当前打开的页面可见内容，不登录、不刷评、绝不碰账号风控</p>
+      </section>
+
+      <section id="resultBox" class="ext-result hidden" role="status"></section>
+
+      <div id="openAppWrap" class="ext-open-wrap hidden">
+        <button id="openAppBtn" type="button" class="ext-btn-secondary">
+          打开算力整合平台查看新买家 ↗
+        </button>
+      </div>
+
+      <details id="settingsBox" class="ext-settings">
+        <summary>
+          <span>平台连接设置</span>
+          <span id="connStatus" class="ext-conn-pill">未配置</span>
+        </summary>
+        <div class="ext-settings-body">
+          <label class="ext-field">
+            <span>一键粘贴平台「专属连接码」（推荐）</span>
+            <input id="quickPairInput" type="text" placeholder="在平台「社媒收客 / 插件」里复制粘贴到这里" />
+          </label>
+          <div class="ext-divider">或分别填写</div>
+          <label class="ext-field">
+            <span>平台网址</span>
+            <input id="serverUrlInput" type="url" placeholder="如：http://localhost:5180 或你的线上网址" />
+          </label>
+          <label class="ext-field">
+            <span>专属收客密钥</span>
+            <input id="clipTokenInput" type="password" placeholder="从平台复制的收客密钥" />
+          </label>
+          <button id="saveCfgBtn" type="button" class="ext-btn-save">保存连接设置</button>
+          <div id="cfgMsg" class="ext-cfg-msg"></div>
+        </div>
+      </details>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
