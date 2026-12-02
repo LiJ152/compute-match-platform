@@ -454,16 +454,38 @@ export function parseCcgpSearchHtml(html = "") {
   return { rateLimited: false, items };
 }
 
+function cleanNoticeBodyText(raw = "") {
+  return decodeHtmlEntities(String(raw || ""))
+    .replace(/&#x[0-9a-f]+;|&#\d+;|&nbsp;|&emsp;|&ensp;|&raquo;|&laquo;/gi, " ")
+    .replace(/\?{2,}/g, " ")
+    .replace(/中国政府网\s*\|\s*[\u4e00-\u9fa5]{2,14}人民政府网[\s\S]{0,140}?(?:您当前的位置|当前位置)[:：]\s*首页(?:\s*>\s*[\u4e00-\u9fa5]{2,10}){0,4}/g, " ")
+    .replace(/网站无障碍[\s\S]{0,120}?(?:通知公告|政务公开|正文)/g, " ")
+    .replace(/\[索引号\][^。；\n]{0,120}?(?:发布|其他\s*\[)/g, " ")
+    .replace(/^\s*-\d{1,2}-\d{1,2}\s*/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function extractTenderDeadlineFromText(text = "") {
+  const clean = cleanNoticeBodyText(text);
+  if (!clean) return "";
+  const fmt = (m) => `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}`;
+  // 优先匹配真正的投标/响应/报价/开标截止日期，绝不把「获取采购文件开始时间」误当截止日
+  const m = clean.match(/(?:提交(?:响应|投标)文件截止时间|投标截止时间|响应文件截止时间|报价截止时间|开标时间|递交截止时间|截止时间)[^2]{0,28}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/)
+    || clean.match(/并于[^2]{0,18}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*日?[^。；]{0,30}(?:前提交|前递交|前送达|截止|开标)/)
+    || clean.match(/于[^2]{0,14}(202\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^。；]{0,28}(?:前提交|前递交|截止|开标)/)
+    || clean.match(/(?:提交响应文件|投标截止|响应文件截止|报价截止|公示期至)[^2]{0,28}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/);
+  return m ? fmt(m) : "";
+}
 export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   const rawHtml = String(html || "");
-  const clean = decodeHtmlEntities(
+  const clean = cleanNoticeBodyText(
     rawHtml
       .replace(/<!--[\s\S]*?-->/g, " ")
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ")
-  ).trim();
+  );
   if (!clean) return null;
 
   // 从网页 meta 标签、JSON-LD 或正文发布栏二次提取真实发布日期（拦截标题未标年份的 2024 等陈年旧稿）
@@ -506,13 +528,8 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
     }
   }
 
-  // 提取截止日期
-  let deadline = "";
-  const dlMatch = clean.match(/(?:提交响应文件|投标截止|响应文件截止|报价截止|开标时间|获取采购文件|公示期至|截止时间)[^2]{0,35}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/)
-    || clean.match(/于\s*(?:[^2]{0,10})?(202\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^。；]{0,16}(?:前|截止|开标)/);
-  if (dlMatch) {
-    deadline = `${dlMatch[1]}-${String(dlMatch[2]).padStart(2, "0")}-${String(dlMatch[3]).padStart(2, "0")}`;
-  }
+  // 提取真正的投标/报价截止日期（绝不把「获取采购文件」起止开始日当截止日）
+  const deadline = extractTenderDeadlineFromText(clean);
 
   // 提取采购人 / 中标供应商 / 代理机构 / 算力券获补企业 / 联系电话
   const buyerMatch = clean.match(/(?:采购人信息\s*名\s*称|采购单位|采购人名称|采购人|预算单位)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|院|公司|集团))/);
@@ -541,7 +558,7 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
     }
   }
   const excerptRaw = (startIdx >= 0 ? bodyCleaned.slice(startIdx, startIdx + 360) : bodyCleaned.slice(0, 360)).trim();
-  const excerpt = excerptRaw.replace(/&[a-z#0-9]{1,8}$/i, "").trim();
+  const excerpt = cleanNoticeBodyText(excerptRaw).replace(/&[a-z#0-9]{1,8}$/i, "").trim();
 
   return {
     publishedAt,
@@ -1741,7 +1758,26 @@ export function createPlatformServer(options = {}) {
       const clipToken = String(saved.clipToken || "").trim() || fallback.clipToken;
       const todayStr = beijingDate();
       const rawInbox = Array.isArray(saved.inbox) ? saved.inbox : [];
-      const cleanInbox = rawInbox.filter((it) => !shouldPurgeInvalidLead(it, { today: todayStr, maxDays: 60 })).slice(0, 80);
+      let inboxChanged = false;
+      const cleanInbox = rawInbox
+        .filter((it) => !shouldPurgeInvalidLead(it, { today: todayStr, maxDays: 60 }))
+        .slice(0, 80)
+        .map((it) => {
+          const nextSummary = cleanNoticeBodyText(it.summary || "");
+          const nextRaw = cleanNoticeBodyText(it.rawText || "");
+          const fixedDl = extractTenderDeadlineFromText(`${nextRaw} ${nextSummary}`);
+          let nextDeadline = it.deadline || "";
+          let nextDaysLeft = it.daysLeft ?? null;
+          if (fixedDl && (!nextDeadline || nextDeadline < fixedDl)) {
+            nextDeadline = fixedDl;
+            nextDaysLeft = Math.round((new Date(`${fixedDl}T00:00:00Z`).getTime() - new Date(`${todayStr}T00:00:00Z`).getTime()) / 86_400_000);
+          }
+          if (nextSummary !== (it.summary || "") || nextRaw !== (it.rawText || "") || nextDeadline !== (it.deadline || "")) {
+            inboxChanged = true;
+            return { ...it, summary: nextSummary.slice(0, 160), rawText: nextRaw.slice(0, 220), deadline: nextDeadline, daysLeft: nextDaysLeft };
+          }
+          return it;
+        });
       const next = {
         enabled: saved.enabled !== undefined ? Boolean(saved.enabled) : true,
         hours: hours.length ? hours : fallback.hours,
@@ -1755,7 +1791,7 @@ export function createPlatformServer(options = {}) {
         lastNewCount: Number(saved.lastNewCount) || 0,
         inbox: cleanInbox
       };
-      if (cleanInbox.length !== rawInbox.length) {
+      if (cleanInbox.length !== rawInbox.length || inboxChanged) {
         try { atomicWriteJson(autopatrolFile, next, 0o600); } catch {}
       }
       return next;

@@ -74,6 +74,8 @@ import {
   describeLeadIdentityBadge,
   isStaleOrMediaDirtyLead,
   scoreFishpondLeadPriority,
+  cleanLeadDisplayExcerpt,
+  healFishpondLeadRecord,
   buildFishpondOutreachTexts,
   getXhsRecommendedSources,
   buildXhsCopyPack,
@@ -109,7 +111,7 @@ export {
   splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
   extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
   formatRangeLivePrice, resolveLeadPlaybookMode, buildEnterpriseLookupLinks, describeLeadIdentityBadge,
-  isStaleOrMediaDirtyLead, scoreFishpondLeadPriority,
+  isStaleOrMediaDirtyLead, scoreFishpondLeadPriority, cleanLeadDisplayExcerpt, healFishpondLeadRecord,
   buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
@@ -356,9 +358,9 @@ function normalizeLoaded(value) {
   result.resources.forEach((r) => {
     if (r && r.region) r.region = normalizeRegionRecord(r.region);
   });
-  result.fishpondLeads = result.fishpondLeads.filter((l) =>
-    l && (l.status === "converted" || l.status === "contacted" || !isStaleOrMediaDirtyLead(l))
-  );
+  result.fishpondLeads = result.fishpondLeads
+    .filter((l) => l && (l.status === "converted" || l.status === "contacted" || !isStaleOrMediaDirtyLead(l)))
+    .map((l) => healFishpondLeadRecord(l));
   result.role = value.role === "me" ? "me" : "boss";
   return result;
 }
@@ -2931,7 +2933,7 @@ export function convertFishpondLeadToDemand(leadId, overrides = {}) {
     totalCards: overrides.totalCards !== undefined ? (Number(overrides.totalCards) || null) : (lead.totalCards ?? null),
     rentMonths: overrides.rentMonths !== undefined ? (Number(overrides.rentMonths) || null) : (lead.rentMonths ?? null),
     budget: overrides.budget !== undefined ? (Number(overrides.budget) || null) : (lead.budget ?? null),
-    budgetPeriod: "月",
+    budgetPeriod: overrides.budgetPeriod || ((lead.sourceKind === "tender" || lead.sourceKind === "web_lead") ? "总价" : "月"),
     budgetTaxIncluded: true,
     bidDeadline: overrides.deadline ?? lead.deadline ?? "",
     invoiceRequirement: lead.sourceKind === "tender" ? "专票" : "不限",

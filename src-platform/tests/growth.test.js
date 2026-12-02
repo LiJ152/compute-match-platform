@@ -24,6 +24,8 @@ import {
   describeLeadIdentityBadge,
   isStaleOrMediaDirtyLead,
   scoreFishpondLeadPriority,
+  cleanLeadDisplayExcerpt,
+  healFishpondLeadRecord,
   buildFishpondOutreachTexts,
   getXhsRecommendedSources,
   buildXhsCopyPack,
@@ -62,6 +64,7 @@ import {
   parseSoSearchHtml,
   parseCcgpSearchHtml,
   parseTenderDetailHtml,
+  extractTenderDeadlineFromText,
   isStaleDiscoveryItem,
   evaluateLeadReachability,
   shouldPurgeInvalidLead,
@@ -1146,4 +1149,59 @@ test("15. 深度业务纠偏：门户融资旧闻(2024腾讯新闻)双保险拦�
   assert.ok(sUrgentTender > sSocialFresh && sSocialFresh > sPlainB2b);
   assert.equal(describeLeadIdentityBadge({ sourceKind: "web_lead", leadSubKind: "bid_winner", nickname: "北京信创达科技有限公司" }).categoryLabel, "中标总包");
   assert.equal(LIVE_DISCOVERY_SCENES[3].id, "policy_company");
+});
+
+test("16. 真人实测回归修复：正确提取投标截止日(不被领标日误导)、政务顶栏与乱码自愈、话术防重名防半截断及招采查号补齐", () => {
+  // 1) 原文同时出现「获取采购文件 2026年12月02日」和「并于 ?? 2026年12月09日09时00分 前提交响应文件」时必须取 12-09
+  const sdRaw = "项目概况 山东水利职业学院基层水利人才技能培训平台建设-算力服务器 采购项目的潜在供应商应在(山东省政府采购交易平台)获取采购文件(2026年12月02日至2026年12月08日)，并于 ?? 2026年12月09日09时00分 (北京时间)前提交响应文件。 &#xa0; 一、项目基本情况";
+  assert.equal(extractTenderDeadlineFromText(sdRaw), "2026-12-09");
+
+  const healed = healFishpondLeadRecord({
+    sourceKind: "tender",
+    leadSubKind: "gov_tender",
+    nickname: "山东水利职业学院",
+    postTitle: "山东水利职业学院",
+    rawText: sdRaw,
+    summary: sdRaw,
+    deadline: "2026-12-02",
+    daysLeft: 0
+  }, { today: "2026-12-02" });
+  assert.equal(healed.deadline, "2026-12-09", "历史错误截止日应自动修正为 2026-12-09");
+  assert.equal(healed.daysLeft, 7);
+  assert.ok(!/&#xa0;|\?\?/.test(healed.rawText), "摘要与原文不应残留 HTML 实体与双问号");
+
+  // 2) 地方政务网顶栏与半截日期片段清理
+  const cqDirty = "中国政府网 | 重庆市人民政府网 网站无障碍 适老版 注册 注销 | 登录 首页 政务公开 您当前的位置：首页 > 政务公开 > 通知公告 [索引号] 11500000/2026-00076 发布 关于2026年第二批算力券拟兑现名单的公示";
+  const cqClean = cleanLeadDisplayExcerpt(cqDirty);
+  assert.ok(!cqClean.includes("网站无障碍") && !cqClean.includes("适老版"));
+  assert.match(cqClean, /2026年第二批算力券拟兑现名单/);
+  assert.equal(cleanLeadDisplayExcerpt("-11-20 关键词：芜湖市算力券"), "关键词：芜湖市算力券");
+
+  // 3) 招采话术不重复念采购单位名、称呼自然且配齐 10 秒查号链接
+  const sdPack = buildFishpondOutreachTexts({
+    lead: healed,
+    resource: { modelText: "H200 8卡", region: { province: "新疆", city: "克拉玛依" }, quotes: [{ amount: 138000, unit: "元 / 台 / 月" }] },
+    role: "boss"
+  });
+  assert.ok(!sdPack.step1.text.includes("发布的「山东水利职业学院」"), "话术绝不应把采购单位名重复当成项目名");
+  assert.ok(!sdPack.step1.text.includes("潜在供应商应在"), "话术不应误把公告套话当成项目名");
+  assert.match(sdPack.step1.text, /基层水利人才技能培训平台建设/);
+  assert.match(sdPack.step1.text, /山东水利职业学院采购负责老师您好/);
+  assert.equal(sdPack.lookupLinks.length, 3, "缺电话的实名高校招采单也必须配齐 3 个一键查号链接");
+
+  // 4) 中标总包标题去掉多余汉字空格、不截断在半个词，且已有电话时必问清单不再让去查号
+  const linyiPack = buildFishpondOutreachTexts({
+    lead: {
+      sourceKind: "web_lead",
+      leadSubKind: "bid_winner",
+      nickname: "中国移动通信集团山东有限公司临沂分公司",
+      postTitle: "某单位 人工智能 算力 分中心建设项目中标（成交）结果公告",
+      phone: "0539-8886666"
+    },
+    resource: { modelText: "H200 8卡", quotes: [{ amount: 138000, unit: "元 / 台 / 月" }] },
+    role: "boss"
+  });
+  assert.ok(!linyiPack.step1.text.includes("人工智能 算力 分中心"), "应自动压缩中文词间断层空格");
+  assert.ok(!linyiPack.step1.text.includes("结果公"), "标题收束不应截出半截词");
+  assert.ok(!linyiPack.checklist[0].includes("先点上方按钮查出"), "已有电话的中标总包不应再提示先查号");
 });

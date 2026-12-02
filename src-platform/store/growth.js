@@ -952,6 +952,104 @@ export function scoreFishpondLeadPriority(lead = {}, { today = dateToday() } = {
   return score;
 }
 
+function compactCjkSpaces(str = "") {
+  return String(str || "")
+    .replace(/&#x[0-9a-f]+;|&#\d+;|&nbsp;|&emsp;|&ensp;|&raquo;|&laquo;/gi, " ")
+    .replace(/\?{2,}/g, " ")
+    .replace(/([\u4e00-\u9fa5])\s+([\u4e00-\u9fa5])/g, "$1$2")
+    .replace(/([\u4e00-\u9fa5])\s+([\u4e00-\u9fa5])/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function cleanLeadDisplayExcerpt(raw = "") {
+  return compactCjkSpaces(
+    String(raw || "")
+      .replace(/中国政府网\s*\|\s*[\u4e00-\u9fa5]{2,14}人民政府网[\s\S]{0,140}?(?:您当前的位置|当前位置)[:：]\s*首页(?:\s*>\s*[\u4e00-\u9fa5]{2,10}){0,4}/g, " ")
+      .replace(/网站无障碍[\s\S]{0,120}?(?:通知公告|政务公开|正文)/g, " ")
+      .replace(/\[索引号\][^。；\n]{0,120}?(?:发布|其他\s*\[)/g, " ")
+      .replace(/^\s*-\d{1,2}-\d{1,2}\s*/g, "")
+  );
+}
+
+export function healFishpondLeadRecord(lead = {}, { today = dateToday() } = {}) {
+  if (!lead || typeof lead !== "object") return lead;
+  const cleanedRaw = cleanLeadDisplayExcerpt(lead.rawText || "");
+  const cleanedSummary = cleanLeadDisplayExcerpt(lead.summary || "");
+  const cleanedTitle = compactCjkSpaces(lead.postTitle || "");
+  let deadline = String(lead.deadline || "").trim();
+  let daysLeft = lead.daysLeft ?? null;
+  let isExpired = Boolean(lead.isExpired);
+
+  if (lead.sourceKind === "tender" || lead.sourceKind === "web_lead") {
+    const scope = `${cleanedRaw} ${cleanedSummary}`;
+    const m = scope.match(/(?:提交(?:响应|投标)文件截止时间|投标截止时间|响应文件截止时间|报价截止时间|开标时间|截止时间)[^2]{0,28}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/)
+      || scope.match(/并于[^2]{0,18}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*日?[^。；]{0,30}(?:前提交|前递交|前送达|截止|开标)/)
+      || scope.match(/于[^2]{0,14}(202\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^。；]{0,28}(?:前提交|前递交|截止|开标)/);
+    if (m) {
+      const fixedDl = `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}`;
+      if (!deadline || fixedDl > deadline) {
+        deadline = fixedDl;
+        const tMs = new Date(`${String(today).slice(0, 10)}T00:00:00`).getTime();
+        const dMs = new Date(`${fixedDl}T00:00:00`).getTime();
+        if (Number.isFinite(tMs) && Number.isFinite(dMs)) {
+          daysLeft = Math.floor((dMs - tMs) / 86_400_000);
+          isExpired = daysLeft < 0;
+        }
+      }
+    }
+  }
+
+  return {
+    ...lead,
+    postTitle: cleanedTitle || lead.postTitle || "",
+    rawText: cleanedRaw || lead.rawText || "",
+    summary: cleanedSummary || lead.summary || "",
+    deadline,
+    daysLeft,
+    isExpired
+  };
+}
+
+function extractNaturalProjectLabel(lead = {}, model = "GPU算力") {
+  const nick = compactCjkSpaces(lead?.nickname || "");
+  let rawTitle = compactCjkSpaces(lead?.postTitle || lead?.title || "");
+
+  // 去掉招标代理前缀（如「浙江省国际技术设备招标有限公司关于...」）和结尾公告/公示尾巴
+  rawTitle = rawTitle
+    .replace(/^[\u4e00-\u9fa5]{4,24}(?:招标|代理|咨询|采购)[^\s]{0,8}关于\s*/, "")
+    .replace(/(?:竞争性谈判|竞争性磋商|公开招标|询价|采购|中标(?:（成交）|\(成交\))?(?:结果)?|成交)?(?:公告|公示)$/, "")
+    .replace(/[_｜|]\s*[\u4e00-\u9fa5A-Za-z0-9]{2,14}$/, "")
+    .trim();
+
+  // 如果标题为空、纯泛词，或者和采购单位名字一模一样，尝试从正文里抠真实项目名
+  const isSameAsNick = !rawTitle || rawTitle === nick || /^(?:招采公示|中国政府采购网|手动粘贴评论区|公开采购)$/.test(rawTitle);
+  if (isSameAsNick) {
+    const body = cleanLeadDisplayExcerpt(`${lead?.rawText || ""} ${lead?.summary || ""}`);
+    const projM = body.match(/(?:项目名称|采购项目名称)[:：]\s*([^。；\n]{4,30})/)
+      || (nick && body.includes(nick)
+        ? body.slice(body.indexOf(nick) + nick.length).match(/^\s*([^。；\n]{4,32}?)(?:采购项目|招标项目|租赁项目|项目)/)
+        : null);
+    if (projM && projM[1]) {
+      const candidate = compactCjkSpaces(projM[1])
+        .replace(/^(?:的|关于)/, "")
+        .replace(/(?:的潜在供应商.*|采购项目的潜在供应商.*)$/, "")
+        .trim();
+      if (candidate && !/^潜在供应商/.test(candidate)) {
+        rawTitle = candidate;
+      }
+    }
+  }
+
+  if (!rawTitle || rawTitle === nick) {
+    return `本次 ${model} 算力采购项目`;
+  }
+  if (rawTitle.length <= 26) return rawTitle;
+  // 长标题优雅收束，不硬切在半个词（如「结果公」）上
+  const trimmed = rawTitle.slice(0, 24).replace(/(?:的|及|与|和|关于|竞争性|结果|中标|采购|公)$/, "");
+  return `${trimmed}…`;
+}
+
 export function buildFishpondOutreachTexts({
   lead = {},
   resource = null,
@@ -999,9 +1097,14 @@ export function buildFishpondOutreachTexts({
   const sanitizedComment = sanitizePublicCopy(chosenComment.text, { includePublic: true }).text.replace(/\d+/g, "");
 
   const leadName = lead?.contactName || lead?.nickname || "老师";
-  const shortProject = String(lead?.postTitle || lead?.nickname || `${model}算力项目`).replace(/\s+/g, " ").slice(0, 28);
-  const lookupTarget = lead?.winnerCompany || lead?.nickname || "";
-  const lookupLinks = playbookMode === "enterprise_b2b" ? buildEnterpriseLookupLinks(lookupTarget) : [];
+  const tenderSalutation = (lead?.contactName && lead.contactName !== lead?.nickname)
+    ? `${lead.contactName}您好`
+    : `${lead?.nickname || "贵单位"}采购负责老师您好`;
+  const shortProject = extractNaturalProjectLabel(lead, model);
+  const lookupTarget = lead?.winnerCompany || lead?.buyerUnit || lead?.nickname || "";
+  const lookupLinks = (playbookMode === "enterprise_b2b" || playbookMode === "tender_bid")
+    ? buildEnterpriseLookupLinks(lookupTarget)
+    : [];
 
   let step1 = null;
   let step2 = null;
@@ -1009,18 +1112,18 @@ export function buildFishpondOutreachTexts({
 
   if (playbookMode === "tender_bid") {
     checklist = [
-      "问清接受裸金属整机租赁响应，还是要求硬件买断供货",
+      lead?.phone ? "直接拨打上方采购/代理电话，核实接受整机租赁还是必须买断供货" : "先点上方查号按钮找采购办/代理电话并回填保存，再电联核实租赁口径",
       "核实同档次合规卡型（如 H20 / 昇腾 910B）能否参与响应",
       "确认标书获取截止时间、远程压测要求与结算账期"
     ];
     const tenderCalls = [
       {
         angle: "核实租赁与卡型",
-        text: `${leadName}您好，我们在公开招采平台看到贵单位发布的「${shortProject}」公告。我们专注高校与政企一线合规机房直签对接，目前${regionNode}有 ${model} 整机排期（${netFeature}，${inclPower}）。冒昧跟您核实两点：一是本项目接受裸金属整机租赁响应还是要求硬件采购？二是方不方便先发一份详细节点参数单供技术老师评估？`
+        text: `${tenderSalutation}，我们在公开招采平台看到贵单位发布的「${shortProject}」。我们专注高校与政企一线合规机房直签对接，目前${regionNode}有 ${model} 整机排期（${netFeature}，${inclPower}）。冒昧跟您核实两点：一是本项目接受裸金属整机租赁响应还是要求硬件买断？二是方不方便先发一份详细节点参数单供技术老师评估？`
       },
       {
         angle: "远程测试与交付期",
-        text: `${leadName}您好，看到贵单位正在推进「${shortProject}」，我们对接的${regionNode}合规机房近期正好有 ${model} 整机可排期，可开正规专票${canTrial ? "并支持签约前远程实测模型吞吐" : ""}。想向您请教下响应文件获取方式及期望交付上线节点，我们好按要求准备商务与配置材料。`
+        text: `${tenderSalutation}，看到贵单位正在推进「${shortProject}」，我们对接的${regionNode}合规机房近期正好有 ${model} 整机可排期，可开正规专票${canTrial ? "并支持签约前远程实测模型吞吐" : ""}。想向您请教下响应文件获取方式及期望交付上线节点，我们好按要求准备商务与配置材料。`
       }
     ];
     const tIdx = ((Number(variantIndex) || 0) % tenderCalls.length + tenderCalls.length) % tenderCalls.length;
@@ -1049,14 +1152,15 @@ export function buildFishpondOutreachTexts({
     };
   } else if (playbookMode === "enterprise_b2b") {
     const isPolicy = lead.leadSubKind === "policy_subsidy" || /算力券|补贴|采购意向/.test(`${lead.leadSubKind || ""} ${lead.platform || ""} ${lead.postTitle || ""}`);
+    const hasDirectPhone = Boolean(String(lead?.phone || "").trim());
     checklist = isPolicy
       ? [
-          "先点上方按钮查出该公司官网或招采联系电话并回填保存",
+          hasDirectPhone ? "直接拨打上方联系电话，确认该单位算力券负责人或技术对接人" : "先点上方按钮查出该公司官网或招采联系电话并回填保存",
           "确认对方算力券核销要求（是否限定本地节点或指定专票科目）",
           "主动提供短时远程实测窗口，降低算法团队迁移顾虑"
         ]
       : [
-          "先点上方按钮查出中标公司采购部/招采电话（或打原公告代理电话问总包对接人）",
+          hasDirectPhone ? "直接拨打上方已提取电话，确认该项目总包算力交付对接人" : "先点上方按钮查出该公司采购部/招采电话（或打原公告代理电话问总包对接人）",
           "问清项目中标算力部分是否需要外部合规整机补齐交付",
           "强调供需直签或总包分包均可配合，保护集成商合理利润空间"
         ];
@@ -1068,7 +1172,7 @@ export function buildFishpondOutreachTexts({
       },
       {
         angle: "算力券机房核销",
-        text: `${lead?.nickname || "贵司"}负责老师您好，看到贵单位近期公示的算力相关项目动态。我们对接的${regionNode}合规智算机房资质齐全、${inclPower}，满足各地算力补贴合同与发票核销要求，目前有 ${model} 裸金属整机可排期${canTrial ? "（支持先远程跑通脚本再签约）" : ""}，看是否方便发份配置单供贵司备选对比？`
+        text: `${lead?.nickname || "贵司"}负责老师您好，看到贵单位近期公示的「${shortProject}」。我们对接的${regionNode}合规智算机房资质齐全、${inclPower}，满足各地算力补贴合同与发票核销要求，目前有 ${model} 裸金属整机可排期${canTrial ? "（支持先远程跑通脚本再签约）" : ""}，看是否方便发份配置单供贵司备选对比？`
       }
     ];
     const bIdx = ((Number(defaultB2bIdx) || 0) % b2bCalls.length + b2bCalls.length) % b2bCalls.length;

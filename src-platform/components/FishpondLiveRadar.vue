@@ -268,6 +268,7 @@ const emit = defineEmits([
 const scene = ref('gov_tender')
 const localKeyword = ref(props.initialKeyword || '')
 const days = ref(7)
+const lastStandardDays = ref(7)
 const loading = ref(false)
 const hasSearched = ref(false)
 const errorMsg = ref('')
@@ -307,10 +308,16 @@ function primaryLookupUrl(item) {
 }
 
 function selectScene(nextScene) {
-  scene.value = nextScene
-  if ((nextScene === 'policy_company' || nextScene === 'ai_company') && days.value < 30) {
-    days.value = 30
+  const prevScene = scene.value
+  const wasPolicy = prevScene === 'policy_company' || prevScene === 'ai_company'
+  const isPolicy = nextScene === 'policy_company' || nextScene === 'ai_company'
+  if (!wasPolicy && isPolicy) {
+    lastStandardDays.value = days.value
+    if (days.value < 30) days.value = 30
+  } else if (wasPolicy && !isPolicy) {
+    days.value = lastStandardDays.value || 7
   }
+  scene.value = nextScene
   if (hasSearched.value && !loading.value) {
     runDiscover(false)
   }

@@ -6,7 +6,7 @@
     </div>
   </div>
   <LoginView v-else-if="page === 'login'" :cloud-mode="cloudMode" @enter="go('dashboard')" @authenticated="onAuthenticated" />
-  <div v-else :class="['app-shell', 'app-layout', { 'rail-collapsed': sidebarCollapsed }]">
+  <div v-else :class="['app-shell', 'app-layout', { 'rail-collapsed': sidebarCollapsed, 'rail-expanded': !sidebarCollapsed }]">
     <!-- ==================== 左侧固定深墨青导航栏 ==================== -->
     <aside class="side-rail" aria-label="主导航">
       <div class="rail-top">
@@ -369,7 +369,7 @@ const showSearch = ref(false)
 const activeSearchIndex = ref(0)
 const searchInputRef = ref(null)
 const profileQuery = ref(null)
-const sidebarCollapsed = ref(false)
+const sidebarCollapsed = ref(typeof window !== 'undefined' ? window.innerWidth <= 1240 : false)
 const showConverterModal = ref(false)
 const showGlobalSettings = ref(false)
 const showConflictModal = ref(false)

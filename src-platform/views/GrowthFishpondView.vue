@@ -251,9 +251,9 @@
               >复制昵称搜主页</button>
             </div>
 
-            <!-- 实名企业 / 中标集成商缺电话时：10 秒查号跳板 + 免开表单 1 秒回填 -->
+            <!-- 实名招采单位 / 中标集成商 / 算力券企业缺电话时：10 秒查号跳板 + 免开表单 1 秒回填 -->
             <div
-              v-if="outreachPack.playbookMode === 'enterprise_b2b' && outreachPack.lookupLinks.length && !activeLead.phone"
+              v-if="(outreachPack.playbookMode === 'enterprise_b2b' || outreachPack.playbookMode === 'tender_bid') && outreachPack.lookupLinks.length && !activeLead.phone"
               class="fp-lookup-bridge"
             >
               <div class="fp-lookup-links">
@@ -437,12 +437,6 @@
                     style="padding:3px 10px;font-size:12px"
                     @click="noteDraft.nextFollowAt = preset.date"
                   >{{ preset.label }}</button>
-                  <button
-                    v-if="noteDraft.nextFollowAt"
-                    type="button"
-                    class="link-button small muted"
-                    @click="noteDraft.nextFollowAt = ''"
-                  >清除日期</button>
                   <button type="button" class="btn btn-sm btn-pri" style="margin-left:auto" @click="submitFollowNote">保存跟进</button>
                 </div>
               </div>
@@ -866,8 +860,14 @@
                 <input v-model="convertForm.rentMonths" type="number" min="0" step="1" class="input" placeholder="月" />
               </label>
               <label class="field">
-                <span>月预算（元）</span>
-                <input v-model="convertForm.budget" type="number" min="0" step="100" class="input" placeholder="选填" />
+                <span>{{ convertForm.budgetPeriod === '总价' ? '项目总预算（元）' : '月预算（元）' }}</span>
+                <div style="display:flex;gap:6px">
+                  <input v-model="convertForm.budget" type="number" min="0" step="100" class="input" placeholder="选填" style="flex:1;min-width:0" />
+                  <select v-model="convertForm.budgetPeriod" class="select" style="width:82px;flex-shrink:0" aria-label="预算口径">
+                    <option value="月">月预算</option>
+                    <option value="总价">总预算</option>
+                  </select>
+                </div>
               </label>
             </div>
             <div class="fp-edit-grid-3">
@@ -1436,7 +1436,6 @@ const displayedLeads = computed(() => {
 
 const activeLead = computed(() =>
   displayedLeads.value.find(l => l.id === activeLeadId.value)
-  || allVisibleLeads.value.find(l => l.id === activeLeadId.value)
   || displayedLeads.value[0]
   || null
 )
@@ -1662,6 +1661,7 @@ const convertForm = ref({
   machineCount: '',
   rentMonths: '',
   budget: '',
+  budgetPeriod: '月',
   contactName: '',
   phone: '',
   wechat: ''
@@ -1670,12 +1670,14 @@ const convertForm = ref({
 function openConvertModal(lead) {
   if (!lead) return
   convertModalLead.value = lead
+  const isProjectTotal = lead.sourceKind === 'tender' || lead.sourceKind === 'web_lead'
   convertForm.value = {
     customerName: lead.nickname || lead.contactName || '',
     modelText: lead.modelText || '',
     machineCount: lead.machineCount ?? '',
     rentMonths: lead.rentMonths ?? '',
     budget: lead.budget ?? '',
+    budgetPeriod: isProjectTotal ? '总价' : '月',
     contactName: lead.contactName || lead.nickname || '',
     phone: lead.phone || '',
     wechat: lead.wechat || ''
@@ -2069,7 +2071,7 @@ onUnmounted(() => {
 /* 页签 1：极简主从左右双栏（左选客户 38%，右专注跟进 62%） */
 .fp-cockpit-grid {
   display: grid;
-  grid-template-columns: minmax(320px, 38%) minmax(0, 62%);
+  grid-template-columns: minmax(270px, 36%) minmax(0, 64%);
   gap: 16px;
   align-items: start;
 }
@@ -2429,7 +2431,11 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+.fp-inbox-top .fp-inline-btns {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .fp-inbox-name {
   font-size: 0.96rem;
@@ -2832,6 +2838,17 @@ onUnmounted(() => {
   gap: 8px;
   flex-wrap: wrap;
 }
+.fp-script-head > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.fp-script-head strong {
+  line-height: 1.35;
+  word-break: keep-all;
+}
 .fp-angle-tabs {
   display: inline-flex;
   padding: 3px;
@@ -2888,9 +2905,20 @@ onUnmounted(() => {
 
 .fp-xhs-grid {
   display: grid;
-  grid-template-columns: minmax(340px, 44%) minmax(0, 56%);
+  grid-template-columns: minmax(280px, 43%) minmax(0, 57%);
   gap: 16px;
   align-items: start;
+}
+.fp-canvas-panel, .fp-copy-panel, .fp-form-stack, .fp-form-row-2, .fp-copy-panel .field {
+  min-width: 0;
+}
+.fp-copy-panel .input, .fp-copy-panel .textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.fp-form-row-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .fp-style-bar {
   display: flex;
@@ -2915,8 +2943,14 @@ onUnmounted(() => {
 }
 .fp-canvas-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+}
+.fp-canvas-actions .fp-main-btn {
+  flex: 1 1 112px;
+  padding: 0 10px;
+  font-size: 0.84rem;
+  white-space: nowrap;
 }
 .fp-compliance-bar {
   display: flex;
