@@ -56,6 +56,7 @@ import {
   RADAR_ENGINES,
   RADAR_TIME_RANGES,
   LIVE_DISCOVERY_SCENES,
+  LIVE_DISCOVERY_SCENES_V2,
   FISHPOND_FEEDBACK_REASONS,
   OUTREACH_ANGLES,
   TENDER_CALL_ANGLES,
@@ -76,6 +77,9 @@ import {
   isInvalidBrokerageTarget,
   isStaleOrMediaDirtyLead,
   scoreFishpondLeadPriority,
+  matchFishpondLeadToInventory,
+  buildAntiBypassSourcingText,
+  analyzeWechatGroupForFishpond,
   cleanLeadDisplayExcerpt,
   healFishpondLeadRecord,
   buildFishpondOutreachTexts,
@@ -108,12 +112,14 @@ export {
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
-  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, FISHPOND_FEEDBACK_REASONS, OUTREACH_ANGLES, TENDER_CALL_ANGLES, B2B_CALL_ANGLES,
+  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, LIVE_DISCOVERY_SCENES_V2, FISHPOND_FEEDBACK_REASONS, OUTREACH_ANGLES, TENDER_CALL_ANGLES, B2B_CALL_ANGLES,
   scanCopyCompliance, sanitizePublicCopy,
   splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
   extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
   formatRangeLivePrice, resolveLeadPlaybookMode, buildEnterpriseLookupLinks, describeLeadIdentityBadge,
-  isInvalidBrokerageTarget, isStaleOrMediaDirtyLead, scoreFishpondLeadPriority, cleanLeadDisplayExcerpt, healFishpondLeadRecord,
+  isInvalidBrokerageTarget, isStaleOrMediaDirtyLead, scoreFishpondLeadPriority,
+  matchFishpondLeadToInventory, buildAntiBypassSourcingText, analyzeWechatGroupForFishpond,
+  cleanLeadDisplayExcerpt, healFishpondLeadRecord,
   buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
@@ -2740,9 +2746,18 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       winnerCompany: String(raw.winnerCompany || "").trim(),
       agentName: String(raw.agentName || "").trim(),
       contactName: String(raw.contactName || raw.nickname || "").trim(),
+      contactRole: String(raw.contactRole || "").trim(),
+      contactSource: String(raw.contactSource || "").trim(),
       phone: String(raw.phone || "").trim(),
       wechat: String(raw.wechat || "").trim(),
       email: String(raw.email || "").trim(),
+      whyNowHook: String(raw.whyNowHook || "").trim(),
+      signalChannels: Array.isArray(raw.signalChannels) && raw.signalChannels.length
+        ? [...new Set(raw.signalChannels.map((s) => String(s || "").trim()).filter(Boolean))]
+        : (raw.platform ? [String(raw.platform).trim()] : []),
+      isNewArrival: Boolean(raw.isNewArrival),
+      matchedResourceId: String(raw.matchedResourceId || "").trim(),
+      matchedResourceLabel: String(raw.matchedResourceLabel || "").trim(),
       modelText: String(raw.modelText || "").trim() || "待沟通卡型",
       inheritedFromPost: Boolean(raw.inheritedFromPost),
       machineCount: raw.machineCount != null && Number(raw.machineCount) > 0 ? Number(raw.machineCount) : null,
@@ -2782,6 +2797,24 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       if (!existing.phone && item.phone) existing.phone = item.phone;
       if (!existing.wechat && item.wechat) existing.wechat = item.wechat;
       if (!existing.email && item.email) existing.email = item.email;
+      if (!existing.contactRole && item.contactRole) existing.contactRole = item.contactRole;
+      if (!existing.contactSource && item.contactSource) existing.contactSource = item.contactSource;
+      if (!existing.matchedResourceId && item.matchedResourceId) {
+        existing.matchedResourceId = item.matchedResourceId;
+        existing.matchedResourceLabel = item.matchedResourceLabel;
+      }
+      if (Array.isArray(item.signalChannels) && item.signalChannels.length) {
+        const mergedCh = [...new Set([...(Array.isArray(existing.signalChannels) ? existing.signalChannels : []), ...item.signalChannels])];
+        if (mergedCh.length >= 2) existing.needLevel = "high";
+        existing.signalChannels = mergedCh;
+      }
+      if (item.whyNowHook) {
+        if (!existing.whyNowHook) existing.whyNowHook = item.whyNowHook;
+        else if (!existing.whyNowHook.includes(item.whyNowHook.slice(0, 12))) {
+          existing.whyNowHook = `${existing.whyNowHook}；${item.whyNowHook}`.slice(0, 110);
+        }
+      }
+      if (item.isNewArrival) existing.isNewArrival = true;
       if (!existing.leadSubKind && item.leadSubKind) existing.leadSubKind = item.leadSubKind;
       if (!existing.buyerUnit && item.buyerUnit) existing.buyerUnit = item.buyerUnit;
       if (!existing.winnerCompany && item.winnerCompany) existing.winnerCompany = item.winnerCompany;

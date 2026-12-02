@@ -276,6 +276,39 @@ export const LIVE_DISCOVERY_SCENES = [
   }
 ];
 
+export const LIVE_DISCOVERY_SCENES_V2 = [
+  {
+    id: "voucher_table",
+    label: "算力券拟申领民营企业",
+    badge: "表格裂变",
+    desc: "自动拆解政府算力券拟申领公示表格里的民营企业（1 篇裂变 10~30 家），自动踢掉服务商目录与事后报销兑现"
+  },
+  {
+    id: "github_ai",
+    label: "GitHub / 魔搭开源 AI 团队",
+    badge: "零中介竞争",
+    desc: "挖掘近期持续更新中文大模型、多模态与推理项目的国内自研团队，三阶瀑布深挖技术负责人联系邮箱"
+  },
+  {
+    id: "ai_funding_hiring",
+    label: "AI 融资与扩招用卡信号",
+    badge: "扩张窗口期",
+    desc: "捕捉近 60 天急招大模型/集群运维工程师或吐槽公有云排队太贵的民营 AI 团队，提前一步切入"
+  },
+  {
+    id: "bid_winner",
+    label: "刚中标缺卡民营乙方",
+    badge: "转包大单",
+    desc: "筛出近期中标智算/大模型项目的民营系统集成商（踢掉三大运营商，严格隔离甲方座机），对接整机外采"
+  },
+  {
+    id: "gov_tender",
+    label: "高校 / 科研算力租赁询价",
+    badge: "按需精搜",
+    desc: "按需手动查高校实验室与科研院所算力租赁询价公告（已移出默认自动巡客，避免重型买断标打扰）"
+  }
+];
+
 export const FISHPOND_FEEDBACK_REASONS = [
   { id: "seller_peer", code: "seller_peer", label: "卖卡同行 / 运营商 / 云大厂", hint: "对方本身在卖算力或属三大运营商/云厂商，永久拉黑主体" },
   { id: "gov_heavy_bid", code: "gov_heavy_bid", label: "政府/医院死标或维保，居间做不了", hint: "政府发券机关、公立医院硬件买断或空调维保标，永久拉黑" },
@@ -781,8 +814,13 @@ export function formatRangeLivePrice(baseAmount, { marginRate = 0.08, unit = "�
     const shortUnit = unit.includes("卡 / 月") ? "/卡/月" : unit.includes("年") ? "/台/年" : "/台/月";
     return `${lowWan}万 ~ ${highWan}万${shortUnit}`;
   }
+  if (num < 100) {
+    const lowDec = (Math.ceil(lowRaw * 10) / 10).toFixed(1);
+    const highDec = (Math.max(Math.ceil(highRaw * 10), Math.ceil(lowRaw * 10) + 1) / 10).toFixed(1);
+    return `¥${lowDec} ~ ¥${highDec} ${unit}`;
+  }
   const lowVal = Math.ceil(lowRaw);
-  const highVal = Math.ceil(highRaw);
+  const highVal = Math.max(lowVal + 1, Math.ceil(highRaw));
   return `¥${lowVal.toLocaleString("zh-CN")} ~ ¥${highVal.toLocaleString("zh-CN")} ${unit}`;
 }
 
@@ -863,7 +901,16 @@ export function describeLeadIdentityBadge(lead = {}) {
 
   let categoryLabel = "社媒评论";
   let categoryColor = "gray";
-  if (mode === "wechat_group") {
+  if (lead.leadSubKind === "channel_peer") {
+    categoryLabel = "带客同行";
+    categoryColor = "amber";
+  } else if (lead.leadSubKind === "github_ai") {
+    categoryLabel = "开源 AI 团队";
+    categoryColor = "blue";
+  } else if (lead.leadSubKind === "ai_growth") {
+    categoryLabel = "融资/扩招";
+    categoryColor = "teal";
+  } else if (mode === "wechat_group") {
     categoryLabel = "微信群客";
     categoryColor = "teal";
   } else if (mode === "tender_bid") {
@@ -894,7 +941,7 @@ export function describeLeadIdentityBadge(lead = {}) {
     reachLabel = "有微信号";
     reachColor = "teal";
   } else if (lead.email) {
-    reachLabel = "有联系邮箱";
+    reachLabel = lead.contactRole && lead.contactRole.includes("CTO") ? "CTO/技术邮箱" : "有联系邮箱";
     reachColor = "blue";
   } else if (mode === "social_comment") {
     if (!lead.hostReplied && lead.status === "fresh") {
@@ -994,11 +1041,14 @@ export function isStaleOrMediaDirtyLead(lead = {}, { today = dateToday(), blocke
   return false;
 }
 
-export function scoreFishpondLeadPriority(lead = {}, { today = dateToday() } = {}) {
+export function scoreFishpondLeadPriority(lead = {}, { today = dateToday(), inventoryMatched = false } = {}) {
   let score = 0;
   const mode = resolveLeadPlaybookMode(lead);
   if (lead.nextFollowAt && lead.nextFollowAt <= today && lead.status !== "converted" && lead.status !== "archived") {
     score += 500;
+  }
+  if (inventoryMatched) {
+    score += 260;
   }
   if (lead.daysLeft != null && Number(lead.daysLeft) >= 0 && Number(lead.daysLeft) <= 3) {
     score += 350;
@@ -1006,10 +1056,257 @@ export function scoreFishpondLeadPriority(lead = {}, { today = dateToday() } = {
   if (lead.phone) score += 220;
   else if (lead.wechat || lead.email) score += 140;
   if (mode === "social_comment" && !lead.hostReplied) score += 180;
+  if (Array.isArray(lead.signalChannels) && lead.signalChannels.length >= 2) score += 110;
+  if (lead.isNewArrival && lead.capturedDate === today) score += 80;
   if (lead.needLevel === "high") score += 90;
   if (Number(lead.budget) >= 100000) score += 70;
   score -= Math.min(80, (Number(lead.daysAgo) || 0) * 10);
   return score;
+}
+
+/**
+ * 货源 ↔ 鱼塘双向自动比对：检测自家在架机器与 15 天内临期空机是否能直接配给该买家
+ */
+export function matchFishpondLeadToInventory(lead = {}, resources = [], deals = [], { today = dateToday(), hideDemo = false } = {}) {
+  if (!lead || typeof lead !== "object") return { matched: false, badge: "", bestResource: null, expiringSoon: false, availableMachines: 0 };
+  const leadFam = extractCanonicalModelFamily(lead.modelText || lead.rawText || "");
+  if (!leadFam) return { matched: false, badge: "", bestResource: null, expiringSoon: false, availableMachines: 0 };
+
+  const activeRes = (Array.isArray(resources) ? resources : []).filter((r) => {
+    if (!r || (hideDemo && r.isDemo)) return false;
+    if (["下架", "已下架", "已租出", "已售出", "暂不可用"].includes(r.listingStatus || "")) return false;
+    return Number(r.rentableMachines ?? r.stock?.qty ?? 0) > 0;
+  });
+
+  const isMonthlyRes = (r) => {
+    const q = getActiveResourceQuote(r);
+    return !q || !String(q.unit || "").includes("小时");
+  };
+  const matchedSpot = activeRes
+    .filter((r) => extractCanonicalModelFamily(r.modelText || r.model || r.customModel || "") === leadFam)
+    .sort((a, b) => {
+      if (isMonthlyRes(a) !== isMonthlyRes(b)) return isMonthlyRes(a) ? -1 : 1;
+      return (Number(b.rentableMachines) || 0) - (Number(a.rentableMachines) || 0);
+    });
+
+  if (matchedSpot.length > 0) {
+    const best = matchedSpot[0];
+    const totalMachines = matchedSpot.reduce((sum, r) => sum + (Number(r.rentableMachines ?? r.stock?.qty ?? 0) || 0), 0);
+    return {
+      matched: true,
+      badge: `库里有可配 · ${totalMachines}台`,
+      bestResource: best,
+      expiringSoon: false,
+      availableMachines: totalMachines
+    };
+  }
+
+  // 检查 15 天内即将到期未退租的在租机
+  const todayMs = new Date(`${String(today).slice(0, 10)}T00:00:00`).getTime();
+  const resById = new Map((Array.isArray(resources) ? resources : []).map((r) => [r.id, r]));
+  for (const deal of (Array.isArray(deals) ? deals : [])) {
+    if (!deal || (hideDemo && deal.isDemo)) continue;
+    if (deal.stage !== "已签约/成交" || deal.contract?.leaseStatus === "已退租") continue;
+    const endDate = String(deal.contract?.leaseEndDate || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) continue;
+    const diffDays = Math.floor((new Date(`${endDate}T00:00:00`).getTime() - todayMs) / 86_400_000);
+    if (diffDays < 0 || diffDays > 15) continue;
+    const linked = resById.get(deal.primaryResourceId);
+    const dealFam = extractCanonicalModelFamily(linked?.modelText || linked?.model || deal.title || "");
+    if (dealFam === leadFam) {
+      const qty = Number(deal.contract?.quantity) || 1;
+      return {
+        matched: true,
+        badge: `库里有可配 · ${diffDays === 0 ? "近期" : `${diffDays}天后`}空出`,
+        bestResource: linked || null,
+        expiringSoon: true,
+        availableMachines: qty
+      };
+    }
+  }
+  return { matched: false, badge: "", bestResource: null, expiringSoon: false, availableMachines: 0 };
+}
+
+/**
+ * 防跳单上游调货单：库里没现货的大买家，1 键抹掉客户公司名、联系人及一切联系方式，直接发上游机房群找货
+ */
+export function buildAntiBypassSourcingText(lead = {}) {
+  const model = String(lead?.modelText || "GPU 八卡整机").trim();
+  const qty = Number(lead?.machineCount) > 0
+    ? `${lead.machineCount} 台整机`
+    : (Number(lead?.totalCards) > 0 ? `${lead.totalCards} 卡` : "整机排期（台数待二次确认）");
+  const term = Number(lead?.rentMonths) > 0 ? `${lead.rentMonths} 个月` : "按月/长租可谈";
+  const budgetNote = Number(lead?.budget) >= 10000
+    ? `参考预算约 ${(Number(lead.budget) / 10000).toFixed(1).replace(/\.0$/, "")} 万元档位（具体按含税含电口径核定）`
+    : "按实际节点含税含电价一单一议";
+  const invoiceNote = lead?.sourceKind === "tender" || lead?.leadSubKind === "policy_subsidy" || lead?.leadSubKind === "bid_winner"
+    ? "需合规专票（支持配合验机/核销材料）"
+    : "优先含税专票、支持远程实测吞吐";
+  const customerType = lead?.leadSubKind === "bid_winner"
+    ? "实名民营集成商交付需求"
+    : lead?.leadSubKind === "policy_subsidy"
+      ? "获批算力券企业真需求"
+      : lead?.leadSubKind === "github_ai" || lead?.leadSubKind === "ai_growth"
+        ? "一线自研大模型民营团队"
+        : "已核实真实终端客户需求";
+
+  const lines = [
+    `【诚心调货 · ${customerType}】`,
+    `• 需求机型：${model}`,
+    `• 规模租期：${qty} ｜ 租期 ${term}`,
+    `• 预算口径：${budgetNote}`,
+    `• 开票验机：${invoiceNote}`,
+    `• 合作方式：供需直签、单列居间服务费，有可排期机器的机房/一手渠道请私发含税含电报价与节点参数，谢谢！`
+  ];
+  return sanitizePublicCopy(lines.join("\n"), { includePublic: false }).text;
+}
+
+/**
+ * 微信群聊直通鱼塘踢贩子洗客（基于 analyzeGroupChat 产物叠加 4 重踢贩子 + 带客同行独立分流）
+ */
+export function analyzeWechatGroupForFishpond(batchResult = {}, {
+  state = {},
+  blockedNames = null,
+  today = dateToday(),
+  groupName = "微信算力群"
+} = {}) {
+  const items = Array.isArray(batchResult?.items) ? batchResult.items : [];
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const digits = (s) => String(s || "").replace(/\D/g, "");
+
+  // 1) 构建自家上游供应商与联系人黑名单（避免把自家合作机房/上游销售收进买家库）
+  const ownSupplierNames = new Set();
+  const ownSupplierContacts = new Set();
+  for (const r of (state?.resources || [])) {
+    if (!r || r.isDemo) continue;
+    if (r.supplierName) ownSupplierNames.add(norm(r.supplierName));
+    for (const c of (r.contacts || [])) {
+      if (c?.name) ownSupplierNames.add(norm(c.name));
+      if (c?.phone) ownSupplierContacts.add(digits(c.phone));
+      if (c?.wechat) ownSupplierContacts.add(norm(c.wechat));
+    }
+  }
+  for (const c of (state?.contacts || [])) {
+    if (!c || c.isDemo) continue;
+    if (/机房|上游|供应/.test(c.channelType || "")) {
+      if (c.name) ownSupplierNames.add(norm(c.name));
+      if (c.phone) ownSupplierContacts.add(digits(c.phone));
+      if (c.wechat) ownSupplierContacts.add(norm(c.wechat));
+    }
+  }
+
+  // 2) 人脉同行库：上游找货同行踢掉；下游带客/双向同行打标分流
+  const upstreamPeerKeys = new Set();
+  const channelPeerKeys = new Set();
+  for (const peer of (state?.intermediaries || [])) {
+    if (!peer || peer.isDemo) continue;
+    const keys = [norm(peer.name), norm(peer.contact), norm(peer.wechat), digits(peer.phone)].filter(Boolean);
+    const isDownstream = /带客|双向/.test(peer.channelRole || "");
+    keys.forEach((k) => (isDownstream ? channelPeerKeys.add(k) : upstreamPeerKeys.add(k)));
+  }
+
+  // 3) 识别「同群既发卖卡广告又发求租问价」双面广告党（排除“帮客户找/同行有货私聊合作对缝”这类带客同行误判）
+  const CHANNEL_PEER_SEEK_RE = /(?:帮客户找|手里有客|带客|下游客户|渠道合作|合作对缝|同行有货私|有货私聊|有货的私)/;
+  const OWN_SELLER_AD_RE = /(?:自家机房|一手资源|一手现货|机房直出|我们有.{0,10}(?:现货|整机|卡池)可租|可租.{0,8}台.*直出)/;
+  const isRescuedChannelPeer = (it) => {
+    if (it.kind !== "resource") return false;
+    const raw = String(it.rawText || it.resource?.notes || "").trim();
+    return CHANNEL_PEER_SEEK_RE.test(raw) && !OWN_SELLER_AD_RE.test(raw);
+  };
+
+  const sellerSpeakers = new Set();
+  for (const it of items) {
+    if (it.kind === "resource" && it.speaker && !isRescuedChannelPeer(it)) {
+      sellerSpeakers.add(norm(it.speaker));
+    }
+  }
+
+  const buyerLeads = [];
+  const channelPeerLeads = [];
+  let kickedPeerCount = 0;
+  let kickedSellerAdCount = 0;
+
+  const isHitSet = (set, ...vals) => vals.some((v) => {
+    const clean = norm(v);
+    const dig = digits(v);
+    return (clean && set.has(clean)) || (dig && dig.length >= 7 && set.has(dig));
+  });
+
+  for (const it of items) {
+    const rescuedPeer = isRescuedChannelPeer(it);
+    if (it.kind !== "demand" && it.kind !== "intermediary" && !rescuedPeer) {
+      if (it.kind === "resource") kickedSellerAdCount += 1;
+      continue;
+    }
+    const d = it.demand || it.intermediary || it.resource || {};
+    const speaker = String(it.speaker || d.contactName || d.customerName || d.name || "").trim();
+    const phone = String(d.contactPhone || "").trim();
+    const wechat = String(d.contactWechat || "").trim();
+    const rawText = String(it.rawText || d.purpose || d.notes || "").trim();
+
+    if (blockedNames && blockedNames.size > 0 && isHitSet(blockedNames, speaker, d.customerName)) {
+      kickedPeerCount += 1;
+      continue;
+    }
+    // 命中自家上游机房/上游同行 -> 踢
+    if (isHitSet(ownSupplierNames, speaker, d.customerName) || isHitSet(ownSupplierContacts, phone, wechat) || isHitSet(upstreamPeerKeys, speaker, phone, wechat)) {
+      kickedPeerCount += 1;
+      continue;
+    }
+    // 同群既发卖卡资源又问价 -> 典型同行探价/广告党 -> 踢
+    if (speaker && sellerSpeakers.has(norm(speaker))) {
+      kickedSellerAdCount += 1;
+      continue;
+    }
+    if (OWN_SELLER_AD_RE.test(rawText) && !CHANNEL_PEER_SEEK_RE.test(rawText)) {
+      kickedSellerAdCount += 1;
+      continue;
+    }
+
+    const isChannelPeer = rescuedPeer
+      || it.kind === "intermediary"
+      || isHitSet(channelPeerKeys, speaker, phone, wechat)
+      || CHANNEL_PEER_SEEK_RE.test(rawText);
+
+    const baseLead = {
+      sourceKind: "group_warm",
+      leadSubKind: isChannelPeer ? "channel_peer" : "group_buyer",
+      platform: groupName || "微信算力群",
+      sourceGroup: groupName || "微信算力群",
+      nickname: speaker || d.customerName || "微信群买方",
+      contactName: d.contactName || speaker,
+      phone,
+      wechat,
+      modelText: d.modelText || d.model || "待沟通卡型",
+      machineCount: Number(d.machineCount) || null,
+      totalCards: Number(d.totalCards) || null,
+      rentMonths: Number(d.rentMonths) || null,
+      budget: Number(d.budget) || null,
+      needLevel: (Number(d.machineCount) >= 2 || Number(d.budget) >= 100000 || phone || wechat) ? "high" : "normal",
+      isNewArrival: true,
+      capturedDate: today,
+      whyNowHook: isChannelPeer
+        ? `在「${groupName}」主动带客寻源，可走渠道对缝合作（已单独分流不混终端客户）`
+        : `刚刚在「${groupName}」主动发真实求租需求，已踢除卖卡贩子与同行马甲`,
+      reasonWhyReal: isChannelPeer
+        ? "带客同行寻源，适合发脱敏配置与阶梯返佣方案对缝"
+        : "微信群内真实求租买方，已排除自家上游与同群卖卡广告党",
+      signalChannels: [groupName || "微信算力群"],
+      summary: rawText.slice(0, 140),
+      rawText: rawText.slice(0, 260)
+    };
+
+    if (isChannelPeer) channelPeerLeads.push(baseLead);
+    else buyerLeads.push(baseLead);
+  }
+
+  return {
+    buyerLeads,
+    channelPeerLeads,
+    kickedPeerCount,
+    kickedSellerAdCount,
+    totalScanned: items.length
+  };
 }
 
 function compactCjkSpaces(str = "") {
@@ -1442,118 +1739,207 @@ export function buildXhsCopyPack({
     ? (source.daysUntilFree === 0 ? "近期刚腾空可排期" : `预计 ${source.daysUntilFree} 天后腾空可排期`)
     : "当前可核实排期";
 
-  const titles = template === "saving"
+  const titles = template === "weekly_quote"
     ? [
-        `算了一笔账：团队租 ${model} 裸金属比按小时开卡省太多`,
-        `${model} 真实行情拆解｜含税包电怎么算才不踩坑`,
-        `大模型微调别乱交智商税！${model} 整机月租成本实测`
+        `本周 GPU 算力整机真实行情参考表｜${model} 含税包电拆解`,
+        `2026 算力租机不踩坑：本周主流 8 卡整机真实区间整理`,
+        `刚核对完一线机房排期：本周 ${model} 等主流机型行情参考`
       ]
-    : template === "compare"
+    : template === "cloud_vs_monthly"
       ? [
-          `${model} 租机报价对比清单｜整机包月 vs 按小时开卡`,
-          `找 ${model} 前先看这张表：报价口径一次对清楚`,
-          `${model} 怎么选不吃亏？租期、发票、电费逐项对比`
+          `算完这笔账惊了：公有云按量 vs ${model} 整机包月能省多少`,
+          `大模型连续训练超过两周，千万别傻傻按小时开公有云`,
+          `团队租卡避坑算账表：按量计费和整机包月差距有多大`
         ]
-      : template === "poster"
+      : template === "voucher_pitfall"
         ? [
-            `${freeHint}｜${model} 整机可排期`,
-            `${regionNode} ${model} 本周可核实排期`,
-            `做训练推理的团队看过来：${model} 整机排期更新`
+            `刚拿到政府算力券的团队必看：核销落地的 5 个避坑要点`,
+            `算力券额度别浪费！合规专票机房对接与核销流程清单`,
+            `算力券怎么花最省心？资质、发票、实测验收一次讲清`
           ]
-        : [
-            `备忘录整理｜${regionNode} ${model} 近期实测与排期记录`,
-            `给正在找 ${model} 的团队留个底：含税包电行情参考`,
-            `${freeHint}｜${model} 整机参数与实测注意点备忘`
-          ];
+        : template === "saving"
+          ? [
+              `算了一笔账：团队租 ${model} 裸金属比按小时开卡省太多`,
+              `${model} 真实行情拆解｜含税包电怎么算才不踩坑`,
+              `大模型微调别乱交智商税！${model} 整机月租成本实测`
+            ]
+          : template === "compare"
+            ? [
+                `${model} 租机报价对比清单｜整机包月 vs 按小时开卡`,
+                `找 ${model} 前先看这张表：报价口径一次对清楚`,
+                `${model} 怎么选不吃亏？租期、发票、电费逐项对比`
+              ]
+            : template === "poster"
+              ? [
+                  `${freeHint}｜${model} 整机可排期`,
+                  `${regionNode} ${model} 本周可核实排期`,
+                  `做训练推理的团队看过来：${model} 整机排期更新`
+                ]
+              : [
+                  `备忘录整理｜${regionNode} ${model} 近期实测与排期记录`,
+                  `给正在找 ${model} 的团队留个底：含税包电行情参考`,
+                  `${freeHint}｜${model} 整机参数与实测注意点备忘`
+                ];
 
-  const coverTitle = template === "saving"
-    ? `${model}\n算力省钱算账表`
-    : template === "compare"
-      ? `${model}\n租机报价对比清单`
-      : template === "poster"
-        ? `${model}\n${freeHint}`
-        : `${model} 租机备忘录`;
-  const coverSubtitle = `${regionNode} · ${freeHint} · ${invoice}`;
+  const coverTitle = template === "weekly_quote"
+    ? `本周主流算力\n真实行情参考表`
+    : template === "cloud_vs_monthly"
+      ? `公有云按量 vs 包月\n真实省钱算账表`
+      : template === "voucher_pitfall"
+        ? `政府算力券核销\n5 大避坑清单`
+        : template === "saving"
+          ? `${model}\n算力省钱算账表`
+          : template === "compare"
+            ? `${model}\n租机报价对比清单`
+            : template === "poster"
+              ? `${model}\n${freeHint}`
+              : `${model} 租机备忘录`;
+  const coverSubtitle = template === "weekly_quote"
+    ? `一线合规节点实时整理 · 含税包电口径 · 拒绝虚标引流`
+    : template === "cloud_vs_monthly"
+      ? `实测 ${model} 长跑训练账本 · 连续用卡越久省得越多`
+      : template === "voucher_pitfall"
+        ? `给刚获批算力券企业的落地指南 · 专票与验收一次过关`
+        : `${regionNode} · ${freeHint} · ${invoice}`;
 
-  const coverBullets = template === "saving"
+  const coverBullets = template === "weekly_quote"
     ? [
-        `参考行情区间：${liveRange}`,
-        `配置口径：${machines} 台级别可排 · ${source.network || "高速互联"}`,
-        `费用透明：${inclPower}，无隐形加价`,
-        `交付方式：供需直签 · ${trialText}`,
-        `避坑提示：报价先核对含税口径与电费归属`
+        `主打 ${model}：${liveRange} · ${inclPower}`,
+        `高端训练档：H200 / H100 八卡整机 · 重点核对 IB 互联`,
+        `性价比推理档：4090 / H20 八卡整机 · 适合多模态与微调`,
+        `国产信创档：昇腾 910B 整机 · 适配政企与算力券核销`,
+        `避坑底线：问价先核实是否含税专票、包电与支持实测`
       ]
-    : template === "compare"
+    : template === "cloud_vs_monthly"
       ? [
-          `整机包月：${liveRange} · 环境独享不迁移`,
-          `按小时开卡：随用随停 · 长跑训练成本偏高`,
-          `发票口径：${invoice} · 先问清是否含税`,
-          `电费带宽：${inclPower}`,
-          `验机方式：${trialText}`
+          `按量公有云：单卡按小时计费 · 满载跑满一月费用翻倍`,
+          `裸金属包月：${liveRange} · 独享整机环境免迁移`,
+          `算力损耗：公有云虚拟化有折损 · 裸金属直通吞吐更稳`,
+          `账单透明：${inclPower} · ${invoice}`,
+          `决策口诀：短测几天用按量，连续跑两周以上果断包月`
         ]
-      : template === "poster"
+      : template === "voucher_pitfall"
         ? [
-            `${machines} 台级别可协调`,
-            `${source.network || "高速多机互联"}`,
-            `${invoice} · ${inclPower}`,
-            `${trialText}`
+            `看清窗口期：获批额度有核销期限，临期前尽早签好排期`,
+            `核对机房资质：确认签约主体是否符合当地算力券备案要求`,
+            `对齐发票科目：提前确认信息服务/算力租赁专票开票明细`,
+            `留存验收记录：保留上机日志、合同与结算单便于顺利兑现`,
+            `先试机后签约：${trialText}，避免花完额度却跑不动业务`
           ]
-        : [
-            `节点区域：${regionNode}（${freeHint}）`,
-            `机型规格：${model}（${source.network || "裸金属高速互联"}）`,
-            `行情参考：${liveRange}`,
-            `财务票据：${invoice} · ${inclPower}`,
-            `验机原则：${trialText}`
-          ];
+        : template === "saving"
+          ? [
+              `参考行情区间：${liveRange}`,
+              `配置口径：${machines} 台级别可排 · ${source.network || "高速互联"}`,
+              `费用透明：${inclPower}，无隐形加价`,
+              `交付方式：供需直签 · ${trialText}`,
+              `避坑提示：报价先核对含税口径与电费归属`
+            ]
+          : template === "compare"
+            ? [
+                `整机包月：${liveRange} · 环境独享不迁移`,
+                `按小时开卡：随用随停 · 长跑训练成本偏高`,
+                `发票口径：${invoice} · 先问清是否含税`,
+                `电费带宽：${inclPower}`,
+                `验机方式：${trialText}`
+              ]
+            : template === "poster"
+              ? [
+                  `${machines} 台级别可协调`,
+                  `${source.network || "高速多机互联"}`,
+                  `${invoice} · ${inclPower}`,
+                  `${trialText}`
+                ]
+              : [
+                  `节点区域：${regionNode}（${freeHint}）`,
+                  `机型规格：${model}（${source.network || "裸金属高速互联"}）`,
+                  `行情参考：${liveRange}`,
+                  `财务票据：${invoice} · ${inclPower}`,
+                  `验机原则：${trialText}`
+                ];
 
-  const bodyLines = template === "saving"
+  const bodyLines = template === "weekly_quote"
     ? [
-        `最近好多做大模型微调和推理的团队问 ${model} 怎么租更划算，直接把整机包月和零散按小时的账摊开算一下：`,
+        `整理了一份本周国内一线合规机房的真实算力整机行情参考，给正在做预算对比的研发团队留个底：`,
         ``,
-        `1. 计费账：连续跑训练超过两周，整机包月折算下来往往比按小时云平台省出一大截，还不用反复迁移环境。`,
-        `2. 口径账：问价一定确认是不是「${inclPower}」且「${invoice}」，别被低价未税裸机报价忽悠，加上税点和电费差价很大。`,
-        `3. 实测账：${regionNode} 这批 ${model}（${freeHint}，${machines} 台规模），参考区间在 ${liveRange}，${trialText}。`,
+        `• 本周主推 ${model}（${regionNode}）：参考区间 ${liveRange}，${inclPower}，${invoice}`,
+        `• 选型建议：做大规模预训练优先盯 IB 高速互联；做推理与多模态微调盯高性价比 8 卡整机`,
+        `• 避坑提醒：网上很多极低报价其实是未税裸价且不含电费，签单前务必按含税含电总价拉齐对比`,
         ``,
-        `具体按租期和配置核实实时排期，有同型号对比需求的同行和团队欢迎在评论区聊聊具体场景。`,
-        `#算力租赁 #GPU服务器 #大模型微调 #智算中心 #人工智能`
+        `需要核对某款具体卡型本周实时排期与参数单的团队，评论区留型号和租期即可交流。`,
+        `#算力租赁 #GPU行情 #大模型训练 #智算中心 #AI基础设施`
       ]
-    : template === "compare"
+    : template === "cloud_vs_monthly"
       ? [
-          `很多团队第一次租 ${model} 会被五花八门的报价绕晕，整理一张对比清单，问价前对照一遍：`,
+          `好多 AI 创业团队前期习惯在公有云按小时开卡，跑完一个月看账单才发现超支一大截，直接把账摊开算：`,
           ``,
-          `• 整机包月：参考 ${liveRange}，环境独享、适合连续训练两周以上的任务`,
-          `• 按小时开卡：灵活但长跑成本高，还要反复搭环境`,
-          `• 发票口径：${invoice}，报价务必确认含税还是未税`,
-          `• 电费带宽：${inclPower}，别漏算这一块`,
-          `• 验机方式：${trialText}`,
+          `1. 只要团队连续训练或稳定跑推理超过 15 天，整机包月单价明显更划算，而且不用天天重装环境；`,
+          `2. 目前 ${regionNode} 的 ${model} 整机参考区间在 ${liveRange}（${inclPower}，${invoice}），裸金属直通不抢资源；`,
+          `3. ${trialText}，跑通自己业务脚本后再签正式排期最稳妥。`,
           ``,
-          `${regionNode} 这批 ${model} ${freeHint}，按租期和台数一单一议，有对比需求欢迎评论区交流。`,
-          `#算力租赁 #GPU服务器 #大模型训练 #租机避坑 #AI基础设施`
+          `正在帮团队算年度算力预算的朋友，欢迎在评论区发卡型和台数一起核算。`,
+          `#大模型算力 #GPU服务器 #算力省钱 #AI创业 #裸金属服务器`
         ]
-      : template === "poster"
+      : template === "voucher_pitfall"
         ? [
-            `${regionNode} ${model} 排期更新：${freeHint}，可协调 ${machines} 台级别规模。`,
+            `最近不少拿到地方政府算力券的企业来问怎么核销不踩坑，把一线实战总结的 5 条核心要点整理出来：`,
             ``,
-            `• ${source.network || "高速多机互联"}`,
-            `• ${invoice}，${inclPower}`,
-            `• ${trialText}`,
-            `• 行情参考：${liveRange}（按租期一单一议）`,
+            `1. 先看额度有效期，预留好实测与签约时间，别拖到最后一周手忙脚乱；`,
+            `2. 确认合作机房与签约主体符合当地算力券备案及开票科目要求；`,
+            `3. 问清报价是否含税专票包电，避免合同金额和实际可用算力对不上；`,
+            `4. 保留完整租用协议、算力使用凭证和结算单，核销验收一次过；`,
+            `5. ${trialText}，确保卡型和互联带宽真的匹配自己模型。`,
             ``,
-            `正在做训练、微调或推理部署的团队，评论区留下型号和租期即可交流。`,
-            `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #智算中心`
+            `刚获批算力券、需要匹配合规专票机房的团队欢迎评论区留言所在城市和卡型交流。`,
+            `#算力券 #算力补贴 #人工智能企业 #算力租赁 #智算中心`
           ]
-        : [
-            `整理一份近期 ${regionNode} 的 ${model} 整机排期备忘，方便正在找卡的算法团队参考避坑：`,
-            ``,
-            `• 机型亮点：${model}，${source.network || "高速多卡互联"}`,
-            `• 当前状态：${freeHint}（可协调 ${machines} 台级别规模）`,
-            `• 行情区间：${liveRange}（视租期与台数一单一议）`,
-            `• 合规保障：供需直签、${invoice}、${inclPower}`,
-            `• 试机建议：${trialText}，跑通自己业务脚本最踏实`,
-            ``,
-            `需要了解详细配置清单或对比不同节点延迟的，评论区留言型号和租期即可交流。`,
-            `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #AI基础设施`
-          ];
+        : template === "saving"
+          ? [
+              `最近好多做大模型微调和推理的团队问 ${model} 怎么租更划算，直接把整机包月和零散按小时的账摊开算一下：`,
+              ``,
+              `1. 计费账：连续跑训练超过两周，整机包月折算下来往往比按小时云平台省出一大截，还不用反复迁移环境。`,
+              `2. 口径账：问价一定确认是不是「${inclPower}」且「${invoice}」，别被低价未税裸机报价忽悠，加上税点和电费差价很大。`,
+              `3. 实测账：${regionNode} 这批 ${model}（${freeHint}，${machines} 台规模），参考区间在 ${liveRange}，${trialText}。`,
+              ``,
+              `具体按租期和配置核实实时排期，有同型号对比需求的同行和团队欢迎在评论区聊聊具体场景。`,
+              `#算力租赁 #GPU服务器 #大模型微调 #智算中心 #人工智能`
+            ]
+          : template === "compare"
+            ? [
+                `很多团队第一次租 ${model} 会被五花八门的报价绕晕，整理一张对比清单，问价前对照一遍：`,
+                ``,
+                `• 整机包月：参考 ${liveRange}，环境独享、适合连续训练两周以上的任务`,
+                `• 按小时开卡：灵活但长跑成本高，还要反复搭环境`,
+                `• 发票口径：${invoice}，报价务必确认含税还是未税`,
+                `• 电费带宽：${inclPower}，别漏算这一块`,
+                `• 验机方式：${trialText}`,
+                ``,
+                `${regionNode} 这批 ${model} ${freeHint}，按租期和台数一单一议，有对比需求欢迎评论区交流。`,
+                `#算力租赁 #GPU服务器 #大模型训练 #租机避坑 #AI基础设施`
+              ]
+            : template === "poster"
+              ? [
+                  `${regionNode} ${model} 排期更新：${freeHint}，可协调 ${machines} 台级别规模。`,
+                  ``,
+                  `• ${source.network || "高速多机互联"}`,
+                  `• ${invoice}，${inclPower}`,
+                  `• ${trialText}`,
+                  `• 行情参考：${liveRange}（按租期一单一议）`,
+                  ``,
+                  `正在做训练、微调或推理部署的团队，评论区留下型号和租期即可交流。`,
+                  `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #智算中心`
+                ]
+              : [
+                  `整理一份近期 ${regionNode} 的 ${model} 整机排期备忘，方便正在找卡的算法团队参考避坑：`,
+                  ``,
+                  `• 机型亮点：${model}，${source.network || "高速多卡互联"}`,
+                  `• 当前状态：${freeHint}（可协调 ${machines} 台级别规模）`,
+                  `• 行情区间：${liveRange}（视租期与台数一单一议）`,
+                  `• 合规保障：供需直签、${invoice}、${inclPower}`,
+                  `• 试机建议：${trialText}，跑通自己业务脚本最踏实`,
+                  ``,
+                  `需要了解详细配置清单或对比不同节点延迟的，评论区留言型号和租期即可交流。`,
+                  `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #AI基础设施`
+                ];
 
   const safeTitle = sanitizePublicCopy(titles[0], { includePublic: true }).text;
   const safeBody = sanitizePublicCopy(bodyLines.join("\n"), { includePublic: true }).text;

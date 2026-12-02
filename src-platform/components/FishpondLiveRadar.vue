@@ -22,10 +22,10 @@
       </div>
     </div>
 
-    <!-- 4 大实效找客场景 -->
+    <!-- 5 大实效找客场景（4 路民营真客 + 高校按需） -->
     <div class="fp-scene-grid" role="tablist" aria-label="找客方向切换">
       <button
-        v-for="item in LIVE_DISCOVERY_SCENES"
+        v-for="item in LIVE_DISCOVERY_SCENES_V2"
         :key="item.id"
         type="button"
         role="tab"
@@ -249,7 +249,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import {
-  LIVE_DISCOVERY_SCENES,
+  LIVE_DISCOVERY_SCENES_V2,
   buildCommunityDirectLinks,
   buildEnterpriseLookupLinks,
   isSameFishpondBuyer
@@ -273,9 +273,9 @@ const emit = defineEmits([
   'notify'
 ])
 
-const scene = ref('gov_tender')
+const scene = ref('voucher_table')
 const localKeyword = ref(props.initialKeyword || '')
-const days = ref(7)
+const days = ref(30)
 const lastStandardDays = ref(7)
 const loading = ref(false)
 const hasSearched = ref(false)
@@ -465,7 +465,7 @@ defineExpose({ runDiscover, removeDiscoveredLead })
 
 .fp-scene-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
 }
 .fp-scene-card {

@@ -26,6 +26,9 @@ import {
   FISHPOND_FEEDBACK_REASONS,
   isStaleOrMediaDirtyLead,
   scoreFishpondLeadPriority,
+  matchFishpondLeadToInventory,
+  buildAntiBypassSourcingText,
+  analyzeWechatGroupForFishpond,
   cleanLeadDisplayExcerpt,
   healFishpondLeadRecord,
   buildFishpondOutreachTexts,
@@ -72,7 +75,14 @@ import {
   isStaleDiscoveryItem,
   evaluateLeadReachability,
   shouldPurgeInvalidLead,
-  parseClippedSocialPayload
+  parseClippedSocialPayload,
+  DEFAULT_AUTOPATROL_SCENES,
+  splitVoucherTableCompanies,
+  extractGithubOrgCandidates,
+  validateBusinessEmail,
+  buildCargoToBuyerStrategy,
+  waterfallEnrichCompanyContact,
+  mergeCrossChannelLeads
 } from "../../server/index.mjs";
 
 test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规替换，且新旧 .vue 源码零业务违禁词", () => {
@@ -1438,6 +1448,238 @@ test("18. 社媒评论区去伪(含 AI 语义踢双簧小号)与错单一键拉�
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await new Promise((resolve) => mockAiServer.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("19. 第2A批 AI 四跳侦察底座：算力券表格逐行裂变、GitHub 活跃团队、三阶瀑布挖 CTO 邮箱、跨渠道合档升温与以货定客反推", async () => {
+  // 1) 默认自动巡客水源已彻底移出重型政采 gov_tender，切换为 4 路纯民营真客水源
+  assert.deepEqual(DEFAULT_AUTOPATROL_SCENES, ["voucher_table", "github_ai", "ai_funding_hiring", "bid_winner"]);
+  assert.ok(!DEFAULT_AUTOPATROL_SCENES.includes("gov_tender"));
+
+  // 2) 算力券拟申领公示表格逐行裂变（踢掉运营商与机关，保留民营真买家并提取额度与 whyNowHook）
+  const voucherTable = [
+    "序号 | 企业名称 | 拟申领算力券额度 | 应用场景",
+    "1 | 杭州星云智算科技有限公司 | 50万元 | 多模态大模型推理",
+    "2 | 中国联合网络通信有限公司杭州市分公司 | 80万元 | 算力中心",
+    "3 | 苏州深蓝机器人有限公司 | 30万元 | 具身智能训练",
+    "4 | 深圳极光人工智能有限公司 | 120万元 | H200 集群微调"
+  ].join("\n");
+  const splitLeads = splitVoucherTableCompanies(voucherTable, {
+    title: "2026年高新区第一批算力券拟申领企业名单公示",
+    url: "https://gxq.gov.cn/2026/voucher-list.html",
+    publishedAt: "2026-12-01",
+    isInvalidEntity: (c) => isInvalidBrokerageEntity(c)
+  });
+  assert.equal(splitLeads.length, 3, "应精准裂变出 3 家民营企业并剔除联通分公司");
+  assert.equal(splitLeads[0].nickname, "杭州星云智算科技有限公司");
+  assert.equal(splitLeads[0].budget, 500000);
+  assert.match(splitLeads[0].whyNowHook, /算力券拟申领/);
+  assert.equal(splitLeads[2].budget, 1200000);
+
+  // 服务商供给方目录或事后拟兑现公示必须 0 裂变
+  assert.equal(
+    splitVoucherTableCompanies(voucherTable, { title: "2026年算力券服务商供给方目录公示", url: "https://a.gov.cn/1" }).length,
+    0
+  );
+  assert.equal(
+    splitVoucherTableCompanies(voucherTable, { title: "2026年第二批算力券拟兑现名单公示", url: "https://a.gov.cn/2" }).length,
+    0
+  );
+
+  // 3) GitHub / 魔搭活跃中文大模型团队提取（过滤大厂官方库）
+  const ghLeads = extractGithubOrgCandidates([
+    { title: "alibaba/Qwen2.5", snippet: "阿里云开源大模型", url: "https://github.com/alibaba/Qwen2.5", pubDate: "2026-12-01" },
+    { title: "xingyun-lab/VideoGen-CN - 杭州星云智算科技有限公司开源视频生成框架", snippet: "基于 4090 / H200 推理优化，商务与技术联系 cto@xingyun-ai.cn", url: "https://github.com/xingyun-lab/VideoGen-CN", pubDate: "2026-12-01" }
+  ], { today: "2026-12-02" });
+  assert.equal(ghLeads.length, 1);
+  assert.equal(ghLeads[0].email, "cto@xingyun-ai.cn");
+  assert.equal(ghLeads[0].contactRole, "CTO / 技术负责人");
+
+  // 4) 邮箱质检：踢除 noreply / example 占位邮箱，识别企业域名 CTO 角色
+  assert.equal(validateBusinessEmail("noreply@github.com").valid, false);
+  assert.equal(validateBusinessEmail("test@example.com").valid, false);
+  const validMail = validateBusinessEmail("cto@shenlan-robo.cn", { companyName: "苏州深蓝机器人有限公司" });
+  assert.equal(validMail.valid, true);
+  assert.equal(validMail.isCorporateDomain, true);
+  assert.equal(validMail.contactRole, "CTO / 技术负责人");
+
+  // 5) 三阶瀑布挖决策人（模拟第 1 阶官网无果 -> 第 2 阶 GitHub 挖出 CTO 邮箱）
+  const targetLead = { nickname: "苏州深蓝机器人有限公司", winnerCompany: "苏州深蓝机器人有限公司", leadSubKind: "policy_subsidy", phone: "", email: "" };
+  const enriched = await waterfallEnrichCompanyContact(targetLead, {
+    runUnifiedWebSearch: async (q) => {
+      if (q.includes("site:github.com")) {
+        return {
+          items: [{
+            title: "shenlan-robo - 苏州深蓝机器人有限公司",
+            snippet: "具身智能开源项目，联系技术负责人 cto@shenlan-robo.cn",
+            url: "https://github.com/shenlan-robo"
+          }]
+        };
+      }
+      return { items: [] };
+    }
+  });
+  assert.equal(enriched.email, "cto@shenlan-robo.cn");
+  assert.equal(enriched.contactRole, "CTO / 技术负责人");
+  assert.equal(enriched.contactSource, "GitHub 公开主页");
+
+  // 6) 跨渠道同公司合档升温（算力券 + GitHub 两条合并为 1 条高意向，signalChannels 累加）
+  const merged = mergeCrossChannelLeads(
+    [{ nickname: "杭州星云智算科技有限公司", winnerCompany: "杭州星云智算科技有限公司", budget: 500000, whyNowHook: "刚入选算力券拟申领名单", signalChannels: ["算力券表格裂变"], needLevel: "normal" }],
+    [{ nickname: "杭州星云智算科技有限公司", email: "cto@xingyun-ai.cn", contactRole: "CTO / 技术负责人", whyNowHook: "GitHub 持续更新视频大模型", signalChannels: ["GitHub 开源活跃"], needLevel: "normal" }]
+  );
+  assert.equal(merged.leads.length, 1);
+  assert.equal(merged.upgradedCount, 1);
+  assert.equal(merged.leads[0].needLevel, "high");
+  assert.equal(merged.leads[0].signalChannels.length, 2);
+  assert.equal(merged.leads[0].email, "cto@xingyun-ai.cn");
+
+  // 7) 以货定客卡型反推策略（4090 / H200 / 昇腾 910B 精准分流）
+  const strat910 = buildCargoToBuyerStrategy({ modelText: "昇腾 910B 64G", rentableMachines: 4 });
+  assert.ok(strat910.scenes.includes("bid_winner") && strat910.scenes.includes("voucher_table"));
+  const strat4090 = buildCargoToBuyerStrategy({ modelText: "RTX 4090 8卡", rentableMachines: 8 });
+  assert.equal(strat4090.scenes[0], "github_ai");
+  const stratH200 = buildCargoToBuyerStrategy({ modelText: "H200 SXM 8卡", rentableMachines: 2 });
+  assert.equal(stratH200.scenes[0], "ai_funding_hiring");
+});
+
+test("20. 第2A批前端业务与服务端战役闭环：库里有可配绿标、防跳单调货单、微信群4重踢贩子、3套小红书钩子图与双路自学习API", async () => {
+  // 1) 货源 <-> 鱼塘双向自动匹配（在架 H200 + 15 天内临期空机均命中，无货卡型不误匹配）
+  const resources = [
+    { id: "r_h200", modelText: "H200 SXM 8卡", rentableMachines: 3, listingStatus: "上架" },
+    { id: "r_4090_rented", modelText: "RTX 4090 8卡", rentableMachines: 0, listingStatus: "上架" }
+  ];
+  const deals = [
+    { id: "d_exp", stage: "已签约/成交", primaryResourceId: "r_4090_rented", contract: { quantity: 2, leaseStatus: "在租", leaseEndDate: "2026-12-10" } }
+  ];
+  const mSpot = matchFishpondLeadToInventory({ modelText: "H200 八卡整机" }, resources, deals, { today: "2026-12-02" });
+  assert.equal(mSpot.matched, true);
+  assert.match(mSpot.badge, /库里有可配/);
+  const mExp = matchFishpondLeadToInventory({ modelText: "4090 整机" }, resources, deals, { today: "2026-12-02" });
+  assert.equal(mExp.matched, true);
+  assert.equal(mExp.expiringSoon, true);
+  const mNone = matchFishpondLeadToInventory({ modelText: "昇腾 910B" }, resources, deals, { today: "2026-12-02" });
+  assert.equal(mNone.matched, false);
+
+  // 2) 防跳单上游调货单：必须彻底抹掉买家公司名、联系人、手机微信且 0 违禁词
+  const sourcing = buildAntiBypassSourcingText({
+    nickname: "杭州星云智算科技有限公司",
+    contactName: "张总",
+    phone: "13800138000",
+    wechat: "xy_zhang888",
+    modelText: "昇腾 910B 8卡整机",
+    machineCount: 4,
+    rentMonths: 6,
+    budget: 360000,
+    leadSubKind: "policy_subsidy"
+  });
+  assert.ok(!sourcing.includes("星云智算") && !sourcing.includes("张总") && !sourcing.includes("13800138000") && !sourcing.includes("xy_zhang888"));
+  assert.ok(!/(锁货|锁库存|锁量|锁定|保证现货)/.test(sourcing));
+  assert.match(sourcing, /昇腾 910B/);
+
+  // 3) 微信群聊 4 重踢贩子洗客（踢自家上游、拉黑主体、同群既卖卡又问价双面广告党；带客同行单独分流）
+  const mockBatch = {
+    items: [
+      { kind: "resource", speaker: "双面贩子老刘", resource: { modelText: "H200" }, rawText: "自家机房 H200 现货直出" },
+      { kind: "demand", speaker: "双面贩子老刘", demand: { modelText: "H200", machineCount: 2 }, rawText: "问下 H200 2台什么价" },
+      { kind: "demand", speaker: "新疆合作机房陈工", demand: { modelText: "4090", contactPhone: "13911112222" }, rawText: "找 4090 报价" },
+      { kind: "demand", speaker: "渠道老李", demand: { modelText: "H200", machineCount: 2 }, rawText: "帮客户找 2 台 H200 整机，同行有货私聊合作对缝" },
+      { kind: "demand", speaker: "真实AI研发赵总", demand: { modelText: "4090", machineCount: 4, rentMonths: 6, contactWechat: "zhao_ai66" }, rawText: "我们自己团队急租 4 台 4090 整机半年" }
+    ]
+  };
+  const washed = analyzeWechatGroupForFishpond(mockBatch, {
+    state: {
+      resources: [{ supplierName: "新疆合作机房", contacts: [{ name: "新疆合作机房陈工", phone: "13911112222" }] }],
+      intermediaries: []
+    },
+    blockedNames: new Set(),
+    today: "2026-12-02",
+    groupName: "华东算力群"
+  });
+  assert.equal(washed.buyerLeads.length, 1, "只应留下 1 位干净终端买家");
+  assert.equal(washed.buyerLeads[0].nickname, "真实AI研发赵总");
+  assert.equal(washed.channelPeerLeads.length, 1, "带客同行应单独分流不污染终端队列");
+  assert.equal(washed.channelPeerLeads[0].leadSubKind, "channel_peer");
+  assert.ok(washed.kickedSellerAdCount >= 2 && washed.kickedPeerCount >= 1);
+
+  // 3b) 真实串联 analyzeGroupChat -> analyzeWechatGroupForFishpond 回归：防止“同行有货私聊合作对缝”被上游误判为卖货资源
+  const realGroupRaw = [
+    "双面贩子老刘 10:01",
+    "自家机房 H200 八卡整机现货直出，欢迎同行返佣",
+    "双面贩子老刘 10:03",
+    "问下 H200 2台什么价？",
+    "渠道老李 10:05",
+    "帮客户找 2 台 H200 整机，同行有货私聊合作对缝",
+    "真实AI研发赵总 10:08",
+    "我们团队急租 2 台 4090 整机包月半年，含税专票预算 8 万，微信 zhao_ai88"
+  ].join("\n");
+  const realWashed = analyzeWechatGroupForFishpond(analyzeGroupChat(realGroupRaw, { today: "2026-12-02" }), {
+    state: { resources: [], intermediaries: [] },
+    blockedNames: new Set(),
+    today: "2026-12-02",
+    groupName: "真实测试群"
+  });
+  assert.equal(realWashed.buyerLeads.length, 1);
+  assert.equal(realWashed.buyerLeads[0].nickname, "真实AI研发赵总");
+  assert.equal(realWashed.channelPeerLeads.length, 1, "真实群聊中「帮客户找...同行有货私聊合作对缝」必须准确分流进带客同行");
+  assert.equal(realWashed.channelPeerLeads[0].nickname, "渠道老李");
+  assert.match(formatRangeLivePrice(2.2, { unit: "元 / 卡 / 小时" }), /¥2\.\d ~ ¥2\.\d/);
+
+  // 4) 小红书新增 3 套爆款干货钩子图：双层合规 0 违禁词
+  for (const tpl of ["weekly_quote", "cloud_vs_monthly", "voucher_pitfall"]) {
+    const pack = buildXhsCopyPack({ source: { modelText: "H200 八卡整机", machines: 4, basePrice: 138000, invoiceType: "专票", electricityIncluded: true }, template: tpl });
+    assert.equal(pack.compliance.isClean, true, `模板 ${tpl} 必须双层合规零违禁词`);
+    assert.ok(pack.coverBullets.length >= 5);
+  }
+
+  // 5) 服务端默认巡客 4 路民营水源 + 双路正例自学习 + 战役记录持久化 API
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-2a-api-"));
+  const server = createPlatformServer({ dataDir: tmpDir, adminUser: "admin", adminPass: "Test@1234" });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Test@1234" })
+    });
+    const cookie = (loginRes.headers.get("set-cookie") || "").split(";")[0];
+
+    const apRes = await fetch(`${baseUrl}/api/fishpond/autopatrol`, { headers: { Cookie: cookie } });
+    const apData = await apRes.json();
+    assert.equal(apData.ok, true);
+    assert.deepEqual(apData.scenes, ["voucher_table", "github_ai", "ai_funding_hiring", "bid_winner"]);
+
+    // 提交正例自学习（转正式需求）
+    const posRes = await fetch(`${baseUrl}/api/fishpond/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        direction: "positive",
+        reason: "converted_demand",
+        buyerName: "杭州星云智算科技有限公司",
+        modelText: "H200 8卡",
+        platform: "算力券拟申领名单"
+      })
+    });
+    const posData = await posRes.json();
+    assert.equal(posRes.status, 200);
+    assert.equal(posData.item.direction, "positive");
+
+    const fbListRes = await fetch(`${baseUrl}/api/fishpond/feedback`, { headers: { Cookie: cookie } });
+    const fbList = await fbListRes.json();
+    assert.equal(fbList.positiveCount, 1);
+    assert.equal(fbList.blockedCount, 0, "正例绝不能误计入拉黑数");
+
+    // 战役列表查询接口正常
+    const cmpRes = await fetch(`${baseUrl}/api/fishpond/campaigns`, { headers: { Cookie: cookie } });
+    const cmpData = await cmpRes.json();
+    assert.equal(cmpRes.status, 200);
+    assert.equal(cmpData.ok, true);
+    assert.ok(Array.isArray(cmpData.items));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

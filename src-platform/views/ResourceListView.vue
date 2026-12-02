@@ -183,7 +183,7 @@
         <span class="muted small">{{ filtered.length }} 批货源</span>
       </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:21%">供应方 / 来源</th><th style="width:17%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:10%">库存状态</th><th style="width:11%">核验状态</th><th style="width:148px;text-align:right">操作</th></tr></thead>
+        <thead><tr><th style="width:20%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:15%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:10%">核验状态</th><th style="width:228px;text-align:right">操作</th></tr></thead>
         <tbody>
           <tr v-for="(resource, rIdx) in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td>
@@ -212,6 +212,13 @@
             <td class="status-cell"><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
             <td class="actions-cell" @click.stop>
               <div class="row-ops">
+                <button
+                  v-if="(resource.rentableMachines || 0) > 0 && resource.listingStatus !== '下架'"
+                  class="act-pill act-ai-hunt"
+                  type="button"
+                  title="派 AI 按这批卡型自动定向找最匹配的民营买家"
+                  @click="goAiCampaignForResource(resource)"
+                >派 AI 找买家</button>
                 <button class="act-pill" type="button" @click="openQuoteFor(resource)">报价图</button>
                 <button class="act-link" type="button" @click="editResource(resource)">编辑</button>
                 <div class="row-more-wrap">
@@ -253,7 +260,7 @@
     <Teleport to="body">
       <div v-if="openMenuResource" class="row-more-menu" :style="menuStyle" @click.stop>
         <button class="menu-item" type="button" @click="goXhsForResource(openMenuResource); closeRowMenu()">生成小红书宣传图 →</button>
-        <button class="menu-item" type="button" @click="goSearchBuyerForResource(openMenuResource); closeRowMenu()">去搜同机型买家 →</button>
+        <button class="menu-item" type="button" @click="goAiCampaignForResource(openMenuResource); closeRowMenu()">派 AI 找同机型买家 →</button>
         <div class="menu-divider"></div>
         <button class="menu-item" type="button" @click="renew7Days(openMenuResource); closeRowMenu()">续期 7 天</button>
         <div class="menu-divider"></div>
@@ -292,6 +299,11 @@ const router = useRouter()
 function goXhsForResource(res) {
   if (!res?.id) return
   router.push({ path: '/fishpond', query: { tab: 'xhs', sourceId: res.id } })
+}
+
+function goAiCampaignForResource(res) {
+  if (!res?.id) return
+  router.push({ path: '/fishpond', query: { campaignResourceId: res.id } })
 }
 
 function goSearchBuyerForResource(res) {
@@ -551,6 +563,8 @@ function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过
   transition: border-color 0.14s, background 0.14s, color 0.14s;
 }
 .act-pill:hover { border-color: var(--brand); color: var(--brand); background: #F2F8FA; }
+.act-ai-hunt { border-color: #A7D7C5; background: #ECFDF5; color: #0F6E51; font-weight: 600; }
+.act-ai-hunt:hover { border-color: #0F6E51; background: #D1FAE5; color: #065F46; }
 .act-link {
   border: 0; background: transparent; padding: 4px 4px;
   color: var(--brand); font-size: 0.82rem; font-weight: 500; white-space: nowrap;

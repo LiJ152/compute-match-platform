@@ -144,17 +144,23 @@ export function renderXhsCoverCanvas(canvas, {
     ctx.strokeStyle = p.border;
     ctx.lineWidth = 2;
     ctx.stroke();
-  } else if (template === "compare") {
-    drawRoundedRect(ctx, 104, 112, 332, 56, 28);
+  } else if (template === "compare" || template === "weekly_quote" || template === "cloud_vs_monthly" || template === "voucher_pitfall") {
+    const headerMeta = {
+      compare: { pill: "租机口径对比核对表", right: `${today} 避坑清单`, col1: "核对项", col2: "真实口径与实测建议" },
+      weekly_quote: { pill: "本周算力真实行情表", right: `${today} 实盘参考`, col1: "卡型/档位", col2: "含税包电口径与选型参考" },
+      cloud_vs_monthly: { pill: "公有云 vs 整机包月算账表", right: `${today} 省钱对比`, col1: "对比项", col2: "真实长跑成本与交付差异" },
+      voucher_pitfall: { pill: "算力券核销 5 大避坑清单", right: `${today} 落地指南`, col1: "关键步骤", col2: "核销过关实操提醒" }
+    }[template];
+    drawRoundedRect(ctx, 104, 112, 376, 56, 28);
     ctx.fillStyle = p.accentBg;
     ctx.fill();
     ctx.fillStyle = p.badgeInk;
     ctx.font = '700 28px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText("租机口径对比核对表", 134, 150);
+    ctx.fillText(headerMeta.pill, 132, 150);
 
     ctx.fillStyle = p.sub;
     ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${today} 避坑清单`, 735, 148);
+    ctx.fillText(headerMeta.right, 725, 148);
   } else {
     drawRoundedRect(ctx, 104, 112, 310, 56, 28);
     ctx.fillStyle = p.accentBg;
@@ -187,14 +193,20 @@ export function renderXhsCoverCanvas(canvas, {
   ctx.fillText(subText, 134, y + 6);
   y += 88;
 
-  if (template === "compare") {
+  if (template === "compare" || template === "weekly_quote" || template === "cloud_vs_monthly" || template === "voucher_pitfall") {
+    const colLabels = {
+      compare: ["核对项", "真实口径与实测建议"],
+      weekly_quote: ["卡型/档位", "含税包电口径与选型参考"],
+      cloud_vs_monthly: ["对比项", "真实长跑成本与交付差异"],
+      voucher_pitfall: ["避坑项", "算力券核销落地要点"]
+    }[template];
     drawRoundedRect(ctx, 108, y, W - 216, 60, 14);
     ctx.fillStyle = p.accent;
     ctx.fill();
     ctx.fillStyle = theme === "teal" ? "#0E262E" : "#FFFFFF";
     ctx.font = '700 26px "Noto Sans SC", sans-serif';
-    ctx.fillText("核对项", 142, y + 39);
-    ctx.fillText("真实口径与实测建议", 376, y + 39);
+    ctx.fillText(colLabels[0], 142, y + 39);
+    ctx.fillText(colLabels[1], 376, y + 39);
     y += 76;
 
     for (let i = 0; i < bullets.length; i++) {
