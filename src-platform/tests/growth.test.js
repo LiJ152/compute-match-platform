@@ -55,7 +55,8 @@ import {
   isJunkOrSellerAd,
   parseSoSearchHtml,
   parseCcgpSearchHtml,
-  parseTenderDetailHtml
+  parseTenderDetailHtml,
+  isStaleDiscoveryItem
 } from "../../server/index.mjs";
 
 test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规替换，且新旧 .vue 源码零业务违禁词", () => {
@@ -787,6 +788,35 @@ test("13. 服务端真客引擎：官招列表与详情提取、国内网页解�
   assert.equal(detail.deadline, "2026-12-09");
   assert.equal(detail.contactPhone, "0531-67800509");
   assert.equal(detail.contactEmail, "bid@sd-edu.cn");
+
+  // 3b) 中标公告正文自动跳过官招顶部导航栏与 &raquo; 残留，直取中标（成交）信息与中标集成商
+  const winHtml = `
+    <div>财政部唯一指定政府采购信息网络发布媒体 国家级政府采购专业网站 网站服务热线：400-810-1996 当前位置：首页 &raquo; 地方公告 &raquo; 中标公告</div>
+    <div>一、项目编号：ZJNL-2026-01 三、中标（成交）信息 供应商名称：杭州云算智联科技有限公司 中标金额：714.996万元</div>
+  `;
+  const winDetail = parseTenderDetailHtml(winHtml, "浙江农林大学算力综合服务中标公告");
+  assert.ok(winDetail);
+  assert.equal(winDetail.winnerCompany, "杭州云算智联科技有限公司");
+  assert.ok(!winDetail.excerpt.includes("财政部唯一指定"), "摘要不应夹带官招顶部导航栏");
+  assert.ok(!/&raquo;|&raqu/.test(winDetail.excerpt), "摘要不应残留 HTML 实体");
+  assert.match(winDetail.excerpt, /中标（成交）信息/);
+
+  // 3c) 旧年份与超期网页硬拦截
+  assert.equal(
+    isStaleDiscoveryItem({ url: "https://gsgl.wbu.edu.cn/2023/0701/c1234/page.htm", title: "武汉商学院算力租赁" }, { maxDays: 16, today: "2026-12-02" }),
+    true,
+    "2023年旧URL必须被拦截"
+  );
+  assert.equal(
+    isStaleDiscoveryItem({ url: "https://example.com/a", publishedAt: "2026-08-11", title: "遂宁银行算力租赁" }, { maxDays: 16, today: "2026-12-02" }),
+    true,
+    "超过时间窗的8月旧公告必须被拦截"
+  );
+  assert.equal(
+    isStaleDiscoveryItem({ url: "http://www.ccgp.gov.cn/cggg/dfgg/202612/t20261201_1.htm", publishedAt: "2026-12-01" }, { maxDays: 16, today: "2026-12-02" }),
+    false,
+    "昨日新公告应保留"
+  );
 
   // 4) 国内 360 网页搜索解析（提取真实 data-mdurl 并自动剔除卖卡黄页广告）
   const soHtml = `

@@ -288,6 +288,9 @@ const unsavedLeads = computed(() =>
 
 function selectScene(nextScene) {
   scene.value = nextScene
+  if (nextScene === 'ai_company' && days.value < 30) {
+    days.value = 30
+  }
   if (hasSearched.value && !loading.value) {
     runDiscover(false)
   }

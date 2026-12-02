@@ -265,12 +265,76 @@ function decodeHtmlEntities(str) {
       const code = parseInt(dec, 10);
       return code === 160 ? " " : (Number.isFinite(code) ? String.fromCodePoint(code) : "");
     })
+    .replace(/&raquo;|&laquo;/g, " ")
+    .replace(/&ldquo;|&rdquo;/g, '"')
+    .replace(/&lsquo;|&rsquo;/g, "'")
+    .replace(/&mdash;|&ndash;/g, "-")
+    .replace(/&hellip;/g, "…")
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ");
+    .replace(/&nbsp;|&emsp;|&ensp;|&thinsp;/g, " ")
+    .replace(/&[a-z#0-9]{1,8}$/i, "");
+}
+
+export function extractLikelyDateFromItem({ publishedAt = "", url = "", title = "", snippet = "" } = {}) {
+  const tryIso = (y, m, d) => {
+    const yr = Number(y);
+    const mo = Number(m);
+    const dy = Number(d);
+    if (!Number.isFinite(yr) || yr < 2018 || yr > 2035) return "";
+    if (!Number.isFinite(mo) || mo < 1 || mo > 12) return "";
+    if (!Number.isFinite(dy) || dy < 1 || dy > 31) return "";
+    return `${yr}-${String(mo).padStart(2, "0")}-${String(dy).padStart(2, "0")}`;
+  };
+
+  const pub = String(publishedAt || "").trim();
+  const pubM = pub.match(/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (pubM) {
+    const iso = tryIso(pubM[1], pubM[2], pubM[3]);
+    if (iso) return iso;
+  }
+
+  const u = String(url || "");
+  const urlFullM = u.match(/(?:\/|[_-])(20\d{2})\/(\d{2})(\d{2})\//)
+    || u.match(/(?:\/|[_-])(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?:\/|\.|_|-|$)/)
+    || u.match(/t(20\d{2})(\d{2})(\d{2})_/);
+  if (urlFullM) {
+    const iso = tryIso(urlFullM[1], urlFullM[2], urlFullM[3]);
+    if (iso) return iso;
+  }
+  const urlYmM = u.match(/\/(20\d{2})(\d{2})\//);
+  if (urlYmM) {
+    const iso = tryIso(urlYmM[1], urlYmM[2], 15);
+    if (iso) return iso;
+  }
+
+  const text = `${title || ""} ${snippet || ""}`;
+  const textM = text.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);
+  if (textM) {
+    const iso = tryIso(textM[1], textM[2], textM[3]);
+    if (iso) return iso;
+  }
+  return "";
+}
+
+export function isStaleDiscoveryItem(item = {}, { maxDays = 30, today = new Date().toISOString().slice(0, 10) } = {}) {
+  const iso = extractLikelyDateFromItem(item);
+  if (!iso) {
+    // 标题或 URL 中明确带有明显过期旧年份（早于当前年份 2 年及以上）
+    const curYear = Number(String(today).slice(0, 4)) || 2026;
+    const yrM = `${item.url || ""} ${item.title || ""}`.match(/(?:\/|[^0-9])(20[12]\d)(?:\/|年)/);
+    if (yrM && Number(yrM[1]) <= curYear - 2) return true;
+    return false;
+  }
+  const itemMs = new Date(`${iso}T00:00:00Z`).getTime();
+  const todayMs = new Date(`${String(today).slice(0, 10)}T00:00:00Z`).getTime();
+  if (!Number.isFinite(itemMs) || !Number.isFinite(todayMs)) return false;
+  const ageDays = Math.round((todayMs - itemMs) / 86_400_000);
+  // 允许未来日期（例如正文里写的是未来截止日），但拒绝早于时间窗口的历史旧帖
+  return ageDays > maxDays;
 }
 
 function stripHtmlAndCompact(str, maxLen = 220) {
@@ -385,6 +449,7 @@ export function parseCcgpSearchHtml(html = "") {
 export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   const clean = decodeHtmlEntities(
     String(html || "")
+      .replace(/<!--[\s\S]*?-->/g, " ")
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]+>/g, " ")
@@ -421,15 +486,29 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
 
   // 提取采购人 / 中标供应商 / 联系电话
   const buyerMatch = clean.match(/(?:采购人信息\s*名\s*称|采购单位|采购人名称|采购人)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|院|公司|集团))/);
-  const winnerMatch = clean.match(/(?:供应商名称|中标人名称|成交供应商|中标供应商)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,38}?(?:公司|集团|院|中心))/);
+  const winnerMatch = clean.match(/(?:中标（成交）信息[\s\S]{0,40}?供应商名称|供应商名称|中标人名称|成交供应商|中标供应商)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,38}?(?:公司|集团|院|中心))/);
   const contactBlockIdx = clean.search(/对本次招标提出询问|凡对本次采购提出询问|联系人及联系方式|项目联系人/);
   const contactScope = contactBlockIdx >= 0 ? clean.slice(contactBlockIdx, contactBlockIdx + 500) : clean.slice(-700);
   const phoneMatch = contactScope.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/);
   const personMatch = contactScope.match(/(?:项目联系人|联\s*系\s*人)[:：\s]\s*([\u4e00-\u9fa5]{2,5})/);
   const emailMatch = clean.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
 
-  const overviewIdx = clean.indexOf("项目概况");
-  const excerpt = (overviewIdx >= 0 ? clean.slice(overviewIdx, overviewIdx + 360) : clean.slice(0, 360)).trim();
+  // 跳过官招网顶部导航栏与面包屑，优先从“中标（成交）信息 / 项目概况 / 一、项目编号”起截取正文摘要
+  const bodyCleaned = clean
+    .replace(/^[\s\S]{0,420}?当前位置[:：]\s*首页[^一项目]{0,80}/, "")
+    .replace(/财政部唯一指定政府采购信息网络发布媒体[\s\S]{0,220}?(?:当前位置[:：][^一项目]{0,80}|公告)/g, "")
+    .trim();
+  const anchorOrder = ["中标（成交）信息", "中标(成交)信息", "成交信息", "项目概况", "一、项目基本情况", "一、项目编号", "一、采购项目"];
+  let startIdx = -1;
+  for (const anchor of anchorOrder) {
+    const pos = bodyCleaned.indexOf(anchor);
+    if (pos >= 0) {
+      startIdx = pos;
+      break;
+    }
+  }
+  const excerptRaw = (startIdx >= 0 ? bodyCleaned.slice(startIdx, startIdx + 360) : bodyCleaned.slice(0, 360)).trim();
+  const excerpt = excerptRaw.replace(/&[a-z#0-9]{1,8}$/i, "").trim();
 
   return {
     buyerUnit: buyerMatch ? buyerMatch[1].trim() : "",
@@ -1010,7 +1089,8 @@ export function createPlatformServer(options = {}) {
   async function discoverRealLeads({ scene = "gov_tender", keyword = "", days = 30, forceRefresh = false } = {}) {
     const cleanScene = ["gov_tender", "bid_winner", "web_buyer", "ai_company"].includes(scene) ? scene : "gov_tender";
     const cleanKw = String(keyword || "").trim().slice(0, 40);
-    const cleanDays = Number(days) === 7 ? 7 : 30;
+    const numDays = Number(days);
+    const cleanDays = numDays === 3 ? 3 : (numDays === 7 ? 7 : 30);
     const cacheKey = `${cleanScene}|${cleanKw.toLowerCase()}|${cleanDays}`;
 
     if (!forceRefresh) {
@@ -1020,6 +1100,11 @@ export function createPlatformServer(options = {}) {
       }
     }
 
+    const todayStr = beijingDate();
+    const curYear = todayStr.slice(0, 4);
+    const maxAgeDays = cleanScene === "ai_company"
+      ? (cleanDays <= 7 ? 45 : 90)
+      : (cleanDays <= 3 ? 7 : (cleanDays <= 7 ? 16 : 45));
     const marketCfg = readMarketState();
     const freshness = cleanDays <= 7 ? "oneWeek" : "oneMonth";
     const rawPool = [];
@@ -1032,8 +1117,8 @@ export function createPlatformServer(options = {}) {
       const ccgpKw = cleanKw || "算力";
       const bidType = cleanScene === "bid_winner" ? 7 : 0;
       const webQuery = cleanScene === "bid_winner"
-        ? `智算 算力服务 中标公告 供应商 ${cleanKw}`.trim()
-        : `算力租赁 GPU服务器 询价公告 采购预算 ${cleanKw}`.trim();
+        ? `${curYear} 智算 算力服务 中标公告 供应商 ${cleanKw}`.trim()
+        : `${curYear} 算力租赁 GPU服务器 询价公告 采购预算 ${cleanKw}`.trim();
 
       const [ccgpRes, webRes] = await Promise.all([
         fetchCcgpCandidates({ kw: ccgpKw, bidType, days: cleanDays }),
@@ -1052,6 +1137,10 @@ export function createPlatformServer(options = {}) {
           filteredJunkCount += 1;
           continue;
         }
+        if (isStaleDiscoveryItem(it, { maxDays: maxAgeDays, today: todayStr })) {
+          filteredJunkCount += 1;
+          continue;
+        }
         rawPool.push({
           sourceChannel: cleanScene === "bid_winner" ? "中标集成商公示" : "中国政府采购网",
           title: it.title,
@@ -1065,7 +1154,7 @@ export function createPlatformServer(options = {}) {
 
       for (const it of webRes.items) {
         scannedCount += 1;
-        if (isJunkOrSellerAd(it)) {
+        if (isJunkOrSellerAd(it) || isStaleDiscoveryItem({ ...it, publishedAt: it.pubDate }, { maxDays: maxAgeDays, today: todayStr })) {
           filteredJunkCount += 1;
           continue;
         }
@@ -1073,7 +1162,7 @@ export function createPlatformServer(options = {}) {
           sourceChannel: cleanScene === "bid_winner" ? "中标公示检索" : "招采询价网页",
           title: it.title,
           url: it.url,
-          publishedAt: it.pubDate || "",
+          publishedAt: it.pubDate || extractLikelyDateFromItem(it),
           buyerHint: "",
           snippet: it.snippet,
           isOfficialTender: /ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/.test(it.url)
@@ -1082,12 +1171,13 @@ export function createPlatformServer(options = {}) {
     } else {
       const queries = cleanScene === "ai_company"
         ? [
-          `生成式人工智能服务已备案 大模型 公司 ${cleanKw}`.trim(),
-          `大模型 AI创业公司 完成融资 算力 ${cleanKw}`.trim()
+          `${curYear} 算力券 拟支持 企业 名单 公示 ${cleanKw}`.trim(),
+          `${curYear} 大模型 AI 具身智能 完成融资 天使轮 A轮 ${cleanKw}`.trim(),
+          `${curYear} 生成式人工智能服务 已备案 信息 公示 ${cleanKw}`.trim()
         ]
         : [
-          `求租 GPU服务器 算力租赁 整机 包月 ${cleanKw || "H200 4090"}`.trim(),
-          `算力服务器 租赁 询价 比选 公告 ${cleanKw}`.trim()
+          `${curYear} 算力服务器 租赁 询价 比选 公告 ${cleanKw}`.trim(),
+          `${curYear} 求租 GPU服务器 算力租赁 整机 ${cleanKw || "H200 4090"}`.trim()
         ];
 
       for (const q of queries) {
@@ -1095,15 +1185,15 @@ export function createPlatformServer(options = {}) {
         providerUsed = webRes.providerUsed;
         for (const it of webRes.items) {
           scannedCount += 1;
-          if (isJunkOrSellerAd(it)) {
+          if (isJunkOrSellerAd(it) || isStaleDiscoveryItem({ ...it, publishedAt: it.pubDate }, { maxDays: maxAgeDays, today: todayStr })) {
             filteredJunkCount += 1;
             continue;
           }
           rawPool.push({
-            sourceChannel: cleanScene === "ai_company" ? "备案与融资动态" : "全网求租寻源",
+            sourceChannel: cleanScene === "ai_company" ? "算力券 / 融资备案" : "全网求租寻源",
             title: it.title,
             url: it.url,
-            publishedAt: it.pubDate || "",
+            publishedAt: it.pubDate || extractLikelyDateFromItem(it),
             buyerHint: "",
             snippet: it.snippet,
             isOfficialTender: /ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/.test(it.url)
@@ -1139,7 +1229,6 @@ export function createPlatformServer(options = {}) {
     };
 
     // 3. 构造规则基准候选卡片
-    const todayStr = beijingDate();
     let ruleLeads = uniquePool.map((row, idx) => {
       const d = row.detail || {};
       const validHint = cleanBuyerCandidate(row.buyerHint);
@@ -1194,9 +1283,12 @@ export function createPlatformServer(options = {}) {
     let aiFiltered = false;
     if (aiCfg.apiKey && ruleLeads.length > 0) {
       try {
+        const sceneAuditRule = cleanScene === "ai_company"
+          ? "当前场景是【新获算力券补贴、刚通过生成式AI备案、或刚完成融资的 AI/大模型/具身智能团队】。请保留所有包含真实获补/融资/备案企业名单或政府算力券公示的条目（哪怕原文没直接写采购GPU），仅剔除卖卡广告、百科词条和毫无主体对象的空泛行业评论。"
+          : "请审核以下抓取到的网页候选条目，剔除【同行卖算力广告、科普文章、无关新闻、纯买办公电脑】等无效信息，只保留真正有 GPU/算力租赁采购意向、中标集成商外采需求或扩充算力的真实目标客户。";
         const sys = [
-          "你是资深算力居间经纪人的线索质检官。请审核以下抓取到的网页候选条目，剔除【同行卖算力广告、科普文章、无关新闻、纯买办公电脑】等无效信息，只保留真正有 GPU/算力租赁采购意向、中标集成商外采需求或扩充算力的真实目标客户。",
-          "对保留的条目返回 JSON：{ \"kept\": [ { \"idx\": 原序号数字, \"buyerName\": \"真实采购单位或公司中文名（禁止填纯英文数字账号，≤30字）\", \"modelText\": \"推断所需卡型或算力类型\", \"needLevel\": \"high 或 normal\", \"reasonWhyReal\": \"≤45字大白话说明为什么值得联系及切入点\" } ] }",
+          `你是资深算力居间经纪人的线索质检官。${sceneAuditRule}`,
+          "对保留的条目返回 JSON：{ \"kept\": [ { \"idx\": 原序号数字, \"buyerName\": \"真实采购单位、中标集成商或公司中文名（禁止填纯英文数字账号，≤30字）\", \"modelText\": \"推断所需卡型或算力类型\", \"needLevel\": \"high 或 normal\", \"reasonWhyReal\": \"≤45字大白话说明为什么值得联系及切入点\" } ] }",
           "严禁编造原文没有的电话或预算；严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
         ].join("\n");
         const compactInput = ruleLeads.map((r) => ({
