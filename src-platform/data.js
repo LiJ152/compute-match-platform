@@ -54,6 +54,7 @@ import {
 } from "./store/spec-kb.js";
 import {
   RADAR_ENGINES,
+  RADAR_TIME_RANGES,
   OUTREACH_ANGLES,
   scanCopyCompliance,
   sanitizePublicCopy,
@@ -67,7 +68,12 @@ import {
   resolveChineseRelativeDate,
   matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth,
-  buildPeerMatchmakingText
+  buildPeerMatchmakingText,
+  fishpondLeadChannel,
+  buildFishpondWeeklyStats,
+  getDueFishpondFollowups,
+  addDaysIso,
+  checkXhsRepeat
 } from "./store/growth.js";
 
 export {
@@ -86,11 +92,12 @@ export {
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
-  RADAR_ENGINES, OUTREACH_ANGLES, scanCopyCompliance, sanitizePublicCopy,
+  RADAR_ENGINES, RADAR_TIME_RANGES, OUTREACH_ANGLES, scanCopyCompliance, sanitizePublicCopy,
   splitCopyHighlightSegments, buildFishpondRadarLinks, parseFishpondInput,
   formatRangeLivePrice, buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
-  evaluateBatchResourcePriceTruth, buildPeerMatchmakingText
+  evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
+  fishpondLeadChannel, buildFishpondWeeklyStats, getDueFishpondFollowups, addDaysIso, checkXhsRepeat
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -125,6 +132,7 @@ function emptyState() {
     quoteDispatchLogs: [],
     fishpondPosts: [],
     fishpondLeads: [],
+    fishpondXhsLogs: [],
     settings: {
       demoBanner: true,
       migratedFrom: null,
@@ -289,7 +297,7 @@ function migrateLegacy(legacy) {
 function normalizeLoaded(value) {
   const base = emptyState();
   const result = { ...base, ...value };
-  ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs", "fishpondPosts", "fishpondLeads"].forEach((key) => {
+  ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs", "fishpondPosts", "fishpondLeads", "fishpondXhsLogs"].forEach((key) => {
     result[key] = Array.isArray(value[key]) ? value[key] : [];
   });
   const savedCatalogVersion = Number(value.settings?.catalogVersion) || 1;
@@ -2149,7 +2157,7 @@ export function reseedDemoState() {
   return state;
 }
 
-const BACKUP_COLLECTION_KEYS = ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs", "fishpondPosts", "fishpondLeads"];
+const BACKUP_COLLECTION_KEYS = ["demands", "resources", "deals", "intermediaries", "matches", "followups", "evidence", "attachments", "fieldHistory", "contacts", "quoteDispatchLogs", "fishpondPosts", "fishpondLeads", "fishpondXhsLogs"];
 
 export function exportBackupData({ includeDemo = true } = {}) {
   const snapshot = clone(state);
@@ -2628,6 +2636,11 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       rawText: String(raw.rawText || "").trim(),
       summary: String(raw.summary || raw.rawText || "").trim().slice(0, 140),
       sourceGroup: String(raw.sourceGroup || "").trim(),
+      note: String(raw.note || "").trim(),
+      nextFollowAt: String(raw.nextFollowAt || "").trim(),
+      contactedAt: String(raw.contactedAt || "").trim(),
+      convertedAt: String(raw.convertedAt || "").trim(),
+      followLogs: Array.isArray(raw.followLogs) ? clone(raw.followLogs) : [],
       convertedDemandId: String(raw.convertedDemandId || ""),
       capturedDate: raw.capturedDate || todayStr,
       isDemo: Boolean(raw.isDemo),
@@ -2648,6 +2661,7 @@ export function updateFishpondLeadStatus(id, status, patch = {}) {
   const lead = (state.fishpondLeads || []).find((l) => l.id === id);
   if (!lead) return null;
   if (status) lead.status = status;
+  if (status === "contacted" && !lead.contactedAt) lead.contactedAt = dateToday();
   if (patch && typeof patch === "object") {
     Object.assign(lead, patch);
   }
@@ -2656,54 +2670,228 @@ export function updateFishpondLeadStatus(id, status, patch = {}) {
   return lead;
 }
 
+export function updateFishpondLeadFields(id, patch = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === id);
+  if (!lead) throw new Error("找不到该鱼塘买家记录。");
+  if (!patch || typeof patch !== "object") return lead;
+
+  if (Object.prototype.hasOwnProperty.call(patch, "nickname")) {
+    const nick = String(patch.nickname ?? "").trim();
+    if (!nick) throw new Error("买家称呼不能为空。");
+    lead.nickname = nick.slice(0, 80);
+  }
+  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "deadline"];
+  for (const key of strKeys) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) {
+      const val = String(patch[key] ?? "").trim();
+      lead[key] = key === "modelText" ? (val || "待沟通卡型") : val;
+      if (key === "modelText") lead.inheritedFromPost = false;
+    }
+  }
+  const numKeys = [
+    ["machineCount", "台数"],
+    ["totalCards", "卡数"],
+    ["rentMonths", "租期"],
+    ["budget", "预算"]
+  ];
+  for (const [key, label] of numKeys) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) {
+      const raw = patch[key];
+      if (raw === "" || raw === null || raw === undefined) {
+        lead[key] = null;
+      } else {
+        const n = Number(raw);
+        if (!Number.isFinite(n) || n < 0) throw new Error(`${label}需填写非负数字。`);
+        lead[key] = n === 0 ? null : n;
+      }
+    }
+  }
+  lead.updatedAt = now();
+  persist();
+  return lead;
+}
+
+export function addFishpondLeadNote(id, { text = "", nextFollowAt } = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === id);
+  if (!lead) throw new Error("找不到该鱼塘买家记录。");
+  const cleanText = String(text || "").trim();
+  const hasNext = nextFollowAt !== undefined;
+  if (!cleanText && !hasNext) throw new Error("请填写跟进备注或选择下次回访日期。");
+
+  if (!Array.isArray(lead.followLogs)) lead.followLogs = [];
+  const todayStr = dateToday();
+  if (cleanText) {
+    lead.note = cleanText.slice(0, 300);
+    lead.followLogs.unshift({
+      id: makeId("flog"),
+      text: cleanText.slice(0, 300),
+      date: todayStr,
+      createdAt: now()
+    });
+    if (lead.followLogs.length > 30) lead.followLogs.length = 30;
+  }
+  if (hasNext) {
+    const cleanDate = String(nextFollowAt || "").trim();
+    if (cleanDate && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      throw new Error("回访日期格式不正确。");
+    }
+    lead.nextFollowAt = cleanDate;
+  }
+  lead.updatedAt = now();
+  persist();
+  return lead;
+}
+
+export function markFishpondLeadContacted(id, { followInDays = 2, today = dateToday() } = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === id);
+  if (!lead) return null;
+  const prevSnapshot = {
+    status: lead.status || "fresh",
+    contactedAt: lead.contactedAt || "",
+    nextFollowAt: lead.nextFollowAt || ""
+  };
+  if (lead.status !== "converted") {
+    lead.status = "contacted";
+  }
+  if (!lead.contactedAt) {
+    lead.contactedAt = today;
+  }
+  if (!lead.nextFollowAt && Number(followInDays) > 0) {
+    lead.nextFollowAt = addDaysIso(today, followInDays);
+  }
+  lead.updatedAt = now();
+  persist();
+  return { lead, prevSnapshot };
+}
+
 export function deleteFishpondLead(id) {
   state.fishpondLeads = (state.fishpondLeads || []).filter((l) => l.id !== id);
   persist();
   return true;
 }
 
+export function linkFishpondLeadToDemand(leadId, demandId, overrides = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === leadId);
+  if (!lead) throw new Error("找不到该鱼塘潜客线索。");
+  const demand = (state.demands || []).find((d) => d.id === demandId);
+  if (!demand) throw new Error("找不到要归并的目标客户需求。");
+
+  const finalContactName = String(overrides.contactName ?? lead.contactName ?? lead.nickname ?? "").trim();
+  const finalPhone = String(overrides.phone ?? lead.phone ?? "").trim();
+  const finalWechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
+  const finalModel = String(overrides.modelText ?? lead.modelText ?? "").trim();
+  const finalMachines = overrides.machineCount !== undefined ? (Number(overrides.machineCount) || null) : lead.machineCount;
+  const finalBudget = overrides.budget !== undefined ? (Number(overrides.budget) || null) : lead.budget;
+
+  if (!Array.isArray(demand.contacts)) demand.contacts = [];
+  const hasPhone = finalPhone && demand.contacts.some((c) => c.phone === finalPhone);
+  const hasWechat = finalWechat && demand.contacts.some((c) => c.wechat === finalWechat);
+  if ((finalPhone && !hasPhone) || (finalWechat && !hasWechat)) {
+    demand.contacts.push({
+      name: finalContactName || "联系人",
+      phone: finalPhone,
+      wechat: finalWechat,
+      preferredChannel: finalPhone ? "电话" : "微信"
+    });
+  }
+  demand.updatedAt = now();
+
+  const noteBits = [
+    `【鱼塘归并 · ${fishpondLeadChannel(lead)}】`,
+    finalModel ? `咨询 ${finalModel}` : "",
+    finalMachines ? `${finalMachines}台` : "",
+    finalBudget ? `预算 ¥${Number(finalBudget).toLocaleString("zh-CN")}` : "",
+    lead.note || lead.summary || lead.rawText || ""
+  ].filter(Boolean).join(" ");
+
+  addFollowUp("demand", demand.id, {
+    channel: "鱼塘归并",
+    content: noteBits.slice(0, 260),
+    origin: "鱼塘归并"
+  });
+
+  lead.status = "converted";
+  lead.convertedDemandId = demand.id;
+  lead.convertedAt = dateToday();
+  lead.nextFollowAt = "";
+  lead.updatedAt = now();
+  persist();
+  return demand;
+}
+
 export function convertFishpondLeadToDemand(leadId, overrides = {}) {
   const lead = (state.fishpondLeads || []).find((l) => l.id === leadId);
   if (!lead) throw new Error("找不到该鱼塘潜客线索。");
-  if (lead.convertedDemandId) {
+  if (lead.convertedDemandId && !overrides.forceNew) {
     const existing = state.demands.find((d) => d.id === lead.convertedDemandId);
     if (existing) return existing;
   }
   const sourceLabel = lead.sourceKind === "tender"
     ? "公开采购"
     : (lead.sourceKind === "group_warm" ? "聊天文本" : "社媒鱼塘");
+  const finalContactName = overrides.contactName ?? lead.contactName ?? lead.nickname ?? "";
+  const finalPhone = overrides.phone ?? lead.phone ?? "";
+  const finalWechat = overrides.wechat ?? lead.wechat ?? "";
+  const finalEmail = overrides.email ?? lead.email ?? "";
   const contacts = [];
-  if (lead.contactName || lead.nickname || lead.phone || lead.wechat || lead.email) {
+  if (finalContactName || finalPhone || finalWechat || finalEmail) {
     contacts.push({
-      name: lead.contactName || lead.nickname || "联系人",
-      phone: lead.phone || "",
-      wechat: lead.wechat || "",
-      preferredChannel: lead.phone ? "电话" : "微信"
+      name: finalContactName || "联系人",
+      phone: finalPhone,
+      wechat: finalWechat,
+      preferredChannel: finalPhone ? "电话" : "微信"
     });
   }
   const demand = saveDemand({
-    customerName: overrides.customerName || lead.nickname || lead.contactName || "鱼塘潜客",
+    customerName: String(overrides.customerName || lead.nickname || lead.contactName || "鱼塘潜客").trim(),
     source: sourceLabel,
     sourceGroup: lead.sourceGroup || lead.platform || "",
-    modelText: overrides.modelText || lead.modelText || "",
-    machineCount: overrides.machineCount ?? lead.machineCount ?? null,
-    totalCards: overrides.totalCards ?? lead.totalCards ?? null,
-    rentMonths: overrides.rentMonths ?? lead.rentMonths ?? null,
-    budget: overrides.budget ?? lead.budget ?? null,
+    modelText: overrides.modelText ?? lead.modelText ?? "",
+    machineCount: overrides.machineCount !== undefined ? (Number(overrides.machineCount) || null) : (lead.machineCount ?? null),
+    totalCards: overrides.totalCards !== undefined ? (Number(overrides.totalCards) || null) : (lead.totalCards ?? null),
+    rentMonths: overrides.rentMonths !== undefined ? (Number(overrides.rentMonths) || null) : (lead.rentMonths ?? null),
+    budget: overrides.budget !== undefined ? (Number(overrides.budget) || null) : (lead.budget ?? null),
     budgetPeriod: "月",
     budgetTaxIncluded: true,
-    bidDeadline: lead.deadline || "",
+    bidDeadline: overrides.deadline ?? lead.deadline ?? "",
     invoiceRequirement: lead.sourceKind === "tender" ? "专票" : "不限",
-    purpose: overrides.purpose || [lead.platform ? `来自${lead.platform}` : "", lead.summary || lead.rawText].filter(Boolean).join("：").slice(0, 140),
+    purpose: overrides.purpose || [lead.platform ? `来自${lead.platform}` : "", lead.note || lead.summary || lead.rawText].filter(Boolean).join("：").slice(0, 140),
     contacts,
     status: "待核验",
     isDemo: Boolean(lead.isDemo)
   });
   lead.status = "converted";
   lead.convertedDemandId = demand.id;
+  lead.convertedAt = dateToday();
+  lead.nextFollowAt = "";
   lead.updatedAt = now();
   persist();
   return demand;
+}
+
+export function saveXhsPublishLog(entry = {}) {
+  if (!Array.isArray(state.fishpondXhsLogs)) state.fishpondXhsLogs = [];
+  const record = {
+    id: entry.id || makeId("xhslog"),
+    sourceId: String(entry.sourceId || "").trim(),
+    modelText: String(entry.modelText || "算力整机").trim(),
+    template: String(entry.template || "memo").trim(),
+    theme: String(entry.theme || "paper").trim(),
+    title: String(entry.title || "").trim().slice(0, 120),
+    publishedAt: String(entry.publishedAt || dateToday()).slice(0, 10),
+    isDemo: Boolean(entry.isDemo),
+    createdAt: now()
+  };
+  state.fishpondXhsLogs.unshift(record);
+  if (state.fishpondXhsLogs.length > 100) state.fishpondXhsLogs.length = 100;
+  persist();
+  return record;
+}
+
+export function deleteXhsPublishLog(id) {
+  state.fishpondXhsLogs = (state.fishpondXhsLogs || []).filter((item) => item.id !== id);
+  persist();
+  return true;
 }
 
 export { calculateProfit };
@@ -2797,6 +2985,12 @@ export const platformData = {
   touchFishpondPostChecked,
   saveFishpondLeads,
   updateFishpondLeadStatus,
+  updateFishpondLeadFields,
+  addFishpondLeadNote,
+  markFishpondLeadContacted,
+  linkFishpondLeadToDemand,
   deleteFishpondLead,
-  convertFishpondLeadToDemand
+  convertFishpondLeadToDemand,
+  saveXhsPublishLog,
+  deleteXhsPublishLog
 };

@@ -646,7 +646,18 @@ export function createBuiltinDemoState({
       daysAgo: 2,
       metaTime: "2天前 浙江",
       needLevel: "normal",
-      status: "fresh",
+      status: "contacted",
+      contactedAt: dateOffset(-2),
+      nextFollowAt: todayStr,
+      note: "已在知乎私信发过华东 4090 参考区间，约今天回访确认是否安排远程测机",
+      followLogs: [
+        {
+          id: "flog_demo_1",
+          text: "已在知乎私信发过华东 4090 参考区间，约今天回访确认是否安排远程测机",
+          date: dateOffset(-2),
+          createdAt
+        }
+      ],
       rawText: "云上按小时跑视频推理太烧钱了，想找 2 台 4090 八卡整机包月 3 个月，华东附近有稳定机房推荐吗？",
       summary: "想找 2 台 4090 八卡整机包月 3 个月，华东附近求稳定机房推荐",
       sourceGroup: "",

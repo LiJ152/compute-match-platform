@@ -59,12 +59,12 @@
             </span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 位鲜活潜客待搭话` : '找客鱼塘'" @click="go('fishpond')">
+          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 位意向买家待联系` : '找客鱼塘'" @click="go('fishpond')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
               <span class="rail-label">找客鱼塘</span>
             </span>
-            <span v-if="freshFishpondLeadCount" class="rail-badge" :title="`${freshFishpondLeadCount} 位鲜活潜客待搭话`">{{ freshFishpondLeadCount }}</span>
+            <span v-if="freshFishpondLeadCount" class="rail-badge" :title="`${freshFishpondLeadCount} 位意向买家待联系`">{{ freshFishpondLeadCount }}</span>
           </button>
         </nav>
 
@@ -315,7 +315,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { isSuccessToastText } from './motion.js'
-import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, deleteFishpondLead, convertFishpondLeadToDemand } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
 import LoginView from './views/LoginView.vue'
 import DashboardView from './views/DashboardView.vue'
 import DealBoardView from './views/DealBoardView.vue'
@@ -421,7 +421,7 @@ const api = {
   calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData,
   computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched,
   findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES,
-  saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, deleteFishpondLead, convertFishpondLeadToDemand
+  saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog
 }
 
 const currentView = computed(() => ({

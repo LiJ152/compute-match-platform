@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   RADAR_ENGINES,
+  RADAR_TIME_RANGES,
   OUTREACH_ANGLES,
   scanCopyCompliance,
   sanitizePublicCopy,
@@ -18,17 +19,27 @@ import {
   buildXhsCopyPack,
   resolveChineseRelativeDate,
   matchActiveDealFromPrivateChat,
-  evaluateBatchResourcePriceTruth
+  evaluateBatchResourcePriceTruth,
+  buildFishpondWeeklyStats,
+  getDueFishpondFollowups,
+  checkXhsRepeat
 } from "../store/growth.js";
 import { decodeChatFileBuffer, analyzeGroupChat } from "../chatparse.js";
 import {
   state,
+  saveDemand,
   saveFishpondPost,
   deleteFishpondPost,
   touchFishpondPostChecked,
   saveFishpondLeads,
   updateFishpondLeadStatus,
+  updateFishpondLeadFields,
+  addFishpondLeadNote,
+  markFishpondLeadContacted,
+  linkFishpondLeadToDemand,
   convertFishpondLeadToDemand,
+  saveXhsPublishLog,
+  deleteXhsPublishLog,
   exportBackupData,
   importBackupData,
   resetDemo,
@@ -58,6 +69,7 @@ test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规�
   const forbiddenRe = /(锁货|锁库存|锁量|锁定|保证现货)/;
   for (const rel of [
     "../views/GrowthFishpondView.vue",
+    "../views/DashboardView.vue",
     "../components/RecordDrawer.vue",
     "../App.vue"
   ]) {
@@ -66,22 +78,31 @@ test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规�
   }
 });
 
-test("2. 通搜雷达支持必应(默认免翻) / 百度 / Google 三引擎切换且覆盖高校政企招采", () => {
+test("2. 通搜雷达支持 8 大渠道、三引擎切换及发布时间范围过滤(默认近一月)", () => {
   assert.equal(RADAR_ENGINES.length, 3);
+  assert.equal(RADAR_TIME_RANGES.length, 3);
   const bingLinks = buildFishpondRadarLinks("bing", "H200");
-  assert.equal(bingLinks.length, 4);
+  assert.equal(bingLinks.length, 8);
   assert.match(bingLinks[0].url, /^https:\/\/cn\.bing\.com\/search\?q=/);
   assert.ok(decodeURIComponent(bingLinks[0].url).includes("site:edu.cn"));
   assert.ok(decodeURIComponent(bingLinks[0].url).includes("site:gov.cn"));
   assert.ok(decodeURIComponent(bingLinks[0].url).includes("H200"));
+  assert.match(bingLinks[0].url, /ez3/);
 
-  const baiduLinks = buildFishpondRadarLinks("baidu", "910B");
+  const bingWeek = buildFishpondRadarLinks("bing", "", { timeRange: "week" });
+  assert.match(bingWeek[0].url, /ez2/);
+  const bingAll = buildFishpondRadarLinks("bing", "", { timeRange: "all" });
+  assert.ok(!bingAll[0].url.includes("filters="));
+
+  const baiduLinks = buildFishpondRadarLinks("baidu", "910B", { timeRange: "week", now: new Date("2026-12-02T00:00:00Z") });
   assert.match(baiduLinks[0].url, /^https:\/\/www\.baidu\.com\/s\?wd=/);
-  // 百度查询自动去掉复杂 OR 括号语法
+  // 百度查询自动去掉复杂 OR 括号语法并带上时间窗参数
   assert.ok(!decodeURIComponent(baiduLinks[0].url).includes(" OR "));
+  assert.match(baiduLinks[0].url, /gpc=/);
 
-  const googleLinks = buildFishpondRadarLinks("google");
+  const googleLinks = buildFishpondRadarLinks("google", "", { timeRange: "month" });
   assert.match(googleLinks[0].url, /^https:\/\/www\.google\.com\/search\?q=/);
+  assert.match(googleLinks[0].url, /tbs=qdr:m/);
 });
 
 test("3. 鱼塘评论区清洗：过滤水贴与帖主自回、标红帖主未回置顶、继承鱼塘卡型、超过5天自动归档", () => {
@@ -249,7 +270,7 @@ test("6. 小红书推荐好货(纠偏#1)：精准扫描 state.deals 中 15 天�
   assert.equal(recs[0].daysUntilFree, 9);
   assert.equal(recs[1].sourceType, "inventory");
 
-  for (const tpl of ["memo", "saving"]) {
+  for (const tpl of ["memo", "saving", "compare", "poster"]) {
     const pack = buildXhsCopyPack({ source: recs[0], template: tpl });
     assert.equal(pack.compliance.isClean, true);
     assert.ok(!pack.body.includes("保密机房甲"));
@@ -524,4 +545,111 @@ test("10. 服务端 /api/ai/chat 新增 fishpond_parse 与 followup_summary 分�
     await new Promise((resolve) => mockAiServer.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("11. 鱼塘第二轮完善：跟进提醒联动、修改识别信息、复制自动标已联系、防撞单归并老需求、本周统计与小红书防重记录", () => {
+  reseedDemoState();
+
+  // 1) 新筛入买家并直接修改识别错的字段（含负数拦截）
+  const [lead] = saveFishpondLeads([{
+    sourceKind: "comment",
+    platform: "小红书",
+    nickname: "深圳多模态陈总",
+    modelText: "待确认",
+    machineCount: 1,
+    capturedDate: "2026-12-01",
+    rawText: "求租 H200 八卡整机",
+    isDemo: false
+  }]);
+  assert.throws(() => updateFishpondLeadFields(lead.id, { budget: -500 }), /非负数字/);
+  const edited = updateFishpondLeadFields(lead.id, {
+    nickname: "深圳星辰多模态科技",
+    contactName: "陈总",
+    modelText: "H200 8卡整机",
+    machineCount: 4,
+    rentMonths: 6,
+    budget: 560000,
+    phone: "13900008899",
+    wechat: "sz_chen_ai"
+  });
+  assert.equal(edited.nickname, "深圳星辰多模态科技");
+  assert.equal(edited.machineCount, 4);
+  assert.equal(edited.budget, 560000);
+  assert.equal(edited.inheritedFromPost, false);
+
+  // 2) 复制话术自动标为已联系 + 默认约 2 天后回访；已有回访日不覆盖
+  const marked1 = markFishpondLeadContacted(lead.id, { followInDays: 2, today: "2026-12-01" });
+  assert.equal(marked1.prevSnapshot.status, "fresh");
+  assert.equal(marked1.lead.status, "contacted");
+  assert.equal(marked1.lead.contactedAt, "2026-12-01");
+  assert.equal(marked1.lead.nextFollowAt, "2026-12-03");
+
+  addFishpondLeadNote(lead.id, { text: "已私信发区间报价，约明天上午电话", nextFollowAt: "2026-12-02" });
+  const marked2 = markFishpondLeadContacted(lead.id, { followInDays: 2, today: "2026-12-01" });
+  assert.equal(marked2.lead.nextFollowAt, "2026-12-02", "已有明确回访日期时不应被默认 2 天覆盖");
+  assert.equal(marked2.lead.followLogs.length, 1);
+
+  // 3) 到期与超期回访筛选（工作台待办数据源）
+  const dueOnDec2 = getDueFishpondFollowups(state.fishpondLeads, { today: "2026-12-02", hideDemo: true });
+  assert.equal(dueOnDec2.length, 1);
+  assert.equal(dueOnDec2[0].lead.id, lead.id);
+  assert.equal(dueOnDec2[0].overdueDays, 0);
+
+  const overdueOnDec4 = getDueFishpondFollowups(state.fishpondLeads, { today: "2026-12-04", hideDemo: true });
+  assert.equal(overdueOnDec4[0].overdueDays, 2);
+
+  // 4) 转正式需求防撞单：归并到库里已有相似老需求并写入跟进日志，清空鱼塘回访提醒
+  const existingDemand = saveDemand({
+    customerName: "深圳星辰多模态科技有限公司",
+    serviceType: "裸金属整机租赁",
+    modelText: "H200 8卡整机",
+    machineCount: 2,
+    rentMonths: 6,
+    budget: 280000,
+    budgetPeriod: "月",
+    budgetTaxIncluded: true,
+    invoiceRequirement: "专票",
+    contacts: [{ name: "陈总", phone: "13900008899", wechat: "", preferredChannel: "电话" }],
+    isDemo: false
+  });
+  const merged = linkFishpondLeadToDemand(lead.id, existingDemand.id, { wechat: "sz_chen_ai" });
+  assert.equal(merged.id, existingDemand.id);
+  assert.ok(merged.contacts.some((c) => c.wechat === "sz_chen_ai"));
+  assert.ok(merged.logs.some((lg) => String(lg.content).includes("鱼塘归并")));
+  assert.equal(edited.status, "converted");
+  assert.equal(edited.nextFollowAt, "");
+  assert.equal(getDueFishpondFollowups(state.fishpondLeads, { today: "2026-12-04", hideDemo: true }).length, 0);
+
+  // 5) 本周轻量效果统计
+  const stats = buildFishpondWeeklyStats(state.fishpondLeads, { today: "2026-12-02", hideDemo: true });
+  assert.equal(stats.captured, 1);
+  assert.equal(stats.contacted, 1);
+  assert.equal(stats.converted, 1);
+  assert.equal(stats.topChannel, "小红书");
+
+  // 6) 小红书发布历史记录、7 天同货源同版式防重复检测与备份恢复闭环
+  const log = saveXhsPublishLog({
+    sourceId: "res_h200_1",
+    modelText: "H200 8卡整机",
+    template: "compare",
+    theme: "teal",
+    title: "H200 租机报价对比清单",
+    publishedAt: "2026-12-01",
+    isDemo: false
+  });
+  const repSame = checkXhsRepeat(state.fishpondXhsLogs, { sourceId: "res_h200_1", template: "compare", today: "2026-12-03" });
+  assert.equal(repSame.lastDaysAgo, 2);
+  assert.equal(repSame.isRepeat, true);
+  assert.equal(repSame.repeatDaysAgo, 2);
+
+  const repDiffTpl = checkXhsRepeat(state.fishpondXhsLogs, { sourceId: "res_h200_1", template: "poster", today: "2026-12-03" });
+  assert.equal(repDiffTpl.lastDaysAgo, 2);
+  assert.equal(repDiffTpl.isRepeat, false);
+
+  const backup = exportBackupData({ includeDemo: false });
+  assert.ok(backup.state.fishpondXhsLogs.some((x) => x.id === log.id));
+  deleteXhsPublishLog(log.id);
+  assert.ok(!state.fishpondXhsLogs.some((x) => x.id === log.id));
+  importBackupData(backup);
+  assert.ok(state.fishpondXhsLogs.some((x) => x.id === log.id));
 });

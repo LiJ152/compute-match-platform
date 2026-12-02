@@ -2,7 +2,12 @@
   <section class="page fishpond-page">
     <PageHeader title="找客鱼塘" tabs-label="拓客方式切换">
       <template #subtitle>
-        从招采公告、小红书与知乎热帖里挑出正在找卡的买家，或把自家好货一键做成小红书宣传图
+        <span v-if="hasWeeklyActivity" class="fp-weekly-stat-line">
+          本周筛出 <b>{{ weeklyStats.captured }}</b> 人 · 已联系 <b>{{ weeklyStats.contacted }}</b> 人 · 转正式需求 <b>{{ weeklyStats.converted }}</b> 单<template v-if="weeklyStats.topChannel"> · 最出客渠道：<b>{{ weeklyStats.topChannel }}</b></template>
+        </span>
+        <template v-else>
+          从招采公告、小红书与知乎热帖里挑出正在找卡的买家，或把自家好货一键做成小红书宣传图
+        </template>
       </template>
       <template #tabs>
         <button
@@ -51,6 +56,15 @@
               class="input fp-kw-input"
               placeholder="加筛型号或城市：如 H200 / 深圳"
             />
+            <div class="mini-seg" role="tablist" aria-label="发布时间范围">
+              <button
+                v-for="tr in RADAR_TIME_RANGES"
+                :key="tr.id"
+                type="button"
+                :class="['mini-seg-btn', { active: radarTimeRange === tr.id }]"
+                @click="radarTimeRange = tr.id"
+              >{{ tr.label }}</button>
+            </div>
             <div class="mini-seg" role="tablist" aria-label="搜索引擎切换">
               <button
                 v-for="eng in RADAR_ENGINES"
@@ -237,10 +251,11 @@
             </div>
 
             <!-- 买家列表 -->
-            <div v-if="displayedLeads.length" class="fp-lead-list">
+            <div v-if="displayedLeads.length" ref="leadListRef" class="fp-lead-list">
               <article
                 v-for="lead in displayedLeads"
                 :key="lead.id"
+                :data-lead-id="lead.id"
                 :class="['fp-lead-card', { active: activeLeadId === lead.id, urgent: lead.status === 'fresh' && !lead.hostReplied }]"
                 @click="selectLead(lead)"
               >
@@ -251,6 +266,12 @@
                     </span>
                     <strong class="fp-lead-nick">{{ lead.nickname }}</strong>
                     <span v-if="lead.status === 'fresh' && !lead.hostReplied && lead.sourceKind === 'comment'" class="fp-unreplied-pill">还没人回他 · 优先联系</span>
+                    <span
+                      v-if="lead.nextFollowAt && lead.status !== 'converted' && lead.status !== 'archived'"
+                      :class="['tag', lead.nextFollowAt < todayStr ? 'red' : (lead.nextFollowAt === todayStr ? 'amber' : 'blue')]"
+                    >
+                      {{ lead.nextFollowAt < todayStr ? `回访超期 ${lead.nextFollowAt.slice(5)}` : (lead.nextFollowAt === todayStr ? '今日回访' : `${lead.nextFollowAt.slice(5)} 回访`) }}
+                    </span>
                     <span v-if="lead.deadline" :class="['tag', lead.isExpired ? 'gray' : (lead.daysLeft <= 3 ? 'red' : 'amber')]">
                       {{ lead.isExpired ? `已截止 ${lead.deadline}` : `报价截止 ${lead.deadline}${lead.daysLeft != null ? `（剩${lead.daysLeft}天）` : ''}` }}
                     </span>
@@ -269,7 +290,7 @@
                       v-if="lead.status !== 'converted'"
                       type="button"
                       class="btn btn-sm btn-pri"
-                      @click="convertLead(lead)"
+                      @click="openConvertModal(lead)"
                     >转入正式需求 →</button>
                     <button
                       v-else-if="lead.convertedDemandId"
@@ -287,6 +308,7 @@
                   <span v-else-if="lead.totalCards">· {{ lead.totalCards }} 卡</span>
                   <span v-if="lead.rentMonths">· 租 {{ lead.rentMonths }} 个月</span>
                   <span v-if="lead.budget">· 预算 ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
+                  <span v-if="lead.contactName && lead.contactName !== lead.nickname" class="fp-contact-chip">联系人：{{ lead.contactName }}</span>
                   <span v-if="lead.phone" class="fp-contact-chip">电话：{{ lead.phone }}</span>
                   <span v-if="lead.wechat" class="fp-contact-chip">微信：{{ lead.wechat }}</span>
                   <span v-if="lead.email" class="fp-contact-chip">邮箱：{{ lead.email }}</span>
@@ -294,17 +316,22 @@
 
                 <p class="fp-lead-quote">{{ lead.rawText || lead.summary }}</p>
 
+                <div v-if="lead.note" class="fp-lead-note-line small">
+                  <b>最新备注：</b>{{ lead.note }}
+                </div>
+
                 <div class="fp-lead-foot" @click.stop>
                   <span class="small muted">
                     {{ lead.postTitle ? `来源：${lead.postTitle}` : '' }}
                     {{ lead.metaTime ? ` · ${lead.metaTime}` : '' }}
+                    {{ lead.contactedAt ? ` · 已联系 ${lead.contactedAt.slice(5)}` : '' }}
                   </span>
                   <div class="fp-lead-state-btns">
                     <button
                       v-if="lead.status === 'fresh'"
                       type="button"
                       class="link-button small"
-                      @click="markLeadStatus(lead, 'contacted', `已将「${lead.nickname}」标为已联系`)"
+                      @click="markLeadContactedQuick(lead)"
                     >标为已联系</button>
                     <button
                       v-if="lead.status !== 'archived' && lead.status !== 'converted'"
@@ -347,20 +374,74 @@
             </div>
           </section>
 
-          <!-- 选中买家：现成两步联系话术 -->
+          <!-- 选中买家：现成两步联系话术 + 跟进提醒 + 改信息 -->
           <section v-if="activeLead" class="card fp-step-card fp-outreach-panel">
             <div class="fp-panel-head">
               <div>
                 <strong class="fp-step-title">给「{{ activeLead.nickname }}」准备好的两步联系话术</strong>
-                <p class="fp-step-sub">已自动隐去机房真名与拿货底价；先在评论区用无数字话术搭上话，加到私信后再发区间参考价</p>
+                <p class="fp-step-sub">复制任意话术后自动标为已联系并默认约 2 天后回访；已自动隐去机房真名与拿货底价</p>
               </div>
-              <button
-                v-if="activeLead.status === 'fresh'"
-                type="button"
-                class="btn btn-sm"
-                @click="markLeadStatus(activeLead, 'contacted', `已将「${activeLead.nickname}」标为已联系`)"
-              >发完标为已联系</button>
+              <div class="fp-inline-btns">
+                <button
+                  type="button"
+                  :class="['btn', 'btn-sm', showEditLead ? 'btn-pri' : '']"
+                  @click="toggleEditLead"
+                >{{ showEditLead ? '收起修改' : '识别不准？改一下信息' }}</button>
+                <button
+                  v-if="activeLead.status !== 'converted'"
+                  type="button"
+                  class="btn btn-sm btn-pri"
+                  @click="openConvertModal(activeLead)"
+                >转入正式需求 →</button>
+              </div>
             </div>
+
+            <!-- 可展开：修改买家识别信息 -->
+            <form v-if="showEditLead" class="fp-edit-lead-box" @submit.prevent="submitEditLead">
+              <div class="fp-edit-grid-4">
+                <label class="field">
+                  <span>买家称呼 *</span>
+                  <input v-model="editLeadForm.nickname" class="input" required />
+                </label>
+                <label class="field">
+                  <span>意向卡型</span>
+                  <input v-model="editLeadForm.modelText" class="input" placeholder="如：H200 8卡整机" />
+                </label>
+                <label class="field">
+                  <span>台数</span>
+                  <input v-model="editLeadForm.machineCount" type="number" min="0" step="1" class="input" placeholder="台" />
+                </label>
+                <label class="field">
+                  <span>租期（月）</span>
+                  <input v-model="editLeadForm.rentMonths" type="number" min="0" step="1" class="input" placeholder="月" />
+                </label>
+              </div>
+              <div class="fp-edit-grid-4">
+                <label class="field">
+                  <span>月预算（元）</span>
+                  <input v-model="editLeadForm.budget" type="number" min="0" step="100" class="input" placeholder="如 180000" />
+                </label>
+                <label class="field">
+                  <span>联系人姓名</span>
+                  <input v-model="editLeadForm.contactName" class="input" placeholder="选填" />
+                </label>
+                <label class="field">
+                  <span>电话</span>
+                  <input v-model="editLeadForm.phone" class="input" placeholder="手机号或座机" />
+                </label>
+                <label class="field">
+                  <span>微信号 / 邮箱</span>
+                  <div style="display:flex;gap:6px">
+                    <input v-model="editLeadForm.wechat" class="input" placeholder="微信号" />
+                    <input v-model="editLeadForm.email" class="input" placeholder="邮箱" />
+                  </div>
+                </label>
+              </div>
+              <div class="fp-edit-actions">
+                <button type="button" class="btn btn-sm" @click="showEditLead = false">取消</button>
+                <button type="submit" class="btn btn-sm btn-pri">保存修改（同步刷新话术）</button>
+              </div>
+            </form>
 
             <!-- 机房胶囊快切 -->
             <div class="fp-res-capsules">
@@ -387,7 +468,7 @@
                   </div>
                   <div class="fp-inline-btns">
                     <button type="button" class="btn btn-sm" @click="cycleVariant">换个说法</button>
-                    <button type="button" class="btn btn-sm btn-pri" @click="copyText(outreachPack.commentText, '已复制评论回复，去帖子底下粘贴即可')">复制评论回复</button>
+                    <button type="button" class="btn btn-sm btn-pri" @click="copyOutreachAndMark(outreachPack.commentText, '已复制评论回复')">复制评论回复</button>
                   </div>
                 </div>
                 <div class="fp-angle-tabs">
@@ -410,13 +491,54 @@
                     <strong>② 加私信 / 微信后发参考价</strong>
                     <span class="tag blue" style="margin-left:6px">{{ outreachPack.liveRange }}</span>
                   </div>
-                  <button type="button" class="btn btn-sm btn-pri" @click="copyText(outreachPack.dmQuote, '已复制私聊参考报价')">复制私聊报价</button>
+                  <button type="button" class="btn btn-sm btn-pri" @click="copyOutreachAndMark(outreachPack.dmQuote, '已复制私聊参考报价')">复制私聊报价</button>
                 </div>
                 <div class="fp-script-body pre-wrap">{{ outreachPack.dmQuote }}</div>
                 <div v-if="outreachPack.internalHint && state.role === 'boss'" class="fp-boss-hint small">
                   内部核算（仅自己可见）：对应「{{ outreachPack.internalHint.supplierName }}」底价 ¥{{ outreachPack.internalHint.basePrice.toLocaleString('zh-CN') }}，预估单台月差价约 ¥{{ outreachPack.internalHint.estMonthlySpread.toLocaleString('zh-CN') }}+
                 </div>
                 <div v-else class="small muted">已自动隐藏上游机房名称与内部拿货底价</div>
+              </div>
+            </div>
+
+            <!-- 跟进备注与下次回访提醒（到期自动出现在工作台「今天要干的事」） -->
+            <div class="fp-followup-box">
+              <div class="fp-followup-head">
+                <strong>跟进记录 & 下次回访提醒</strong>
+                <span class="small muted">设好回访日期后，当天会自动出现在工作台「今天要干的事」里提醒你</span>
+              </div>
+              <div class="fp-followup-form">
+                <input
+                  v-model="noteDraft.text"
+                  class="input fp-note-input"
+                  placeholder="记一句进展（可选），如：已私信发参考价，对方说明天跟技术负责人商量"
+                  @keydown.enter.prevent="submitFollowNote"
+                />
+                <div class="fp-followup-date-row">
+                  <span class="small muted">下次回访：</span>
+                  <DatePicker v-model="noteDraft.nextFollowAt" :compact="true" preset="followup" style="width:148px" aria-label="下次回访日期" />
+                  <button
+                    v-for="preset in followPresets"
+                    :key="preset.key"
+                    type="button"
+                    :class="['qv-pill', { active: noteDraft.nextFollowAt === preset.date }]"
+                    style="padding:3px 10px;font-size:12px"
+                    @click="noteDraft.nextFollowAt = preset.date"
+                  >{{ preset.label }}</button>
+                  <button
+                    v-if="noteDraft.nextFollowAt"
+                    type="button"
+                    class="link-button small muted"
+                    @click="noteDraft.nextFollowAt = ''"
+                  >清除日期</button>
+                  <button type="button" class="btn btn-sm btn-pri" style="margin-left:auto" @click="submitFollowNote">保存跟进</button>
+                </div>
+              </div>
+              <div v-if="activeLead.followLogs && activeLead.followLogs.length" class="fp-follow-log-list">
+                <div v-for="log in activeLead.followLogs.slice(0, 5)" :key="log.id" class="fp-follow-log-item small">
+                  <span class="tag gray">{{ log.date }}</span>
+                  <span>{{ log.text }}</span>
+                </div>
               </div>
             </div>
           </section>
@@ -450,6 +572,7 @@
             <div class="fp-xhs-source-top">
               <span class="tag" :class="src.sourceType === 'expiring_lease' ? 'amber' : 'teal'">{{ src.badge }}</span>
               <strong>{{ src.modelText }}</strong>
+              <span v-if="xhsSourceRepeatLabel(src.id)" class="fp-xhs-pub-tag">{{ xhsSourceRepeatLabel(src.id) }}</span>
             </div>
             <div class="small muted">{{ src.regionNode }} · {{ src.machines }} 台 · {{ src.invoiceType }}</div>
           </button>
@@ -471,10 +594,16 @@
             </div>
           </div>
 
+          <div v-if="currentXhsRepeat.isRepeat" class="fp-xhs-repeat-warn small">
+            提示：这批货 {{ currentXhsRepeat.repeatDaysAgo === 0 ? '今天' : `${currentXhsRepeat.repeatDaysAgo} 天前` }}刚用「{{ xhsTemplateLabelMap[xhsTemplate] }}」发过，建议切换上方另一种封面样式或换个推荐标题防重样。
+          </div>
+
           <div class="fp-style-bar">
-            <div class="mini-seg" role="tablist" aria-label="版式切换">
+            <div class="mini-seg fp-tpl-seg" role="tablist" aria-label="版式切换">
               <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'memo' }]" @click="switchXhsTemplate('memo')">手机备忘录风</button>
               <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'saving' }]" @click="switchXhsTemplate('saving')">成本拆解表风</button>
+              <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'compare' }]" @click="switchXhsTemplate('compare')">报价对比清单</button>
+              <button type="button" :class="['mini-seg-btn', { active: xhsTemplate === 'poster' }]" @click="switchXhsTemplate('poster')">醒目大字报</button>
             </div>
             <div class="mini-seg" role="tablist" aria-label="配色切换">
               <button type="button" :class="['mini-seg-btn', { active: xhsTheme === 'paper' }]" @click="xhsTheme = 'paper'">清爽白底</button>
@@ -490,6 +619,7 @@
           <div class="fp-canvas-actions">
             <button type="button" class="btn btn-pri fp-main-btn" @click="copyCanvasImage">一键复制高清封面图</button>
             <button type="button" class="btn fp-main-btn" @click="downloadCanvasPng">下载 PNG 图片</button>
+            <button type="button" class="btn fp-main-btn" @click="markXhsPublished">记一笔：已发小红书</button>
           </div>
         </section>
 
@@ -568,17 +698,121 @@
               <textarea v-model="xhsDraft.body" class="textarea" rows="7"></textarea>
             </label>
           </div>
+
+          <!-- 最近发布记录（防同一批货短期重复发同款图） -->
+          <div v-if="visibleXhsLogs.length" class="fp-xhs-history-box">
+            <div class="fp-xhs-history-head">
+              <strong>最近发过的小红书记录 ({{ visibleXhsLogs.length }})</strong>
+              <span class="small muted">方便核对哪批货发过、避免短期重样</span>
+            </div>
+            <div class="fp-xhs-history-list">
+              <div v-for="item in visibleXhsLogs.slice(0, 6)" :key="item.id" class="fp-xhs-history-row small">
+                <span class="tag gray">{{ item.publishedAt }}</span>
+                <span class="tag teal">{{ xhsTemplateLabelMap[item.template] || item.template }}</span>
+                <b>{{ item.modelText }}</b>
+                <span class="muted fp-xhs-history-title">{{ item.title }}</span>
+                <button type="button" class="fp-icon-del" title="删除这条记录" aria-label="删除记录" @click="removeXhsLog(item.id)">×</button>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </div>
+
+    <!-- 转入正式客户需求：确认信息 + 相似老客户防撞单弹窗 -->
+    <Teleport to="body">
+      <div v-if="convertModalLead" class="modal-backdrop fp-clean-modal-backdrop" @click.self="convertModalLead = null">
+        <section class="modal-card fp-convert-modal" role="dialog" aria-modal="true" aria-label="确认转入正式需求">
+          <div class="card-h" style="padding:0 0 12px;margin-bottom:12px;background:transparent">
+            <div>
+              <b>确认转入正式客户需求</b>
+              <div class="small muted" style="margin-top:2px">转入前可顺手补全或修正客户信息，系统已自动排查库里是否有相似老客户</div>
+            </div>
+            <button class="drawer-close" type="button" aria-label="关闭" @click="convertModalLead = null">×</button>
+          </div>
+
+          <!-- 发现相似老需求：一键归并防撞单 -->
+          <div v-if="duplicateDemands.length" class="fp-dup-alert">
+            <div class="fp-dup-alert-title">
+              <strong>发现库里有 {{ duplicateDemands.length }} 条相似客户需求，建议直接补进去防重单：</strong>
+            </div>
+            <div class="fp-dup-list">
+              <div v-for="dup in duplicateDemands" :key="dup.id" class="fp-dup-row">
+                <div class="fp-dup-info">
+                  <div>
+                    <b>{{ dup.title }}</b>
+                    <span class="tag amber" style="margin-left:6px">{{ dup.reason }}</span>
+                  </div>
+                  <div class="small muted">
+                    {{ dup.subtitle }}
+                    <template v-if="dup.currentQty"> · {{ dup.currentQty }} 台</template>
+                    <template v-if="dup.currentAmount"> · 预算 ¥{{ Number(dup.currentAmount).toLocaleString('zh-CN') }}</template>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-pri" @click="mergeIntoExistingDemand(dup)">补到这条老需求</button>
+              </div>
+            </div>
+          </div>
+
+          <form class="fp-convert-form" @submit.prevent="confirmCreateNewDemand">
+            <div class="fp-form-row-2">
+              <label class="field">
+                <span>客户名称 / 团队称呼 *</span>
+                <input v-model="convertForm.customerName" class="input" required />
+              </label>
+              <label class="field">
+                <span>意向卡型</span>
+                <input v-model="convertForm.modelText" class="input" placeholder="如：H200 8卡整机" />
+              </label>
+            </div>
+            <div class="fp-edit-grid-3">
+              <label class="field">
+                <span>需求台数</span>
+                <input v-model="convertForm.machineCount" type="number" min="0" step="1" class="input" placeholder="台" />
+              </label>
+              <label class="field">
+                <span>预计租期（月）</span>
+                <input v-model="convertForm.rentMonths" type="number" min="0" step="1" class="input" placeholder="月" />
+              </label>
+              <label class="field">
+                <span>月预算（元）</span>
+                <input v-model="convertForm.budget" type="number" min="0" step="100" class="input" placeholder="选填" />
+              </label>
+            </div>
+            <div class="fp-edit-grid-3">
+              <label class="field">
+                <span>联系人</span>
+                <input v-model="convertForm.contactName" class="input" placeholder="选填" />
+              </label>
+              <label class="field">
+                <span>电话</span>
+                <input v-model="convertForm.phone" class="input" placeholder="手机号或座机" />
+              </label>
+              <label class="field">
+                <span>微信号</span>
+                <input v-model="convertForm.wechat" class="input" placeholder="微信号" />
+              </label>
+            </div>
+
+            <div class="modal-actions" style="margin-top:6px">
+              <button type="button" class="btn" @click="convertModalLead = null">取消</button>
+              <button type="submit" class="btn btn-pri">{{ duplicateDemands.length ? '仍然新建独立需求' : '确认新建正式需求' }}</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </Teleport>
   </section>
 </template>
 
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import {
   RADAR_ENGINES,
+  RADAR_TIME_RANGES,
   OUTREACH_ANGLES,
   buildFishpondRadarLinks,
   parseFishpondInput,
@@ -588,19 +822,39 @@ import {
   scanCopyCompliance,
   sanitizePublicCopy,
   splitCopyHighlightSegments,
-  dateToday
+  dateToday,
+  buildFishpondWeeklyStats,
+  addDaysIso,
+  checkXhsRepeat,
+  resolveChineseRelativeDate
 } from '../data.js'
 
 const props = defineProps({
   state: { type: Object, required: true },
-  api: { type: Object, required: true }
+  api: { type: Object, required: true },
+  selectedId: { type: String, default: '' }
 })
 const emit = defineEmits(['navigate', 'notify'])
+const route = useRoute()
+
+const todayStr = computed(() => dateToday())
+const weeklyStats = computed(() =>
+  buildFishpondWeeklyStats(props.state.fishpondLeads, {
+    today: todayStr.value,
+    hideDemo: Boolean(props.state.settings?.hideDemo)
+  })
+)
+const hasWeeklyActivity = computed(() =>
+  weeklyStats.value.captured > 0 || weeklyStats.value.contacted > 0 || weeklyStats.value.converted > 0
+)
 
 const activeTab = ref('patrol')
 const radarEngine = ref('bing')
+const radarTimeRange = ref('month')
 const radarKeyword = ref('')
-const radarLinks = computed(() => buildFishpondRadarLinks(radarEngine.value, radarKeyword.value))
+const radarLinks = computed(() =>
+  buildFishpondRadarLinks(radarEngine.value, radarKeyword.value, { timeRange: radarTimeRange.value })
+)
 
 // ==================== 常看帖子收藏夹 ====================
 const showBookmarkDrawer = ref(false)
@@ -851,11 +1105,106 @@ const outreachPack = computed(() =>
   })
 )
 
+const leadListRef = ref(null)
+const showEditLead = ref(false)
+const editLeadForm = ref({
+  nickname: '',
+  contactName: '',
+  modelText: '',
+  machineCount: '',
+  rentMonths: '',
+  budget: '',
+  phone: '',
+  wechat: '',
+  email: ''
+})
+const noteDraft = ref({ text: '', nextFollowAt: '' })
+const followPresets = computed(() => [
+  { key: 'tomorrow', label: '明天', date: addDaysIso(todayStr.value, 1) },
+  { key: 'plus3', label: '3天后', date: addDaysIso(todayStr.value, 3) },
+  { key: 'nextMon', label: '下周一', date: resolveChineseRelativeDate('下周一', todayStr.value).date || addDaysIso(todayStr.value, 7) }
+])
+
+function fillEditLeadForm(lead) {
+  if (!lead) return
+  editLeadForm.value = {
+    nickname: lead.nickname || '',
+    contactName: lead.contactName || '',
+    modelText: lead.modelText || '',
+    machineCount: lead.machineCount ?? '',
+    rentMonths: lead.rentMonths ?? '',
+    budget: lead.budget ?? '',
+    phone: lead.phone || '',
+    wechat: lead.wechat || '',
+    email: lead.email || ''
+  }
+}
+
+watch(() => activeLead.value?.id, () => {
+  const lead = activeLead.value
+  noteDraft.value = {
+    text: '',
+    nextFollowAt: lead?.nextFollowAt || ''
+  }
+  if (showEditLead.value && lead) {
+    fillEditLeadForm(lead)
+  }
+}, { immediate: true })
+
 function selectLead(lead) {
+  if (!lead) return
   activeLeadId.value = lead.id
   outreachVariant.value = 0
   if (candidateResources.value.length) {
     selectedResourceId.value = candidateResources.value[0].id
+  }
+}
+
+function focusLeadById(rawId) {
+  const targetId = String(rawId || '').trim()
+  if (!targetId) return false
+  const found = allVisibleLeads.value.find(l => l.id === targetId)
+  if (!found) return false
+  activeTab.value = 'patrol'
+  leadStatusTab.value = found._effectiveStatus || 'fresh'
+  selectLead(found)
+  nextTick(() => {
+    const el = leadListRef.value?.querySelector?.(`[data-lead-id="${targetId}"]`)
+    el?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  })
+  return true
+}
+
+function toggleEditLead() {
+  if (!showEditLead.value && activeLead.value) {
+    fillEditLeadForm(activeLead.value)
+  }
+  showEditLead.value = !showEditLead.value
+}
+
+function submitEditLead() {
+  if (!activeLead.value) return
+  try {
+    props.api.updateFishpondLeadFields(activeLead.value.id, editLeadForm.value)
+    showEditLead.value = false
+    emit('notify', '买家信息已更新，下方联系话术已同步刷新')
+  } catch (err) {
+    emit('notify', err?.message || '更新买家信息失败')
+  }
+}
+
+function submitFollowNote() {
+  if (!activeLead.value) return
+  try {
+    const updated = props.api.addFishpondLeadNote(activeLead.value.id, {
+      text: noteDraft.value.text,
+      nextFollowAt: noteDraft.value.nextFollowAt
+    })
+    noteDraft.value.text = ''
+    noteDraft.value.nextFollowAt = updated.nextFollowAt || ''
+    emit('notify', updated.nextFollowAt ? `跟进已记下，将于 ${updated.nextFollowAt} 在工作台提醒回访` : '跟进备注已保存')
+  } catch (err) {
+    emit('notify', err?.message || '保存跟进失败')
   }
 }
 
@@ -864,26 +1213,116 @@ function cycleVariant() {
 }
 
 function markLeadStatus(lead, nextStatus, label) {
-  const prevStatus = lead.status || 'fresh'
+  const prevSnapshot = {
+    status: lead.status || 'fresh',
+    contactedAt: lead.contactedAt || '',
+    nextFollowAt: lead.nextFollowAt || ''
+  }
+  const prevTab = leadStatusTab.value
   props.api.updateFishpondLeadStatus(lead.id, nextStatus)
   clearTimeout(undoTimer)
-  undoBanner.value = { leadId: lead.id, prevStatus, label }
+  undoBanner.value = { leadId: lead.id, prevSnapshot, prevTab, label }
+  undoTimer = setTimeout(() => { undoBanner.value = null }, 5000)
+  emit('notify', label)
+}
+
+function markLeadContactedQuick(lead) {
+  const prevTab = leadStatusTab.value
+  const res = props.api.markFishpondLeadContacted(lead.id, { followInDays: 2, today: todayStr.value })
+  if (!res) return
+  activeLeadId.value = lead.id
+  leadStatusTab.value = 'contacted'
+  noteDraft.value.nextFollowAt = res.lead.nextFollowAt || ''
+  const label = `已将「${lead.nickname}」标为已联系，默认约 ${res.lead.nextFollowAt || '2天后'} 回访`
+  clearTimeout(undoTimer)
+  undoBanner.value = { leadId: lead.id, prevSnapshot: res.prevSnapshot, prevTab, label }
   undoTimer = setTimeout(() => { undoBanner.value = null }, 5000)
   emit('notify', label)
 }
 
 function executeUndo() {
   if (!undoBanner.value) return
-  const { leadId, prevStatus } = undoBanner.value
-  props.api.updateFishpondLeadStatus(leadId, prevStatus)
+  const { leadId, prevSnapshot, prevStatus, prevTab } = undoBanner.value
+  if (prevSnapshot) {
+    props.api.updateFishpondLeadStatus(leadId, prevSnapshot.status, {
+      contactedAt: prevSnapshot.contactedAt,
+      nextFollowAt: prevSnapshot.nextFollowAt
+    })
+  } else {
+    props.api.updateFishpondLeadStatus(leadId, prevStatus || 'fresh')
+  }
+  if (prevTab) leadStatusTab.value = prevTab
+  activeLeadId.value = leadId
   clearTimeout(undoTimer)
   undoBanner.value = null
   emit('notify', '已撤销刚才的操作')
 }
 
-function convertLead(lead) {
+// ==================== 转入正式需求：确认小窗 + 相似老客户防撞单 ====================
+const convertModalLead = ref(null)
+const convertForm = ref({
+  customerName: '',
+  modelText: '',
+  machineCount: '',
+  rentMonths: '',
+  budget: '',
+  contactName: '',
+  phone: '',
+  wechat: ''
+})
+
+function openConvertModal(lead) {
+  if (!lead) return
+  convertModalLead.value = lead
+  convertForm.value = {
+    customerName: lead.nickname || lead.contactName || '',
+    modelText: lead.modelText || '',
+    machineCount: lead.machineCount ?? '',
+    rentMonths: lead.rentMonths ?? '',
+    budget: lead.budget ?? '',
+    contactName: lead.contactName || lead.nickname || '',
+    phone: lead.phone || '',
+    wechat: lead.wechat || ''
+  }
+}
+
+const duplicateDemands = computed(() => {
+  if (!convertModalLead.value || typeof props.api.findDuplicateRecords !== 'function') return []
+  return props.api.findDuplicateRecords(
+    'demand',
+    {
+      customerName: convertForm.value.customerName,
+      modelText: convertForm.value.modelText,
+      machineCount: convertForm.value.machineCount,
+      budget: convertForm.value.budget,
+      phone: convertForm.value.phone,
+      wechat: convertForm.value.wechat
+    },
+    { hideDemo: Boolean(props.state.settings?.hideDemo) }
+  )
+})
+
+function mergeIntoExistingDemand(dup) {
+  if (!convertModalLead.value || !dup?.id) return
   try {
-    const demand = props.api.convertFishpondLeadToDemand(lead.id)
+    const demand = props.api.linkFishpondLeadToDemand(convertModalLead.value.id, dup.id, convertForm.value)
+    convertModalLead.value = null
+    leadStatusTab.value = 'converted'
+    emit('notify', `已把本次询价补到老需求「${demand.customerName}」，避免重复建单`)
+  } catch (err) {
+    emit('notify', err?.message || '归并到老需求失败')
+  }
+}
+
+function confirmCreateNewDemand() {
+  if (!convertModalLead.value) return
+  try {
+    const demand = props.api.convertFishpondLeadToDemand(convertModalLead.value.id, {
+      ...convertForm.value,
+      forceNew: true
+    })
+    convertModalLead.value = null
+    leadStatusTab.value = 'converted'
     emit('notify', `已转入正式客户需求「${demand.customerName}」，可前往撮合大厅配货`)
   } catch (err) {
     emit('notify', err?.message || '转入正式需求失败')
@@ -900,8 +1339,32 @@ async function copyText(text, successMsg) {
   try {
     await navigator.clipboard.writeText(text)
     emit('notify', successMsg)
+    return true
   } catch {
     emit('notify', '复制失败，请手动选中复制')
+    return false
+  }
+}
+
+async function copyOutreachAndMark(text, baseMsg) {
+  const ok = await copyText(text, baseMsg)
+  const lead = activeLead.value
+  if (!ok || !lead || lead.status === 'converted') return
+  const wasFresh = (lead.status || 'fresh') === 'fresh'
+  const hadFollow = Boolean(lead.nextFollowAt)
+  if (wasFresh || !hadFollow) {
+    const prevTab = leadStatusTab.value
+    const res = props.api.markFishpondLeadContacted(lead.id, { followInDays: 2, today: todayStr.value })
+    if (res) {
+      activeLeadId.value = lead.id
+      if (wasFresh) leadStatusTab.value = 'contacted'
+      noteDraft.value.nextFollowAt = res.lead.nextFollowAt || ''
+      const label = `${baseMsg} · 已自动将「${lead.nickname}」标为已联系（约 ${res.lead.nextFollowAt || '2天后'} 回访）`
+      clearTimeout(undoTimer)
+      undoBanner.value = { leadId: lead.id, prevSnapshot: res.prevSnapshot, prevTab, label }
+      undoTimer = setTimeout(() => { undoBanner.value = null }, 5000)
+      emit('notify', label)
+    }
   }
 }
 
@@ -915,6 +1378,12 @@ const xhsTheme = ref('paper')
 const selectedXhsSourceId = ref('')
 const xhsCanvasRef = ref(null)
 const xhsTitleCandidates = ref([])
+const xhsTemplateLabelMap = {
+  memo: '手机备忘录风',
+  saving: '成本拆解表风',
+  compare: '报价对比清单',
+  poster: '醒目大字报'
+}
 const xhsDraft = ref({
   title: '',
   coverTitle: '',
@@ -929,6 +1398,46 @@ const xhsSources = computed(() =>
     hideDemo: Boolean(props.state.settings?.hideDemo)
   })
 )
+
+const visibleXhsLogs = computed(() =>
+  (props.state.fishpondXhsLogs || []).filter(item => !props.state.settings?.hideDemo || !item.isDemo)
+)
+
+function xhsSourceRepeatLabel(sourceId) {
+  if (!sourceId) return ''
+  const rep = checkXhsRepeat(visibleXhsLogs.value, { sourceId, template: xhsTemplate.value, today: todayStr.value })
+  if (rep.lastDaysAgo === null) return ''
+  return rep.lastDaysAgo === 0 ? '今天发过' : `${rep.lastDaysAgo}天前发过`
+}
+
+const currentXhsRepeat = computed(() =>
+  checkXhsRepeat(visibleXhsLogs.value, {
+    sourceId: selectedXhsSourceId.value,
+    template: xhsTemplate.value,
+    today: todayStr.value,
+    withinDays: 7
+  })
+)
+
+function markXhsPublished() {
+  const currSrc = xhsSources.value.find(s => s.id === selectedXhsSourceId.value)
+  const fallbackModel = String(xhsDraft.value.coverTitle || '算力整机').split(/\r?\n/)[0].trim()
+  props.api.saveXhsPublishLog({
+    sourceId: selectedXhsSourceId.value,
+    modelText: currSrc?.modelText || fallbackModel || '算力整机',
+    template: xhsTemplate.value,
+    theme: xhsTheme.value,
+    title: xhsDraft.value.title,
+    publishedAt: todayStr.value,
+    isDemo: false
+  })
+  emit('notify', '已记入发布记录，后续 7 天内选同批货会自动提示防重样')
+}
+
+function removeXhsLog(id) {
+  props.api.deleteXhsPublishLog(id)
+  emit('notify', '已删除该条小红书发布记录')
+}
 
 function applyXhsSource(src) {
   selectedXhsSourceId.value = src?.id || ''
@@ -975,7 +1484,7 @@ function copyXhsFullPost() {
   copyText(full, '已复制小红书标题与正文')
 }
 
-// Canvas 1080x1440 原生绘制（2 版式 × 3 配色）
+// Canvas 1080x1440 原生绘制（4 版式 × 3 配色）
 function wrapCanvasLines(ctx, text, maxWidth) {
   const result = []
   for (const para of String(text || '').split(/\r?\n/)) {
@@ -1030,6 +1539,77 @@ function renderXhsCanvas() {
   ctx.strokeStyle = p.border
   ctx.stroke()
 
+  const bullets = String(xhsDraft.value.bulletsText || '')
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(Boolean)
+    .slice(0, 5)
+
+  // 版式 4：醒目大字报风（冲击力主视觉 + 双列大号卖点卡）
+  if (xhsTemplate.value === 'poster') {
+    drawRoundedRect(ctx, 96, 98, W - 192, 92, 24)
+    ctx.fillStyle = p.accent
+    ctx.fill()
+    ctx.fillStyle = xhsTheme.value === 'teal' ? '#0E262E' : '#FFFFFF'
+    ctx.font = '700 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.fillText('算力整机排期速报', 136, 156)
+    ctx.font = '600 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.fillText(dateToday(), 790, 155)
+
+    ctx.fillStyle = p.ink
+    ctx.font = '900 80px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    const posterTitleLines = wrapCanvasLines(ctx, xhsDraft.value.coverTitle || '算力整机可排期', W - 216).slice(0, 3)
+    let py = 320
+    for (const line of posterTitleLines) {
+      ctx.fillText(line, 108, py)
+      py += 104
+    }
+
+    py += 16
+    drawRoundedRect(ctx, 108, py - 46, W - 216, 82, 18)
+    ctx.fillStyle = p.accentBg
+    ctx.fill()
+    ctx.fillStyle = p.badgeInk
+    ctx.font = '700 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.fillText((xhsDraft.value.coverSubtitle || '供需直签 · 正规开票 · 支持实测').slice(0, 34), 138, py + 6)
+    py += 92
+
+    const posterItems = bullets.slice(0, 4)
+    const colW = (W - 244) / 2
+    const rowH = 200
+    for (let i = 0; i < posterItems.length; i++) {
+      const col = i % 2
+      const row = Math.floor(i / 2)
+      const bx = 108 + col * (colW + 28)
+      const by = py + row * (rowH + 26)
+      drawRoundedRect(ctx, bx, by, colW, rowH, 24)
+      ctx.fillStyle = xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.06)' : p.bg
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = p.border
+      ctx.stroke()
+
+      ctx.fillStyle = p.accent
+      ctx.font = '800 26px "Noto Sans SC", sans-serif'
+      ctx.fillText(`重点 0${i + 1}`, bx + 32, by + 56)
+
+      ctx.fillStyle = p.ink
+      ctx.font = '700 34px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+      const lines = wrapCanvasLines(ctx, posterItems[i], colW - 64).slice(0, 2)
+      let ly = by + 114
+      for (const l of lines) {
+        ctx.fillText(l, bx + 32, ly)
+        ly += 48
+      }
+    }
+
+    ctx.fillStyle = p.sub
+    ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.fillText('供需直签 · 正规开票 · 实时核实排期，欢迎评论区交流配置', 108, H - 108)
+    return
+  }
+
+  // 版式 1 / 2 / 3 顶栏区
   if (xhsTemplate.value === 'memo') {
     ctx.fillStyle = p.accent
     ctx.font = '600 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
@@ -1044,6 +1624,17 @@ function renderXhsCanvas() {
     ctx.strokeStyle = p.border
     ctx.lineWidth = 2
     ctx.stroke()
+  } else if (xhsTemplate.value === 'compare') {
+    drawRoundedRect(ctx, 104, 112, 332, 56, 28)
+    ctx.fillStyle = p.accentBg
+    ctx.fill()
+    ctx.fillStyle = p.badgeInk
+    ctx.font = '700 28px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.fillText('租机口径对比核对表', 134, 150)
+
+    ctx.fillStyle = p.sub
+    ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.fillText(dateToday() + ' 避坑清单', 735, 148)
   } else {
     drawRoundedRect(ctx, 104, 112, 310, 56, 28)
     ctx.fillStyle = p.accentBg
@@ -1074,41 +1665,86 @@ function renderXhsCanvas() {
   ctx.font = '600 30px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
   const subText = (xhsDraft.value.coverSubtitle || '一线机房直连 · 含税专票 · 支持远程实测').slice(0, 36)
   ctx.fillText(subText, 134, y + 6)
-  y += 96
+  y += 88
 
-  const bullets = String(xhsDraft.value.bulletsText || '')
-    .split(/\r?\n/)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .slice(0, 5)
-
-  for (let i = 0; i < bullets.length; i++) {
-    const itemLines = wrapCanvasLines(ctx, bullets[i], W - 310).slice(0, 2)
-    const boxH = Math.max(108, itemLines.length * 46 + 48)
-    drawRoundedRect(ctx, 108, y, W - 216, boxH, 20)
-    ctx.fillStyle = xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.05)' : p.bg
-    ctx.fill()
-    ctx.lineWidth = 2
-    ctx.strokeStyle = p.border
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.arc(154, y + boxH / 2, 22, 0, Math.PI * 2)
+  // 版式 3：报价对比清单双列结构化表格样式
+  if (xhsTemplate.value === 'compare') {
+    drawRoundedRect(ctx, 108, y, W - 216, 60, 14)
     ctx.fillStyle = p.accent
     ctx.fill()
     ctx.fillStyle = xhsTheme.value === 'teal' ? '#0E262E' : '#FFFFFF'
-    ctx.font = '700 24px "Noto Sans SC", sans-serif'
-    ctx.fillText(String(i + 1), 147, y + boxH / 2 + 9)
+    ctx.font = '700 26px "Noto Sans SC", sans-serif'
+    ctx.fillText('核对项', 142, y + 39)
+    ctx.fillText('真实口径与实测建议', 376, y + 39)
+    y += 76
 
-    ctx.fillStyle = p.ink
-    ctx.font = '600 33px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    let ly = y + (itemLines.length === 1 ? boxH / 2 + 12 : 52)
-    for (const line of itemLines) {
-      ctx.fillText(line, 198, ly)
-      ly += 46
+    for (let i = 0; i < bullets.length; i++) {
+      const raw = bullets[i]
+      const sepIdx = raw.search(/[：:]/)
+      const leftLabel = sepIdx > 0 && sepIdx <= 8 ? raw.slice(0, sepIdx) : `要点 ${i + 1}`
+      const rightText = sepIdx > 0 && sepIdx <= 8 ? raw.slice(sepIdx + 1).trim() : raw
+      const itemLines = wrapCanvasLines(ctx, rightText, W - 520).slice(0, 2)
+      const boxH = Math.max(102, itemLines.length * 44 + 42)
+
+      drawRoundedRect(ctx, 108, y, W - 216, boxH, 16)
+      ctx.fillStyle = i % 2 === 0
+        ? (xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.06)' : p.bg)
+        : p.card
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = p.border
+      ctx.stroke()
+
+      ctx.fillStyle = p.badgeInk
+      ctx.font = '700 30px "Noto Sans SC", sans-serif'
+      ctx.fillText(leftLabel, 138, y + boxH / 2 + 11)
+
+      ctx.beginPath()
+      ctx.moveTo(348, y + 20)
+      ctx.lineTo(348, y + boxH - 20)
+      ctx.strokeStyle = p.border
+      ctx.lineWidth = 2
+      ctx.stroke()
+
+      ctx.fillStyle = p.ink
+      ctx.font = '600 31px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+      let ly = y + (itemLines.length === 1 ? boxH / 2 + 11 : 48)
+      for (const line of itemLines) {
+        ctx.fillText(line, 376, ly)
+        ly += 44
+      }
+      y += boxH + 18
+      if (y > H - 210) break
     }
-    y += boxH + 24
-    if (y > H - 220) break
+  } else {
+    for (let i = 0; i < bullets.length; i++) {
+      const itemLines = wrapCanvasLines(ctx, bullets[i], W - 310).slice(0, 2)
+      const boxH = Math.max(108, itemLines.length * 46 + 48)
+      drawRoundedRect(ctx, 108, y, W - 216, boxH, 20)
+      ctx.fillStyle = xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.05)' : p.bg
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = p.border
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(154, y + boxH / 2, 22, 0, Math.PI * 2)
+      ctx.fillStyle = p.accent
+      ctx.fill()
+      ctx.fillStyle = xhsTheme.value === 'teal' ? '#0E262E' : '#FFFFFF'
+      ctx.font = '700 24px "Noto Sans SC", sans-serif'
+      ctx.fillText(String(i + 1), 147, y + boxH / 2 + 9)
+
+      ctx.fillStyle = p.ink
+      ctx.font = '600 33px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
+      let ly = y + (itemLines.length === 1 ? boxH / 2 + 12 : 52)
+      for (const line of itemLines) {
+        ctx.fillText(line, 198, ly)
+        ly += 46
+      }
+      y += boxH + 24
+      if (y > H - 220) break
+    }
   }
 
   ctx.fillStyle = p.sub
@@ -1148,9 +1784,21 @@ watch([() => xhsDraft.value.coverTitle, () => xhsDraft.value.coverSubtitle, () =
   if (activeTab.value === 'xhs') nextTick(renderXhsCanvas)
 })
 
+watch(() => [props.selectedId, route.query?.lead], ([propId, queryLead]) => {
+  const target = queryLead || propId
+  if (target) focusLeadById(target)
+})
+
 onMounted(() => {
   if (visiblePosts.value.length) selectedPostId.value = visiblePosts.value[0].id
-  if (freshLeads.value.length) selectLead(freshLeads.value[0])
+  const initialTarget = route.query?.lead || props.selectedId
+  if (!focusLeadById(initialTarget)) {
+    if (freshLeads.value.length) selectLead(freshLeads.value[0])
+    else if (contactedLeads.value.length) {
+      leadStatusTab.value = 'contacted'
+      selectLead(contactedLeads.value[0])
+    }
+  }
   applyXhsSource(xhsSources.value[0] || {})
 })
 
@@ -1766,13 +2414,193 @@ onUnmounted(() => {
   box-shadow: 0 1px 4px rgba(15, 36, 46, 0.10);
 }
 
+/* 本周效果一行统计 */
+.fp-weekly-stat-line b {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+/* 买家跟进备注行、修改信息面板、跟进区 */
+.fp-lead-note-line {
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #FEF9EC;
+  border: 1px solid #F7E2AF;
+  color: #85520E;
+  line-height: 1.45;
+}
+.fp-edit-lead-box {
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: #F4F9FC;
+  border: 1px solid #CFE0EC;
+  display: grid;
+  gap: 10px;
+}
+.fp-edit-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.fp-edit-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.fp-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.fp-followup-box {
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: #F7FAFC;
+  border: 1px solid #DCE7F0;
+  display: grid;
+  gap: 10px;
+}
+.fp-followup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fp-followup-form {
+  display: grid;
+  gap: 8px;
+}
+.fp-followup-date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fp-follow-log-list {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #D8E3EC;
+}
+.fp-follow-log-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink-2);
+}
+
+/* 小红书已发提示与发布历史 */
+.fp-xhs-pub-tag {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  color: #92400E;
+}
+.fp-xhs-repeat-warn {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  line-height: 1.5;
+}
+.fp-tpl-seg {
+  flex-wrap: wrap;
+}
+.fp-xhs-history-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #F6F9FC;
+  border: 1px solid #DCE6EF;
+  display: grid;
+  gap: 8px;
+}
+.fp-xhs-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fp-xhs-history-list {
+  display: grid;
+  gap: 6px;
+}
+.fp-xhs-history-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #FFFFFF;
+  border: 1px solid #E4ECF2;
+}
+.fp-xhs-history-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 转正式需求确认与防撞单弹窗（零静止 transform、零模糊滤镜） */
+.fp-clean-modal-backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.fp-convert-modal {
+  width: min(600px, calc(100% - 32px));
+  transform: none;
+}
+.fp-convert-form {
+  display: grid;
+  gap: 12px;
+}
+.fp-dup-alert {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #FFFBEB;
+  border: 1px solid #FCD34D;
+  display: grid;
+  gap: 8px;
+}
+.fp-dup-alert-title {
+  font-size: 0.9rem;
+  color: #92400E;
+}
+.fp-dup-list {
+  display: grid;
+  gap: 7px;
+}
+.fp-dup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid #FDE68A;
+}
+.fp-dup-info {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
 @media (max-width: 1120px) {
-  .fp-radar-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fp-radar-grid, .fp-edit-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fp-main-grid, .fp-xhs-grid, .fp-outreach-grid, .fp-post-list, .fp-guide-steps { grid-template-columns: 1fr; }
-  .fp-form-row-3 { grid-template-columns: 1fr; }
+  .fp-form-row-3, .fp-edit-grid-3 { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .fp-radar-grid, .fp-form-row-2 { grid-template-columns: 1fr; }
-  .fp-form-row-url { flex-wrap: wrap; }
+  .fp-radar-grid, .fp-form-row-2, .fp-edit-grid-4 { grid-template-columns: 1fr; }
+  .fp-form-row-url, .fp-dup-row { flex-wrap: wrap; }
 }
 </style>

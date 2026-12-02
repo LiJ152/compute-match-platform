@@ -131,20 +131,38 @@ export function splitCopyHighlightSegments(text) {
   return merged;
 }
 
-// ==================== 2. 通搜雷达（必应免翻默认 / 百度 / Google） ====================
+// ==================== 2. 通搜雷达（必应免翻默认 / 百度 / Google + 时间筛选） ====================
 export const RADAR_ENGINES = [
   { id: "bing", label: "必应直搜（免翻推荐）" },
   { id: "baidu", label: "百度搜索" },
   { id: "google", label: "Google" }
 ];
 
-export function buildFishpondRadarLinks(engine = "bing", extraKeyword = "") {
+export const RADAR_TIME_RANGES = [
+  { id: "all", label: "不限时间" },
+  { id: "week", label: "近一周" },
+  { id: "month", label: "近一月" }
+];
+
+function buildRadarTimeSuffix(engine, timeRange, nowDate = new Date()) {
+  if (timeRange !== "week" && timeRange !== "month") return "";
+  if (engine === "google") return timeRange === "week" ? "&tbs=qdr:w" : "&tbs=qdr:m";
+  if (engine === "baidu") {
+    const end = Math.floor(nowDate.getTime() / 1000);
+    const start = end - (timeRange === "week" ? 7 : 30) * 86_400;
+    return `&gpc=${encodeURIComponent(`stf=${start},${end}|stftype=1`)}`;
+  }
+  return timeRange === "week" ? `&filters=${encodeURIComponent('ex1:"ez2"')}` : `&filters=${encodeURIComponent('ex1:"ez3"')}`;
+}
+
+export function buildFishpondRadarLinks(engine = "bing", extraKeyword = "", { timeRange = "month", now: nowDate = new Date() } = {}) {
   const cleanKw = String(extraKeyword || "").trim();
   const suffix = cleanKw ? ` ${cleanKw}` : "";
+  const timeSuffix = buildRadarTimeSuffix(engine, timeRange, nowDate);
   const makeUrl = (q) => {
-    if (engine === "baidu") return `https://www.baidu.com/s?wd=${encodeURIComponent(q)}`;
-    if (engine === "google") return `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-    return `https://cn.bing.com/search?q=${encodeURIComponent(q)}`;
+    if (engine === "baidu") return `https://www.baidu.com/s?wd=${encodeURIComponent(q)}${timeSuffix}`;
+    if (engine === "google") return `https://www.google.com/search?q=${encodeURIComponent(q)}${timeSuffix}`;
+    return `https://cn.bing.com/search?q=${encodeURIComponent(q)}${timeSuffix}`;
   };
 
   // 百度对复杂 OR 括号支持差，自动切简明关键词
@@ -185,6 +203,42 @@ export function buildFishpondRadarLinks(engine = "bing", extraKeyword = "") {
       query: isBaidu
         ? `昇腾 910B 算力租赁 采购 询价${suffix}`
         : `("昇腾" OR "910B" OR "Atlas 800T") ("算力租赁" OR "租用" OR "采购公告" OR "询价")${suffix}`
+    },
+    {
+      id: "bid_winner",
+      title: "刚中标缺卡的集成商",
+      tag: "转包大单",
+      desc: "智算项目中标方常需外采整机补齐交付",
+      query: isBaidu
+        ? `智算中心 算力服务 中标公告 GPU服务器${suffix}`
+        : `("中标公告" OR "成交公告" OR "中标结果") ("智算" OR "算力服务" OR "GPU服务器")${suffix}`
+    },
+    {
+      id: "hiring",
+      title: "正在招大模型工程师的团队",
+      tag: "用卡信号",
+      desc: "在招训练/推理工程师说明马上要用卡",
+      query: isBaidu
+        ? `招聘 大模型训练工程师 GPU 集群${suffix}`
+        : `(site:zhipin.com OR site:lagou.com OR site:liepin.com) ("大模型训练" OR "预训练" OR "推理加速") ("GPU" OR "集群")${suffix}`
+    },
+    {
+      id: "video_comment",
+      title: "B站 / 抖音找卡评论",
+      tag: "个人团队",
+      desc: "教程视频底下问去哪租卡的小团队与工作室",
+      query: isBaidu
+        ? `bilibili 租GPU 服务器 哪里租 评论${suffix}`
+        : `(site:bilibili.com OR site:douyin.com) ("租GPU" OR "租算力" OR "租显卡" OR "云服务器太贵")${suffix}`
+    },
+    {
+      id: "funding",
+      title: "刚融到钱的大模型公司",
+      tag: "预算充足",
+      desc: "近期完成融资的 AI 创业团队采购意愿最强",
+      query: isBaidu
+        ? `大模型 创业公司 完成 融资 天使轮 A轮${suffix}`
+        : `("大模型" OR "AIGC" OR "具身智能") ("完成" OR "宣布") ("天使轮" OR "Pre-A" OR "A轮" OR "数千万") 融资${suffix}`
     }
   ];
 
@@ -744,15 +798,31 @@ export function buildXhsCopyPack({
         `${model} 真实行情拆解｜含税包电怎么算才不踩坑`,
         `大模型微调别乱交智商税！${model} 整机月租成本实测`
       ]
-    : [
-        `备忘录整理｜${regionNode} ${model} 近期实测与排期记录`,
-        `给正在找 ${model} 的团队留个底：含税包电行情参考`,
-        `${freeHint}｜${model} 整机参数与实测注意点备忘`
-      ];
+    : template === "compare"
+      ? [
+          `${model} 租机报价对比清单｜整机包月 vs 按小时开卡`,
+          `找 ${model} 前先看这张表：报价口径一次对清楚`,
+          `${model} 怎么选不吃亏？租期、发票、电费逐项对比`
+        ]
+      : template === "poster"
+        ? [
+            `${freeHint}｜${model} 整机可排期`,
+            `${regionNode} ${model} 本周可核实排期`,
+            `做训练推理的团队看过来：${model} 整机排期更新`
+          ]
+        : [
+            `备忘录整理｜${regionNode} ${model} 近期实测与排期记录`,
+            `给正在找 ${model} 的团队留个底：含税包电行情参考`,
+            `${freeHint}｜${model} 整机参数与实测注意点备忘`
+          ];
 
   const coverTitle = template === "saving"
     ? `${model}\n算力省钱算账表`
-    : `${model} 租机备忘录`;
+    : template === "compare"
+      ? `${model}\n租机报价对比清单`
+      : template === "poster"
+        ? `${model}\n${freeHint}`
+        : `${model} 租机备忘录`;
   const coverSubtitle = `${regionNode} · ${freeHint} · ${invoice}`;
 
   const coverBullets = template === "saving"
@@ -763,13 +833,28 @@ export function buildXhsCopyPack({
         `交付方式：供需直签 · ${trialText}`,
         `避坑提示：报价先核对含税口径与电费归属`
       ]
-    : [
-        `节点区域：${regionNode}（${freeHint}）`,
-        `机型规格：${model}（${source.network || "裸金属高速互联"}）`,
-        `行情参考：${liveRange}`,
-        `财务票据：${invoice} · ${inclPower}`,
-        `验机原则：${trialText}`
-      ];
+    : template === "compare"
+      ? [
+          `整机包月：${liveRange} · 环境独享不迁移`,
+          `按小时开卡：随用随停 · 长跑训练成本偏高`,
+          `发票口径：${invoice} · 先问清是否含税`,
+          `电费带宽：${inclPower}`,
+          `验机方式：${trialText}`
+        ]
+      : template === "poster"
+        ? [
+            `${machines} 台级别可协调`,
+            `${source.network || "高速多机互联"}`,
+            `${invoice} · ${inclPower}`,
+            `${trialText}`
+          ]
+        : [
+            `节点区域：${regionNode}（${freeHint}）`,
+            `机型规格：${model}（${source.network || "裸金属高速互联"}）`,
+            `行情参考：${liveRange}`,
+            `财务票据：${invoice} · ${inclPower}`,
+            `验机原则：${trialText}`
+          ];
 
   const bodyLines = template === "saving"
     ? [
@@ -782,18 +867,43 @@ export function buildXhsCopyPack({
         `具体按租期和配置核实实时排期，有同型号对比需求的同行和团队欢迎在评论区聊聊具体场景。`,
         `#算力租赁 #GPU服务器 #大模型微调 #智算中心 #人工智能`
       ]
-    : [
-        `整理一份近期 ${regionNode} 的 ${model} 整机排期备忘，方便正在找卡的算法团队参考避坑：`,
-        ``,
-        `• 机型亮点：${model}，${source.network || "高速多卡互联"}`,
-        `• 当前状态：${freeHint}（可协调 ${machines} 台级别规模）`,
-        `• 行情区间：${liveRange}（视租期与台数一单一议）`,
-        `• 合规保障：供需直签、${invoice}、${inclPower}`,
-        `• 试机建议：${trialText}，跑通自己业务脚本最踏实`,
-        ``,
-        `需要了解详细配置清单或对比不同节点延迟的，评论区留言型号和租期即可交流。`,
-        `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #AI基础设施`
-      ];
+    : template === "compare"
+      ? [
+          `很多团队第一次租 ${model} 会被五花八门的报价绕晕，整理一张对比清单，问价前对照一遍：`,
+          ``,
+          `• 整机包月：参考 ${liveRange}，环境独享、适合连续训练两周以上的任务`,
+          `• 按小时开卡：灵活但长跑成本高，还要反复搭环境`,
+          `• 发票口径：${invoice}，报价务必确认含税还是未税`,
+          `• 电费带宽：${inclPower}，别漏算这一块`,
+          `• 验机方式：${trialText}`,
+          ``,
+          `${regionNode} 这批 ${model} ${freeHint}，按租期和台数一单一议，有对比需求欢迎评论区交流。`,
+          `#算力租赁 #GPU服务器 #大模型训练 #租机避坑 #AI基础设施`
+        ]
+      : template === "poster"
+        ? [
+            `${regionNode} ${model} 排期更新：${freeHint}，可协调 ${machines} 台级别规模。`,
+            ``,
+            `• ${source.network || "高速多机互联"}`,
+            `• ${invoice}，${inclPower}`,
+            `• ${trialText}`,
+            `• 行情参考：${liveRange}（按租期一单一议）`,
+            ``,
+            `正在做训练、微调或推理部署的团队，评论区留下型号和租期即可交流。`,
+            `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #智算中心`
+          ]
+        : [
+            `整理一份近期 ${regionNode} 的 ${model} 整机排期备忘，方便正在找卡的算法团队参考避坑：`,
+            ``,
+            `• 机型亮点：${model}，${source.network || "高速多卡互联"}`,
+            `• 当前状态：${freeHint}（可协调 ${machines} 台级别规模）`,
+            `• 行情区间：${liveRange}（视租期与台数一单一议）`,
+            `• 合规保障：供需直签、${invoice}、${inclPower}`,
+            `• 试机建议：${trialText}，跑通自己业务脚本最踏实`,
+            ``,
+            `需要了解详细配置清单或对比不同节点延迟的，评论区留言型号和租期即可交流。`,
+            `#算力租赁 #GPU算力 #大模型训练 #裸金属服务器 #AI基础设施`
+          ];
 
   const safeTitle = sanitizePublicCopy(titles[0], { includePublic: true }).text;
   const safeBody = sanitizePublicCopy(bodyLines.join("\n"), { includePublic: true }).text;
@@ -1087,4 +1197,103 @@ export function buildPeerMatchmakingText(lead = {}) {
     : "您手头有靠谱机房资源，我这边常驻多家大模型和高校客户找卡，咱们信息互通、单列居间费透明分成";
   const raw = `${name}您好，刚在群里看到您主做 ${tags}。${roleText}，方便加个备忘随时对单吗？`;
   return sanitizePublicCopy(raw, { includePublic: false }).text;
+}
+
+// ==================== 8. 鱼塘本周效果统计 / 回访到期 / 小红书防重复 ====================
+const DAY_MS = 86_400_000;
+
+function isoToMs(iso) {
+  const s = String(iso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return NaN;
+  return new Date(s + "T00:00:00").getTime();
+}
+
+function weekStartMs(today) {
+  const t = new Date(String(today).slice(0, 10) + "T00:00:00");
+  const weekday = t.getDay() === 0 ? 7 : t.getDay();
+  return t.getTime() - (weekday - 1) * DAY_MS;
+}
+
+export function fishpondLeadChannel(lead = {}) {
+  if (lead.sourceKind === "tender") return "招采公告";
+  if (lead.sourceKind === "group_warm") return "微信群聊";
+  return String(lead.platform || "社媒评论").trim() || "社媒评论";
+}
+
+export function buildFishpondWeeklyStats(leads = [], { today = dateToday(), hideDemo = false } = {}) {
+  const startMs = weekStartMs(today);
+  const endMs = isoToMs(today) + DAY_MS;
+  const inWeek = (iso) => {
+    const ms = isoToMs(iso);
+    return Number.isFinite(ms) && ms >= startMs && ms < endMs;
+  };
+  const list = (Array.isArray(leads) ? leads : []).filter((l) => l && (!hideDemo || !l.isDemo));
+  const captured = list.filter((l) => inWeek(l.capturedDate || l.createdAt));
+  const contacted = list.filter((l) => inWeek(l.contactedAt));
+  const converted = list.filter((l) => l.status === "converted" && inWeek(l.convertedAt || l.updatedAt));
+
+  const channelScore = new Map();
+  for (const l of captured) {
+    const key = fishpondLeadChannel(l);
+    const cur = channelScore.get(key) || { converted: 0, captured: 0 };
+    cur.captured += 1;
+    channelScore.set(key, cur);
+  }
+  for (const l of converted) {
+    const key = fishpondLeadChannel(l);
+    const cur = channelScore.get(key) || { converted: 0, captured: 0 };
+    cur.converted += 1;
+    channelScore.set(key, cur);
+  }
+  let topChannel = "";
+  let best = null;
+  for (const [key, score] of channelScore.entries()) {
+    if (!best || score.converted > best.converted || (score.converted === best.converted && score.captured > best.captured)) {
+      best = score;
+      topChannel = key;
+    }
+  }
+  return {
+    captured: captured.length,
+    contacted: contacted.length,
+    converted: converted.length,
+    topChannel
+  };
+}
+
+export function getDueFishpondFollowups(leads = [], { today = dateToday(), hideDemo = false } = {}) {
+  const todayMs = isoToMs(today);
+  return (Array.isArray(leads) ? leads : [])
+    .filter((l) => l && (!hideDemo || !l.isDemo))
+    .filter((l) => l.status !== "converted" && l.status !== "archived")
+    .map((l) => {
+      const ms = isoToMs(l.nextFollowAt);
+      if (!Number.isFinite(ms) || ms > todayMs) return null;
+      return { lead: l, overdueDays: Math.round((todayMs - ms) / DAY_MS) };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.overdueDays - a.overdueDays);
+}
+
+export function addDaysIso(today = dateToday(), days = 0) {
+  const ms = isoToMs(today);
+  if (!Number.isFinite(ms)) return "";
+  return formatLocalDate(new Date(ms + Number(days || 0) * DAY_MS));
+}
+
+export function checkXhsRepeat(logs = [], { sourceId = "", template = "", today = dateToday(), withinDays = 7 } = {}) {
+  const todayMs = isoToMs(today);
+  const related = (Array.isArray(logs) ? logs : [])
+    .filter((log) => log && sourceId && log.sourceId === sourceId)
+    .map((log) => ({ ...log, daysAgo: Math.round((todayMs - isoToMs(log.publishedAt)) / DAY_MS) }))
+    .filter((log) => Number.isFinite(log.daysAgo) && log.daysAgo >= 0)
+    .sort((a, b) => a.daysAgo - b.daysAgo);
+  const latest = related[0] || null;
+  const sameTemplateRecent = related.find((log) => log.template === template && log.daysAgo <= withinDays) || null;
+  return {
+    lastDaysAgo: latest ? latest.daysAgo : null,
+    publishCount: related.length,
+    isRepeat: Boolean(sameTemplateRecent),
+    repeatDaysAgo: sameTemplateRecent ? sameTemplateRecent.daysAgo : null
+  };
 }

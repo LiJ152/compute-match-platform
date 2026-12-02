@@ -141,6 +141,10 @@
                   <button class="btn btn-sm" type="button" @click="openQuickFollowup(item)">记跟进</button>
                 </template>
                 <button v-else-if="item.quickType === 'match'" class="btn btn-sm" type="button" @click="$emit('navigate', 'match', item.id)">去配货</button>
+                <template v-else-if="item.quickType === 'fishpond-follow'">
+                  <button class="btn btn-sm" type="button" @click="snoozeFishpondFollow(item.id)">延后 2 天</button>
+                  <button class="btn btn-sm btn-pri" type="button" @click="$emit('navigate', 'fishpond', item.id)">去联系 →</button>
+                </template>
               </div>
             </div>
 
@@ -319,7 +323,7 @@
 
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { formatLocalDate, STAGES } from '../data.js'
+import { formatLocalDate, STAGES, getDueFishpondFollowups, addDaysIso } from '../data.js'
 import { buildCopilotCandidates, buildReplyDealContext, mergeAiBriefCards, toAiCandidatePayload } from '../copilot.js'
 import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -729,10 +733,39 @@ const actionList = computed(() => {
     })
   })
 
+  // 4. 鱼塘买家到期/超期回访提醒
+  getDueFishpondFollowups(props.state.fishpondLeads, { today: todayStr, hideDemo: hideDemo.value }).forEach(({ lead, overdueDays }) => {
+    const isOverdue = overdueDays > 0
+    const summaryText = lead.note
+      ? `上次备注：${lead.note}`
+      : String(lead.summary || lead.rawText || '待继续跟进租卡意向').slice(0, 44)
+    items.push({
+      key: 'fp-' + lead.id,
+      priority: isOverdue ? 14 : 24,
+      route: 'fishpond',
+      id: lead.id,
+      kindLabel: isOverdue ? `鱼塘超期${overdueDays}天` : '今日回访鱼塘',
+      tagTone: isOverdue ? 'red' : 'amber',
+      dot: isOverdue ? 'red' : 'amber',
+      title: `${lead.nickname} · ${lead.modelText || '找卡买家'}`,
+      sub: `${summaryText} · 约定回访 ${lead.nextFollowAt}`,
+      quickType: 'fishpond-follow'
+    })
+  })
+
   return items.sort((a, b) => a.priority - b.priority)
 })
 
 const urgentCount = computed(() => actionList.value.filter(i => i.priority <= 25).length)
+
+function snoozeFishpondFollow(leadId) {
+  try {
+    props.api.addFishpondLeadNote(leadId, { nextFollowAt: addDaysIso(todayStr, 2) })
+    emit('notify', '已将该鱼塘买家的回访提醒顺延 2 天')
+  } catch (e) {
+    emit('notify', e.message || '顺延回访失败')
+  }
+}
 
 function renew7Days(resourceId) {
   try {
