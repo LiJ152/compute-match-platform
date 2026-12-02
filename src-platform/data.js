@@ -55,11 +55,16 @@ import {
 import {
   RADAR_ENGINES,
   RADAR_TIME_RANGES,
+  LIVE_DISCOVERY_SCENES,
   OUTREACH_ANGLES,
   scanCopyCompliance,
   sanitizePublicCopy,
   splitCopyHighlightSegments,
   buildFishpondRadarLinks,
+  buildCommunityDirectLinks,
+  extractCanonicalModelFamily,
+  buildFishpondLeadIdentity,
+  isSameFishpondBuyer,
   parseFishpondInput,
   formatRangeLivePrice,
   buildFishpondOutreachTexts,
@@ -92,8 +97,9 @@ export {
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
-  RADAR_ENGINES, RADAR_TIME_RANGES, OUTREACH_ANGLES, scanCopyCompliance, sanitizePublicCopy,
-  splitCopyHighlightSegments, buildFishpondRadarLinks, parseFishpondInput,
+  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, OUTREACH_ANGLES, scanCopyCompliance, sanitizePublicCopy,
+  splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
+  extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
   formatRangeLivePrice, buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
@@ -2594,17 +2600,9 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
   if (!Array.isArray(state.fishpondLeads)) state.fishpondLeads = [];
   const list = Array.isArray(leads) ? leads : [leads];
   const saved = [];
+  const mergedLeads = [];
   const time = now();
   const todayStr = dateToday();
-
-  const normSig = (item) => [
-    String(item.sourceKind || "comment"),
-    String(item.postId || postId || ""),
-    String(item.nickname || "").trim().toLowerCase(),
-    String(item.rawText || item.summary || "").trim().toLowerCase().slice(0, 48)
-  ].join("|");
-
-  const existingSigs = new Set(state.fishpondLeads.map(normSig));
 
   for (const raw of list) {
     if (!raw || typeof raw !== "object") continue;
@@ -2636,6 +2634,8 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       rawText: String(raw.rawText || "").trim(),
       summary: String(raw.summary || raw.rawText || "").trim().slice(0, 140),
       sourceGroup: String(raw.sourceGroup || "").trim(),
+      sourceUrl: String(raw.sourceUrl || "").trim(),
+      reasonWhyReal: String(raw.reasonWhyReal || "").trim(),
       note: String(raw.note || "").trim(),
       nextFollowAt: String(raw.nextFollowAt || "").trim(),
       contactedAt: String(raw.contactedAt || "").trim(),
@@ -2647,13 +2647,49 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       createdAt: raw.createdAt || time,
       updatedAt: time
     };
-    const sig = normSig(item);
-    if (existingSigs.has(sig)) continue;
-    existingSigs.add(sig);
+
+    const existing = state.fishpondLeads.find((cur) => isSameFishpondBuyer(cur, item, postId));
+    if (existing) {
+      if (!existing.phone && item.phone) existing.phone = item.phone;
+      if (!existing.wechat && item.wechat) existing.wechat = item.wechat;
+      if (!existing.email && item.email) existing.email = item.email;
+      if ((!existing.contactName || existing.contactName === existing.nickname) && item.contactName) {
+        existing.contactName = item.contactName;
+      }
+      const genericModel = existing.modelText === "待沟通卡型" || existing.modelText === "待确认";
+      const incomingSpecific = item.modelText && item.modelText !== "待沟通卡型" && item.modelText !== "待确认";
+      if (incomingSpecific && (genericModel || item.modelText.length > existing.modelText.length)) {
+        existing.modelText = item.modelText;
+        existing.inheritedFromPost = false;
+      }
+      if (existing.machineCount == null && item.machineCount != null) existing.machineCount = item.machineCount;
+      if (existing.totalCards == null && item.totalCards != null) existing.totalCards = item.totalCards;
+      if (existing.rentMonths == null && item.rentMonths != null) existing.rentMonths = item.rentMonths;
+      if (existing.budget == null && item.budget != null) existing.budget = item.budget;
+      if (!existing.deadline && item.deadline) existing.deadline = item.deadline;
+      if (existing.daysLeft == null && item.daysLeft != null) existing.daysLeft = item.daysLeft;
+      if (!existing.sourceUrl && item.sourceUrl) existing.sourceUrl = item.sourceUrl;
+      if (!existing.reasonWhyReal && item.reasonWhyReal) existing.reasonWhyReal = item.reasonWhyReal;
+      if (item.needLevel === "high") existing.needLevel = "high";
+      if (item.summary && (!existing.summary || existing.summary === existing.rawText.slice(0, 140))) {
+        existing.summary = item.summary;
+      }
+      if (existing.status === "archived" && !item.isExpired && item.status === "fresh") {
+        existing.status = "fresh";
+        existing.capturedDate = item.capturedDate;
+      }
+      existing.isDemo = Boolean(existing.isDemo && item.isDemo);
+      existing.updatedAt = time;
+      if (!mergedLeads.includes(existing)) mergedLeads.push(existing);
+      continue;
+    }
+
     state.fishpondLeads.unshift(item);
     saved.push(item);
   }
-  if (saved.length) persist();
+  if (saved.length || mergedLeads.length) persist();
+  Object.defineProperty(saved, "mergedCount", { value: mergedLeads.length, enumerable: false });
+  Object.defineProperty(saved, "mergedLeads", { value: mergedLeads, enumerable: false });
   return saved;
 }
 

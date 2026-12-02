@@ -251,6 +251,9 @@
 
     <Teleport to="body">
       <div v-if="openMenuResource" class="row-more-menu" :style="menuStyle" @click.stop>
+        <button class="menu-item" type="button" @click="goXhsForResource(openMenuResource); closeRowMenu()">生成小红书宣传图 →</button>
+        <button class="menu-item" type="button" @click="goSearchBuyerForResource(openMenuResource); closeRowMenu()">去搜同机型买家 →</button>
+        <div class="menu-divider"></div>
         <button class="menu-item" type="button" @click="renew7Days(openMenuResource); closeRowMenu()">续期 7 天</button>
         <div class="menu-divider"></div>
         <template v-if="confirmDeleteId !== openMenuResource.id">
@@ -270,8 +273,8 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay, getMergedBenchmarks } from '../data.js'
+import { useRoute, useRouter } from 'vue-router'
+import { DEFAULT_MODEL_CATALOG, SERVICE_TYPES, SERVER_BRANDS, PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, formatRegionDisplay, getMergedBenchmarks, extractCanonicalModelFamily } from '../data.js'
 import RegionPicker from '../components/RegionPicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
@@ -283,6 +286,17 @@ const props = defineProps({ state: { type: Object, required: true }, api: { type
 const emit = defineEmits(['notify', 'record', 'open-profile'])
 
 const route = useRoute()
+const router = useRouter()
+
+function goXhsForResource(res) {
+  if (!res?.id) return
+  router.push({ path: '/fishpond', query: { tab: 'xhs', sourceId: res.id } })
+}
+
+function goSearchBuyerForResource(res) {
+  const kw = extractCanonicalModelFamily(`${res?.model || ''} ${res?.modelText || ''} ${res?.customModel || ''}`) || String(res?.model || res?.modelText || '').trim().split(/\s+/)[0] || ''
+  router.push({ path: '/fishpond', query: kw ? { kw } : {} })
+}
 const MODEL_CHIPS = ['H200 SXM 8卡', 'H100 SXM 8卡', 'H800 SXM 8卡', 'A100 80G 8卡', 'RTX 4090 8卡', '昇腾 910B 64G']
 const showForm = ref(false), editingId = ref(''), detailResource = ref(null), quoteTarget = ref(null)
 const query = ref(''), categoryFilter = ref(''), stockFilter = ref(''), verifiedFilter = ref(''), quickView = ref('all')

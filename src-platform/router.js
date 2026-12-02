@@ -39,7 +39,12 @@ export function pageToLocation(target, id = '') {
   if (target === 'match' && id) return { path: `/match/${encodeURIComponent(id)}` }
   if (target === 'new-deal') return id ? { path: '/deals/new', query: { demandId: id } } : { path: '/deals/new' }
   if (target === 'leases') return id ? { path: '/leases', query: { focus: id } } : { path: '/leases' }
-  if (target === 'fishpond' && id) return { path: '/fishpond', query: { lead: id } }
+  if (target === 'fishpond' && id) {
+    const raw = String(id)
+    if (raw.startsWith('xhs:')) return { path: '/fishpond', query: { tab: 'xhs', sourceId: raw.slice(4) } }
+    if (raw.startsWith('kw:')) return { path: '/fishpond', query: { kw: raw.slice(3) } }
+    return { path: '/fishpond', query: { lead: raw } }
+  }
   const map = {
     dashboard: '/dashboard',
     demands: '/demands',

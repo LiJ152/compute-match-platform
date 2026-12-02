@@ -13,7 +13,7 @@
         <!-- 左侧 5 大类导航 -->
         <nav class="settings-nav" role="tablist" aria-label="设置分类">
           <button :class="['snav-item', { active: activeTab === 'appearance' }]" type="button" @click="activeTab = 'appearance'">外观与习惯</button>
-          <button :class="['snav-item', { active: activeTab === 'ai' }]" type="button" @click="activeTab = 'ai'">AI 助手 (DeepSeek)</button>
+          <button :class="['snav-item', { active: activeTab === 'ai' }]" type="button" @click="activeTab = 'ai'">AI 与联网搜索</button>
           <button :class="['snav-item', { active: activeTab === 'business' }]" type="button" @click="activeTab = 'business'">业务与税率</button>
           <button :class="['snav-item', { active: activeTab === 'data' }]" type="button" @click="activeTab = 'data'">数据与备份</button>
           <button v-if="cloudMode" :class="['snav-item', { active: activeTab === 'security' }]" type="button" @click="activeTab = 'security'">账号与安全</button>
@@ -83,17 +83,17 @@
             </div>
           </div>
 
-          <!-- 2. AI 助手 (DeepSeek) -->
+          <!-- 2. AI 与联网搜索 -->
           <div v-show="activeTab === 'ai'" class="settings-pane">
             <div class="settings-group-title">
               <span>DeepSeek 接口配置</span>
               <span class="tag" :class="aiState.configured ? 'teal' : 'amber'">{{ aiState.configured ? `已配置 (${aiState.maskedKey})` : '未配置 Key' }}</span>
             </div>
             <p class="small muted" style="margin:0">
-              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「工作台」首页用 AI 副驾驶生成微信回复与盘面建议，并支持每日定时抓取与解析全网每日行情。
+              API Key 仅保存在本机/服务器私有目录中（绝不随 Git 提交或暴露到前端）。配置后即可在「粘贴录单」里用 AI 拆单，在「找客鱼塘」对全网抓回的线索做真伪验真，并在「工作台」生成今日策略与回话。
             </p>
             <div v-if="!cloudMode" class="banner amber" style="margin:4px 0">
-              <span>当前处于纯浏览器离线模式，需通过平台服务端（如 `http://127.0.0.1:3080`）登录运行才可调用 AI 代理接口。</span>
+              <span>当前处于纯浏览器离线模式，需通过平台服务端（如 `http://127.0.0.1:3080`）登录运行才可调用 AI 与联网搜索接口。</span>
             </div>
             <div class="form-grid">
               <label class="field span-2">
@@ -114,12 +114,53 @@
             </div>
             <div class="tax-config-actions">
               <div class="actions">
-                <button class="btn btn-sm" type="button" :disabled="aiTesting || !cloudMode" @click="testAiConnection">{{ aiTesting ? '测试中…' : '测试连通性' }}</button>
+                <button class="btn btn-sm" type="button" :disabled="aiTesting || !cloudMode" @click="testAiConnection">{{ aiTesting ? '测试中…' : '测试 AI 连通' }}</button>
                 <button v-if="aiState.configured" class="btn btn-sm btn-danger" type="button" :disabled="aiSaving" @click="clearAiKey">清除 Key</button>
               </div>
               <button class="btn btn-pri" type="button" :disabled="aiSaving || !cloudMode" @click="saveAiConfig">{{ aiSaving ? '保存中…' : '保存 AI 配置' }}</button>
             </div>
             <div v-if="aiTestResult" class="callout" style="margin-top:4px">{{ aiTestResult }}</div>
+
+            <div class="settings-group-title" style="margin-top:12px">
+              <span>全网搜索源（找客鱼塘搜真客 + 算力装机库查行情共用）</span>
+              <span class="tag" :class="searchState.provider === 'builtin' || searchState.hasSearchKey ? 'teal' : 'amber'">
+                {{ searchState.provider === 'builtin' ? '免密钥直连已就绪' : (searchState.hasSearchKey ? `已配置 ${searchState.provider.toUpperCase()} (${searchState.maskedSearchKey})` : '待填搜索 Key') }}
+              </span>
+            </div>
+            <p class="small muted" style="margin:0">
+              默认自带「中国政府采购网直连 + 国内公开网页检索」，无需任何密钥开箱即用；如需进一步加强中文全网社区与企业动态召回，可选配国产「博查 AI 搜索」或 Tavily。
+            </p>
+            <div class="form-grid">
+              <label class="field" :class="{ 'span-2': searchForm.searchProvider === 'builtin' }">
+                <span>联网搜索引擎</span>
+                <select v-model="searchForm.searchProvider" class="select">
+                  <option value="builtin">开箱免密钥直连（官招网 + 国内网页 · 默认推荐）</option>
+                  <option value="bocha">博查 AI 中文全网搜索（Bocha · 中文招采增强）</option>
+                  <option value="tavily">Tavily 搜索接口</option>
+                </select>
+              </label>
+              <label v-if="searchForm.searchProvider !== 'builtin'" class="field">
+                <span>{{ searchForm.searchProvider === 'bocha' ? '博查 API Key (sk-...)' : 'Tavily API Key (tvly-...)' }}</span>
+                <input
+                  v-model="searchForm.searchApiKey"
+                  class="input"
+                  type="password"
+                  :placeholder="searchState.hasSearchKey ? `已保存（${searchState.maskedSearchKey}），留空表示不修改` : '粘贴搜索 API Key'"
+                />
+              </label>
+            </div>
+            <div class="tax-config-actions">
+              <div class="actions">
+                <button class="btn btn-sm" type="button" :disabled="searchTesting || !cloudMode" @click="testSearchConnection">
+                  {{ searchTesting ? '联网实测中…' : '实测联网搜索' }}
+                </button>
+                <button v-if="searchState.hasSearchKey" class="btn btn-sm btn-danger" type="button" :disabled="searchSaving" @click="clearSearchKey">清除搜索 Key</button>
+              </div>
+              <button class="btn btn-pri" type="button" :disabled="searchSaving || !cloudMode" @click="saveSearchConfig">
+                {{ searchSaving ? '保存中…' : '保存联网搜索配置' }}
+              </button>
+            </div>
+            <div v-if="searchTestResult" class="callout" style="margin-top:4px">{{ searchTestResult }}</div>
           </div>
 
           <!-- 3. 业务与税率 -->
@@ -346,7 +387,10 @@ watch(() => props.initialTab, (val) => {
 })
 watch(() => [activeTab.value, props.cloudMode], ([tab, cloud]) => {
   if (tab === 'data' && cloud) loadBackups()
-  if (tab === 'ai' && cloud) loadAiConfig()
+  if (tab === 'ai' && cloud) {
+    loadAiConfig()
+    loadSearchConfig()
+  }
 }, { immediate: true })
 
 const aiState = reactive({ configured: false, maskedKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' })
@@ -354,6 +398,100 @@ const aiForm = reactive({ apiKey: '', baseUrl: 'https://api.deepseek.com', model
 const aiSaving = ref(false)
 const aiTesting = ref(false)
 const aiTestResult = ref('')
+
+const searchState = reactive({ provider: 'builtin', hasSearchKey: false, maskedSearchKey: '' })
+const searchForm = reactive({ searchProvider: 'builtin', searchApiKey: '' })
+const searchSaving = ref(false)
+const searchTesting = ref(false)
+const searchTestResult = ref('')
+
+async function loadSearchConfig() {
+  if (!props.cloudMode) return
+  try {
+    const res = await fetch('/api/market/prices')
+    if (!res.ok) return
+    const data = await res.json()
+    searchState.provider = data.searchProvider || 'builtin'
+    searchState.hasSearchKey = Boolean(data.hasSearchKey)
+    searchState.maskedSearchKey = data.maskedSearchKey || ''
+    searchForm.searchProvider = searchState.provider
+  } catch {}
+}
+
+async function saveSearchConfig() {
+  searchSaving.value = true
+  searchTestResult.value = ''
+  try {
+    const payload = { searchProvider: searchForm.searchProvider }
+    if (searchForm.searchApiKey.trim()) payload.searchApiKey = searchForm.searchApiKey.trim()
+    const res = await fetch('/api/market/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { emit('notify', data.error || '联网搜索配置保存失败'); return }
+    searchState.provider = data.searchProvider || 'builtin'
+    searchState.hasSearchKey = Boolean(data.hasSearchKey)
+    searchState.maskedSearchKey = data.maskedSearchKey || ''
+    searchForm.searchApiKey = ''
+    emit('notify', '全网搜索源配置已保存')
+  } catch {
+    emit('notify', '网络错误，联网搜索配置保存失败')
+  } finally {
+    searchSaving.value = false
+  }
+}
+
+async function clearSearchKey() {
+  searchSaving.value = true
+  searchTestResult.value = ''
+  try {
+    const res = await fetch('/api/market/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clearSearchKey: true })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok) {
+      searchState.hasSearchKey = false
+      searchState.maskedSearchKey = ''
+      searchForm.searchApiKey = ''
+      if (data.searchProvider) searchState.provider = data.searchProvider
+      emit('notify', '已清除搜索 API Key')
+    }
+  } finally {
+    searchSaving.value = false
+  }
+}
+
+async function testSearchConnection() {
+  if (searchForm.searchApiKey.trim() || searchForm.searchProvider !== searchState.provider) {
+    await saveSearchConfig()
+  }
+  searchTesting.value = true
+  searchTestResult.value = ''
+  try {
+    const res = await fetch('/api/market/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '算力服务器 采购公告' })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      searchTestResult.value = '联网搜索测试失败：' + (data.error || '暂无返回')
+      return
+    }
+    const chLabel = data.providerLabel || data.providerUsed || data.provider || '免密钥直连'
+    const sample = data.sampleTitle || data.items?.[0]?.title || ''
+    const firstTitle = sample ? ` · 示例：「${sample.slice(0, 28)}」` : ''
+    searchTestResult.value = `联网实测成功！通道：${chLabel} · 耗时 ${data.latencyMs}ms · 抓回有效结果 ${data.count} 条${firstTitle}`
+  } catch {
+    searchTestResult.value = '网络错误，无法连接本地搜索接口'
+  } finally {
+    searchTesting.value = false
+  }
+}
 
 async function loadAiConfig() {
   if (!props.cloudMode) return

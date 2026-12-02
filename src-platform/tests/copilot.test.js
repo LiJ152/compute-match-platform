@@ -116,3 +116,48 @@ test("微信回话账本：老板视角带底价供 AI 守价，员工视角不�
   assert.equal(staff.upstreamFloorPrice, undefined);
   assert.equal(buildReplyDealContext(st, "nope"), null);
 });
+
+test("找客鱼塘联动：5天内临期招采与高意向未联系买家自动进入 AI 副驾驶候选池且零违禁词", () => {
+  const st = fixtureState();
+  st.fishpondLeads = [
+    {
+      id: "fl_tender_1",
+      sourceKind: "tender",
+      platform: "中国政府采购网",
+      nickname: "山东某职业学院",
+      postTitle: "算力服务器采购公告",
+      modelText: "H200 8卡整机",
+      machineCount: 2,
+      budget: 985000,
+      deadline: "2026-12-03",
+      phone: "0531-67800509",
+      status: "fresh",
+      isDemo: false
+    },
+    {
+      id: "fl_hot_1",
+      sourceKind: "comment",
+      platform: "小红书",
+      nickname: "上海推理团队林工",
+      modelText: "RTX 4090 8卡",
+      machineCount: 3,
+      rentMonths: 6,
+      needLevel: "high",
+      status: "fresh",
+      isDemo: false
+    }
+  ];
+
+  const list = buildCopilotCandidates(st, { role: "boss", today: TODAY, hideDemo: true, limit: 15 });
+  const tenderCard = list.find((c) => c.kind === "fishpond-tender");
+  const hotCard = list.find((c) => c.kind === "fishpond-lead");
+  assert.ok(tenderCard, "应包含 5 天内截止的鱼塘招采线索");
+  assert.equal(tenderCard.route, "fishpond");
+  assert.equal(tenderCard.id, "fl_tender_1");
+  assert.equal(FORBIDDEN.test(tenderCard.wechatSeed), false);
+
+  assert.ok(hotCard, "应包含高意向未联系鱼塘买家");
+  assert.equal(hotCard.route, "fishpond");
+  assert.equal(hotCard.id, "fl_hot_1");
+  assert.equal(FORBIDDEN.test(hotCard.wechatSeed), false);
+});

@@ -257,6 +257,14 @@ const MARKET_QUERIES = [
 function decodeHtmlEntities(str) {
   return String(str || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return code === 0xa0 ? " " : (Number.isFinite(code) ? String.fromCodePoint(code) : "");
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return code === 160 ? " " : (Number.isFinite(code) ? String.fromCodePoint(code) : "");
+    })
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -281,13 +289,159 @@ function parseBingRssItems(xml) {
     const link = decodeHtmlEntities((block.match(/<link\b[^>]*>([\s\S]*?)<\/link>/i) || [])[1] || "").trim();
     const pubDate = stripHtmlAndCompact((block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i) || [])[1], 40);
     if (title || desc) {
+      if (/baike\.baidu\.com|zdic\.net|汉语文字/.test(`${title} ${link}`)) continue;
       items.push({
+        title,
+        snippet: desc,
+        pubDate,
         text: [title, desc, pubDate ? `(${pubDate})` : ""].filter(Boolean).join(" | "),
         link
       });
     }
   }
   return items;
+}
+
+const JUNK_OR_SELLER_AD_RE = /(?:百度百科|汉典|维基百科|汉语文字|到底是什么|架构及运行机制|入门教程|算力租赁公司推荐|算力租赁厂家|联系方式推荐|公司电话\||哪家好|哪家便宜|出租平台排行|服务器直销|现货出售|二手显卡批发)/i;
+const JUNK_URL_HOST_RE = /(?:baike\.baidu\.com|zdic\.net|wikipedia\.org|qcc\.com|aiqicha\.baidu\.com|tianyancha\.com\/company)/i;
+
+export function isJunkOrSellerAd({ title = "", snippet = "", url = "" } = {}) {
+  const t = String(title || "").trim();
+  const s = String(snippet || "").trim();
+  const u = String(url || "").trim();
+  if (!t && !s) return true;
+  if (JUNK_URL_HOST_RE.test(u)) return true;
+  if (JUNK_OR_SELLER_AD_RE.test(t)) return true;
+  // 标题里连发 3 个以上竖线堆积关键词的典型黑帽 SEO 卖卡垃圾页
+  if ((t.match(/\|/g) || []).length >= 3) return true;
+  return false;
+}
+
+export function parseSoSearchHtml(html = "") {
+  const out = [];
+  const liRe = /<li\b[^>]*class="[^"]*\bres-list\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+  let m;
+  while ((m = liRe.exec(String(html || ""))) !== null && out.length < 14) {
+    const block = m[1];
+    const h3 = (block.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i) || [])[1] || "";
+    const aTag = (h3.match(/<a\b[^>]*>/i) || [])[0] || "";
+    const mdUrl = decodeHtmlEntities((aTag.match(/\bdata-mdurl="([^"]+)"/i) || [])[1] || "").trim();
+    const href = decodeHtmlEntities((aTag.match(/\bhref="([^"]+)"/i) || [])[1] || "").trim();
+    const url = /^https?:\/\//i.test(mdUrl) ? mdUrl : (/^https?:\/\//i.test(href) ? href : "");
+    const title = stripHtmlAndCompact(h3, 120);
+    const descHtml = (block.match(/<p\b[^>]*class="[^"]*\bres-desc\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i) || [])[1]
+      || (block.match(/<div\b[^>]*class="[^"]*\bres-rich\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i) || [])[1]
+      || "";
+    const snippet = stripHtmlAndCompact(descHtml, 240);
+    const dateMatch = `${title} ${snippet}`.match(/(202[5-9][-/年.]\d{1,2}[-/月.]\d{1,2}|\d+\s*(?:小时|天)前)/);
+    const pubDate = dateMatch ? dateMatch[1].replace(/[年.]/g, "-").replace(/月/g, "-").replace(/日/g, "") : "";
+    if (!title || !url) continue;
+    if (isJunkOrSellerAd({ title, snippet, url })) continue;
+    out.push({
+      title,
+      snippet,
+      url,
+      pubDate,
+      text: [title, snippet, pubDate ? `(${pubDate})` : ""].filter(Boolean).join(" | ")
+    });
+  }
+  return out;
+}
+
+export function parseCcgpSearchHtml(html = "") {
+  const raw = String(html || "");
+  if (/频繁访问!?\s*中国政府采购网/.test(raw)) {
+    return { rateLimited: true, items: [] };
+  }
+  const items = [];
+  const seen = new Set();
+  const liRe = /<li>([\s\S]*?<a\b[^>]+href="(https?:\/\/www\.ccgp\.gov\.cn\/cggg\/[^"]+)"[^>]*>[\s\S]*?<\/a>[\s\S]*?)<\/li>/gi;
+  let m;
+  while ((m = liRe.exec(raw)) !== null && items.length < 15) {
+    const block = m[1];
+    const url = m[2].trim();
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const aMatch = block.match(/<a\b[^>]+href="https?:\/\/www\.ccgp\.gov\.cn\/cggg\/[^"]+"[^>]*>([\s\S]*?)<\/a>/i);
+    const title = stripHtmlAndCompact(aMatch ? aMatch[1] : "", 140);
+    if (!title) continue;
+    const plain = stripHtmlAndCompact(block.replace(aMatch ? aMatch[0] : "", " "), 260);
+    const dateMatch = plain.match(/(202\d\.\d{2}\.\d{2})/);
+    const publishedAt = dateMatch ? dateMatch[1].replace(/\./g, "-") : "";
+    const buyerMatch = plain.match(/采购人[:：]\s*([^\s|｜]+)/);
+    const agentMatch = plain.match(/代理机构[:：]\s*([^\s|｜]+)/);
+    items.push({
+      title,
+      url,
+      publishedAt,
+      buyerHint: buyerMatch ? buyerMatch[1].trim() : "",
+      agentHint: agentMatch ? agentMatch[1].trim() : "",
+      snippet: plain
+    });
+  }
+  return { rateLimited: false, items };
+}
+
+export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
+  const clean = decodeHtmlEntities(
+    String(html || "")
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+  ).trim();
+  if (!clean) return null;
+
+  const modelHit = (`${fallbackTitle} ${clean}`).match(/(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|RTX\s*5090|RTX\s*4090D?|4090|910[BC]?|Atlas\s*800[TI]?\s*A2|昇腾\s*910[BC]?)/i);
+  const modelText = modelHit ? modelHit[1].replace(/\s+/g, " ").trim() : (/昇腾|国产算力/.test(fallbackTitle + clean) ? "昇腾 910B" : "GPU算力服务器");
+
+  // 提取预算金额（支持 98.50万元 / ￥120万元 / 预算金额：850,000元）
+  let budget = null;
+  const wanMatch = clean.match(/(?:预算金额|最高限价|采购预算|中标金额|成交金额)[^0-9￥¥]{0,18}[￥¥]?\s*(\d+(?:\.\d+)?)\s*万元/)
+    || clean.match(/预算金额\(万元\)[^0-9]{0,24}(\d+(?:\.\d+)?)/)
+    || clean.match(/[￥¥]\s*(\d+(?:\.\d+)?)\s*万元/);
+  if (wanMatch) {
+    const v = Math.round(Number(wanMatch[1]) * 10000);
+    if (Number.isFinite(v) && v >= 5000 && v <= 500_000_000) budget = v;
+  } else {
+    const yuanMatch = clean.match(/(?:预算金额|最高限价|中标金额|成交金额)[^0-9￥¥]{0,16}[￥¥]?\s*([0-9]{2,3}(?:,[0-9]{3})+|[0-9]{5,9})(?:\.\d+)?\s*元/);
+    if (yuanMatch) {
+      const v = Math.round(Number(yuanMatch[1].replace(/,/g, "")));
+      if (Number.isFinite(v) && v >= 5000 && v <= 500_000_000) budget = v;
+    }
+  }
+
+  // 提取截止日期
+  let deadline = "";
+  const dlMatch = clean.match(/(?:提交响应文件|投标截止|响应文件截止|报价截止|开标时间|获取采购文件)[^2]{0,35}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/)
+    || clean.match(/于\s*(?:[^2]{0,10})?(202\d)\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日[^。；]{0,16}(?:前|截止|开标)/);
+  if (dlMatch) {
+    deadline = `${dlMatch[1]}-${String(dlMatch[2]).padStart(2, "0")}-${String(dlMatch[3]).padStart(2, "0")}`;
+  }
+
+  // 提取采购人 / 中标供应商 / 联系电话
+  const buyerMatch = clean.match(/(?:采购人信息\s*名\s*称|采购单位|采购人名称|采购人)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|院|公司|集团))/);
+  const winnerMatch = clean.match(/(?:供应商名称|中标人名称|成交供应商|中标供应商)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,38}?(?:公司|集团|院|中心))/);
+  const contactBlockIdx = clean.search(/对本次招标提出询问|凡对本次采购提出询问|联系人及联系方式|项目联系人/);
+  const contactScope = contactBlockIdx >= 0 ? clean.slice(contactBlockIdx, contactBlockIdx + 500) : clean.slice(-700);
+  const phoneMatch = contactScope.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/);
+  const personMatch = contactScope.match(/(?:项目联系人|联\s*系\s*人)[:：\s]\s*([\u4e00-\u9fa5]{2,5})/);
+  const emailMatch = clean.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
+
+  const overviewIdx = clean.indexOf("项目概况");
+  const excerpt = (overviewIdx >= 0 ? clean.slice(overviewIdx, overviewIdx + 360) : clean.slice(0, 360)).trim();
+
+  return {
+    buyerUnit: buyerMatch ? buyerMatch[1].trim() : "",
+    winnerCompany: winnerMatch ? winnerMatch[1].trim() : "",
+    modelText,
+    budget,
+    deadline,
+    contactName: personMatch && personMatch[1] !== "空" ? personMatch[1].trim() : "",
+    contactPhone: phoneMatch ? phoneMatch[1].trim() : "",
+    contactEmail: emailMatch ? emailMatch[1].trim() : "",
+    excerpt
+  };
 }
 
 const MAX_PAGE_EXCERPT_BYTES = 512 * 1024;
@@ -685,66 +839,136 @@ export function createPlatformServer(options = {}) {
     };
   }
 
-  async function fetchMarketSnippets(cfg) {
+  async function runUnifiedWebSearch(query, cfg, { freshness = "oneMonth", count = 8 } = {}) {
     const provider = cfg?.searchProvider || "builtin";
     const apiKey = String(cfg?.searchApiKey || "").trim();
-    const allSnippets = [];
-    const candidateLinks = [];
+    const out = [];
 
-    for (const query of MARKET_QUERIES) {
+    if (provider === "tavily" && apiKey) {
+      const resp = await fetchWithTimeout("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: apiKey, query, search_depth: "basic", max_results: count })
+      }, 9000);
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        for (const r of (Array.isArray(data?.results) ? data.results : [])) {
+          const title = stripHtmlAndCompact(r.title, 120);
+          const snippet = stripHtmlAndCompact(r.content || r.snippet, 240);
+          const url = String(r.url || "").trim();
+          const pubDate = r.published_date ? String(r.published_date).slice(0, 10) : "";
+          if (!title) continue;
+          out.push({ title, snippet, url, pubDate, text: [title, snippet, pubDate ? `(${pubDate})` : ""].filter(Boolean).join(" | ") });
+        }
+      }
+      return { providerUsed: "tavily", items: out };
+    }
+
+    if (provider === "bocha" && apiKey) {
+      const resp = await fetchWithTimeout("https://api.bochaai.com/v1/web-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+        body: JSON.stringify({ query, freshness, summary: true, count })
+      }, 9000);
+      if (resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        const rows = Array.isArray(data?.data?.webPages?.value)
+          ? data.data.webPages.value
+          : (Array.isArray(data?.results) ? data.results : []);
+        for (const r of rows) {
+          const title = stripHtmlAndCompact(r.name || r.title, 120);
+          const snippet = stripHtmlAndCompact(r.summary || r.snippet, 240);
+          const url = String(r.url || "").trim();
+          const pubDate = r.dateLastCrawled ? String(r.dateLastCrawled).slice(0, 10) : "";
+          if (!title) continue;
+          out.push({ title, snippet, url, pubDate, text: [title, snippet, pubDate ? `(${pubDate})` : ""].filter(Boolean).join(" | ") });
+        }
+      }
+      return { providerUsed: "bocha", items: out };
+    }
+
+    // builtin 免密钥模式：优先走实测国内直连的 360 搜索，解析真实目标链接与摘要
+    try {
+      const soUrl = `https://www.so.com/s?q=${encodeURIComponent(query)}`;
+      const resp = await fetchWithTimeout(soUrl, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "zh-CN,zh;q=0.9"
+        }
+      }, 7000);
+      if (resp.ok) {
+        const html = await resp.text();
+        out.push(...parseSoSearchHtml(html).slice(0, count));
+      }
+    } catch {
+      // 忽略单路异常，继续尝试兜底
+    }
+
+    if (out.length === 0) {
       try {
-        if (provider === "tavily" && apiKey) {
-          const resp = await fetchWithTimeout("https://api.tavily.com/search", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ api_key: apiKey, query, search_depth: "basic", max_results: 6 })
-          });
-          if (!resp.ok) continue;
-          const data = await resp.json().catch(() => ({}));
-          const rows = Array.isArray(data?.results) ? data.results : [];
-          for (const r of rows) {
-            const line = [stripHtmlAndCompact(r.title, 100), stripHtmlAndCompact(r.content || r.snippet, 220)].filter(Boolean).join(" | ");
-            if (line) allSnippets.push(line);
-          }
-          continue;
-        }
-        if (provider === "bocha" && apiKey) {
-          const resp = await fetchWithTimeout("https://api.bochaai.com/v1/web-search", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({ query, freshness: "oneMonth", summary: true, count: 6 })
-          });
-          if (!resp.ok) continue;
-          const data = await resp.json().catch(() => ({}));
-          const rows = Array.isArray(data?.data?.webPages?.value)
-            ? data.data.webPages.value
-            : (Array.isArray(data?.results) ? data.results : []);
-          for (const r of rows) {
-            const line = [
-              stripHtmlAndCompact(r.name || r.title, 100),
-              stripHtmlAndCompact(r.summary || r.snippet, 220),
-              r.dateLastCrawled ? `(${String(r.dateLastCrawled).slice(0, 10)})` : ""
-            ].filter(Boolean).join(" | ");
-            if (line) allSnippets.push(line);
-          }
-          continue;
-        }
-        // builtin: Bing CN 公开 RSS 搜索（免 Key 开箱即用）
         const rssUrl = `https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
         const resp = await fetchWithTimeout(rssUrl, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
             "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
           }
-        });
-        if (!resp.ok) continue;
-        const xml = await resp.text();
-        for (const item of parseBingRssItems(xml)) {
-          allSnippets.push(item.text);
-          if (item.link) candidateLinks.push(item.link);
+        }, 6000);
+        if (resp.ok) {
+          const xml = await resp.text();
+          for (const item of parseBingRssItems(xml).slice(0, count)) {
+            out.push({ title: item.title || item.text, snippet: item.snippet || "", url: item.link || "", pubDate: item.pubDate || "", text: item.text });
+          }
+        }
+      } catch {
+        // 兜底静默
+      }
+    }
+    return { providerUsed: "builtin", items: out };
+  }
+
+  async function fetchSafeHtml(url, timeoutMs = 6000) {
+    if (!url || !/^https?:\/\//i.test(url)) return "";
+    try {
+      let currentUrl = url;
+      for (let hop = 0; hop <= 2; hop += 1) {
+        const parsed = new URL(currentUrl);
+        if (!/^https?:$/i.test(parsed.protocol) || isPrivateOrMetadataHost(parsed.hostname)) return "";
+        const resp = await fetchWithTimeout(currentUrl, {
+          redirect: "manual",
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9"
+          }
+        }, timeoutMs);
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get("location");
+          await resp.body?.cancel?.().catch(() => {});
+          if (!loc || hop === 2) return "";
+          currentUrl = new URL(loc, currentUrl).toString();
+          continue;
+        }
+        if (!resp.ok) return "";
+        return (await resp.text()).slice(0, MAX_PAGE_EXCERPT_BYTES);
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  }
+
+  async function fetchMarketSnippets(cfg) {
+    const provider = cfg?.searchProvider || "builtin";
+    const allSnippets = [];
+    const candidateLinks = [];
+
+    for (const query of MARKET_QUERIES) {
+      try {
+        const { items } = await runUnifiedWebSearch(query, cfg, { freshness: "oneMonth", count: 6 });
+        for (const item of items) {
+          if (item.text) allSnippets.push(item.text);
+          if (item.url) candidateLinks.push(item.url);
         }
       } catch {
         // 单条查询失败不影响其他查询
@@ -763,6 +987,275 @@ export function createPlatformServer(options = {}) {
       snippets: deduped,
       text: deduped.map((line, i) => `${i + 1}. ${line}`).join("\n")
     };
+  }
+
+  // 站内真实搜客 15 分钟内存缓存（防止短时连点触发官招限流）
+  const discoverCache = new Map();
+  const DISCOVER_CACHE_TTL_MS = 15 * 60 * 1000;
+
+  async function fetchCcgpCandidates({ kw = "算力", bidType = 0, days = 30 }) {
+    const end = new Date();
+    const start = new Date(end.getTime() - Math.min(90, Math.max(3, Number(days) || 30)) * 86_400_000);
+    const fmt = (d) => `${d.getFullYear()}:${String(d.getMonth() + 1).padStart(2, "0")}:${String(d.getDate()).padStart(2, "0")}`;
+    const url = `http://search.ccgp.gov.cn/bxsearch?searchtype=1&page_index=1&bidSort=0&buyerName=&projectId=&pinMu=0&bidType=${Number(bidType) || 0}&dbselect=bidx&kw=${encodeURIComponent(kw)}&start_time=${encodeURIComponent(fmt(start))}&end_time=${encodeURIComponent(fmt(end))}&timeType=2&displayZone=&zoneId=&pppStatus=0&agentName=`;
+    try {
+      const html = await fetchSafeHtml(url, 6500);
+      if (!html) return { rateLimited: false, items: [] };
+      return parseCcgpSearchHtml(html);
+    } catch {
+      return { rateLimited: false, items: [] };
+    }
+  }
+
+  async function discoverRealLeads({ scene = "gov_tender", keyword = "", days = 30, forceRefresh = false } = {}) {
+    const cleanScene = ["gov_tender", "bid_winner", "web_buyer", "ai_company"].includes(scene) ? scene : "gov_tender";
+    const cleanKw = String(keyword || "").trim().slice(0, 40);
+    const cleanDays = Number(days) === 7 ? 7 : 30;
+    const cacheKey = `${cleanScene}|${cleanKw.toLowerCase()}|${cleanDays}`;
+
+    if (!forceRefresh) {
+      const cached = discoverCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < DISCOVER_CACHE_TTL_MS) {
+        return { ...cached.payload, cached: true, fromCache: true };
+      }
+    }
+
+    const marketCfg = readMarketState();
+    const freshness = cleanDays <= 7 ? "oneWeek" : "oneMonth";
+    const rawPool = [];
+    let scannedCount = 0;
+    let filteredJunkCount = 0;
+    let providerUsed = marketCfg.searchProvider || "builtin";
+
+    // 1. 针对招采与中标集成商场景：并发拉取中国政府采购网官方检索 + 全网补充检索
+    if (cleanScene === "gov_tender" || cleanScene === "bid_winner") {
+      const ccgpKw = cleanKw || "算力";
+      const bidType = cleanScene === "bid_winner" ? 7 : 0;
+      const webQuery = cleanScene === "bid_winner"
+        ? `智算 算力服务 中标公告 供应商 ${cleanKw}`.trim()
+        : `算力租赁 GPU服务器 询价公告 采购预算 ${cleanKw}`.trim();
+
+      const [ccgpRes, webRes] = await Promise.all([
+        fetchCcgpCandidates({ kw: ccgpKw, bidType, days: cleanDays }),
+        runUnifiedWebSearch(webQuery, marketCfg, { freshness, count: 8 })
+      ]);
+      providerUsed = ccgpRes.items.length ? `ccgp+${webRes.providerUsed}` : webRes.providerUsed;
+
+      for (const it of ccgpRes.items) {
+        scannedCount += 1;
+        const isResultNotice = /中标|成交|结果公告|结果公示|废标|终止/.test(it.title);
+        if (cleanScene === "gov_tender" && isResultNotice) {
+          filteredJunkCount += 1;
+          continue;
+        }
+        if (cleanScene === "bid_winner" && !/中标|成交/.test(it.title)) {
+          filteredJunkCount += 1;
+          continue;
+        }
+        rawPool.push({
+          sourceChannel: cleanScene === "bid_winner" ? "中标集成商公示" : "中国政府采购网",
+          title: it.title,
+          url: it.url,
+          publishedAt: it.publishedAt,
+          buyerHint: it.buyerHint,
+          snippet: it.snippet,
+          isOfficialTender: true
+        });
+      }
+
+      for (const it of webRes.items) {
+        scannedCount += 1;
+        if (isJunkOrSellerAd(it)) {
+          filteredJunkCount += 1;
+          continue;
+        }
+        rawPool.push({
+          sourceChannel: cleanScene === "bid_winner" ? "中标公示检索" : "招采询价网页",
+          title: it.title,
+          url: it.url,
+          publishedAt: it.pubDate || "",
+          buyerHint: "",
+          snippet: it.snippet,
+          isOfficialTender: /ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/.test(it.url)
+        });
+      }
+    } else {
+      const queries = cleanScene === "ai_company"
+        ? [
+          `生成式人工智能服务已备案 大模型 公司 ${cleanKw}`.trim(),
+          `大模型 AI创业公司 完成融资 算力 ${cleanKw}`.trim()
+        ]
+        : [
+          `求租 GPU服务器 算力租赁 整机 包月 ${cleanKw || "H200 4090"}`.trim(),
+          `算力服务器 租赁 询价 比选 公告 ${cleanKw}`.trim()
+        ];
+
+      for (const q of queries) {
+        const webRes = await runUnifiedWebSearch(q, marketCfg, { freshness, count: 8 });
+        providerUsed = webRes.providerUsed;
+        for (const it of webRes.items) {
+          scannedCount += 1;
+          if (isJunkOrSellerAd(it)) {
+            filteredJunkCount += 1;
+            continue;
+          }
+          rawPool.push({
+            sourceChannel: cleanScene === "ai_company" ? "备案与融资动态" : "全网求租寻源",
+            title: it.title,
+            url: it.url,
+            publishedAt: it.pubDate || "",
+            buyerHint: "",
+            snippet: it.snippet,
+            isOfficialTender: /ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/.test(it.url)
+          });
+        }
+      }
+    }
+
+    // URL 去重
+    const uniquePool = [];
+    const seenUrls = new Set();
+    for (const row of rawPool) {
+      const key = row.url || row.title;
+      if (!key || seenUrls.has(key)) continue;
+      seenUrls.add(key);
+      uniquePool.push(row);
+      if (uniquePool.length >= 10) break;
+    }
+
+    // 2. 并发抓取前 8 条详情正文，提取真实采购人、预算万元、截止时间与电话
+    await Promise.all(uniquePool.slice(0, 8).map(async (row) => {
+      if (!row.url) return;
+      const html = await fetchSafeHtml(row.url, 5500);
+      if (!html) return;
+      const detail = parseTenderDetailHtml(html, row.title);
+      if (detail) row.detail = detail;
+    }));
+
+    const cleanBuyerCandidate = (val) => {
+      const s = String(val || "").trim();
+      if (!s || /^[A-Za-z0-9_.-]+$/.test(s)) return "";
+      return s;
+    };
+
+    // 3. 构造规则基准候选卡片
+    const todayStr = beijingDate();
+    let ruleLeads = uniquePool.map((row, idx) => {
+      const d = row.detail || {};
+      const validHint = cleanBuyerCandidate(row.buyerHint);
+      const titleFallback = row.title
+        .replace(/(?:竞争性谈判|竞争性磋商|公开招标|询价公告|采购公告|中标公告|成交公告|项目).*$/, "")
+        .trim()
+        .slice(0, 28);
+      const unitName = cleanScene === "bid_winner"
+        ? (cleanBuyerCandidate(d.winnerCompany) || validHint || titleFallback || "中标集成商")
+        : (cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "采购需求单位");
+      let daysLeft = null;
+      let isExpired = false;
+      if (d.deadline) {
+        daysLeft = Math.round((new Date(d.deadline + "T00:00:00Z").getTime() - new Date(todayStr + "T00:00:00Z").getTime()) / 86_400_000);
+        if (daysLeft < 0) isExpired = true;
+      }
+      const cleanTitle = sanitizeForbiddenText(row.title).slice(0, 110);
+      const cleanPhone = d.contactPhone || "";
+      const cleanEmail = d.contactEmail || "";
+      const cleanPub = row.publishedAt || "";
+      return {
+        idx,
+        sourceKind: cleanScene === "gov_tender" || row.isOfficialTender ? "tender" : "web_lead",
+        platform: row.sourceChannel,
+        nickname: sanitizeForbiddenText(unitName).slice(0, 60) || "潜在算力采购方",
+        title: cleanTitle,
+        postTitle: cleanTitle,
+        sourceUrl: row.url || "",
+        publishedAt: cleanPub,
+        metaTime: cleanPub,
+        modelText: sanitizeForbiddenText(d.modelText || cleanKw || "GPU算力服务器"),
+        budget: d.budget || null,
+        deadline: d.deadline || "",
+        daysLeft,
+        isExpired,
+        contactName: sanitizeForbiddenText(d.contactName || ""),
+        phone: cleanPhone,
+        contactPhone: cleanPhone,
+        email: cleanEmail,
+        contactEmail: cleanEmail,
+        needLevel: (d.budget >= 200000 || cleanPhone || row.isOfficialTender) ? "high" : "normal",
+        reasonWhyReal: cleanScene === "bid_winner"
+          ? "近期刚中标智算/算力相关项目，集成商常需对外寻源现成整机补齐交付"
+          : (row.isOfficialTender ? "官方公开采购/询价项目，预算与采购主体明确" : "公开算力询价与求租线索"),
+        summary: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 160),
+        rawText: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 220)
+      };
+    }).filter((item) => !item.isExpired);
+
+    // 4. 若已配置 DeepSeek，再过一道大模型真伪质检门禁（踢掉漏网的卖卡软文/纯新闻，并写出切入打法）
+    const aiCfg = readAiConfig();
+    let aiFiltered = false;
+    if (aiCfg.apiKey && ruleLeads.length > 0) {
+      try {
+        const sys = [
+          "你是资深算力居间经纪人的线索质检官。请审核以下抓取到的网页候选条目，剔除【同行卖算力广告、科普文章、无关新闻、纯买办公电脑】等无效信息，只保留真正有 GPU/算力租赁采购意向、中标集成商外采需求或扩充算力的真实目标客户。",
+          "对保留的条目返回 JSON：{ \"kept\": [ { \"idx\": 原序号数字, \"buyerName\": \"真实采购单位或公司中文名（禁止填纯英文数字账号，≤30字）\", \"modelText\": \"推断所需卡型或算力类型\", \"needLevel\": \"high 或 normal\", \"reasonWhyReal\": \"≤45字大白话说明为什么值得联系及切入点\" } ] }",
+          "严禁编造原文没有的电话或预算；严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
+        ].join("\n");
+        const compactInput = ruleLeads.map((r) => ({
+          idx: r.idx,
+          title: r.title,
+          unit: r.nickname,
+          budget: r.budget,
+          deadline: r.deadline,
+          phone: r.phone,
+          snippet: r.summary
+        }));
+        const rawAi = await callDeepSeek({
+          ...aiCfg,
+          temperature: 0.1,
+          jsonMode: true,
+          messages: [
+            { role: "system", content: sys },
+            { role: "user", content: JSON.stringify({ scene: cleanScene, candidates: compactInput }) }
+          ]
+        });
+        const parsedAi = JSON.parse(rawAi);
+        if (Array.isArray(parsedAi?.kept)) {
+          const keptMap = new Map(parsedAi.kept.map((k) => [Number(k.idx), k]));
+          const beforeLen = ruleLeads.length;
+          const nextLeads = [];
+          for (const base of ruleLeads) {
+            const hit = keptMap.get(base.idx);
+            if (!hit) continue;
+            const aiBuyer = cleanBuyerCandidate(hit.buyerName);
+            nextLeads.push({
+              ...base,
+              nickname: sanitizeForbiddenText(aiBuyer || base.nickname).slice(0, 60) || base.nickname,
+              modelText: sanitizeForbiddenText(hit.modelText || base.modelText).slice(0, 40) || base.modelText,
+              needLevel: hit.needLevel === "high" ? "high" : base.needLevel,
+              reasonWhyReal: sanitizeForbiddenText(hit.reasonWhyReal || base.reasonWhyReal).slice(0, 90)
+            });
+          }
+          filteredJunkCount += Math.max(0, beforeLen - nextLeads.length);
+          ruleLeads = nextLeads;
+          aiFiltered = true;
+        }
+      } catch {
+        // AI 超时或失败时平滑保留规则提取结果，绝不白屏报错
+      }
+    }
+
+    const payload = {
+      ok: true,
+      scene: cleanScene,
+      provider: providerUsed,
+      providerUsed,
+      aiFiltered,
+      scannedCount,
+      filteredAdCount: filteredJunkCount,
+      filteredJunkCount,
+      leads: ruleLeads.map(({ idx: _omit, ...rest }) => rest)
+    };
+    discoverCache.set(cacheKey, { at: Date.now(), payload });
+    return { ...payload, cached: false, fromCache: false };
   }
 
   let marketSyncPromise = null;
@@ -1489,6 +1982,59 @@ export function createPlatformServer(options = {}) {
           pendingSuggestions: nextSuggestions
         });
         return sendJson(res, 200, { ok: true, ...sanitizeMarketState(saved) });
+      }
+
+      if (pathname === "/api/market/test" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const saved = readMarketState();
+        const tempCfg = {
+          searchProvider: ["builtin", "tavily", "bocha"].includes(body.searchProvider) ? body.searchProvider : saved.searchProvider,
+          searchApiKey: typeof body.searchApiKey === "string" && body.searchApiKey.trim() ? body.searchApiKey.trim() : saved.searchApiKey
+        };
+        if ((tempCfg.searchProvider === "tavily" || tempCfg.searchProvider === "bocha") && !tempCfg.searchApiKey) {
+          return sendJson(res, 400, { error: `请先输入 ${tempCfg.searchProvider === "bocha" ? "博查 AI" : "Tavily"} 搜索密钥` });
+        }
+        const started = Date.now();
+        try {
+          const { providerUsed, items } = await runUnifiedWebSearch("算力租赁 询价公告", tempCfg, { freshness: "oneMonth", count: 5 });
+          const labelMap = {
+            so_builtin: "国内网页免密钥直连",
+            bing_builtin: "免密钥兜底检索",
+            builtin: "免密钥直连",
+            bocha: "博查 AI 全网搜索",
+            tavily: "Tavily 搜索"
+          };
+          return sendJson(res, 200, {
+            ok: true,
+            provider: providerUsed,
+            providerUsed,
+            providerLabel: labelMap[providerUsed] || providerUsed,
+            count: items.length,
+            latencyMs: Date.now() - started,
+            sampleTitle: items[0]?.title || ""
+          });
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.message || "联网搜索连通测试失败" });
+        }
+      }
+
+      if (pathname === "/api/fishpond/discover" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        try {
+          const result = await discoverRealLeads({
+            scene: body.scene,
+            keyword: body.keyword,
+            days: body.days,
+            forceRefresh: Boolean(body.forceRefresh)
+          });
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.message || "站内联网搜客失败，请稍后重试" });
+        }
       }
 
       if (pathname === "/api/state" && req.method === "GET") {

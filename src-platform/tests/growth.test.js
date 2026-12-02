@@ -7,11 +7,16 @@ import path from "node:path";
 import {
   RADAR_ENGINES,
   RADAR_TIME_RANGES,
+  LIVE_DISCOVERY_SCENES,
   OUTREACH_ANGLES,
   scanCopyCompliance,
   sanitizePublicCopy,
   splitCopyHighlightSegments,
   buildFishpondRadarLinks,
+  buildCommunityDirectLinks,
+  extractCanonicalModelFamily,
+  buildFishpondLeadIdentity,
+  isSameFishpondBuyer,
   parseFishpondInput,
   formatRangeLivePrice,
   buildFishpondOutreachTexts,
@@ -45,7 +50,13 @@ import {
   resetDemo,
   reseedDemoState
 } from "../data.js";
-import { createPlatformServer } from "../../server/index.mjs";
+import {
+  createPlatformServer,
+  isJunkOrSellerAd,
+  parseSoSearchHtml,
+  parseCcgpSearchHtml,
+  parseTenderDetailHtml
+} from "../../server/index.mjs";
 
 test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规替换，且新旧 .vue 源码零业务违禁词", () => {
   const dirty = "这批 H200 可以提前锁货并保证现货，全网最低价，加微信 vx123456 私信我！";
@@ -69,6 +80,9 @@ test("1. 双层违禁词与公域限流词扫描、分段高亮与一键合规�
   const forbiddenRe = /(锁货|锁库存|锁量|锁定|保证现货)/;
   for (const rel of [
     "../views/GrowthFishpondView.vue",
+    "../components/FishpondLiveRadar.vue",
+    "../components/GlobalSettingsModal.vue",
+    "../store/xhs-canvas.js",
     "../views/DashboardView.vue",
     "../components/RecordDrawer.vue",
     "../App.vue"
@@ -652,4 +666,158 @@ test("11. 鱼塘第二轮完善：跟进提醒联动、修改识别信息、复�
   assert.ok(!state.fishpondXhsLogs.some((x) => x.id === log.id));
   importBackupData(backup);
   assert.ok(state.fishpondXhsLogs.some((x) => x.id === log.id));
+});
+
+test("12. 同买家本地快筛+AI精拆原地合并(零重卡) + 样例默认隔离不污染本周战绩 + 社区原站直达链接", () => {
+  reseedDemoState();
+  resetDemo();
+
+  assert.equal(LIVE_DISCOVERY_SCENES.length, 4);
+  const directLinks = buildCommunityDirectLinks("H200");
+  assert.equal(directLinks.length, 4);
+  assert.ok(directLinks.some((l) => l.url.includes("xiaohongshu.com/search_result")));
+  assert.ok(directLinks.some((l) => l.url.includes("zhihu.com/search")));
+  assert.ok(directLinks.some((l) => l.url.includes("search.bilibili.com")));
+  assert.ok(directLinks.some((l) => l.url.includes("search.ccgp.gov.cn")));
+
+  assert.equal(extractCanonicalModelFamily("H200 八卡整机"), "H200");
+  assert.equal(extractCanonicalModelFamily("RTX 4090 整机"), "4090");
+  assert.equal(extractCanonicalModelFamily("Atlas 800T A2"), "910B");
+
+  // 模拟同一段评论先本地快筛、再 AI 深度识别
+  const localLead = {
+    sourceKind: "comment",
+    platform: "小红书",
+    nickname: "北京多模态小周",
+    modelText: "H200",
+    machineCount: 2,
+    rawText: "请问 2 台 H200 八卡整机租半年含税包电大概什么价位？",
+    capturedDate: "2026-12-02",
+    isDemo: false
+  };
+  const aiLead = {
+    sourceKind: "comment",
+    platform: "小红书",
+    nickname: "北京多模态小周",
+    modelText: "H200 八卡整机",
+    machineCount: 2,
+    rentMonths: 6,
+    budget: 280000,
+    summary: "求租2台H200八卡整机半年，含税包电，需IB互联",
+    rawText: "求租2台H200八卡整机半年，含税包电，需IB互联",
+    capturedDate: "2026-12-02",
+    isDemo: false
+  };
+
+  assert.equal(isSameFishpondBuyer(localLead, aiLead), true);
+  assert.equal(buildFishpondLeadIdentity(localLead), buildFishpondLeadIdentity(aiLead));
+
+  const savedLocal = saveFishpondLeads([localLead]);
+  assert.equal(savedLocal.length, 1);
+  assert.equal(savedLocal.mergedCount, 0);
+
+  const savedAi = saveFishpondLeads([aiLead]);
+  assert.equal(savedAi.length, 0, "AI 二次识别同一买家绝不能克隆第 2 张重复卡片");
+  assert.equal(savedAi.mergedCount, 1);
+
+  const zhouCards = state.fishpondLeads.filter((l) => l.nickname === "北京多模态小周");
+  assert.equal(zhouCards.length, 1);
+  assert.equal(zhouCards[0].modelText, "H200 八卡整机");
+  assert.equal(zhouCards[0].rentMonths, 6);
+  assert.equal(zhouCards[0].budget, 280000);
+
+  // 样例数据（isDemo: true）默认绝不计入本周真实战绩
+  saveFishpondLeads([{
+    sourceKind: "comment",
+    platform: "小红书",
+    nickname: "演示测试买家甲",
+    modelText: "4090",
+    capturedDate: "2026-12-02",
+    isDemo: true
+  }]);
+  const weeklyDefault = buildFishpondWeeklyStats(state.fishpondLeads, { today: "2026-12-02" });
+  assert.equal(weeklyDefault.captured, 1, "默认周统计只计真实买家，自动隔离 isDemo 样例");
+});
+
+test("13. 服务端真客引擎：官招列表与详情提取、国内网页解析、卖卡垃圾广告拦截及接口鉴权", async () => {
+  // 1) 卖卡广告与百科噪音拦截
+  assert.equal(isJunkOrSellerAd({ title: "算（汉语文字）_百度百科", url: "https://baike.baidu.com/item/1" }), true);
+  assert.equal(isJunkOrSellerAd({ title: "上海GPU算力租赁公司电话|联系方式推荐", url: "https://b2b.example.com/1" }), true);
+  assert.equal(isJunkOrSellerAd({ title: "山东水利职业学院算力服务器竞争性谈判公告", url: "http://www.ccgp.gov.cn/cggg/dfgg/jzxcs/202612/t1.htm" }), false);
+
+  // 2) 官招列表解析（含频控检测与真实列表项提取）
+  const limited = parseCcgpSearchHtml("<html><head><title>频繁访问!中国政府采购网</title></head></html>");
+  assert.equal(limited.rateLimited, true);
+  assert.equal(limited.items.length, 0);
+
+  const ccgpListHtml = `
+    <ul class="vT-srch-result-list-bid">
+      <li>
+        <a href="http://www.ccgp.gov.cn/cggg/dfgg/jzxcs/202612/t20261201_99999.htm" target="_blank">
+          山东水利职业学院人工智能应用开发赋能中心算力服务器竞争性谈判公告
+        </a>
+        <span>2026.12.01 16:30:00 | 采购人：山东水利职业学院 | 代理机构：某招标公司 | 山东省</span>
+      </li>
+    </ul>
+  `;
+  const parsedList = parseCcgpSearchHtml(ccgpListHtml);
+  assert.equal(parsedList.rateLimited, false);
+  assert.equal(parsedList.items.length, 1);
+  assert.equal(parsedList.items[0].publishedAt, "2026-12-01");
+  assert.equal(parsedList.items[0].buyerHint, "山东水利职业学院");
+
+  // 3) 官招详情页提取（预算万元转元、截止日、采购单位、采购联系电话）
+  const detailHtml = `
+    <div class="vF_detail_content">
+      <p>项目概况：算力服务器采购项目的潜在供应商应在规定时间提交响应文件。</p>
+      <p>一、项目基本情况</p>
+      <p>项目名称：人工智能实验室 H200 算力服务器采购项目</p>
+      <p>预算金额：98.50万元</p>
+      <p>三、提交响应文件截止时间：2026年12月09日 09点30分</p>
+      <p>七、对本次招标提出询问，请按以下方式联系。</p>
+      <p>1.采购人信息 名称：山东水利职业学院</p>
+      <p>3.项目联系方式 项目联系人：张老师 电话：0531-67800509 邮箱：bid@sd-edu.cn</p>
+    </div>
+  `;
+  const detail = parseTenderDetailHtml(detailHtml, "算力服务器采购公告");
+  assert.ok(detail);
+  assert.equal(detail.buyerUnit, "山东水利职业学院");
+  assert.equal(detail.modelText, "H200");
+  assert.equal(detail.budget, 985000);
+  assert.equal(detail.deadline, "2026-12-09");
+  assert.equal(detail.contactPhone, "0531-67800509");
+  assert.equal(detail.contactEmail, "bid@sd-edu.cn");
+
+  // 4) 国内 360 网页搜索解析（提取真实 data-mdurl 并自动剔除卖卡黄页广告）
+  const soHtml = `
+    <ul class="result">
+      <li class="res-list">
+        <h3 class="res-title"><a href="https://www.so.com/link?m=abc" data-mdurl="https://www.wbu.edu.cn/info/1024/5566.htm">武汉商学院高性能<em>算力服务器租赁</em>项目询价公告</a></h3>
+        <p class="res-desc">2026年12月1日 为满足学院科研需要，现对4台RTX 4090整机租赁进行公开询价，预算16万元。</p>
+      </li>
+      <li class="res-list">
+        <h3 class="res-title"><a href="https://www.so.com/link?m=ad" data-mdurl="https://ad.example.com/gpu">上海算力租赁公司电话|联系方式推荐|哪家便宜</a></h3>
+        <p class="res-desc">专业显卡出租直销</p>
+      </li>
+    </ul>
+  `;
+  const soItems = parseSoSearchHtml(soHtml);
+  assert.equal(soItems.length, 1, "应保留真实高校询价并剔除黄页广告");
+  assert.equal(soItems[0].url, "https://www.wbu.edu.cn/info/1024/5566.htm");
+  assert.match(soItems[0].title, /武汉商学院/);
+
+  // 5) 新增接口未登录鉴权保护
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-disc-test-"));
+  const srv = createPlatformServer({ dataDir: tmpDir, adminUser: "admin", adminPass: "TestPass@2026" });
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r1 = await fetch(`${baseUrl}/api/fishpond/discover`, { method: "POST", body: "{}" });
+    assert.equal(r1.status, 401);
+    const r2 = await fetch(`${baseUrl}/api/market/test`, { method: "POST", body: "{}" });
+    assert.equal(r2.status, 401);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

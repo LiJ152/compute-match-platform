@@ -206,6 +206,9 @@
         :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px' }"
         @click.stop
       >
+        <button class="menu-item" type="button" @click="$emit('navigate', 'fishpond', 'xhs:' + menuRow.deal.id); closeMoreMenu()">生成到期预售小红书图 →</button>
+        <button class="menu-item" type="button" @click="$emit('navigate', 'fishpond', 'kw:' + (String(menuRow.specText || '').split(/\s+/)[0] || '')); closeMoreMenu()">去搜同机型接档买家 →</button>
+        <div class="menu-divider"></div>
         <button class="menu-item" type="button" @click="openAdjustModal(menuRow); closeMoreMenu()">调整租期 / 台数</button>
         <button class="menu-item" type="button" @click="expandLease(menuRow); closeMoreMenu()">客户加卡扩租</button>
         <button v-if="menuRow.resource" class="menu-item" type="button" @click="openCreditModal(menuRow); closeMoreMenu()">评价机房履约</button>

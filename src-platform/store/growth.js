@@ -249,6 +249,171 @@ export function buildFishpondRadarLinks(engine = "bing", extraKeyword = "", { ti
   }));
 }
 
+export const LIVE_DISCOVERY_SCENES = [
+  {
+    id: "gov_tender",
+    label: "高校 / 政企招采询价",
+    badge: "直连官招",
+    desc: "直抓全国高校实验室、医院与政企刚挂网的算力服务器采购及租赁公告，提取预算与采购电话"
+  },
+  {
+    id: "bid_winner",
+    label: "刚中标缺卡的集成商",
+    badge: "转包大单",
+    desc: "筛出近期中标智算中心或大模型项目的总包集成商，主动对接整机外采与补卡交付"
+  },
+  {
+    id: "web_buyer",
+    label: "全网企业求租与选型",
+    badge: "实名买方",
+    desc: "全网检索正在发询价函、比选公告或公开寻找裸金属算力集群的企业与科研团队，自动剔除卖卡广告"
+  },
+  {
+    id: "ai_company",
+    label: "新备案与融资AI团队",
+    badge: "预算充足",
+    desc: "追踪刚完成生成式大模型备案或新一轮融资的 AI 团队名单，抢先递上算力方案"
+  }
+];
+
+export function buildCommunityDirectLinks(extraKeyword = "") {
+  const kw = String(extraKeyword || "").trim();
+  const xhsKw = kw ? `${kw} 算力租赁 求推荐` : "GPU算力租赁 整机 求推荐";
+  const zhihuKw = kw ? `${kw} 算力租赁 哪家靠谱` : "GPU 算力租赁 裸金属 推荐";
+  const biliKw = kw ? `${kw} 租GPU 算力` : "租GPU服务器 算力租赁";
+  const ccgpKw = kw || "算力服务器";
+  return [
+    {
+      id: "xiaohongshu",
+      platform: "小红书",
+      label: "小红书站内搜",
+      hint: "直达小红书最新找卡帖，复制评论区回来一键筛人",
+      url: `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(xhsKw)}&source=web_search_result_notes`
+    },
+    {
+      id: "zhihu",
+      platform: "知乎",
+      label: "知乎站内搜",
+      hint: "直达知乎算力选型与云平台吐槽问答",
+      url: `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(zhihuKw)}`
+    },
+    {
+      id: "bilibili",
+      platform: "B站",
+      label: "B站最新搜",
+      hint: "按最新发布看大模型微调/部署视频下的问卡评论",
+      url: `https://search.bilibili.com/all?keyword=${encodeURIComponent(biliKw)}&order=pubdate`
+    },
+    {
+      id: "ccgp",
+      platform: "中国政府采购网",
+      label: "官招网原站",
+      hint: "打开中国政府采购网官方检索页核对原始标书附件",
+      url: `http://search.ccgp.gov.cn/bxsearch?searchtype=1&page_index=1&bidSort=0&timeType=2&kw=${encodeURIComponent(ccgpKw)}`
+    }
+  ];
+}
+
+export function extractCanonicalModelFamily(text = "") {
+  const s = String(text || "").toUpperCase();
+  if (!s) return "";
+  if (s.includes("B200")) return "B200";
+  if (s.includes("H200")) return "H200";
+  if (s.includes("H100")) return "H100";
+  if (s.includes("H800")) return "H800";
+  if (/(?<![0-9A-Z])H20(?![0-9])/.test(s)) return "H20";
+  if (s.includes("A800")) return "A800";
+  if (s.includes("A100")) return "A100";
+  if (s.includes("L40")) return "L40S";
+  if (/(?<![0-9A-Z])L20(?![0-9])/.test(s)) return "L20";
+  if (s.includes("5090")) return "5090";
+  if (s.includes("4090")) return "4090";
+  if (s.includes("3090")) return "3090";
+  if (s.includes("910") || s.includes("昇腾") || s.includes("ATLAS")) return "910B";
+  if (s.includes("A30")) return "A30";
+  if (s.includes("MI3")) return "MI300X";
+  return "";
+}
+
+function normIdentityToken(v = "") {
+  return String(v || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s·•\-_—()（）【】[\]:：,，.。!！?？"'“”‘’]/g, "");
+}
+
+function normIdentityPhone(v = "") {
+  const digits = String(v || "").replace(/[^\d]/g, "");
+  return digits.length >= 7 ? digits : "";
+}
+
+function normIdentityUrl(v = "") {
+  const raw = String(v || "").trim();
+  if (!raw) return "";
+  return raw.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+}
+
+const GENERIC_NICK_SET = new Set(["", "潜客", "匿名", "匿名买方", "买方", "待确认", "未知", "客户", "采购单位"]);
+
+export function buildFishpondLeadIdentity(item = {}, fallbackPostId = "") {
+  const url = normIdentityUrl(item.sourceUrl);
+  if (url) return `url:${url}`;
+  const phone = normIdentityPhone(item.phone);
+  if (phone) return `phone:${phone}`;
+  const wx = String(item.wechat || "").trim().toLowerCase();
+  if (wx.length >= 3) return `wx:${wx}`;
+  const email = String(item.email || "").trim().toLowerCase();
+  if (email.includes("@")) return `mail:${email}`;
+
+  const nick = normIdentityToken(item.nickname || item.contactName);
+  const platform = normIdentityToken(item.platform || item.sourceKind || "comment");
+  const postId = String(item.postId || fallbackPostId || "").trim();
+  const family = extractCanonicalModelFamily(
+    `${item.modelText || ""} ${item.summary || ""} ${item.rawText || ""}`
+  );
+  if (nick && !GENERIC_NICK_SET.has(nick)) {
+    return `buyer:${platform}|${nick}|${postId || family || "any"}`;
+  }
+  const raw48 = normIdentityToken(item.rawText || item.summary).slice(0, 48);
+  return `raw:${platform}|${postId}|${raw48}`;
+}
+
+export function isSameFishpondBuyer(existing = {}, incoming = {}, fallbackPostId = "") {
+  if (!existing || !incoming) return false;
+  const urlA = normIdentityUrl(existing.sourceUrl);
+  const urlB = normIdentityUrl(incoming.sourceUrl);
+  if (urlA && urlB && urlA === urlB) return true;
+
+  const phoneA = normIdentityPhone(existing.phone);
+  const phoneB = normIdentityPhone(incoming.phone);
+  if (phoneA && phoneB && phoneA === phoneB) return true;
+
+  const wxA = String(existing.wechat || "").trim().toLowerCase();
+  const wxB = String(incoming.wechat || "").trim().toLowerCase();
+  if (wxA.length >= 3 && wxB.length >= 3 && wxA === wxB) return true;
+
+  const mailA = String(existing.email || "").trim().toLowerCase();
+  const mailB = String(incoming.email || "").trim().toLowerCase();
+  if (mailA.includes("@") && mailB.includes("@") && mailA === mailB) return true;
+
+  const nickA = normIdentityToken(existing.nickname || existing.contactName);
+  const nickB = normIdentityToken(incoming.nickname || incoming.contactName);
+  if (nickA && nickB && !GENERIC_NICK_SET.has(nickA) && nickA === nickB) {
+    const platA = normIdentityToken(existing.platform);
+    const platB = normIdentityToken(incoming.platform);
+    if (!platA || !platB || platA === platB) {
+      const postA = String(existing.postId || "").trim();
+      const postB = String(incoming.postId || fallbackPostId || "").trim();
+      if (postA && postB && postA === postB) return true;
+      const famA = extractCanonicalModelFamily(`${existing.modelText || ""} ${existing.summary || ""} ${existing.rawText || ""}`);
+      const famB = extractCanonicalModelFamily(`${incoming.modelText || ""} ${incoming.summary || ""} ${incoming.rawText || ""}`);
+      if (!famA || !famB || famA === famB) return true;
+    }
+  }
+
+  return buildFishpondLeadIdentity(existing, existing.postId) === buildFishpondLeadIdentity(incoming, fallbackPostId);
+}
+
 // ==================== 3. 鱼塘评论区 & 招采询价公告清洗 ====================
 const MODEL_EXTRACT_RE = /(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|(?:RTX\s?)?(?:5090|4090D?|3090)|910[BC]?|Atlas\s*800[TI]?\s*A2|昇腾\s*910[BC]?|MI3\d{2}X?)/gi;
 
@@ -1217,10 +1382,11 @@ function weekStartMs(today) {
 export function fishpondLeadChannel(lead = {}) {
   if (lead.sourceKind === "tender") return "招采公告";
   if (lead.sourceKind === "group_warm") return "微信群聊";
+  if (lead.sourceKind === "web_lead") return String(lead.platform || "全网搜客").trim() || "全网搜客";
   return String(lead.platform || "社媒评论").trim() || "社媒评论";
 }
 
-export function buildFishpondWeeklyStats(leads = [], { today = dateToday(), hideDemo = false } = {}) {
+export function buildFishpondWeeklyStats(leads = [], { today = dateToday(), hideDemo = true } = {}) {
   const startMs = weekStartMs(today);
   const endMs = isoToMs(today) + DAY_MS;
   const inWeek = (iso) => {

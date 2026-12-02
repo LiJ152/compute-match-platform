@@ -277,6 +277,68 @@ export function buildCopilotCandidates(state = {}, { role = "boss", today = form
     });
   });
 
+  // 5) 找客鱼塘：5天内截止招采大单 & 高意向未联系真买家
+  const fishpondLeads = (state.fishpondLeads || []).filter(vis);
+  const urgentTenders = [];
+  const hotFreshLeads = [];
+  fishpondLeads.forEach((lead) => {
+    if (!lead || lead.status === "converted" || lead.status === "archived") return;
+    if (lead.deadline) {
+      const diff = dayDiff(lead.deadline, today);
+      if (diff !== null && diff >= 0 && diff <= 5) {
+        urgentTenders.push({ lead, diff });
+        return;
+      }
+    }
+    if ((lead.status || "fresh") === "fresh" && lead.needLevel === "high") {
+      hotFreshLeads.push(lead);
+    }
+  });
+
+  urgentTenders.sort((a, b) => a.diff - b.diff).slice(0, 2).forEach(({ lead, diff }) => {
+    const unit = lead.nickname || "采购单位";
+    const spec = lead.modelText || "算力服务器";
+    const budgetFact = lead.budget ? `公告预算 ${wan(lead.budget)}` : "";
+    out.push({
+      ref: `fishpond:${lead.id}`,
+      kind: "fishpond-tender",
+      tag: diff === 0 ? "抢招采 · 今日截止" : `抢招采 · 剩${diff}天截止`,
+      title: `${unit} · ${spec}`,
+      facts: [
+        `采购需求：${spec}${lead.machineCount ? ` ${lead.machineCount}台` : ""}`,
+        `报价截止：${lead.deadline}（剩 ${diff} 天）`,
+        budgetFact,
+        lead.phone ? `已提取采购电话 ${lead.phone}` : ""
+      ].filter(Boolean),
+      reason: `这条招采询价还剩 ${diff} 天截止，今天先电话确认配置细则与资质门槛，合适就马上转入正式需求配货`,
+      score: 760 - diff * 15,
+      route: "fishpond",
+      id: lead.id,
+      wechatSeed: `老师您好，看到贵单位发布的「${lead.postTitle || spec}」采购公告，我们有一线合规机房的 ${spec} 整机资源（支持含税专票与远程验收测试），想跟您确认一下本次参数细则与报价提交方式？`
+    });
+  });
+
+  hotFreshLeads.slice(0, 2).forEach((lead) => {
+    const buyer = lead.nickname || "意向买家";
+    const spec = lead.modelText || "算力整机";
+    out.push({
+      ref: `fishpond:${lead.id}`,
+      kind: "fishpond-lead",
+      tag: "挖新客 · 高意向待联系",
+      title: `${buyer} · ${spec}${lead.machineCount ? ` ${lead.machineCount}台` : ""}`,
+      facts: [
+        `来源渠道：${lead.platform || "找客鱼塘"}`,
+        `意向需求：${spec}${lead.machineCount ? ` ${lead.machineCount}台` : ""}${lead.rentMonths ? ` · ${lead.rentMonths}个月` : ""}`,
+        lead.budget ? `客户预算约 ${wan(lead.budget)}` : ""
+      ].filter(Boolean),
+      reason: "这位买家需求明确且尚未联系，趁别人还没搭上话，先把脱敏区间参考价发过去接上头",
+      score: 475,
+      route: "fishpond",
+      id: lead.id,
+      wechatSeed: `您好，看到您在找 ${spec}${lead.machineCount ? `（${lead.machineCount}台）` : ""}，我们目前有可协调排期的整机节点，支持正规专票和按需实测吞吐，方便发份详细配置单给您参考吗？`
+    });
+  });
+
   return out.sort((a, b) => b.score - a.score).slice(0, Math.max(1, limit));
 }
 

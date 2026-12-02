@@ -16,7 +16,7 @@
           @click="activeTab = 'patrol'"
         >
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6M8 11h6"/></svg>
-          去外网搜帖 · 筛找卡买家
+          站内搜真客 · 意向跟进
           <span v-if="freshLeads.length" class="ph-tab-badge red">待联系 {{ freshLeads.length }}</span>
         </button>
         <button
@@ -37,128 +37,80 @@
       <button type="button" class="link-button" @click="executeUndo">5 秒内撤销</button>
     </div>
 
-    <!-- ==================== 模式 1：去外网搜帖 · 筛找卡买家 ==================== -->
+    <!-- ==================== 模式 1：站内搜真客 · 意向跟进 ==================== -->
     <div v-if="activeTab === 'patrol'" class="fp-patrol-wrap">
-      <!-- 第 1 步：去哪找买家 -->
-      <section class="card fp-step-card">
-        <div class="fp-step-head">
-          <div class="fp-step-title-row">
-            <span class="fp-step-num">1</span>
-            <div>
-              <strong class="fp-step-title">去哪找正在问卡的买家？</strong>
-              <p class="fp-step-sub">点下面任意入口直接打开外网搜索结果，看到有人问卡或发招标，把评论区或公告文字复制回来</p>
+      <!-- 第 1 步：站内直搜全国真实找卡客户 -->
+      <FishpondLiveRadar
+        :existing-leads="props.state.fishpondLeads || []"
+        :initial-keyword="radarKeyword"
+        :bookmark-count="visiblePosts.length"
+        :show-bookmarks="showBookmarkDrawer"
+        @toggle-bookmarks="showBookmarkDrawer = !showBookmarkDrawer"
+        @import-lead="handleImportDiscoveredLead"
+        @import-batch="handleImportDiscoveredBatch"
+        @convert-lead="handleConvertDiscoveredLead"
+        @focus-lead="focusLeadById"
+        @copy-contact="copyText"
+        @notify="(msg) => emit('notify', msg)"
+      >
+        <template #bookmarks>
+          <div v-if="showBookmarkDrawer" class="fp-bookmark-drawer">
+            <div class="fp-bookmark-head">
+              <div>
+                <strong>常看热帖 / 招采栏目收藏夹</strong>
+                <span class="small muted" style="margin-left:8px">把经常有人回帖问卡的网址存下来，下次一键打开查看新评论</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-pri" @click="showAddPost = !showAddPost">
+                {{ showAddPost ? '收起表单' : '+ 添加常看网址' }}
+              </button>
             </div>
-          </div>
 
-          <div class="fp-radar-controls">
-            <input
-              v-model="radarKeyword"
-              class="input fp-kw-input"
-              placeholder="加筛型号或城市：如 H200 / 深圳"
-            />
-            <div class="mini-seg" role="tablist" aria-label="发布时间范围">
-              <button
-                v-for="tr in RADAR_TIME_RANGES"
-                :key="tr.id"
-                type="button"
-                :class="['mini-seg-btn', { active: radarTimeRange === tr.id }]"
-                @click="radarTimeRange = tr.id"
-              >{{ tr.label }}</button>
-            </div>
-            <div class="mini-seg" role="tablist" aria-label="搜索引擎切换">
-              <button
-                v-for="eng in RADAR_ENGINES"
-                :key="eng.id"
-                type="button"
-                :class="['mini-seg-btn', { active: radarEngine === eng.id }]"
-                @click="radarEngine = eng.id"
-              >{{ eng.id === 'bing' ? '必应(免翻)' : eng.id === 'baidu' ? '百度' : 'Google' }}</button>
-            </div>
-            <button
-              type="button"
-              :class="['btn', 'btn-sm', showBookmarkDrawer ? 'btn-pri' : '']"
-              @click="showBookmarkDrawer = !showBookmarkDrawer"
-            >
-              常看帖子收藏夹 ({{ visiblePosts.length }})
-            </button>
-          </div>
-        </div>
+            <form v-if="showAddPost" class="fp-add-post-form" @submit.prevent="submitNewPost">
+              <div class="fp-form-row-3">
+                <input v-model="newPost.title" class="input" placeholder="备注名称，如：小红书 H200 询价热帖（必填）" required />
+                <select v-model="newPost.platform" class="select">
+                  <option>小红书</option>
+                  <option>知乎</option>
+                  <option>招采公示</option>
+                  <option>V2EX / 掘金</option>
+                  <option>其他社区</option>
+                </select>
+                <input v-model="newPost.model" class="input" placeholder="帖子讨论的主型号，如 H200 8卡" />
+              </div>
+              <div class="fp-form-row-url">
+                <input v-model="newPost.url" class="input" placeholder="网页链接 https://...（选填，点打开时自动跳转）" />
+                <button type="button" class="btn btn-sm" @click="showAddPost = false">取消</button>
+                <button type="submit" class="btn btn-sm btn-pri">保存收藏</button>
+              </div>
+            </form>
 
-        <div class="fp-radar-grid">
-          <a
-            v-for="item in radarLinks"
-            :key="item.id"
-            :href="item.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="fp-radar-item"
-          >
-            <div class="fp-radar-item-top">
-              <span class="fp-radar-tag">{{ item.tag }}</span>
-              <span class="fp-open-pill">去搜索 ↗</span>
-            </div>
-            <strong class="fp-radar-item-title">{{ item.title }}</strong>
-            <p class="fp-radar-desc">{{ item.desc }}</p>
-          </a>
-        </div>
-
-        <!-- 可折叠：常看热帖收藏夹（平时收起不添乱，有常看的帖子随时存下来反复跟进） -->
-        <div v-if="showBookmarkDrawer" class="fp-bookmark-drawer">
-          <div class="fp-bookmark-head">
-            <div>
-              <strong>常看热帖 / 招采栏目收藏夹</strong>
-              <span class="small muted" style="margin-left:8px">把经常有人回帖问卡的网址存下来，下次一键打开查看新评论</span>
-            </div>
-            <button type="button" class="btn btn-sm btn-pri" @click="showAddPost = !showAddPost">
-              {{ showAddPost ? '收起表单' : '+ 添加常看网址' }}
-            </button>
-          </div>
-
-          <form v-if="showAddPost" class="fp-add-post-form" @submit.prevent="submitNewPost">
-            <div class="fp-form-row-3">
-              <input v-model="newPost.title" class="input" placeholder="备注名称，如：小红书 H200 询价热帖（必填）" required />
-              <select v-model="newPost.platform" class="select">
-                <option>小红书</option>
-                <option>知乎</option>
-                <option>招采公示</option>
-                <option>V2EX / 掘金</option>
-                <option>其他社区</option>
-              </select>
-              <input v-model="newPost.model" class="input" placeholder="帖子讨论的主型号，如 H200 8卡" />
-            </div>
-            <div class="fp-form-row-url">
-              <input v-model="newPost.url" class="input" placeholder="网页链接 https://...（选填，点打开时自动跳转）" />
-              <button type="button" class="btn btn-sm" @click="showAddPost = false">取消</button>
-              <button type="submit" class="btn btn-sm btn-pri">保存收藏</button>
-            </div>
-          </form>
-
-          <div v-if="visiblePosts.length" class="fp-post-list">
-            <div
-              v-for="post in visiblePosts"
-              :key="post.id"
-              :class="['fp-post-row', { active: selectedPostId === post.id }]"
-              @click="selectedPostId = selectedPostId === post.id ? '' : post.id"
-            >
-              <div class="fp-post-main">
-                <div class="fp-post-top">
-                  <span class="tag" :class="post.platform === '招采公示' ? 'blue' : 'gray'">{{ post.platform }}</span>
-                  <strong class="fp-post-title">{{ post.title }}</strong>
+            <div v-if="visiblePosts.length" class="fp-post-list">
+              <div
+                v-for="post in visiblePosts"
+                :key="post.id"
+                :class="['fp-post-row', { active: selectedPostId === post.id }]"
+                @click="selectedPostId = selectedPostId === post.id ? '' : post.id"
+              >
+                <div class="fp-post-main">
+                  <div class="fp-post-top">
+                    <span class="tag" :class="post.platform === '招采公示' ? 'blue' : 'gray'">{{ post.platform }}</span>
+                    <strong class="fp-post-title">{{ post.title }}</strong>
+                  </div>
+                  <div class="fp-post-meta small muted">
+                    <span v-if="post.model">默认按「{{ post.model }}」补全买家卡型</span>
+                    <span>{{ post.lastCheckedAt ? `上次查看：${post.lastCheckedAt}` : '尚未打开查看' }}</span>
+                  </div>
                 </div>
-                <div class="fp-post-meta small muted">
-                  <span v-if="post.model">默认按「{{ post.model }}」补全买家卡型</span>
-                  <span>{{ post.lastCheckedAt ? `上次查看：${post.lastCheckedAt}` : '尚未打开查看' }}</span>
+                <div class="fp-post-ops" @click.stop>
+                  <button type="button" class="btn btn-sm btn-pri-soft" @click="patrolPost(post)">打开网页</button>
+                  <button type="button" class="fp-icon-del" title="删除收藏" aria-label="删除收藏" @click="removePost(post)">×</button>
                 </div>
               </div>
-              <div class="fp-post-ops" @click.stop>
-                <button type="button" class="btn btn-sm btn-pri-soft" @click="patrolPost(post)">打开网页</button>
-                <button type="button" class="fp-icon-del" title="删除收藏" aria-label="删除收藏" @click="removePost(post)">×</button>
-              </div>
             </div>
+            <div v-else-if="!showAddPost" class="small muted">还没有收藏常看网页，遇到评论活跃的找卡热帖可点右上角「+ 添加常看网址」存起来。</div>
           </div>
-          <div v-else-if="!showAddPost" class="small muted">还没有收藏常看网页，遇到评论活跃的找卡热帖可点右上角「+ 添加常看网址」存起来。</div>
-        </div>
-      </section>
+        </template>
+      </FishpondLiveRadar>
 
       <!-- 下方双栏：左边第 2 步粘贴提取，右边第 3 步查看买家与复制回复话术 -->
       <div class="fp-main-grid">
@@ -168,16 +120,16 @@
             <div class="fp-step-title-row">
               <span class="fp-step-num">2</span>
               <div>
-                <strong class="fp-step-title">粘贴网页文字，自动挑出真买家</strong>
+                <strong class="fp-step-title">粘贴社区评论或公告，自动挑出真买家</strong>
                 <p class="fp-step-sub">
-                  {{ selectedPost ? `当前关联帖子：${selectedPost.title}` : '支持整段粘贴小红书/知乎评论区或招采询价公告' }}
+                  {{ selectedPost ? `当前关联帖子：${selectedPost.title}` : '从上方打开小红书/知乎热帖后，整段粘贴评论区或询价原文自动筛人' }}
                 </p>
               </div>
             </div>
           </div>
 
           <div class="fp-sample-bar">
-            <span class="small muted">想先试试效果？点一下自动填入：</span>
+            <span class="small muted">想先试试效果？点一下填入演示文本（不计入真实战绩）：</span>
             <button type="button" class="chip-btn" @click="fillSampleComments">小红书评论样例</button>
             <button type="button" class="chip-btn" @click="fillSampleTender">高校招采公告样例</button>
           </div>
@@ -187,7 +139,8 @@
             v-model="rawPasteText"
             class="textarea fp-paste-area"
             rows="8"
-            placeholder="把网页上复制的整段评论区或招标公告直接粘贴到这里……&#10;&#10;系统会自动帮你做 3 件事：&#10;1. 自动剔除“蹲一个 / 666 / 博主自回”等无关水贴&#10;2. 把还没人回复的高意向买家标红置顶&#10;3. 自动识别型号、台数、预算和老师的电话邮箱"
+            placeholder="把网页上复制的整段评论区或招标公告直接粘贴到这里……&#10;&#10;系统会自动帮你做 3 件事：&#10;1. 自动剔除“蹲一个 / 666 / 博主自回”等无关水贴&#10;2. 同一个人先快筛再用 AI 深拆会自动合并补全，绝不生重卡&#10;3. 自动识别型号、台数、预算和采购联系电话"
+            @input="isSamplePaste = false"
           ></textarea>
 
           <div class="fp-paste-actions">
@@ -197,7 +150,7 @@
             <button type="button" class="btn fp-main-btn" :disabled="aiLoading" @click="runAiParse">
               {{ aiLoading ? '正在用 AI 深度识别…' : '用 AI 深度识别' }}
             </button>
-            <button v-if="rawPasteText" type="button" class="link-button small" @click="rawPasteText = ''">清空</button>
+            <button v-if="rawPasteText" type="button" class="link-button small" @click="clearPasteBox">清空</button>
           </div>
 
           <div v-if="lastParseSummary" class="fp-parse-hint small">
@@ -261,10 +214,11 @@
               >
                 <div class="fp-lead-top">
                   <div class="fp-lead-title-group">
-                    <span class="tag" :class="lead.sourceKind === 'tender' ? 'blue' : lead.sourceKind === 'group_warm' ? 'teal' : 'gray'">
+                    <span class="tag" :class="lead.sourceKind === 'tender' ? 'blue' : (lead.sourceKind === 'group_warm' || lead.sourceKind === 'web_lead') ? 'teal' : 'gray'">
                       {{ lead.sourceKind === 'tender' ? '招采公告' : lead.sourceKind === 'group_warm' ? '群聊买家' : (lead.platform || '帖子评论') }}
                     </span>
                     <strong class="fp-lead-nick">{{ lead.nickname }}</strong>
+                    <span v-if="lead.isDemo" class="tag gray">样例体验</span>
                     <span v-if="lead.status === 'fresh' && !lead.hostReplied && lead.sourceKind === 'comment'" class="fp-unreplied-pill">还没人回他 · 优先联系</span>
                     <span
                       v-if="lead.nextFollowAt && lead.status !== 'converted' && lead.status !== 'archived'"
@@ -279,6 +233,13 @@
                   </div>
 
                   <div class="fp-lead-quick-ops" @click.stop>
+                    <a
+                      v-if="lead.sourceUrl"
+                      :href="lead.sourceUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="btn btn-sm"
+                    >原网页 ↗</a>
                     <button
                       v-if="lead.sourceKind === 'comment'"
                       type="button"
@@ -309,12 +270,16 @@
                   <span v-if="lead.rentMonths">· 租 {{ lead.rentMonths }} 个月</span>
                   <span v-if="lead.budget">· 预算 ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
                   <span v-if="lead.contactName && lead.contactName !== lead.nickname" class="fp-contact-chip">联系人：{{ lead.contactName }}</span>
-                  <span v-if="lead.phone" class="fp-contact-chip">电话：{{ lead.phone }}</span>
-                  <span v-if="lead.wechat" class="fp-contact-chip">微信：{{ lead.wechat }}</span>
-                  <span v-if="lead.email" class="fp-contact-chip">邮箱：{{ lead.email }}</span>
+                  <span v-if="lead.phone" class="fp-contact-chip" @click.stop="copyText(lead.phone, `已复制电话 ${lead.phone}`)">电话：{{ lead.phone }}</span>
+                  <span v-if="lead.wechat" class="fp-contact-chip" @click.stop="copyText(lead.wechat, `已复制微信号 ${lead.wechat}`)">微信：{{ lead.wechat }}</span>
+                  <span v-if="lead.email" class="fp-contact-chip" @click.stop="copyText(lead.email, `已复制邮箱 ${lead.email}`)">邮箱：{{ lead.email }}</span>
                 </div>
 
                 <p class="fp-lead-quote">{{ lead.rawText || lead.summary }}</p>
+
+                <div v-if="lead.reasonWhyReal" class="fp-lead-reason small">
+                  判真依据：{{ lead.reasonWhyReal }}
+                </div>
 
                 <div v-if="lead.note" class="fp-lead-note-line small">
                   <b>最新备注：</b>{{ lead.note }}
@@ -345,6 +310,12 @@
                       class="link-button small"
                       @click="markLeadStatus(lead, 'fresh', `已将「${lead.nickname}」放回待联系`)"
                     >放回待联系</button>
+                    <button
+                      v-if="lead._effectiveStatus === 'archived'"
+                      type="button"
+                      class="link-button small muted"
+                      @click="removeLeadQuick(lead)"
+                    >删除</button>
                   </div>
                 </div>
               </article>
@@ -353,19 +324,19 @@
             <!-- 一眼看懂的引导空状态 -->
             <div v-else class="fp-guide-empty">
               <div class="fp-guide-title">目前「{{ statusTabLabel }}」里还没有买家</div>
-              <p class="fp-guide-desc">只需要简单 3 步就能把外网正在找卡的客户抓进来：</p>
+              <p class="fp-guide-desc">两条实效路线帮你把正在找卡的真实客户装进名单：</p>
               <div class="fp-guide-steps">
                 <div class="fp-guide-step">
-                  <b>① 点上方入口搜帖子</b>
-                  <span>打开小红书找卡帖或学校招采公告</span>
+                  <b>① 点上方「站内立即搜真客」</b>
+                  <span>直抓全国高校/医院/政企算力招采公告与采购电话</span>
                 </div>
                 <div class="fp-guide-step">
-                  <b>② 粘贴到左边输入框</b>
-                  <span>整段复制评论区或公告，不用手工删水贴</span>
+                  <b>② 或粘贴社区热帖评论区</b>
+                  <span>自动剔除水贴，同人多次识别自动合并零重卡</span>
                 </div>
                 <div class="fp-guide-step">
-                  <b>③ 自动生成回复话术</b>
-                  <span>直接复制防屏蔽评论与脱敏报价去联系</span>
+                  <b>③ 复制脱敏话术或转正式需求</b>
+                  <span>自动生成两步联系话术，谈成一键进撮合大厅</span>
                 </div>
               </div>
               <button v-if="leadStatusTab === 'fresh'" type="button" class="btn btn-pri fp-demo-btn" @click="runDemoShowcase">
@@ -810,11 +781,10 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
+import FishpondLiveRadar from '../components/FishpondLiveRadar.vue'
+import { renderXhsCoverCanvas } from '../store/xhs-canvas.js'
 import {
-  RADAR_ENGINES,
-  RADAR_TIME_RANGES,
   OUTREACH_ANGLES,
-  buildFishpondRadarLinks,
   parseFishpondInput,
   buildFishpondOutreachTexts,
   getXhsRecommendedSources,
@@ -841,7 +811,7 @@ const todayStr = computed(() => dateToday())
 const weeklyStats = computed(() =>
   buildFishpondWeeklyStats(props.state.fishpondLeads, {
     today: todayStr.value,
-    hideDemo: Boolean(props.state.settings?.hideDemo)
+    hideDemo: true
   })
 )
 const hasWeeklyActivity = computed(() =>
@@ -849,12 +819,7 @@ const hasWeeklyActivity = computed(() =>
 )
 
 const activeTab = ref('patrol')
-const radarEngine = ref('bing')
-const radarTimeRange = ref('month')
 const radarKeyword = ref('')
-const radarLinks = computed(() =>
-  buildFishpondRadarLinks(radarEngine.value, radarKeyword.value, { timeRange: radarTimeRange.value })
-)
 
 // ==================== 常看帖子收藏夹 ====================
 const showBookmarkDrawer = ref(false)
@@ -903,14 +868,53 @@ function removePost(post) {
   emit('notify', `已删除收藏「${post.title}」`)
 }
 
+// ==================== 第 1 步：站内搜真客导入与直转需求 ====================
+function handleImportDiscoveredLead(item) {
+  if (!item) return
+  const saved = props.api.saveFishpondLeads([{ ...item, isDemo: false }])
+  const target = saved[0] || saved.mergedLeads?.[0]
+  if (target) {
+    leadStatusTab.value = 'fresh'
+    selectLead(target)
+  }
+  emit('notify', saved.length ? `已将「${item.nickname}」收入待联系名单，右侧已配好联系话术` : `已在名单中，已同步补全「${item.nickname}」最新信息`)
+}
+
+function handleImportDiscoveredBatch(items = []) {
+  if (!Array.isArray(items) || !items.length) return
+  const saved = props.api.saveFishpondLeads(items.map((it) => ({ ...it, isDemo: false })))
+  if (saved[0]) {
+    leadStatusTab.value = 'fresh'
+    selectLead(saved[0])
+  }
+  emit('notify', `已批量收入 ${saved.length} 条新客户线索${saved.mergedCount ? `，合并更新已有 ${saved.mergedCount} 条` : ''}`)
+}
+
+function handleConvertDiscoveredLead(item) {
+  if (!item) return
+  const saved = props.api.saveFishpondLeads([{ ...item, isDemo: false }])
+  const target = saved[0] || saved.mergedLeads?.[0]
+  if (target) {
+    selectLead(target)
+    openConvertModal(target)
+  }
+}
+
 // ==================== 第 2 步：评论 / 招采提取 ====================
 const rawPasteText = ref('')
+const isSamplePaste = ref(false)
 const aiLoading = ref(false)
 const lastParseSummary = ref('')
 const lastFilteredNoise = ref([])
 const showNoiseModal = ref(false)
 
+function clearPasteBox() {
+  rawPasteText.value = ''
+  isSamplePaste.value = false
+}
+
 function fillSampleComments() {
+  isSamplePaste.value = true
   rawPasteText.value = [
     '北京多模态小周',
     '请问 2 台 H200 八卡整机租半年含税包电大概什么价位？我们需要 IB 互联，能先远程测一下吞吐吗？',
@@ -931,6 +935,7 @@ function fillSampleComments() {
 }
 
 function fillSampleTender() {
+  isSamplePaste.value = true
   rawPasteText.value = [
     '【算力租赁询价公告】某重点大学人工智能学院多模态训练算力服务器租赁项目',
     '采购单位：华东某大学人工智能研究院',
@@ -959,14 +964,29 @@ function runLocalParse() {
     emit('notify', '这段文字里没发现明确找卡需求，可点开剔除记录核对')
     return
   }
-  const saved = props.api.saveFishpondLeads(parsed.leads, { postId: selectedPost.value?.id || '' })
-  lastParseSummary.value = parsed.mode === 'tender'
-    ? `识别为招采询价公告，已加入买家名单 ${saved.length} 条${saved.length === 0 ? '（名单里已有同条记录，自动去重）' : ''}`
-    : `提取完成：新筛出 ${saved.length} 位意向买家 · 自动剔除 ${parsed.stats.noiseCount} 条水贴与自回`
+  const demoFlag = Boolean(isSamplePaste.value)
+  const payloadLeads = parsed.leads.map((l) => ({ ...l, isDemo: demoFlag }))
+  const saved = props.api.saveFishpondLeads(payloadLeads, { postId: selectedPost.value?.id || '' })
+  const mergedCount = Number(saved.mergedCount) || 0
+  if (parsed.mode === 'tender') {
+    lastParseSummary.value = saved.length
+      ? `识别为招采询价公告，已新增 ${saved.length} 条买家记录`
+      : `识别为招采询价公告，已合并补全右侧已有买家记录（未重复建卡）`
+  } else if (saved.length && mergedCount) {
+    lastParseSummary.value = `提取完成：新筛出 ${saved.length} 位买家 · 合并更新已有 ${mergedCount} 位 · 剔除 ${parsed.stats.noiseCount} 条水贴`
+  } else if (!saved.length && mergedCount) {
+    lastParseSummary.value = `智能合并完成：已补全右侧已有 ${mergedCount} 位买家信息（零重复建卡）`
+  } else {
+    lastParseSummary.value = `提取完成：新筛出 ${saved.length} 位意向买家 · 自动剔除 ${parsed.stats.noiseCount} 条水贴与自回`
+  }
   if (saved.length) {
     leadStatusTab.value = saved[0].status === 'archived' ? 'archived' : 'fresh'
     selectLead(saved[0])
     emit('notify', `成功筛出 ${saved.length} 位意向买家，下方已自动备好联系话术`)
+  } else if (mergedCount && saved.mergedLeads?.[0]) {
+    leadStatusTab.value = saved.mergedLeads[0].status === 'archived' ? 'archived' : 'fresh'
+    selectLead(saved.mergedLeads[0])
+    emit('notify', '同买家已在右侧名单中，已智能合并补全字段（不重复建卡）')
   } else {
     emit('notify', '这几位买家已经在右侧名单里了（已自动去重）')
   }
@@ -978,6 +998,7 @@ async function runAiParse() {
     return
   }
   aiLoading.value = true
+  const demoFlag = Boolean(isSamplePaste.value)
   try {
     const res = await fetch('/api/ai/chat', {
       method: 'POST',
@@ -999,14 +1020,25 @@ async function runAiParse() {
       postTitle: selectedPost.value?.title || (l.sourceKind === 'tender' ? '招采公示' : 'AI 识别评论区'),
       platform: selectedPost.value?.platform || (l.sourceKind === 'tender' ? '招采公示' : '小红书'),
       status: 'fresh',
-      isDemo: false
+      isDemo: demoFlag
     }))
     const saved = props.api.saveFishpondLeads(enriched, { postId: selectedPost.value?.id || '' })
-    lastParseSummary.value = `AI 深度识别完成：新筛出 ${saved.length} 位意向买家`
+    const mergedCount = Number(saved.mergedCount) || 0
+    if (saved.length && mergedCount) {
+      lastParseSummary.value = `AI 深度识别完成：新筛出 ${saved.length} 位买家 · 智能合并更新已有 ${mergedCount} 位`
+    } else if (!saved.length && mergedCount) {
+      lastParseSummary.value = `AI 深度识别完成：已把精确台数/租期/预算智能补全到已有 ${mergedCount} 张买家卡片（零重卡）`
+    } else {
+      lastParseSummary.value = `AI 深度识别完成：新筛出 ${saved.length} 位意向买家`
+    }
     if (saved.length) {
       leadStatusTab.value = 'fresh'
       selectLead(saved[0])
       emit('notify', `AI 识别完成，新筛出 ${saved.length} 位意向买家`)
+    } else if (mergedCount && saved.mergedLeads?.[0]) {
+      leadStatusTab.value = saved.mergedLeads[0].status === 'archived' ? 'archived' : 'fresh'
+      selectLead(saved.mergedLeads[0])
+      emit('notify', `AI 已把精确参数合并补全到右侧「${saved.mergedLeads[0].nickname}」卡片，未重复建卡`)
     } else {
       emit('notify', 'AI 识别到的买家均已在名单中（已自动去重）')
     }
@@ -1224,6 +1256,12 @@ function markLeadStatus(lead, nextStatus, label) {
   undoBanner.value = { leadId: lead.id, prevSnapshot, prevTab, label }
   undoTimer = setTimeout(() => { undoBanner.value = null }, 5000)
   emit('notify', label)
+}
+
+function removeLeadQuick(lead) {
+  if (!lead?.id || typeof props.api.deleteFishpondLead !== 'function') return
+  props.api.deleteFishpondLead(lead.id)
+  emit('notify', `已删除「${lead.nickname}」`)
 }
 
 function markLeadContactedQuick(lead) {
@@ -1484,272 +1522,13 @@ function copyXhsFullPost() {
   copyText(full, '已复制小红书标题与正文')
 }
 
-// Canvas 1080x1440 原生绘制（4 版式 × 3 配色）
-function wrapCanvasLines(ctx, text, maxWidth) {
-  const result = []
-  for (const para of String(text || '').split(/\r?\n/)) {
-    if (!para) { result.push(''); continue }
-    let line = ''
-    for (const ch of para) {
-      const test = line + ch
-      if (ctx.measureText(test).width > maxWidth && line) {
-        result.push(line)
-        line = ch
-      } else {
-        line = test
-      }
-    }
-    if (line) result.push(line)
-  }
-  return result
-}
-
-function drawRoundedRect(ctx, x, y, w, h, r) {
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + w, y, x + w, y + h, r)
-  ctx.arcTo(x + w, y + h, x, y + h, r)
-  ctx.arcTo(x, y + h, x, y, r)
-  ctx.arcTo(x, y, x + w, y, r)
-  ctx.closePath()
-}
-
 function renderXhsCanvas() {
-  const canvas = xhsCanvasRef.value
-  if (!canvas) return
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-
-  const W = 1080
-  const H = 1440
-  const palettes = {
-    paper: { bg: '#F7F8FA', card: '#FFFFFF', border: '#E2E8F0', ink: '#0F172A', sub: '#475569', accent: '#134E5E', accentBg: '#EBF5F7', badgeInk: '#134E5E' },
-    teal: { bg: '#0E262E', card: '#143540', border: '#245261', ink: '#F8FAFC', sub: '#B8D4DC', accent: '#5EEAD4', accentBg: 'rgba(94, 234, 212, 0.14)', badgeInk: '#5EEAD4' },
-    warm: { bg: '#FBF7F0', card: '#FFFDF9', border: '#EADFCC', ink: '#292118', sub: '#6E5E4E', accent: '#9A4B16', accentBg: '#F9ECE0', badgeInk: '#9A4B16' }
-  }
-  const p = palettes[xhsTheme.value] || palettes.paper
-
-  ctx.fillStyle = p.bg
-  ctx.fillRect(0, 0, W, H)
-
-  drawRoundedRect(ctx, 56, 56, W - 112, H - 112, 36)
-  ctx.fillStyle = p.card
-  ctx.fill()
-  ctx.lineWidth = 3
-  ctx.strokeStyle = p.border
-  ctx.stroke()
-
-  const bullets = String(xhsDraft.value.bulletsText || '')
-    .split(/\r?\n/)
-    .map(s => s.trim())
-    .filter(Boolean)
-    .slice(0, 5)
-
-  // 版式 4：醒目大字报风（冲击力主视觉 + 双列大号卖点卡）
-  if (xhsTemplate.value === 'poster') {
-    drawRoundedRect(ctx, 96, 98, W - 192, 92, 24)
-    ctx.fillStyle = p.accent
-    ctx.fill()
-    ctx.fillStyle = xhsTheme.value === 'teal' ? '#0E262E' : '#FFFFFF'
-    ctx.font = '700 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText('算力整机排期速报', 136, 156)
-    ctx.font = '600 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText(dateToday(), 790, 155)
-
-    ctx.fillStyle = p.ink
-    ctx.font = '900 80px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    const posterTitleLines = wrapCanvasLines(ctx, xhsDraft.value.coverTitle || '算力整机可排期', W - 216).slice(0, 3)
-    let py = 320
-    for (const line of posterTitleLines) {
-      ctx.fillText(line, 108, py)
-      py += 104
-    }
-
-    py += 16
-    drawRoundedRect(ctx, 108, py - 46, W - 216, 82, 18)
-    ctx.fillStyle = p.accentBg
-    ctx.fill()
-    ctx.fillStyle = p.badgeInk
-    ctx.font = '700 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText((xhsDraft.value.coverSubtitle || '供需直签 · 正规开票 · 支持实测').slice(0, 34), 138, py + 6)
-    py += 92
-
-    const posterItems = bullets.slice(0, 4)
-    const colW = (W - 244) / 2
-    const rowH = 200
-    for (let i = 0; i < posterItems.length; i++) {
-      const col = i % 2
-      const row = Math.floor(i / 2)
-      const bx = 108 + col * (colW + 28)
-      const by = py + row * (rowH + 26)
-      drawRoundedRect(ctx, bx, by, colW, rowH, 24)
-      ctx.fillStyle = xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.06)' : p.bg
-      ctx.fill()
-      ctx.lineWidth = 2.5
-      ctx.strokeStyle = p.border
-      ctx.stroke()
-
-      ctx.fillStyle = p.accent
-      ctx.font = '800 26px "Noto Sans SC", sans-serif'
-      ctx.fillText(`重点 0${i + 1}`, bx + 32, by + 56)
-
-      ctx.fillStyle = p.ink
-      ctx.font = '700 34px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-      const lines = wrapCanvasLines(ctx, posterItems[i], colW - 64).slice(0, 2)
-      let ly = by + 114
-      for (const l of lines) {
-        ctx.fillText(l, bx + 32, ly)
-        ly += 48
-      }
-    }
-
-    ctx.fillStyle = p.sub
-    ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText('供需直签 · 正规开票 · 实时核实排期，欢迎评论区交流配置', 108, H - 108)
-    return
-  }
-
-  // 版式 1 / 2 / 3 顶栏区
-  if (xhsTemplate.value === 'memo') {
-    ctx.fillStyle = p.accent
-    ctx.font = '600 32px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText('‹ 算力排期备忘录', 108, 146)
-    ctx.fillStyle = p.sub
-    ctx.font = '400 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText(dateToday() + ' 实时整理', 750, 144)
-
-    ctx.beginPath()
-    ctx.moveTo(104, 182)
-    ctx.lineTo(W - 104, 182)
-    ctx.strokeStyle = p.border
-    ctx.lineWidth = 2
-    ctx.stroke()
-  } else if (xhsTemplate.value === 'compare') {
-    drawRoundedRect(ctx, 104, 112, 332, 56, 28)
-    ctx.fillStyle = p.accentBg
-    ctx.fill()
-    ctx.fillStyle = p.badgeInk
-    ctx.font = '700 28px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText('租机口径对比核对表', 134, 150)
-
-    ctx.fillStyle = p.sub
-    ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText(dateToday() + ' 避坑清单', 735, 148)
-  } else {
-    drawRoundedRect(ctx, 104, 112, 310, 56, 28)
-    ctx.fillStyle = p.accentBg
-    ctx.fill()
-    ctx.fillStyle = p.badgeInk
-    ctx.font = '700 28px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText('算力真实成本拆解表', 132, 150)
-
-    ctx.fillStyle = p.sub
-    ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-    ctx.fillText(dateToday(), 820, 148)
-  }
-
-  ctx.fillStyle = p.ink
-  ctx.font = '800 66px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-  const titleLines = wrapCanvasLines(ctx, xhsDraft.value.coverTitle || '算力租机实测参考', W - 216).slice(0, 3)
-  let y = 285
-  for (const line of titleLines) {
-    ctx.fillText(line, 108, y)
-    y += 88
-  }
-
-  y += 10
-  drawRoundedRect(ctx, 108, y - 42, W - 216, 72, 16)
-  ctx.fillStyle = p.accentBg
-  ctx.fill()
-  ctx.fillStyle = p.badgeInk
-  ctx.font = '600 30px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-  const subText = (xhsDraft.value.coverSubtitle || '一线机房直连 · 含税专票 · 支持远程实测').slice(0, 36)
-  ctx.fillText(subText, 134, y + 6)
-  y += 88
-
-  // 版式 3：报价对比清单双列结构化表格样式
-  if (xhsTemplate.value === 'compare') {
-    drawRoundedRect(ctx, 108, y, W - 216, 60, 14)
-    ctx.fillStyle = p.accent
-    ctx.fill()
-    ctx.fillStyle = xhsTheme.value === 'teal' ? '#0E262E' : '#FFFFFF'
-    ctx.font = '700 26px "Noto Sans SC", sans-serif'
-    ctx.fillText('核对项', 142, y + 39)
-    ctx.fillText('真实口径与实测建议', 376, y + 39)
-    y += 76
-
-    for (let i = 0; i < bullets.length; i++) {
-      const raw = bullets[i]
-      const sepIdx = raw.search(/[：:]/)
-      const leftLabel = sepIdx > 0 && sepIdx <= 8 ? raw.slice(0, sepIdx) : `要点 ${i + 1}`
-      const rightText = sepIdx > 0 && sepIdx <= 8 ? raw.slice(sepIdx + 1).trim() : raw
-      const itemLines = wrapCanvasLines(ctx, rightText, W - 520).slice(0, 2)
-      const boxH = Math.max(102, itemLines.length * 44 + 42)
-
-      drawRoundedRect(ctx, 108, y, W - 216, boxH, 16)
-      ctx.fillStyle = i % 2 === 0
-        ? (xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.06)' : p.bg)
-        : p.card
-      ctx.fill()
-      ctx.lineWidth = 2
-      ctx.strokeStyle = p.border
-      ctx.stroke()
-
-      ctx.fillStyle = p.badgeInk
-      ctx.font = '700 30px "Noto Sans SC", sans-serif'
-      ctx.fillText(leftLabel, 138, y + boxH / 2 + 11)
-
-      ctx.beginPath()
-      ctx.moveTo(348, y + 20)
-      ctx.lineTo(348, y + boxH - 20)
-      ctx.strokeStyle = p.border
-      ctx.lineWidth = 2
-      ctx.stroke()
-
-      ctx.fillStyle = p.ink
-      ctx.font = '600 31px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-      let ly = y + (itemLines.length === 1 ? boxH / 2 + 11 : 48)
-      for (const line of itemLines) {
-        ctx.fillText(line, 376, ly)
-        ly += 44
-      }
-      y += boxH + 18
-      if (y > H - 210) break
-    }
-  } else {
-    for (let i = 0; i < bullets.length; i++) {
-      const itemLines = wrapCanvasLines(ctx, bullets[i], W - 310).slice(0, 2)
-      const boxH = Math.max(108, itemLines.length * 46 + 48)
-      drawRoundedRect(ctx, 108, y, W - 216, boxH, 20)
-      ctx.fillStyle = xhsTheme.value === 'teal' ? 'rgba(255,255,255,0.05)' : p.bg
-      ctx.fill()
-      ctx.lineWidth = 2
-      ctx.strokeStyle = p.border
-      ctx.stroke()
-
-      ctx.beginPath()
-      ctx.arc(154, y + boxH / 2, 22, 0, Math.PI * 2)
-      ctx.fillStyle = p.accent
-      ctx.fill()
-      ctx.fillStyle = xhsTheme.value === 'teal' ? '#0E262E' : '#FFFFFF'
-      ctx.font = '700 24px "Noto Sans SC", sans-serif'
-      ctx.fillText(String(i + 1), 147, y + boxH / 2 + 9)
-
-      ctx.fillStyle = p.ink
-      ctx.font = '600 33px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-      let ly = y + (itemLines.length === 1 ? boxH / 2 + 12 : 52)
-      for (const line of itemLines) {
-        ctx.fillText(line, 198, ly)
-        ly += 46
-      }
-      y += boxH + 24
-      if (y > H - 220) break
-    }
-  }
-
-  ctx.fillStyle = p.sub
-  ctx.font = '500 26px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif'
-  ctx.fillText('供需直签 · 正规开票 · 实时核实排期，具体按租期配置沟通', 108, H - 108)
+  renderXhsCoverCanvas(xhsCanvasRef.value, {
+    template: xhsTemplate.value,
+    theme: xhsTheme.value,
+    draft: xhsDraft.value,
+    today: todayStr.value
+  })
 }
 
 async function copyCanvasImage() {
@@ -1780,26 +1559,85 @@ function downloadCanvasPng() {
   emit('notify', '已导出高清 PNG 封面图')
 }
 
+function resolveXhsSourceById(rawSourceId) {
+  const sid = String(rawSourceId || '').trim()
+  if (!sid) return null
+  const hit = xhsSources.value.find((s) => s.id === sid || s.resourceId === sid || s.dealId === sid)
+  if (hit) return hit
+  const res = (props.state.resources || []).find((r) => r.id === sid)
+  if (res) {
+    const validQuote = (res.quotes || []).find((q) => Number(q.amount) > 0)
+    return {
+      id: `inv_${res.id}`,
+      sourceType: 'inventory',
+      resourceId: res.id,
+      modelText: res.modelText || res.model || res.customModel || '算力整机',
+      regionLabel: shortRegion(res.region),
+      quantity: Number(res.rentableMachines || res.stock?.qty) || 2,
+      basePrice: Number(validQuote?.amount) || 0,
+      clusterNetwork: res.clusterNetwork || '',
+      electricityIncluded: Boolean(res.feeInclusions?.electricityIncluded),
+      trialSupported: Boolean(res.trialSupported)
+    }
+  }
+  const deal = (props.state.deals || []).find((d) => d.id === sid)
+  if (deal) {
+    const linkedRes = (props.state.resources || []).find((r) => r.id === deal.primaryResourceId)
+    return {
+      id: `exp_${deal.id}`,
+      sourceType: 'expiring_lease',
+      dealId: deal.id,
+      resourceId: linkedRes?.id || '',
+      modelText: linkedRes?.modelText || linkedRes?.model || String(deal.title || '').split('·').pop()?.trim() || '算力整机',
+      regionLabel: shortRegion(linkedRes?.region),
+      quantity: Number(deal.contract?.quantity) || 1,
+      basePrice: Number(linkedRes?.quotes?.[0]?.amount || deal.contract?.unitPrice) || 0,
+      daysUntilFree: 15
+    }
+  }
+  return null
+}
+
+function applyRouteDeepLink() {
+  const q = route.query || {}
+  if (q.tab === 'xhs') {
+    activeTab.value = 'xhs'
+    const customSrc = resolveXhsSourceById(q.sourceId)
+    if (customSrc) {
+      applyXhsSource(customSrc)
+      return true
+    }
+  }
+  if (q.kw) {
+    activeTab.value = 'patrol'
+    radarKeyword.value = String(q.kw).trim()
+  }
+  const targetLead = q.lead || q.focus || props.selectedId
+  if (targetLead) {
+    return focusLeadById(targetLead)
+  }
+  return false
+}
+
 watch([() => xhsDraft.value.coverTitle, () => xhsDraft.value.coverSubtitle, () => xhsDraft.value.bulletsText, xhsTheme, xhsTemplate, activeTab], () => {
   if (activeTab.value === 'xhs') nextTick(renderXhsCanvas)
 })
 
-watch(() => [props.selectedId, route.query?.lead], ([propId, queryLead]) => {
-  const target = queryLead || propId
-  if (target) focusLeadById(target)
+watch(() => [props.selectedId, route.query?.lead, route.query?.focus, route.query?.tab, route.query?.sourceId, route.query?.kw], () => {
+  applyRouteDeepLink()
 })
 
 onMounted(() => {
   if (visiblePosts.value.length) selectedPostId.value = visiblePosts.value[0].id
-  const initialTarget = route.query?.lead || props.selectedId
-  if (!focusLeadById(initialTarget)) {
+  applyXhsSource(xhsSources.value[0] || {})
+  const handled = applyRouteDeepLink()
+  if (!handled && activeTab.value === 'patrol') {
     if (freshLeads.value.length) selectLead(freshLeads.value[0])
     else if (contactedLeads.value.length) {
       leadStatusTab.value = 'contacted'
       selectLead(contactedLeads.value[0])
     }
   }
-  applyXhsSource(xhsSources.value[0] || {})
 })
 
 onUnmounted(() => {
@@ -1880,79 +1718,12 @@ onUnmounted(() => {
   color: var(--ink-3);
   line-height: 1.45;
 }
-
-/* 第 1 步：搜索渠道入口 */
-.fp-radar-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.fp-kw-input {
-  width: 215px;
-  min-height: 34px;
-  font-size: 0.86rem;
-}
-.fp-radar-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.fp-radar-item {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid #D5E1EB;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F8FBFD 100%);
-  text-decoration: none;
-  color: var(--ink);
-  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
-}
-.fp-radar-item:hover {
-  border-color: var(--brand);
-  background: #F2F9FC;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(19, 61, 75, 0.08);
-}
-.fp-radar-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.fp-radar-item-title {
-  display: block;
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: var(--ink);
-  line-height: 1.35;
-}
-.fp-open-pill {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--brand);
-  background: #E7F2F6;
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-.fp-radar-desc {
-  margin: 0;
-  font-size: 0.86rem;
-  color: var(--ink-2);
-  line-height: 1.5;
-}
-.fp-radar-tag {
-  align-self: flex-start;
-  font-size: 0.76rem;
-  font-weight: 600;
+.fp-lead-reason {
   color: #0F6E51;
-  background: #E6F6F0;
-  padding: 2px 8px;
-  border-radius: 6px;
+  font-weight: 500;
+}
+.fp-contact-chip {
+  cursor: pointer;
 }
 
 /* 可折叠常看热帖夹 */
