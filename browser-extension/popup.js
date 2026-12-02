@@ -47,45 +47,106 @@ function extractPageSnapshotInTab() {
   const comments = [];
   const seen = new Set();
 
-  const pushComment = (nickname, text, time = "", isAuthor = false) => {
+  const pushComment = (nickname, text, time = "", extra = {}) => {
     const cleanText = String(text || "").replace(/\s+/g, " ").trim();
     const cleanNick = String(nickname || "").replace(/\s+/g, " ").trim() || "社媒买家";
     if (!cleanText || cleanText.length < 3) return;
     const key = `${cleanNick}|${cleanText.slice(0, 36)}`;
     if (seen.has(key)) return;
     seen.add(key);
-    comments.push({ nickname: cleanNick, text: cleanText.slice(0, 260), time: String(time || "").trim().slice(0, 32), isAuthor });
+    comments.push({
+      nickname: cleanNick,
+      text: cleanText.slice(0, 260),
+      time: String(time || "").trim().slice(0, 32),
+      isAuthor: Boolean(extra.isAuthor),
+      hostReplied: Boolean(extra.hostReplied),
+      bio: String(extra.bio || "").replace(/\s+/g, " ").trim().slice(0, 80),
+      replyTo: String(extra.replyTo || "").replace(/\s+/g, " ").trim().slice(0, 40)
+    });
   };
 
   if (/xiaohongshu\.com/i.test(url)) {
-    const items = document.querySelectorAll(".comment-item, .parent-comment, [class*='comment-item']");
-    items.forEach((el) => {
-      const nickEl = el.querySelector(".author-wrapper .name, .name, [class*='author'] a, a.name");
-      const textEl = el.querySelector(".content .note-text, .note-text, .content span, [class*='content']");
-      const timeEl = el.querySelector(".date, .info .date, [class*='date']");
-      const isAuthor = Boolean(el.querySelector(".tag, .author-tag") && /作者/.test(el.textContent || ""));
-      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, timeEl?.textContent, isAuthor);
-    });
+    const hasOwnAuthorTag = (node) => {
+      if (!node) return false;
+      const authorZone = node.querySelector(":scope > .right .author-wrapper, :scope > .author-wrapper, .author-wrapper, .author");
+      const scope = authorZone || node;
+      const tags = scope.querySelectorAll(".tag, .author-tag, [class*='author-tag']");
+      for (const t of tags) {
+        if (/作者/.test(t.textContent || "")) return true;
+      }
+      return false;
+    };
+    const extractOwnBio = (node) => {
+      if (!node) return "";
+      const authorZone = node.querySelector(":scope > .right .author-wrapper, :scope > .author-wrapper, .author-wrapper, .author");
+      if (!authorZone) return "";
+      const badges = Array.from(authorZone.querySelectorAll(".tag, .desc, [class*='badge'], [class*='title']"))
+        .map((n) => String(n.textContent || "").trim())
+        .filter((s) => s && !/^作者$/.test(s));
+      return badges.join(" ");
+    };
+    const extractOneXhsItem = (node, { hostReplied = false } = {}) => {
+      if (!node) return;
+      const nickEl = node.querySelector(".author-wrapper .name, .author .name, a.name, .name");
+      const textEl = node.querySelector(".content .note-text, .note-text, .content span, [class*='content']");
+      const timeEl = node.querySelector(".info .date, .date, [class*='date']");
+      const rawTextVal = textEl?.textContent || "";
+      const replyMatch = rawTextVal.match(/^回复\s*([^\s:：]{1,24})\s*[:：]/);
+      const replyToEl = node.querySelector(".reply-to, [class*='reply-name']");
+      const replyTo = (replyToEl?.textContent || (replyMatch ? replyMatch[1] : "")).trim();
+      if (textEl) {
+        pushComment(nickEl?.textContent, rawTextVal, timeEl?.textContent, {
+          isAuthor: hasOwnAuthorTag(node),
+          hostReplied,
+          bio: extractOwnBio(node),
+          replyTo
+        });
+      }
+    };
+
+    const parentGroups = document.querySelectorAll(".parent-comment");
+    if (parentGroups.length > 0) {
+      parentGroups.forEach((parentEl) => {
+        const subNodes = Array.from(parentEl.querySelectorAll(".reply-container .comment-item, .list-container .comment-item, .comment-item-sub"));
+        const subSet = new Set(subNodes);
+        const hostReplied = subNodes.some((sub) => hasOwnAuthorTag(sub));
+        const allItems = Array.from(parentEl.querySelectorAll(".comment-item, [class*='comment-item']"));
+        const mainItem = allItems.find((n) => !subSet.has(n)) || null;
+        if (mainItem) {
+          extractOneXhsItem(mainItem, { hostReplied });
+        }
+        subNodes.forEach((sub) => extractOneXhsItem(sub, { hostReplied: false }));
+      });
+    } else {
+      const items = document.querySelectorAll(".comment-item, [class*='comment-item']");
+      items.forEach((el) => extractOneXhsItem(el, { hostReplied: false }));
+    }
   } else if (/tieba\.baidu\.com/i.test(url)) {
     const floors = document.querySelectorAll(".l_post, [data-field*='author']");
     floors.forEach((el) => {
       const nickEl = el.querySelector(".p_author_name, .d_name a");
       const textEl = el.querySelector(".d_post_content, .j_d_post_content");
       const timeEl = el.querySelector(".tail-info");
-      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, timeEl?.textContent, false);
+      const isAuthor = Boolean(el.querySelector(".louzhubiaoshi_wrap, .louzhubiaoshi"));
+      const bioEl = el.querySelector(".d_badge_title, .p_badge");
+      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, timeEl?.textContent, { isAuthor, bio: bioEl?.textContent });
     });
     const subReplies = document.querySelectorAll(".lzl_single_post");
     subReplies.forEach((el) => {
       const nickEl = el.querySelector("a.j_user_card");
       const textEl = el.querySelector(".lzl_content_main");
-      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, "", false);
+      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, "", { isAuthor: false });
     });
   } else if (/zhihu\.com/i.test(url)) {
     const commentNodes = document.querySelectorAll("[class*='CommentContent'], .CommentItemV2, .List-item");
     commentNodes.forEach((el) => {
       const nickEl = el.querySelector(".UserLink-link, .AuthorInfo-name a, a[href*='/people/']");
       const textEl = el.querySelector(".RichText, .CommentContent, p");
-      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, "", false);
+      const bioEl = el.querySelector(".AuthorInfo-badgeText, .UserItem-title");
+      const timeEl = el.querySelector("time, [class*='Time'], [class*='date']");
+      const authorTag = el.querySelector("[class*='AuthorTag'], .Tag");
+      const isAuthor = Boolean(authorTag && /作者/.test(authorTag.textContent || ""));
+      if (textEl) pushComment(nickEl?.textContent, textEl.textContent, timeEl?.textContent, { isAuthor, bio: bioEl?.textContent });
     });
   } else if (/bilibili\.com/i.test(url)) {
     const collectBili = (root) => {
@@ -94,8 +155,10 @@ function extractPageSnapshotInTab() {
         const sr = el.shadowRoot || el;
         const nickEl = sr.querySelector("#user-name, .user-name, a[data-user-id]");
         const textEl = sr.querySelector("#content, .reply-content, .sub-reply-content, bili-rich-text");
+        const timeEl = sr.querySelector("#pubdate, .reply-time, .sub-reply-time");
+        const upTag = sr.querySelector(".up-icon, [class*='up-tag']");
         const contentText = textEl?.shadowRoot ? textEl.shadowRoot.textContent : textEl?.textContent;
-        if (contentText) pushComment(nickEl?.textContent, contentText, "", false);
+        if (contentText) pushComment(nickEl?.textContent, contentText, timeEl?.textContent, { isAuthor: Boolean(upTag) });
       });
     };
     collectBili(document);
@@ -229,10 +292,11 @@ async function init() {
         const addedNote = data.addedCount > 0
           ? `新收进工作台 ${data.addedCount} 位真买家`
           : `提取到 ${data.totalExtracted} 位买家（均已在工作台收件箱中，已自动去重）`;
-        showResult("ok", `抓取成功！${addedNote} · 自动过滤 ${data.filteredNoiseCount || 0} 条水贴。`);
+        const aiTag = data.aiFiltered ? " · AI 已语义去伪" : "";
+        showResult("ok", `抓取成功！${addedNote} · 自动过滤 ${data.filteredNoiseCount || 0} 条水贴/同行${aiTag}。`);
         document.getElementById("openAppWrap").classList.remove("hidden");
       } else {
-        showResult("warn", `已检查本页内容（过滤 ${data.filteredNoiseCount || 0} 条无关评论），暂未发现明确找卡买家。建议展开评论区后再点一次。`);
+        showResult("warn", `已检查本页内容（过滤 ${data.filteredNoiseCount || 0} 条水贴/同行），暂未发现明确找卡买家。建议展开评论区后再点一次。`);
       }
     } catch {
       showResult("err", "连不上平台服务，请确认平台正在运行且网址填写正确。");

@@ -22,6 +22,8 @@ import {
   resolveLeadPlaybookMode,
   buildEnterpriseLookupLinks,
   describeLeadIdentityBadge,
+  isInvalidBrokerageTarget,
+  FISHPOND_FEEDBACK_REASONS,
   isStaleOrMediaDirtyLead,
   scoreFishpondLeadPriority,
   cleanLeadDisplayExcerpt,
@@ -60,6 +62,8 @@ import {
 } from "../data.js";
 import {
   createPlatformServer,
+  isInvalidBrokerageEntity,
+  extractHtmlTablePreservingText,
   isJunkOrSellerAd,
   parseSoSearchHtml,
   parseCcgpSearchHtml,
@@ -1204,4 +1208,236 @@ test("16. 真人实测回归修复：正确提取投标截止日(不被领标日
   assert.ok(!linyiPack.step1.text.includes("人工智能 算力 分中心"), "应自动压缩中文词间断层空格");
   assert.ok(!linyiPack.step1.text.includes("结果公"), "标题收束不应截出半截词");
   assert.ok(!linyiPack.checklist[0].includes("先点上方按钮查出"), "已有电话的中标总包不应再提示先查号");
+});
+
+test("17. 鱼塘纯居间重塑回归：三大运营商/发券机关/医院/算力券兑现/CSDN 100% 拦截，中标乙方绝不误带甲方座机", () => {
+  assert.equal(FISHPOND_FEEDBACK_REASONS.length, 4);
+
+  // 1) 真实错单样本库：全部必须被服务端与前端双门禁 100% 拦死
+  const invalidSamples = [
+    { nickname: "中国联合网络通信有限公司芜湖市分公司", postTitle: "2026年芜湖市算力券供给方服务商目录公示", leadSubKind: "policy_subsidy", sourceUrl: "https://wuhu.gov.cn/1" },
+    { nickname: "重庆市大数据应用发展管理局", postTitle: "关于2026年第二批算力券拟兑现名单的公示", leadSubKind: "policy_subsidy", sourceUrl: "https://cq.gov.cn/2" },
+    { nickname: "中国移动通信集团山东有限公司临沂分公司", postTitle: "某智算分中心建设项目中标公告", leadSubKind: "bid_winner", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/zbgg/202612/t1.htm" },
+    { nickname: "中国电信股份有限公司杭州分公司", postTitle: "政务云算力服务采购中标结果公告", leadSubKind: "bid_winner", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/zbgg/202612/t2.htm" },
+    { nickname: "联通（江苏）产业互联网有限公司", postTitle: "市级智算中心算力扩容中标公告", leadSubKind: "bid_winner", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/zbgg/202612/t3.htm" },
+    { nickname: "新疆维吾尔自治区疾病预防控制中心", postTitle: "疾控信息机房GPU服务器采购招标公告", leadSubKind: "gov_tender", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/gkzb/202612/t4.htm" },
+    { nickname: "江苏省气候中心", postTitle: "气候数值模拟高性能计算节点采购招标公告", leadSubKind: "gov_tender", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/gkzb/202612/t5.htm" },
+    { nickname: "中国医科大学附属盛京医院", postTitle: "医院影像AI算力一体机硬件采购公开招标", leadSubKind: "gov_tender", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/gkzb/202612/t6.htm" },
+    { nickname: "常州市第一人民医院", postTitle: "智慧医疗算力服务器硬件设备采购公告", leadSubKind: "gov_tender", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/gkzb/202612/t7.htm" },
+    { nickname: "某市特检院", postTitle: "特检院数据机房精密空调及UPS电源维保采购公告", leadSubKind: "gov_tender", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/gkzb/202612/t8.htm" },
+    { nickname: "阿里云计算有限公司", postTitle: "算力调度平台中标结果公告", leadSubKind: "bid_winner", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/zbgg/202612/t9.htm" },
+    { nickname: "csdn_user_88", postTitle: "4090 GPU 算力租赁对比测评", platform: "CSDN 技术社区", sourceKind: "web_lead", sourceUrl: "https://blog.csdn.net/u01/article/details/123" }
+  ];
+  for (const sample of invalidSamples) {
+    assert.equal(isInvalidBrokerageEntity(sample), true, `服务端必须拦死无效样本：${sample.nickname}`);
+    assert.equal(shouldPurgeInvalidLead(sample, { today: "2026-12-02" }), true, `收件箱清洗必须拦死：${sample.nickname}`);
+    assert.equal(isInvalidBrokerageTarget(sample), true, `前端门禁必须拦死无效样本：${sample.nickname}`);
+  }
+
+  // 2) 优质正向样本必须放行（高校算力租赁 + 民营中标总包乙方 + 拟申领算力券的民营 AI 公司）
+  const validSamples = [
+    { nickname: "山东水利职业学院", postTitle: "山东水利职业学院算力服务器租赁询价公告", leadSubKind: "gov_tender", sourceKind: "tender", phone: "0531-67800509", publishedAt: "2026-12-01", sourceUrl: "https://www.ccgp.gov.cn/cggg/dfgg/xjgg/202612/t_ok1.htm" },
+    { nickname: "珠海市南风信息技术有限公司", winnerCompany: "珠海市南风信息技术有限公司", buyerUnit: "中华人民共和国拱北海关", postTitle: "拱北海关智能分析算力项目中标公告", leadSubKind: "bid_winner", sourceKind: "web_lead", publishedAt: "2026-12-01", sourceUrl: "https://www.ccgp.gov.cn/cggg/zygg/zbgg/202612/t_ok2.htm" },
+    { nickname: "杭州星云智算科技有限公司", postTitle: "2026年高新区算力券拟申领支持企业名单公示", leadSubKind: "policy_subsidy", sourceKind: "web_lead", publishedAt: "2026-12-01", sourceUrl: "https://gxq.gov.cn/2026/ok3.html" }
+  ];
+  for (const okLead of validSamples) {
+    assert.equal(isInvalidBrokerageEntity(okLead), false, `不应误杀优质样本：${okLead.nickname}`);
+    assert.equal(shouldPurgeInvalidLead(okLead, { today: "2026-12-02" }), false, `收件箱不应误清优质样本：${okLead.nickname}`);
+    assert.equal(isInvalidBrokerageTarget(okLead), false, `前端不应误杀优质样本：${okLead.nickname}`);
+  }
+
+  // 3) 根治中标乙方电话张冠李戴：珠海市南风信息技术有限公司中标海关项目，公告末尾仅挂海关甲方与代理座机
+  const nanfengHtml = `
+    <html><body>
+      <h2>一、项目基本情况</h2>
+      <p>发布时间：2026-12-01</p>
+      <h2>二、中标（成交）信息</h2>
+      <table>
+        <tr><th>供应商名称</th><th>中标金额</th><th>主要标的</th></tr>
+        <tr><td>珠海市南风信息技术有限公司</td><td>168.50万元</td><td>H200 GPU算力节点集成服务</td></tr>
+      </table>
+      <h2>三、凡对本次公告内容提出询问，请按以下方式联系</h2>
+      <p>1.采购人信息 名称：中华人民共和国拱北海关 联系方式：0756-8164201</p>
+      <p>2.采购代理机构信息 名称：广东中采招标代理有限公司 项目联系人：王工 联系方式：0756-8899001</p>
+    </body></html>
+  `;
+  const detail = parseTenderDetailHtml(nanfengHtml, "拱北海关智能算力项目中标公告");
+  assert.equal(detail.winnerCompany, "珠海市南风信息技术有限公司");
+  assert.equal(detail.contactPhone, "0756-8164201");
+  assert.equal(detail.winnerPhone, "", "公告末尾甲方/代理座机绝不能当成中标乙方电话");
+  assert.ok(detail.tableExcerpt.includes("珠海市南风信息技术有限公司 | 168.50万元"), "tableExcerpt 必须保留 HTML 表格行列结构");
+
+  // 4) 当中标栏位明确给出独立乙方联系电话（且不与末尾甲方电话重合）时，应正确提取
+  const withWinnerPhoneHtml = `
+    <html><body>
+      <h2>中标（成交）信息</h2>
+      <p>供应商名称：深圳极光智算科技有限公司 供应商联系电话：13922886655 中标金额：240万元</p>
+      <h2>采购人信息</h2>
+      <p>采购人名称：某大学实验室 联系方式：0755-26531111</p>
+    </body></html>
+  `;
+  const detail2 = parseTenderDetailHtml(withWinnerPhoneHtml, "高校算力中标公告");
+  assert.equal(detail2.winnerPhone, "13922886655");
+
+  // 5) 历史中标旧卡带未核验的甲方座机时，healFishpondLeadRecord 应自动剥离该误填座机
+  const healedNanfeng = healFishpondLeadRecord({
+    sourceKind: "web_lead",
+    leadSubKind: "bid_winner",
+    nickname: "珠海市南风信息技术有限公司",
+    buyerUnit: "中华人民共和国拱北海关",
+    phone: "0756-8164201",
+    contactPhone: "0756-8164201",
+    rawText: "采购人信息：中华人民共和国拱北海关 联系方式：0756-8164201"
+  }, { today: "2026-12-02" });
+  assert.equal(healedNanfeng.phone, "");
+  assert.equal(healedNanfeng.contactPhone, "");
+});
+
+test("18. 社媒评论区去伪(含 AI 语义踢双簧小号)与错单一键拉黑反馈学习闭环 API", async () => {
+  // 1) 规则层：小红书博主已回复的真实买家不被误删、未回复买家优先置顶；同行马甲/DIY单卡/>7天旧评全部踢掉
+  const clipParsed = parseClippedSocialPayload({
+    platform: "小红书",
+    title: "2026 H200 八卡整机算力租赁真实价格参考",
+    url: "https://www.xiaohongshu.com/explore/67a1234567890",
+    today: "2026-12-02",
+    comments: [
+      { nickname: "深圳大模型创业阿凯", text: "急租 2 台 H200 8卡整机跑训练，需要含税专票，有报价吗？", time: "2小时前", isAuthor: false, hostReplied: true },
+      { nickname: "杭州视觉研发林工", text: "想问下 4090 整机租半年包月大概多少钱？能远程试机吗", time: "昨天", isAuthor: false, hostReplied: false },
+      { nickname: "华东算力租赁小王", bio: "自家机房一手资源", text: "我们有 H200 整机现货可租，欢迎同行返佣合作，私我报价", time: "1小时前", isAuthor: false, hostReplied: false },
+      { nickname: "学生装机党", text: "自己装机打游戏黑神话买一张 4090 还是按小时租单卡划算？", time: "3小时前", isAuthor: false, hostReplied: false },
+      { nickname: "老评论用户", text: "求租 2 台 H100 整机报价", time: "15天前", isAuthor: false, hostReplied: false },
+      { nickname: "拉黑同行小号", text: "问下 H200 8卡整机包月什么价格", time: "1小时前", isAuthor: false, hostReplied: false }
+    ],
+    blockedNames: new Set(["拉黑同行小号"])
+  });
+  assert.equal(clipParsed.leads.length, 2, "应只保留 2 位真买家（含博主已回复的阿凯与未回复的林工）");
+  assert.equal(clipParsed.leads[0].nickname, "杭州视觉研发林工", "博主尚未回复的买家应优先置顶");
+  assert.equal(clipParsed.leads[0].hostReplied, false);
+  assert.equal(clipParsed.leads[1].nickname, "深圳大模型创业阿凯", "博主回复了买家不应误判成博主本人删掉");
+  assert.equal(clipParsed.leads[1].hostReplied, true);
+  assert.ok(clipParsed.filteredNoiseCount >= 4);
+
+  // 2) 启动真实平台后端 + 本地 Mock DeepSeek，验证 /api/fishpond/clip AI 语义踢隐蔽双簧小号 & /api/fishpond/feedback 全流程
+  const mockAiServer = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      const userMsg = body.messages?.[1]?.content || "";
+      const parsedUser = JSON.parse(userMsg || "{}");
+      const comments = Array.isArray(parsedUser.comments) ? parsedUser.comments : [];
+      // 模拟 AI 识别出“隐蔽托儿”为同行双簧小号并剔除，仅保留“真实企业买方”
+      const kept = comments
+        .filter((c) => !String(c.nickname || "").includes("隐蔽托儿"))
+        .map((c) => ({
+          idx: c.idx,
+          modelText: "H200 8卡",
+          needLevel: "high",
+          reasonWhyReal: "明确要整机包月且需专票，属高意向 B 端买方"
+        }));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ kept }) } }] }));
+    });
+  });
+  await new Promise((resolve) => mockAiServer.listen(0, "127.0.0.1", resolve));
+  const aiPort = mockAiServer.address().port;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suanli-fp-fb-"));
+  const server = createPlatformServer({ dataDir: tmpDir, adminUser: "admin", adminPass: "Test@1234" });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 登录获取 Cookie
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "Test@1234" })
+    });
+    assert.equal(loginRes.status, 200);
+    const cookie = (loginRes.headers.get("set-cookie") || "").split(";")[0];
+
+    // 配置本地 Mock DeepSeek
+    const aiCfgRes = await fetch(`${baseUrl}/api/ai/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ baseUrl: `http://127.0.0.1:${aiPort}`, model: "deepseek-chat", apiKey: "sk-mock-test" })
+    });
+    assert.equal(aiCfgRes.status, 200);
+
+    // 推送社媒评论至 /api/fishpond/clip，验证 AI 踢掉隐蔽托儿、保留真实买方进收件箱
+    const clipRes = await fetch(`${baseUrl}/api/fishpond/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        platform: "小红书",
+        title: "H200 整机算力租用交流",
+        url: "https://www.xiaohongshu.com/explore/67a9999999",
+        comments: [
+          { nickname: "真实企业买方张总", text: "我们AI团队要租4台H200整机半年，含税专票请报价", time: "1小时前", isAuthor: false, hostReplied: false },
+          { nickname: "隐蔽托儿小陈", text: "楼主家的H200整机租着真稳，求再报价两台", time: "2小时前", isAuthor: false, hostReplied: false }
+        ]
+      })
+    });
+    const clipData = await clipRes.json();
+    assert.equal(clipRes.status, 200);
+    assert.equal(clipData.aiFiltered, true);
+    assert.equal(clipData.addedCount, 1, "AI 语义去伪应踢掉隐蔽托儿，仅入库 1 位真买方");
+    assert.equal(clipData.leads[0].nickname, "真实企业买方张总");
+
+    // 标记错单拉黑 POST /api/fishpond/feedback，应持久落盘并同步清出收件箱
+    const fbPost = await fetch(`${baseUrl}/api/fishpond/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        reason: "seller_peer",
+        buyerName: "真实企业买方张总",
+        nickname: "真实企业买方张总",
+        title: "H200 整机算力租用交流",
+        sourceUrl: "https://www.xiaohongshu.com/explore/67a9999999",
+        inboxId: clipData.leads[0].inboxId
+      })
+    });
+    const fbPostData = await fbPost.json();
+    assert.equal(fbPost.status, 200);
+    assert.equal(fbPostData.ok, true);
+    assert.equal(fbPostData.removedInboxCount, 1, "标错后应同步从收件箱移出该错单");
+    assert.equal(fbPostData.inbox.length, 0);
+
+    // 查反馈库 GET /api/fishpond/feedback
+    const fbGet = await fetch(`${baseUrl}/api/fishpond/feedback`, { headers: { Cookie: cookie } });
+    const fbGetData = await fbGet.json();
+    assert.equal(fbGetData.total, 1);
+    assert.equal(fbGetData.blockedCount, 1);
+
+    // 再次通过插件推同一昵称，必须被持久黑名单直接挡在门外
+    const clipRes2 = await fetch(`${baseUrl}/api/fishpond/clip`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({
+        platform: "小红书",
+        title: "另一个算力贴",
+        url: "https://www.xiaohongshu.com/explore/67a8888888",
+        comments: [
+          { nickname: "真实企业买方张总", text: "急租 2 台 H200 整机报价", time: "10分钟前", isAuthor: false, hostReplied: false }
+        ]
+      })
+    });
+    const clipData2 = await clipRes2.json();
+    assert.equal(clipData2.totalExtracted, 0, "已拉黑主体再次出现应被直接拦死");
+
+    // 撤销拉黑 DELETE /api/fishpond/feedback
+    const fbDel = await fetch(`${baseUrl}/api/fishpond/feedback?id=${encodeURIComponent(fbPostData.item.id)}`, {
+      method: "DELETE",
+      headers: { Cookie: cookie }
+    });
+    const fbDelData = await fbDel.json();
+    assert.equal(fbDel.status, 200);
+    assert.equal(fbDelData.total, 0);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => mockAiServer.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

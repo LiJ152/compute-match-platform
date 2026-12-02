@@ -56,6 +56,7 @@ import {
   RADAR_ENGINES,
   RADAR_TIME_RANGES,
   LIVE_DISCOVERY_SCENES,
+  FISHPOND_FEEDBACK_REASONS,
   OUTREACH_ANGLES,
   TENDER_CALL_ANGLES,
   B2B_CALL_ANGLES,
@@ -72,6 +73,7 @@ import {
   resolveLeadPlaybookMode,
   buildEnterpriseLookupLinks,
   describeLeadIdentityBadge,
+  isInvalidBrokerageTarget,
   isStaleOrMediaDirtyLead,
   scoreFishpondLeadPriority,
   cleanLeadDisplayExcerpt,
@@ -106,12 +108,12 @@ export {
   computeQuickFollowUpDate, convertComputeUnitPrices,
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
-  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, OUTREACH_ANGLES, TENDER_CALL_ANGLES, B2B_CALL_ANGLES,
+  RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, FISHPOND_FEEDBACK_REASONS, OUTREACH_ANGLES, TENDER_CALL_ANGLES, B2B_CALL_ANGLES,
   scanCopyCompliance, sanitizePublicCopy,
   splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
   extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
   formatRangeLivePrice, resolveLeadPlaybookMode, buildEnterpriseLookupLinks, describeLeadIdentityBadge,
-  isStaleOrMediaDirtyLead, scoreFishpondLeadPriority, cleanLeadDisplayExcerpt, healFishpondLeadRecord,
+  isInvalidBrokerageTarget, isStaleOrMediaDirtyLead, scoreFishpondLeadPriority, cleanLeadDisplayExcerpt, healFishpondLeadRecord,
   buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
@@ -2941,16 +2943,24 @@ export function deleteFishpondLead(id) {
   return true;
 }
 
-export function purgeDirtyFishpondLeads({ today = dateToday() } = {}) {
+export function purgeDirtyFishpondLeads({ today = dateToday(), blockedNames = null } = {}) {
   const before = Array.isArray(state.fishpondLeads) ? state.fishpondLeads.length : 0;
   if (!before) return 0;
-  const kept = state.fishpondLeads.filter((l) => {
-    if (!l) return false;
-    if (l.status === "converted" || l.status === "contacted") return true;
-    return !isStaleOrMediaDirtyLead(l, { today });
-  });
+  let healedAny = false;
+  const kept = [];
+  for (const raw of state.fishpondLeads) {
+    if (!raw) continue;
+    if (raw.status === "converted" || raw.status === "contacted") {
+      kept.push(raw);
+      continue;
+    }
+    if (isStaleOrMediaDirtyLead(raw, { today, blockedNames })) continue;
+    const healed = healFishpondLeadRecord(raw, { today });
+    if (healed.phone !== raw.phone || healed.deadline !== raw.deadline) healedAny = true;
+    kept.push(healed);
+  }
   const removed = before - kept.length;
-  if (removed > 0) {
+  if (removed > 0 || healedAny) {
     state.fishpondLeads = kept;
     persist();
   }

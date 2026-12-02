@@ -453,6 +453,12 @@
               <span class="small muted">复制任意话术后自动标为已联系并约 2 天后回访</span>
               <div class="fp-lead-state-btns">
                 <button
+                  v-if="activeLead.status !== 'converted'"
+                  type="button"
+                  class="fp-bad-lead-btn"
+                  @click="openFeedbackModal(activeLead, 'lead')"
+                >✕ 这不是真客户</button>
+                <button
                   v-if="activeLead.status === 'fresh'"
                   type="button"
                   class="link-button small"
@@ -496,7 +502,7 @@
           <div>
             <strong class="fp-step-title">后台每日定时自动巡客 & 新客收件箱</strong>
             <p class="fp-step-sub">
-              自动巡检全国招采、刚中标集成商、各地算力券公示与 CSDN 等公开求租站；同时自动接收你用浏览器插件在小红书/知乎/贴吧点一下抓回来的买家
+              自动巡检高校/科研租赁询价、刚中标民营集成商与算力券拟申领企业，自动拦死运营商/云大厂与无效硬件标；同时接收小红书/知乎/贴吧浏览器插件 1 键抓回来的买家
             </p>
           </div>
           <div class="fp-autopatrol-ctrls">
@@ -510,6 +516,9 @@
             </button>
             <button type="button" class="btn btn-sm" @click="openSocialModal('extension')">
               配置社媒 1 键插件
+            </button>
+            <button type="button" class="btn btn-sm" @click="openFeedbackHistory">
+              错单学习库 ({{ feedbackItems.length }})
             </button>
           </div>
         </div>
@@ -539,6 +548,7 @@
                 <div class="fp-inline-btns">
                   <a v-if="item.sourceUrl" :href="item.sourceUrl" target="_blank" rel="noopener noreferrer" class="link-button small">原网页 ↗</a>
                   <button type="button" class="btn btn-sm btn-pri" @click="claimInboxItem(item)">领进待联系</button>
+                  <button type="button" class="fp-bad-lead-btn" @click="openFeedbackModal(item, 'inbox')">✕ 不是真客户</button>
                   <button type="button" class="link-button small muted" @click="dismissInboxItem(item)">忽略</button>
                 </div>
               </div>
@@ -559,6 +569,7 @@
 
       <!-- 按场景即刻精搜雷达（整宽舒展） -->
       <FishpondLiveRadar
+        ref="radarRef"
         :existing-leads="props.state.fishpondLeads || []"
         :initial-keyword="radarKeyword"
         :bookmark-count="visiblePosts.length"
@@ -569,6 +580,7 @@
         @convert-lead="handleConvertDiscoveredLead"
         @focus-lead="focusLeadById"
         @copy-contact="copyText"
+        @report-invalid="(item) => openFeedbackModal(item, 'radar')"
         @notify="(msg) => emit('notify', msg)"
       >
         <template #bookmarks>
@@ -912,6 +924,68 @@
       @parse-ai="runAiParse"
       @clear-paste="clearPasteBox"
     />
+
+    <!-- 错单纠偏：极简 4 选 1 原因弹窗（点一下立刻拉黑学习，不繁琐） -->
+    <Teleport to="body">
+      <div v-if="feedbackModal" class="modal-backdrop fp-clean-modal-backdrop" @click.self="feedbackModal = null">
+        <section class="modal-card fp-feedback-modal" role="dialog" aria-modal="true" aria-label="标记这不是真客户">
+          <div class="card-h" style="padding:0 0 10px;margin-bottom:10px;background:transparent">
+            <div>
+              <b>标记错单 · 让系统越筛越准</b>
+              <div class="small muted" style="margin-top:2px">
+                对象：<b>{{ feedbackModal.item.nickname || feedbackModal.item.postTitle || '该线索' }}</b> · 选 1 个原因即可立刻清出并记住教训
+              </div>
+            </div>
+            <button class="drawer-close" type="button" aria-label="关闭" @click="feedbackModal = null">×</button>
+          </div>
+
+          <div class="fp-feedback-reasons">
+            <button
+              v-for="r in FISHPOND_FEEDBACK_REASONS"
+              :key="r.code || r.id"
+              type="button"
+              class="fp-feedback-reason-btn"
+              :disabled="feedbackSubmitting"
+              @click="submitFeedbackReason(r.code || r.id)"
+            >
+              <strong>{{ r.label }}</strong>
+              <span v-if="r.hint" class="small muted">{{ r.hint }}</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </Teleport>
+
+    <!-- 错单学习库查看与撤销拉黑弹窗 -->
+    <Teleport to="body">
+      <div v-if="showFeedbackHistory" class="modal-backdrop fp-clean-modal-backdrop" @click.self="showFeedbackHistory = false">
+        <section class="modal-card fp-feedback-history-modal" role="dialog" aria-modal="true" aria-label="错单学习库">
+          <div class="card-h" style="padding:0 0 10px;margin-bottom:10px;background:transparent">
+            <div>
+              <b>已拉黑与错单学习库 ({{ feedbackItems.length }})</b>
+              <div class="small muted" style="margin-top:2px">这里的主体会自动被全网搜客、后台巡客和插件拦截，并作为反面教材教 AI 少犯同类错</div>
+            </div>
+            <button class="drawer-close" type="button" aria-label="关闭" @click="showFeedbackHistory = false">×</button>
+          </div>
+
+          <div v-if="feedbackItems.length" class="fp-fb-history-list">
+            <div v-for="fb in feedbackItems" :key="fb.id" class="fp-fb-history-row">
+              <div class="fp-fb-history-main">
+                <div class="fp-fb-history-top">
+                  <strong>{{ fb.buyerName || fb.nickname || '未命名主体' }}</strong>
+                  <span class="tag red">{{ fb.reasonLabel || fb.reason }}</span>
+                </div>
+                <div v-if="fb.title" class="small muted">{{ fb.title }}</div>
+              </div>
+              <button type="button" class="btn btn-sm" @click="deleteFeedbackRecord(fb.id)">撤销拉黑</button>
+            </div>
+          </div>
+          <div v-else class="small muted" style="padding:18px 0;text-align:center">
+            还没有标过错单。在收件箱、精搜结果或客户详情里点「✕ 不是真客户」即可实时拉黑并记入学习库。
+          </div>
+        </section>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -925,6 +999,7 @@ import FishpondSocialModal from '../components/FishpondSocialModal.vue'
 import { renderXhsCoverCanvas } from '../store/xhs-canvas.js'
 import {
   OUTREACH_ANGLES,
+  FISHPOND_FEEDBACK_REASONS,
   parseFishpondInput,
   resolveLeadPlaybookMode,
   describeLeadIdentityBadge,
@@ -963,6 +1038,106 @@ const hasWeeklyActivity = computed(() =>
 
 const activeTab = ref('cockpit')
 const radarKeyword = ref('')
+const radarRef = ref(null)
+
+// ==================== 错单一键拉黑 & 负向反馈学习库 ====================
+const feedbackModal = ref(null) // { item, source: 'lead' | 'inbox' | 'radar' }
+const feedbackSubmitting = ref(false)
+const feedbackItems = ref([])
+const showFeedbackHistory = ref(false)
+
+async function loadFishpondFeedback() {
+  try {
+    const res = await fetch('/api/fishpond/feedback')
+    if (!res.ok) return
+    const data = await res.json().catch(() => ({}))
+    if (!data.ok || !Array.isArray(data.items)) return
+    feedbackItems.value = data.items
+    const blockedNames = new Set(
+      data.items
+        .filter((it) => it.reason !== 'wrong_phone')
+        .flatMap((it) => [it.buyerName, it.nickname, it.winnerCompany])
+        .map((s) => String(s || '').trim().toLowerCase())
+        .filter((s) => s.length >= 2)
+    )
+    if (blockedNames.size > 0) {
+      props.api.purgeDirtyFishpondLeads?.({ today: todayStr.value, blockedNames })
+    }
+  } catch {}
+}
+
+function openFeedbackModal(item, source = 'lead') {
+  if (!item) return
+  feedbackModal.value = { item, source }
+}
+
+function openFeedbackHistory() {
+  showFeedbackHistory.value = true
+  loadFishpondFeedback()
+}
+
+async function submitFeedbackReason(reasonId) {
+  const ctx = feedbackModal.value
+  if (!ctx?.item || feedbackSubmitting.value) return
+  feedbackSubmitting.value = true
+  const item = ctx.item
+  try {
+    const res = await fetch('/api/fishpond/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reason: reasonId,
+        buyerName: item.winnerCompany || item.nickname || '',
+        nickname: item.nickname || '',
+        winnerCompany: item.winnerCompany || '',
+        title: item.postTitle || item.title || '',
+        sourceUrl: item.sourceUrl || '',
+        platform: item.platform || '',
+        inboxId: item.inboxId || ''
+      })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      emit('notify', data.error || '提交错单反馈失败，请重试')
+      return
+    }
+    if (Array.isArray(data.items)) feedbackItems.value = data.items
+    if (Array.isArray(data.inbox)) patrolInbox.value = data.inbox
+
+    const isPhoneOnly = reasonId === 'wrong_phone'
+    if (ctx.source === 'radar') {
+      radarRef.value?.removeDiscoveredLead?.(item, { clearPhoneOnly: isPhoneOnly })
+    } else if (ctx.source === 'lead' && item.id) {
+      if (isPhoneOnly) {
+        props.api.updateFishpondLeadFields?.(item.id, { phone: '', contactPhone: '', contactName: '' })
+      } else {
+        props.api.deleteFishpondLead?.(item.id)
+      }
+    }
+    feedbackModal.value = null
+    emit('notify', isPhoneOnly
+      ? `已清空「${item.nickname}」误抓的电话并记入学习库，可点查号链接找真官网电话`
+      : `已移出并永久拉黑「${item.nickname || '该错单'}」，系统下次将自动拦死同类线索`)
+  } catch {
+    emit('notify', '网络异常，提交错单反馈失败')
+  } finally {
+    feedbackSubmitting.value = false
+  }
+}
+
+async function deleteFeedbackRecord(id) {
+  if (!id) return
+  try {
+    const res = await fetch(`/api/fishpond/feedback?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data.ok) {
+      feedbackItems.value = Array.isArray(data.items) ? data.items : feedbackItems.value.filter((it) => it.id !== id)
+      emit('notify', '已撤销该条拉黑记录')
+    }
+  } catch {
+    emit('notify', '撤销拉黑失败，请稍后重试')
+  }
+}
 
 // ==================== 社媒收客 / 插件弹窗 ====================
 const showSocialModal = ref(false)
@@ -2002,6 +2177,7 @@ onMounted(() => {
   if (visiblePosts.value.length) selectedPostId.value = visiblePosts.value[0].id
   applyXhsSource(xhsSources.value[0] || {})
   loadAutoPatrol()
+  loadFishpondFeedback()
   patrolPollTimer = setInterval(loadAutoPatrol, 60000)
   const handled = applyRouteDeepLink()
   if (!handled && activeTab.value === 'cockpit') {
@@ -3202,6 +3378,82 @@ onUnmounted(() => {
   min-width: 0;
   display: grid;
   gap: 2px;
+}
+
+/* 错单一键拉黑按钮与学习库弹窗（零静止 transform、零模糊滤镜） */
+.fp-bad-lead-btn {
+  border: 1px solid #FECACA;
+  background: #FFF5F5;
+  color: #B91C1C;
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.fp-bad-lead-btn:hover {
+  background: #FEE2E2;
+  border-color: #F87171;
+}
+.fp-feedback-modal {
+  width: min(480px, calc(100% - 32px));
+  transform: none;
+}
+.fp-feedback-reasons {
+  display: grid;
+  gap: 8px;
+}
+.fp-feedback-reason-btn {
+  text-align: left;
+  display: grid;
+  gap: 3px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #DCE5EE;
+  background: #FFFFFF;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.fp-feedback-reason-btn:hover:not(:disabled) {
+  border-color: #F87171;
+  background: #FFF5F5;
+}
+.fp-feedback-reason-btn strong {
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+.fp-feedback-history-modal {
+  width: min(560px, calc(100% - 32px));
+  transform: none;
+}
+.fp-fb-history-list {
+  display: grid;
+  gap: 8px;
+  max-height: 380px;
+  overflow-y: auto;
+}
+.fp-fb-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+.fp-fb-history-main {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.fp-fb-history-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 1120px) {

@@ -405,10 +405,63 @@ function parseBingRssItems(xml) {
 }
 
 const JUNK_OR_SELLER_AD_RE = /(?:百度百科|汉典|维基百科|汉语文字|到底是什么|架构及运行机制|入门教程|算力租赁公司推荐|算力租赁厂家|联系方式推荐|公司电话\||哪家好|哪家便宜|出租平台排行|服务器直销|现货出售|二手显卡批发)/i;
-const JUNK_URL_HOST_RE = /(?:baike\.baidu\.com|zdic\.net|wikipedia\.org|qcc\.com|aiqicha\.baidu\.com|tianyancha\.com\/company)/i;
+const JUNK_URL_HOST_RE = /(?:baike\.baidu\.com|zdic\.net|wikipedia\.org|qcc\.com|aiqicha\.baidu\.com|tianyancha\.com\/company|(?:^|\.|\/)csdn\.net(?:\/|$))/i;
 // 泛科技媒体与门户新闻黑名单：杜绝把无联系方式的融资公关通稿、门户旧闻当成销售线索
 const MEDIA_PORTAL_HOST_RE = /(?:^|\.|\/)(?:new\.qq\.com|news\.qq\.com|view\.inews\.qq\.com|qq\.com\/rain|163\.com|sohu\.com|sina\.com\.cn|36kr\.com|toutiao\.com|baijiahao\.baidu\.com|thepaper\.cn|huxiu\.com|tmtpost\.com|jiemian\.com|cls\.cn|eastmoney\.com|xueqiu\.com|ifeng\.com|hexun\.com|leiphone\.com|qbitai\.com|jiqizhixin\.com|chinaz\.com|zol\.com\.cn|pconline\.com\.cn|ithome\.com|mydrivers\.com|pedaily\.cn|cyzone\.cn|iyiou\.com)(?:\/|$)/i;
 const PR_NEWS_TITLE_RE = /(?:独家首发|首发[|丨：:]|宣布完成.{0,20}融资|完成(?:数?[千亿百]万|天使轮|种子轮|Pre-?A\+?|A\+?轮|B\+?轮|C轮|战略)[^，。]{0,12}融资|获(?:数?[千亿百]万|天使轮|Pre-?A|A轮)[^，。]{0,10}(?:融资|投资)|_腾讯新闻|-腾讯网|_网易(?:新闻|订阅|号|科技)?|_搜狐(?:网|科技)?|_新浪(?:财经|科技|新闻)?|-36氪|_百家号|_澎湃新闻|创始人专访|对话创始人|深度研报|行业研究报告|盘点\s*\d+\s*家)/i;
+// 纯算力居间业务黑名单：三大运营商/云大厂、政府发券机关/海关/疾控/气候/特检院/公立医院硬件死标、算力券供给方或拟兑现结算名单、空调机房维保
+const TELECOM_OR_CLOUD_GIANT_RE = /(?:中国移动|中国联通|中国联合网络通信|中国电信|中国铁塔|中国广电|联通(?:（[^）]{1,12}）|\([^)]{1,12}\))?产业互联网|中移(?:系统集成|互联网|信息|在线|设计院|物联网|软件)|中电(?:信|鸿信|万维|福富)|天翼云|移动云|联通云|华为云|阿里云|腾讯云|百度智能云|火山引擎|电信股份|移动通信集团|联合网络通信)/i;
+const GOV_OR_HEAVY_PUBLIC_BUYER_RE = /(?:大数据应用发展管理局|大数据管理局|大数据发展局|数据局|发展和改革委员会|发改委|经济和信息化(?:局|委|厅)|工业和信息化(?:局|厅)|科学技术(?:局|厅)|科技局|财政局|政务服务和数字化|公安局|检察院|人民法院|海关|疾病预防控制中心|疾控中心|气候中心|气象局|气象台|特种设备检测研究院|城乡规划设计研究院|人民医院|盛京医院|医科大学附属|中心医院|中医院|妇幼保健院|肿瘤医院|儿童医院|口腔医院|胸科医院|肺科医院|脑科医院|第一医院|第二医院|第三医院|第四医院|第五医院|第六医院|总医院)/i;
+const INVALID_VOUCHER_OR_MAINT_RE = /(?:(?:算力券|智算券|模型券|训练券|算力补贴)[^。；\n]{0,28}(?:供给方|服务商|资源池|运营机构|供应方|拟兑现|兑现名单|兑现公示|资金拨付|事后补助|结算公示|报销公示)|(?:供给方|服务商|拟兑现|兑现)(?:名单|目录|企业名单|公示)[^。；\n]{0,20}(?:算力券|智算券)|精密空调|机房空调|UPS电源|消防改造|配电柜|电梯维保|医疗器械采购|试剂耗材|办公电脑采购|台式机采购)/i;
+
+export function isInvalidBrokerageEntity(item = {}, { blockedNames = null, blockedUrls = null } = {}) {
+  if (!item || typeof item !== "object") return true;
+  const nick = String(item.nickname || "").trim();
+  const winner = String(item.winnerCompany || "").trim();
+  const buyer = String(item.buyerUnit || "").trim();
+  const title = String(item.postTitle || item.title || "").trim();
+  const body = `${title} ${item.rawText || ""} ${item.summary || ""}`;
+  const url = String(item.sourceUrl || item.url || "").trim();
+  const platform = String(item.platform || "").trim();
+  const norm = (s) => String(s || "").trim().toLowerCase();
+
+  if (blockedUrls && blockedUrls.size > 0 && url && blockedUrls.has(norm(url))) return true;
+  if (blockedNames && blockedNames.size > 0) {
+    if ((nick && blockedNames.has(norm(nick))) || (winner && blockedNames.has(norm(winner)))) return true;
+  }
+
+  // 非浏览器插件主动抓回的 CSDN 博客源一律踢除
+  if (item.origin !== "extension" && (/(?:^|\.|\/)csdn\.net(?:\/|$)/i.test(url) || platform === "CSDN 技术社区")) {
+    return true;
+  }
+
+  // 三大运营商及大型云厂商（供给方/国资巨无霸）一律踢除
+  if (TELECOM_OR_CLOUD_GIANT_RE.test(nick) || TELECOM_OR_CLOUD_GIANT_RE.test(winner)) {
+    return true;
+  }
+  if (item.leadSubKind !== "bid_winner" && TELECOM_OR_CLOUD_GIANT_RE.test(buyer)) {
+    return true;
+  }
+
+  // 算力券供给方名单 / 拟兑现报销名单 / 机房空调维保死标
+  if (INVALID_VOUCHER_OR_MAINT_RE.test(body)) {
+    return true;
+  }
+
+  // 政府委办局、海关、疾控、气象气候、特检院、公立医院硬件大标
+  if (item.leadSubKind !== "bid_winner") {
+    if (GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(nick) || GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(buyer) || GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(title)) {
+      return true;
+    }
+  } else {
+    // 即使在中标场景，若中标人自身也是机关/事业单位/医院同样无外采居间价值
+    if (GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(nick) || GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(winner)) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 export function isJunkOrSellerAd({ title = "", snippet = "", url = "" } = {}) {
   const t = String(title || "").trim();
@@ -417,6 +470,7 @@ export function isJunkOrSellerAd({ title = "", snippet = "", url = "" } = {}) {
   if (!t && !s) return true;
   if (JUNK_URL_HOST_RE.test(u) || MEDIA_PORTAL_HOST_RE.test(u)) return true;
   if (JUNK_OR_SELLER_AD_RE.test(t) || PR_NEWS_TITLE_RE.test(t) || PR_NEWS_TITLE_RE.test(s)) return true;
+  if (INVALID_VOUCHER_OR_MAINT_RE.test(`${t} ${s}`)) return true;
   // 标题里连发 3 个以上竖线堆积关键词的典型黑帽 SEO 卖卡垃圾页
   if ((t.match(/\|/g) || []).length >= 3) return true;
   return false;
@@ -510,6 +564,39 @@ export function extractTenderDeadlineFromText(text = "") {
     || clean.match(/(?:提交响应文件|投标截止|响应文件截止|报价截止|公示期至)[^2]{0,28}(202\d)\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/);
   return m ? fmt(m) : "";
 }
+export function extractHtmlTablePreservingText(rawHtml = "", maxLen = 2500) {
+  const stripped = String(rawHtml || "")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<\/(?:td|th)\s*>/gi, " | ")
+    .replace(/<\/(?:tr|p|div|li|h[1-6]|section|article|blockquote)\s*>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  const decoded = decodeHtmlEntities(stripped)
+    .replace(/&#x[0-9a-f]+;|&#\d+;|&nbsp;|&emsp;|&ensp;|&raquo;|&laquo;/gi, " ")
+    .replace(/\?{2,}/g, " ");
+  const lines = decoded
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[ \t]+/g, " ").replace(/(\s*\|\s*){2,}/g, " | ").replace(/^\|\s*|\s*\|$/g, "").trim())
+    .filter((line) => line && !/^(?:首页|政务公开|网站无障碍|适老版|注册|注销|登录|返回顶部|分享到|打印本页|关闭窗口)$/.test(line));
+  const joined = lines.join("\n")
+    .replace(/^[\s\S]{0,420}?(?:您当前的位置|当前位置)[:：]\s*首页[^\n]{0,80}\n?/m, "")
+    .replace(/财政部唯一指定政府采购信息网络发布媒体[\s\S]{0,200}?(?:当前位置[:：][^\n]{0,80}|公告)\n?/g, "")
+    .trim();
+  const anchors = ["中标（成交）信息", "中标(成交)信息", "成交信息", "主要标的信息", "拟发放", "拟支持", "采购意向公开", "项目概况", "一、项目基本情况", "一、项目编号"];
+  let start = 0;
+  for (const a of anchors) {
+    const pos = joined.indexOf(a);
+    if (pos >= 0) {
+      start = Math.max(0, pos - 80);
+      break;
+    }
+  }
+  return joined.slice(start, start + maxLen).trim();
+}
+
 export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   const rawHtml = String(html || "");
   const clean = cleanNoticeBodyText(
@@ -520,6 +607,7 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
       .replace(/<[^>]+>/g, " ")
   );
   if (!clean) return null;
+  const tableExcerpt = extractHtmlTablePreservingText(rawHtml, 2500);
 
   // 从网页 meta 标签、JSON-LD 或正文发布栏二次提取真实发布日期（拦截标题未标年份的 2024 等陈年旧稿）
   let publishedAt = "";
@@ -564,16 +652,40 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   // 提取真正的投标/报价截止日期（绝不把「获取采购文件」起止开始日当截止日）
   const deadline = extractTenderDeadlineFromText(clean);
 
-  // 提取采购人 / 中标供应商 / 代理机构 / 算力券获补企业 / 联系电话
+  // 提取采购人 / 中标供应商 / 代理机构 / 算力券获补企业 / 联系电话（严格隔离甲方代理电话与乙方电话）
   const buyerMatch = clean.match(/(?:采购人信息\s*名\s*称|采购单位|采购人名称|采购人|预算单位)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:大学|学院|医院|研究所|研究院|实验室|中心|局|委|厅|院|公司|集团))/);
   const winnerMatch = clean.match(/(?:中标（成交）信息[\s\S]{0,40}?供应商名称|供应商名称|中标人名称|成交供应商|中标供应商)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,38}?(?:公司|集团|院|中心))/);
+  // 兜底适配 HTML 横向表格（表头「供应商名称 | 中标金额」后紧跟单元格公司名）
+  let winnerCompanyExtracted = winnerMatch ? winnerMatch[1].trim() : "";
+  if (!winnerCompanyExtracted && tableExcerpt) {
+    const winnerSec = (tableExcerpt.match(/(?:中标（成交）信息|中标\(成交\)信息|成交信息)[\s\S]{0,360}/) || [""])[0]
+      .split(/采购人信息|采购代理机构信息|凡对本次|对本次招标提出询问/)[0] || "";
+    const tblCoM = winnerSec.match(/([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,38}?(?:科技有限公司|智能科技有限公司|信息技术有限公司|人工智能有限公司|数据科技有限公司|网络科技有限公司|软件有限公司|股份有限公司|有限责任公司|有限公司|集团))/);
+    if (tblCoM && !/代理有限公司|招标代理/.test(tblCoM[1])) {
+      winnerCompanyExtracted = tblCoM[1].trim();
+    }
+  }
   const agentMatch = clean.match(/(?:采购代理机构信息\s*名\s*称|采购代理机构|招标代理机构|代理机构名称)[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:公司|中心|事务所|集团))/);
-  const subsidyMatch = clean.match(/(?:拟支持|拟发放|拟兑现|算力券|补贴名单)[\s\S]{0,140}?([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,32}?(?:科技有限公司|智能科技有限公司|人工智能有限公司|信息技术有限公司|数据科技有限公司|股份有限公司|有限责任公司|有限公司))/);
-  const contactBlockIdx = clean.search(/对本次招标提出询问|凡对本次采购提出询问|联系人及联系方式|项目联系人|联系方式/);
-  const contactScope = contactBlockIdx >= 0 ? clean.slice(contactBlockIdx, contactBlockIdx + 540) : clean.slice(-760);
+  const subsidyMatch = clean.match(/(?:拟支持|拟发放|拟申领|算力券|补贴名单)[\s\S]{0,140}?([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,32}?(?:科技有限公司|智能科技有限公司|人工智能有限公司|信息技术有限公司|数据科技有限公司|股份有限公司|有限责任公司|有限公司))/);
+  const contactBlockIdx = clean.search(/对本次招标提出询问|凡对本次采购提出询问|采购人信息|采购代理机构信息|联系人及联系方式|项目联系人|联系方式/);
+  const contactScope = contactBlockIdx >= 0 ? clean.slice(contactBlockIdx, contactBlockIdx + 620) : clean.slice(-760);
+  const buyerOrAgentPhones = new Set(
+    [...contactScope.matchAll(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/g)].map((m) => m[1].trim())
+  );
   const phoneMatch = contactScope.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/);
   const personMatch = contactScope.match(/(?:项目联系人|联\s*系\s*人)[:：\s]\s*([\u4e00-\u9fa5]{2,5})/);
   const emailMatch = clean.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
+
+  // 仅允许从明确属于「中标/成交供应商」自身栏位提取乙方电话，且绝不可与公告末尾甲方/代理座机重合
+  let winnerPhone = "";
+  const winnerBlockM = clean.match(/(?:中标（成交）信息|中标\(成交\)信息|中标供应商|成交供应商|中标人名称)[\s\S]{0,280}/);
+  if (winnerBlockM) {
+    const winnerBlock = winnerBlockM[0].split(/采购人信息|采购代理机构信息|对本次招标提出询问|凡对本次采购提出询问|主要标的信息/)[0] || "";
+    const explicitWinnerPhoneM = winnerBlock.match(/(?:供应商联系电话|中标人联系电话|成交供应商电话|乙方电话|供应商电话|联系人电话|联系电话)[:：\s]*(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/);
+    if (explicitWinnerPhoneM && !buyerOrAgentPhones.has(explicitWinnerPhoneM[1].trim())) {
+      winnerPhone = explicitWinnerPhoneM[1].trim();
+    }
+  }
 
   // 跳过官招网及地方政务网顶部导航栏与面包屑，优先从“中标（成交）信息 / 项目概况 / 一、项目编号”起截取正文摘要
   const bodyCleaned = clean
@@ -596,7 +708,7 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
   return {
     publishedAt,
     buyerUnit: buyerMatch ? buyerMatch[1].trim() : "",
-    winnerCompany: winnerMatch ? winnerMatch[1].trim() : "",
+    winnerCompany: winnerCompanyExtracted,
     agentName: agentMatch ? agentMatch[1].trim() : "",
     subsidyCompany: subsidyMatch ? subsidyMatch[1].trim() : "",
     modelText,
@@ -604,8 +716,10 @@ export function parseTenderDetailHtml(html = "", fallbackTitle = "") {
     deadline,
     contactName: personMatch && personMatch[1] !== "空" ? personMatch[1].trim() : "",
     contactPhone: phoneMatch ? phoneMatch[1].trim() : "",
+    winnerPhone,
     contactEmail: emailMatch ? emailMatch[1].trim() : "",
-    excerpt
+    excerpt,
+    tableExcerpt
   };
 }
 
@@ -647,11 +761,21 @@ export function evaluateLeadReachability(lead = {}) {
   };
 }
 
-export function shouldPurgeInvalidLead(item = {}, { today = new Date().toISOString().slice(0, 10), maxDays = 60 } = {}) {
+export function shouldPurgeInvalidLead(item = {}, { today = new Date().toISOString().slice(0, 10), maxDays = 60, blockedNames = null, blockedUrls = null } = {}) {
   if (!item || typeof item !== "object") return true;
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  if (blockedNames && blockedNames.size > 0) {
+    const nick = norm(item.nickname);
+    const winner = norm(item.winnerCompany);
+    if ((nick && blockedNames.has(nick)) || (winner && blockedNames.has(winner))) return true;
+  }
+  if (blockedUrls && blockedUrls.size > 0 && item.sourceUrl && blockedUrls.has(norm(item.sourceUrl))) {
+    return true;
+  }
   if (item.origin === "extension" || item.sourceKind === "comment" || item.sourceKind === "group_warm") {
     return false;
   }
+  if (isInvalidBrokerageEntity(item, { blockedNames, blockedUrls })) return true;
   const title = String(item.postTitle || item.title || "").trim();
   const snippet = String(item.rawText || item.summary || "").trim();
   const url = String(item.sourceUrl || "").trim();
@@ -671,8 +795,33 @@ export function shouldPurgeInvalidLead(item = {}, { today = new Date().toISOStri
 const CLIP_NOISE_RE = /^(?:蹲|同蹲|蹲一个|蹲一下|插眼|马住|mark|收藏|已藏|赞|好厉害|学习了|感谢分享|谢谢分享|厉害|牛+|666+|哈哈哈+|确实|有道理|支持|顶|帮顶|已私|私你了|私信你了|滴滴|dd|\+1|[\s，,。.！!？?~～…👍🙏🔥❤️💪])+$/iu;
 const CLIP_INTENT_RE = /(?:租|算力|机房|整机|八卡|8卡|4卡|多卡|几台|报价|多少钱|价格|预算|试机|测试|微调|训练|推理|显存|专票|含税|包电|怎么联系|有货|能接|求推|推荐|太贵|缺卡|找|问下|咨询|H200|H100|H800|H20|B200|A100|A800|4090|5090|910B|昇腾|L40)/i;
 const CLIP_MODEL_RE = /(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|(?:RTX\s*)?(?:5090|4090D?|3090)|910[BC]?|Atlas\s*800[TI]?\s*A2|昇腾\s*910[BC]?)/i;
+const CLIP_SELLER_PEER_NICK_RE = /(?:算力租赁|智算中心|机房直供|IDC机房|GPU出租|显卡出租|服务器租售|算力云|算力渠道|一手资源|算力销售|算力顾问|机柜托管)/i;
+const CLIP_SELLER_PEER_TEXT_RE = /(?:自家机房|一手资源|机房直出|欢迎同行|同业合作|返佣|找我租|私我报价|有现货可出|现货直发|全网最低价|需要联系我|随时可看机|我们有.{0,10}(?:现货|整机|卡池)可租)/i;
+const CLIP_DIY_GAMER_RE = /(?:自己装机|组装电脑|打游戏|黑神话|吃鸡|显卡天梯|买一张|单卡玩|笔记本电脑|二手显卡卖|装机配置单|学生党.*按小时|毕设.*按小时|一块多一小时|两块多一小时)/i;
 
-export function parseClippedSocialPayload({ platform = "", title = "", url = "", comments = [], rawText = "" } = {}) {
+function isClipCommentTooOld(timeText = "", today = new Date().toISOString().slice(0, 10)) {
+  const s = String(timeText || "").trim();
+  if (!s) return false;
+  const daysM = s.match(/(\d+)\s*天前/);
+  if (daysM && Number(daysM[1]) > 7) return true;
+  if (/(?:周前|个月前|月前|年前)/.test(s)) return true;
+  const ymdM = s.match(/(20[12]\d)[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (ymdM) {
+    const iso = `${ymdM[1]}-${String(ymdM[2]).padStart(2, "0")}-${String(ymdM[3]).padStart(2, "0")}`;
+    const diff = Math.round((new Date(`${today}T00:00:00Z`).getTime() - new Date(`${iso}T00:00:00Z`).getTime()) / 86_400_000);
+    if (Number.isFinite(diff) && diff > 7) return true;
+  }
+  const mdM = s.match(/^(\d{1,2})-(\d{1,2})(?:\s|$)/);
+  if (mdM) {
+    const curYear = Number(today.slice(0, 4)) || 2026;
+    const iso = `${curYear}-${String(mdM[1]).padStart(2, "0")}-${String(mdM[2]).padStart(2, "0")}`;
+    const diff = Math.round((new Date(`${today}T00:00:00Z`).getTime() - new Date(`${iso}T00:00:00Z`).getTime()) / 86_400_000);
+    if (Number.isFinite(diff) && diff > 7) return true;
+  }
+  return false;
+}
+
+export function parseClippedSocialPayload({ platform = "", title = "", url = "", comments = [], rawText = "", blockedNames = null, today = new Date().toISOString().slice(0, 10) } = {}) {
   const cleanUrl = String(url || "").trim();
   const cleanPlatform = String(platform || "").trim()
     || (/xiaohongshu\.com|xhslink\.com/i.test(cleanUrl) ? "小红书"
@@ -694,7 +843,10 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
         nickname: sanitizeForbiddenText(String(c.nickname || c.author || "社媒买家").trim()).slice(0, 40) || "社媒买家",
         text,
         time: String(c.time || "").trim().slice(0, 32),
-        isAuthor: Boolean(c.isAuthor)
+        isAuthor: Boolean(c.isAuthor),
+        hostReplied: Boolean(c.hostReplied),
+        bio: sanitizeForbiddenText(String(c.bio || "").trim()).slice(0, 80),
+        replyTo: sanitizeForbiddenText(String(c.replyTo || "").trim()).slice(0, 40)
       });
     }
   } else if (typeof rawText === "string" && rawText.trim()) {
@@ -703,7 +855,7 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
       const lines = blk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       if (lines.length === 0) continue;
       if (lines.length === 1) {
-        normalizedComments.push({ nickname: "社媒买家", text: sanitizeForbiddenText(lines[0]), time: "", isAuthor: false });
+        normalizedComments.push({ nickname: "社媒买家", text: sanitizeForbiddenText(lines[0]), time: "", isAuthor: false, hostReplied: false, bio: "", replyTo: "" });
       } else {
         const nick = lines[0].replace(/[:：]$/, "").trim();
         const body = sanitizeForbiddenText(lines.slice(1).join(" "));
@@ -711,7 +863,10 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
           nickname: nick.slice(0, 40) || "社媒买家",
           text: body,
           time: "",
-          isAuthor: /作者|博主|楼主/.test(nick)
+          isAuthor: /作者|博主|楼主/.test(nick),
+          hostReplied: false,
+          bio: "",
+          replyTo: ""
         });
       }
     }
@@ -721,7 +876,7 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
   const leads = [];
   const seen = new Set();
 
-  const buildLeadFromText = ({ nickname, text, time, isPostLevel = false }) => {
+  const buildLeadFromText = ({ nickname, text, time, hostReplied = false, bio = "", replyTo = "", isPostLevel = false }) => {
     const modelM = text.match(CLIP_MODEL_RE);
     const modelText = (modelM ? modelM[1] : titleModel || "待沟通卡型").replace(/\s+/g, " ").trim();
     const machineM = text.match(/(\d+)\s*台/);
@@ -755,12 +910,16 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
       phone,
       wechat,
       email,
+      bio,
+      replyTo,
       metaTime: time || "刚通过插件采集",
-      hostReplied: false,
+      hostReplied: Boolean(hostReplied),
       needLevel: highIntent ? "high" : "normal",
       reasonWhyReal: isPostLevel
         ? `在${cleanPlatform}发帖询问算力租用，适合直接评论破冰或私信对接`
-        : `在${cleanPlatform}热帖评论区主动询价/找卡，意向鲜活`,
+        : (hostReplied
+          ? `在${cleanPlatform}热帖评论区主动询价/找卡（博主已回，可补位沟通差异化方案）`
+          : `在${cleanPlatform}热帖评论区主动询价且博主尚未回复，适合优先联系`),
       rawText: text.slice(0, 260),
       summary: text.slice(0, 140)
     };
@@ -768,6 +927,18 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
 
   for (const item of normalizedComments) {
     if (item.isAuthor || /^回复\s*@/.test(item.text) || CLIP_NOISE_RE.test(item.text)) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    if (blockedNames && blockedNames.size > 0 && blockedNames.has(item.nickname.toLowerCase())) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    if (CLIP_SELLER_PEER_NICK_RE.test(`${item.nickname} ${item.bio}`) || CLIP_SELLER_PEER_TEXT_RE.test(item.text)) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    if (CLIP_DIY_GAMER_RE.test(item.text) || isClipCommentTooOld(item.time, today)) {
       filteredNoiseCount += 1;
       continue;
     }
@@ -782,10 +953,18 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
     if (leads.length >= 25) break;
   }
 
-  // 若评论区里还没筛出买家，但主贴标题/正文自身就是在求租找卡，则把发帖人作为线索收入
-  if (leads.length === 0 && cleanTitle && CLIP_INTENT_RE.test(`${cleanTitle} ${rawText.slice(0, 400)}`)) {
+  // 优先置顶博主尚未回复（hostReplied === false）的鲜活高意向买家
+  leads.sort((a, b) => {
+    if (Boolean(a.hostReplied) !== Boolean(b.hostReplied)) return a.hostReplied ? 1 : -1;
+    if (a.needLevel !== b.needLevel) return a.needLevel === "high" ? -1 : 1;
+    return 0;
+  });
+
+  // 仅当页面本身没有有效评论且主帖标题/正文明确表达「求租/找卡」买方诉求时，才把发帖人作为线索收入（避免把卖卡科普主帖误收为买家）
+  const POST_BUYER_SEEK_RE = /(?:求租|找卡|急找|急租|想租|需要租|求推荐.{0,8}(?:机房|算力|卡)|预算.{0,12}租|哪家.{0,8}算力靠谱)/i;
+  if (leads.length === 0 && normalizedComments.length === 0 && cleanTitle && POST_BUYER_SEEK_RE.test(`${cleanTitle} ${String(rawText || "").slice(0, 400)}`)) {
     const bodyExcerpt = sanitizeForbiddenText(String(rawText || cleanTitle).trim()).slice(0, 220);
-    if (!isJunkOrSellerAd({ title: cleanTitle, snippet: bodyExcerpt, url: cleanUrl })) {
+    if (!isJunkOrSellerAd({ title: cleanTitle, snippet: bodyExcerpt, url: cleanUrl }) && !CLIP_SELLER_PEER_TEXT_RE.test(bodyExcerpt)) {
       leads.push(buildLeadFromText({
         nickname: `${cleanPlatform}发帖买家`,
         text: `${cleanTitle}${bodyExcerpt && bodyExcerpt !== cleanTitle ? `：${bodyExcerpt}` : ""}`,
@@ -1167,6 +1346,7 @@ export function createPlatformServer(options = {}) {
   const aiConfigFile = path.join(dataDir, "ai-config.json");
   const marketFile = path.join(dataDir, "market-prices.json");
   const autopatrolFile = path.join(dataDir, "fishpond-autopatrol.json");
+  const feedbackFile = path.join(dataDir, "fishpond-feedback.json");
   const backupDir = path.join(dataDir, "backups");
   const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
@@ -1480,6 +1660,152 @@ export function createPlatformServer(options = {}) {
     }
   }
 
+  const FISHPOND_FEEDBACK_REASON_MAP = {
+    seller_peer: "这是同行卖卡 / 运营商 / 云大厂，不是真买家",
+    gov_heavy_bid: "这是政府发券 / 医院买断 / 空调维保，无居间空间",
+    single_card_diy: "这是个人单卡 DIY / 玩游戏，不是企业包月客户",
+    wrong_phone: "电话抓错（把甲方/代理电话当成了乙方电话）"
+  };
+
+  function defaultFishpondFeedbackState() {
+    return { items: [] };
+  }
+
+  function readFishpondFeedback() {
+    if (!fs.existsSync(feedbackFile)) return defaultFishpondFeedbackState();
+    try {
+      const saved = JSON.parse(fs.readFileSync(feedbackFile, "utf8"));
+      const items = Array.isArray(saved?.items) ? saved.items.filter((x) => x && typeof x === "object") : [];
+      return { items: items.slice(0, 200) };
+    } catch {
+      return defaultFishpondFeedbackState();
+    }
+  }
+
+  function saveFishpondFeedback(next) {
+    const clean = { items: Array.isArray(next?.items) ? next.items.slice(0, 200) : [] };
+    atomicWriteJson(feedbackFile, clean, 0o600);
+    return clean;
+  }
+
+  function getFeedbackBlockSets() {
+    const { items } = readFishpondFeedback();
+    const blockedNames = new Set();
+    const blockedUrls = new Set();
+    for (const it of items) {
+      if (it.reason === "wrong_phone") continue;
+      const names = [it.buyerName, it.nickname, it.winnerCompany];
+      for (const n of names) {
+        const clean = String(n || "").trim().toLowerCase();
+        if (clean && clean.length >= 2) blockedNames.add(clean);
+      }
+      const u = String(it.sourceUrl || "").trim().toLowerCase();
+      if (u) blockedUrls.add(u);
+    }
+    const recentExamples = items.slice(0, 12).map((it) => ({
+      buyerName: String(it.buyerName || it.nickname || "").slice(0, 40),
+      title: String(it.title || "").slice(0, 80),
+      reason: it.reason,
+      reasonLabel: FISHPOND_FEEDBACK_REASON_MAP[it.reason] || it.reasonLabel || ""
+    }));
+    return { blockedNames, blockedUrls, recentExamples };
+  }
+
+  const PRIVATE_COMPANY_FOR_ENRICH_RE = /(?:科技有限公司|智能科技有限公司|信息技术有限公司|人工智能有限公司|数据科技有限公司|网络科技有限公司|软件有限公司|电子科技有限公司|云计算有限公司|有限责任公司|股份有限公司)$/;
+  const NON_PRIVATE_ENRICH_EXCLUDE_RE = /(?:中国移动|中国联通|中国电信|通信集团|通信有限公司|广播电视网络|阿里云|腾讯云|华为云|百度智能云|火山引擎|天翼云|移动云|联通云|人民政府|大数据局|发展改革|科技局|财政局|经信局|海关|医院|大学|学院|疾控|气候中心|特检院|规划院)/;
+
+  async function enrichMissingCompanyContacts(leads = [], marketCfg = {}, aiCfg = {}) {
+    const targets = leads
+      .filter((it) => !it.phone && !it.email && it.sourceKind !== "comment")
+      .filter((it) => {
+        const name = String(it.winnerCompany || it.nickname || "").trim();
+        return name.length >= 6 && PRIVATE_COMPANY_FOR_ENRICH_RE.test(name) && !NON_PRIVATE_ENRICH_EXCLUDE_RE.test(name);
+      })
+      .slice(0, 4);
+
+    if (targets.length === 0) return;
+
+    await Promise.all(targets.map(async (lead) => {
+      const companyName = String(lead.winnerCompany || lead.nickname || "").trim();
+      try {
+        const res = await runUnifiedWebSearch(`"${companyName}" 联系电话 OR 商务邮箱 OR 官网`, marketCfg, { freshness: "oneYear", count: 5 });
+        const matchedItems = (Array.isArray(res?.items) ? res.items : [])
+          .filter((r) => {
+            const combined = `${r.title || ""} ${r.snippet || ""}`;
+            if (!combined.includes(companyName)) return false;
+            if (/代理机构|招标代理|采购代理|招标公告|中标公告/.test(combined) && !/官网|联系我们|关于我们|招聘/.test(combined)) return false;
+            return true;
+          })
+          .slice(0, 4);
+
+        if (matchedItems.length === 0) {
+          lead.reachabilityLabel = "实名民营·待查官网";
+          return;
+        }
+
+        const mergedText = matchedItems.map((m) => `${m.title} ${m.snippet}`).join(" | ");
+        const cleanNoMask = mergedText.replace(/1[3-9]\d\*{3,6}\d{2,4}/g, " ");
+        const candPhone = (cleanNoMask.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/) || [])[1] || "";
+        const candEmail = (cleanNoMask.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/) || [])[1] || "";
+        if (!candPhone && !candEmail) {
+          lead.reachabilityLabel = "实名民营·待查官网";
+          return;
+        }
+
+        let verifiedPhone = "";
+        let verifiedEmail = "";
+        if (aiCfg?.apiKey) {
+          try {
+            const sys = [
+              "你是企业公开联系方式核验员。请严格对照搜索结果片段，判断其中出现的电话或邮箱是否 100% 属于目标民营企业自身的官网/公开招聘/商务联系。",
+              "硬性原则：凡是招标代理机构电话、甲方采购单位电话、其他同名/近似公司电话、或带星号掩码号，一律返回空字符串。宁缺毋滥，绝不张冠李戴！",
+              '严格返回 JSON：{ "verifiedPhone": "", "verifiedEmail": "" }'
+            ].join("\n");
+            const raw = await callDeepSeek({
+              ...aiCfg,
+              temperature: 0,
+              jsonMode: true,
+              messages: [
+                { role: "system", content: sys },
+                { role: "user", content: JSON.stringify({ companyName, snippets: matchedItems.map((m) => ({ title: m.title, snippet: m.snippet, url: m.url })) }) }
+              ]
+            });
+            const parsed = JSON.parse(raw);
+            const p = String(parsed?.verifiedPhone || "").trim();
+            const e = String(parsed?.verifiedEmail || "").trim();
+            if (/^(?:1[3-9]\d{9}|0\d{2,3}-\d{7,8})$/.test(p) && cleanNoMask.includes(p)) verifiedPhone = p;
+            if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10}$/.test(e) && cleanNoMask.includes(e)) verifiedEmail = e;
+          } catch {
+            // AI 核验失败时走保守同名非代理兜底
+            if (candPhone && !lead._buyerOrAgentPhones?.includes(candPhone)) verifiedPhone = candPhone;
+            if (candEmail) verifiedEmail = candEmail;
+          }
+        } else {
+          if (candPhone && !lead._buyerOrAgentPhones?.includes(candPhone)) verifiedPhone = candPhone;
+          if (candEmail) verifiedEmail = candEmail;
+        }
+
+        if (verifiedPhone || verifiedEmail) {
+          if (verifiedPhone) {
+            lead.phone = verifiedPhone;
+            lead.contactPhone = verifiedPhone;
+            lead.phoneVerifiedForWinner = true;
+          }
+          if (verifiedEmail) {
+            lead.email = verifiedEmail;
+            lead.contactEmail = verifiedEmail;
+          }
+          lead.reachabilityLevel = "direct_contact";
+          lead.reachabilityLabel = verifiedPhone ? "查得企业电话" : "查得企业邮箱";
+        } else {
+          lead.reachabilityLabel = "实名民营·待查官网";
+        }
+      } catch {
+        lead.reachabilityLabel = "实名民营·待查官网";
+      }
+    }));
+  }
+
   async function discoverRealLeads({ scene = "gov_tender", keyword = "", days = 30, forceRefresh = false } = {}) {
     const normalizedScene = scene === "ai_company" ? "policy_company" : scene;
     const cleanScene = ["gov_tender", "bid_winner", "web_buyer", "policy_company"].includes(normalizedScene) ? normalizedScene : "gov_tender";
@@ -1501,6 +1827,7 @@ export function createPlatformServer(options = {}) {
       ? (cleanDays <= 7 ? 35 : 75)
       : (cleanDays <= 3 ? 7 : (cleanDays <= 7 ? 16 : 45));
     const marketCfg = readMarketState();
+    const feedbackBlocks = getFeedbackBlockSets();
     const freshness = cleanDays <= 7 ? "oneWeek" : "oneMonth";
     const rawPool = [];
     let scannedCount = 0;
@@ -1512,8 +1839,8 @@ export function createPlatformServer(options = {}) {
       const ccgpKw = cleanKw || "算力";
       const bidType = cleanScene === "bid_winner" ? 7 : 0;
       const webQuery = cleanScene === "bid_winner"
-        ? `${curYear} 智算 算力服务 中标公告 供应商 ${cleanKw}`.trim()
-        : `${curYear} 算力租赁 GPU服务器 询价公告 采购预算 ${cleanKw}`.trim();
+        ? `${curYear} 智算 算力服务 中标公告 科技有限公司 ${cleanKw}`.trim()
+        : `${curYear} 算力租赁 GPU算力服务 询价公告 采购预算 ${cleanKw}`.trim();
 
       const [ccgpRes, webRes] = await Promise.all([
         fetchCcgpCandidates({ kw: ccgpKw, bidType, days: cleanDays }),
@@ -1568,9 +1895,9 @@ export function createPlatformServer(options = {}) {
     } else {
       const queries = cleanScene === "policy_company"
         ? [
-          `${curYear} 算力券 拟发放 企业名单 公示 ${cleanKw}`.trim(),
-          `${curYear} 算力服务器 智算 采购意向公开 预算 ${cleanKw}`.trim(),
-          `${curYear} 算力补贴 智算券 拟支持 公示 名单 ${cleanKw}`.trim()
+          `${curYear} 算力券 拟发放 企业名单 科技有限公司 公示 ${cleanKw}`.trim(),
+          `${curYear} 算力服务 租赁 采购意向公开 预算 ${cleanKw}`.trim(),
+          `${curYear} 算力券 拟申领 拟支持 人工智能企业 名单 ${cleanKw}`.trim()
         ]
         : [
           `${curYear} 算力服务器 租赁 询价 比选 公告 ${cleanKw}`.trim(),
@@ -1598,28 +1925,6 @@ export function createPlatformServer(options = {}) {
           });
         }
       }
-
-      // 全网求租场景额外并入 CSDN 公开最新算力技术讨论
-      if (cleanScene === "web_buyer") {
-        const csdnItems = await fetchCsdnCandidates(cleanKw || "GPU 算力租赁 4090");
-        for (const it of csdnItems) {
-          scannedCount += 1;
-          if (isJunkOrSellerAd(it) || isStaleDiscoveryItem({ ...it, publishedAt: it.pubDate }, { maxDays: maxAgeDays, today: todayStr })) {
-            filteredJunkCount += 1;
-            continue;
-          }
-          rawPool.push({
-            sourceChannel: "CSDN 技术社区",
-            title: it.title,
-            url: it.url,
-            publishedAt: it.pubDate || "",
-            buyerHint: it.author || "",
-            agentHint: "",
-            snippet: it.snippet,
-            isOfficialTender: false
-          });
-        }
-      }
     }
 
     // URL 去重
@@ -1633,7 +1938,7 @@ export function createPlatformServer(options = {}) {
       if (uniquePool.length >= 10) break;
     }
 
-    // 2. 并发抓取前 8 条详情正文，提取真实采购人、中标人、预算万元、发布日期、截止时间与电话
+    // 2. 并发抓取前 8 条详情正文，提取真实采购人、中标人、预算万元、发布日期、截止时间与严格隔离的电话
     await Promise.all(uniquePool.slice(0, 8).map(async (row) => {
       if (!row.url) return;
       const html = await fetchSafeHtml(row.url, 5500);
@@ -1648,7 +1953,7 @@ export function createPlatformServer(options = {}) {
       return s;
     };
 
-    // 3. 抓正文后二次门禁：淘汰正文暴露的历史旧稿（如 2024 年新闻）、门户公关软文、以及既无电话也无实名主体的死胡同网页
+    // 3. 抓正文后二次门禁：淘汰三大运营商/云大厂、政府发券机关/海关/疾控/医院硬件大标、算力券供给方/拟兑现、空调维保、旧稿与负向反馈拉黑主体
     let ruleLeads = [];
     for (let idx = 0; idx < uniquePool.length; idx++) {
       const row = uniquePool[idx];
@@ -1677,14 +1982,11 @@ export function createPlatformServer(options = {}) {
         .trim()
         .slice(0, 28);
 
-      const isSocialCommunity = row.sourceChannel === "CSDN 技术社区";
       const leadSubKind = cleanScene === "bid_winner"
         ? "bid_winner"
         : cleanScene === "policy_company"
           ? (/采购意向/.test(row.title) ? "gov_tender" : "policy_subsidy")
-          : isSocialCommunity
-            ? "social_post"
-            : (cleanScene === "gov_tender" || row.isOfficialTender ? "gov_tender" : "enterprise_inquiry");
+          : (cleanScene === "gov_tender" || row.isOfficialTender ? "gov_tender" : "enterprise_inquiry");
 
       const unitName = cleanScene === "bid_winner"
         ? (cleanBuyerCandidate(d.winnerCompany) || validHint || titleFallback || "中标集成商")
@@ -1703,12 +2005,15 @@ export function createPlatformServer(options = {}) {
         continue;
       }
 
+      // 根治张冠李戴：中标集成商与算力券公示绝不把公告末尾甲方/代理座机赋给乙方
+      const isWinnerOrSubsidy = leadSubKind === "bid_winner" || leadSubKind === "policy_subsidy";
       const cleanTitle = sanitizeForbiddenText(row.title).slice(0, 110);
-      const cleanPhone = d.contactPhone || "";
-      const cleanEmail = d.contactEmail || "";
+      const cleanPhone = isWinnerOrSubsidy ? (d.winnerPhone || "") : (d.contactPhone || "");
+      const cleanContactName = isWinnerOrSubsidy && !d.winnerPhone ? "" : sanitizeForbiddenText(d.contactName || "");
+      const cleanEmail = isWinnerOrSubsidy ? "" : (d.contactEmail || "");
       const candidate = {
         idx,
-        sourceKind: isSocialCommunity ? "comment" : ((cleanScene === "gov_tender" || (row.isOfficialTender && leadSubKind === "gov_tender")) ? "tender" : "web_lead"),
+        sourceKind: (cleanScene === "gov_tender" || (row.isOfficialTender && leadSubKind === "gov_tender")) ? "tender" : "web_lead",
         leadSubKind,
         platform: row.sourceChannel,
         nickname: sanitizeForbiddenText(unitName).slice(0, 60) || "潜在算力采购方",
@@ -1725,22 +2030,28 @@ export function createPlatformServer(options = {}) {
         deadline: d.deadline || "",
         daysLeft,
         isExpired: false,
-        contactName: sanitizeForbiddenText(d.contactName || ""),
+        contactName: cleanContactName,
         phone: cleanPhone,
         contactPhone: cleanPhone,
+        phoneVerifiedForWinner: isWinnerOrSubsidy ? Boolean(d.winnerPhone) : Boolean(cleanPhone),
         email: cleanEmail,
         contactEmail: cleanEmail,
         needLevel: (d.budget >= 100000 || cleanPhone || (row.isOfficialTender && leadSubKind === "gov_tender")) ? "high" : "normal",
         reasonWhyReal: leadSubKind === "bid_winner"
-          ? "近期刚中标智算/算力项目，总包集成商常需对外寻源现成整机配合交付验收"
+          ? "近期刚中标智算/算力项目的民营总包方，常需对外寻源现成整机配合交付验收"
           : leadSubKind === "policy_subsidy"
-            ? "政府算力券补贴公示或采购意向单位，需在窗口期内对接合规专票机房签约"
-            : isSocialCommunity
-              ? "技术社区近期真实算力求租/选型讨论，可直接跟帖互动或私信对接"
-              : (row.isOfficialTender ? "官方公开采购/询价项目，预算与采购主体明确" : "公开算力询价与比选需求"),
+            ? "拟获政府算力券补贴的企业单位，需在窗口期内对接合规专票机房花掉额度"
+            : (row.isOfficialTender ? "官方公开采购/询价项目，预算与采购主体明确" : "公开算力询价与比选需求"),
         summary: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 160),
-        rawText: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 220)
+        rawText: sanitizeForbiddenText(d.excerpt || row.snippet || row.title).slice(0, 220),
+        _tableExcerpt: d.tableExcerpt || d.excerpt || row.snippet || row.title,
+        _buyerOrAgentPhones: d.contactPhone ? [d.contactPhone] : []
       };
+
+      if (isInvalidBrokerageEntity(candidate, feedbackBlocks)) {
+        filteredJunkCount += 1;
+        continue;
+      }
 
       const reach = evaluateLeadReachability(candidate);
       if (reach.reachabilityLevel === "unreachable") {
@@ -1748,33 +2059,39 @@ export function createPlatformServer(options = {}) {
         continue;
       }
       candidate.reachabilityLevel = reach.reachabilityLevel;
-      candidate.reachabilityLabel = reach.reachabilityLabel;
+      candidate.reachabilityLabel = isWinnerOrSubsidy && !cleanPhone ? "实名民营·待查官网" : reach.reachabilityLabel;
       ruleLeads.push(candidate);
     }
 
-    // 4. 若已配置 DeepSeek，再过一道大模型真伪质检门禁（踢掉漏网的卖卡软文/纯新闻，并写出切入打法）
+    // 4. DeepSeek 四关一票否决严审（喂入 2,500 字保表格结构正文 + 历史错单反面教材）
     const aiCfg = readAiConfig();
     let aiFiltered = false;
     if (aiCfg.apiKey && ruleLeads.length > 0) {
       try {
-        const sceneAuditRule = cleanScene === "policy_company"
-          ? "当前场景是【政府算力券拟发放/支持企业公示名单、高校或国企智算采购意向公开】。只保留官方补贴公示名单、明确获补企业或真实采购意向披露；坚决剔除一切科技媒体融资新闻、创始人专访、行业盘点、同行卖算力广告和无明确主体的泛资讯。"
-          : "请审核以下抓取到的网页候选条目，剔除【同行卖算力广告、科普文章、媒体融资新闻、纯买办公电脑】等无效信息，只保留真正有 GPU/算力租赁采购意向、中标集成商外采需求或扩充算力的真实目标客户。";
         const sys = [
-          `你是资深算力居间经纪人的线索质检官。${sceneAuditRule}`,
-          "对保留的条目返回 JSON：{ \"kept\": [ { \"idx\": 原序号数字, \"buyerName\": \"真实采购单位、中标集成商或获补企业中文全称（禁止填纯英文数字账号或媒体名，≤30字）\", \"modelText\": \"推断所需卡型或算力类型\", \"needLevel\": \"high 或 normal\", \"reasonWhyReal\": \"≤45字大白话说明为什么值得联系及切入点\" } ] }",
+          "你是算力居间撮合平台的严格线索审核官。我们是「纯居间撮合（客户与机房直签、我们赚服务费、不垫资、不买卖二手/物理硬件）」模式。",
+          "请对每条候选线索逐一执行【四关一票否决】，任何一关不通过立即剔除（不要放进 kept 数组）：",
+          "【第 1 关·主体身份关】：凡是三大运营商（移动/联通/电信及产业互联网子公司）、云大厂（华为云/阿里云/腾讯云/百度云/火山引擎）、政府发券主管机关（大数据局/发改委/经信/科技/财政）、海关/疾控/气象气候/特检院/规划院、公立医院，以及算力券「供给方/服务商目录」或「拟兑现/结算/报销」名单，一票否决！只保留真正要对外租卡的民营 AI/科技企业、中标民营系统集成商、高校/科研算力租赁课题组。",
+          "【第 2 关·采购模式关】：凡是机房精密空调/UPS/供配电/装修维保、纯买断办公电脑/医疗硬件大标、纯软件开发、或政府发券政策通知，一票否决！只留有明显 GPU/算力租用或外采交付空间的真实需求。",
+          "【第 3 关·联系方式归属关】：仔细核对 tableExcerpt 里的表格与正文！如果是中标公告，公告末尾「采购人信息/代理机构信息」里的座机是甲方或代理的电话，绝不能算作中标乙方电话，此时 verifiedPhone 必须返回空字符串 \"\"；只有当正文明确写明属于采购人本人（询价公告）或中标乙方自身栏位电话时，才填入 verifiedPhone。",
+          "【第 4 关·商机鲜活度关】：必须未过截止日、非陈年旧闻、非卖卡同行软文。",
+          "如果输入里包含 recentNegativeFeedback（老板过去亲手标错的错单反面教材），请举一反三同类全部剔除！",
+          '严格返回 JSON：{ "kept": [ { "idx": 原序号数字, "buyerName": "真实买方或中标民营企业中文全称（≤30字）", "modelText": "推断所需卡型或算力类型", "verifiedPhone": "核实归属正确的电话，不确定或属甲方代理时必须留空串", "needLevel": "high 或 normal", "reasonWhyReal": "≤45字大白话说明为什么是纯居间可跟的真买方及切入点" } ] }',
           "严禁编造原文没有的电话或预算；严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
         ].join("\n");
         const compactInput = ruleLeads.map((r) => ({
           idx: r.idx,
+          leadSubKind: r.leadSubKind,
           title: r.title,
           unit: r.nickname,
+          winnerCompany: r.winnerCompany,
+          buyerUnit: r.buyerUnit,
           url: r.sourceUrl,
           publishedAt: r.publishedAt,
           budget: r.budget,
           deadline: r.deadline,
           phone: r.phone,
-          snippet: r.summary
+          tableExcerpt: String(r._tableExcerpt || r.summary || "").slice(0, 2500)
         }));
         const rawAi = await callDeepSeek({
           ...aiCfg,
@@ -1782,7 +2099,14 @@ export function createPlatformServer(options = {}) {
           jsonMode: true,
           messages: [
             { role: "system", content: sys },
-            { role: "user", content: JSON.stringify({ scene: cleanScene, candidates: compactInput }) }
+            {
+              role: "user",
+              content: JSON.stringify({
+                scene: cleanScene,
+                recentNegativeFeedback: feedbackBlocks.recentExamples,
+                candidates: compactInput
+              })
+            }
           ]
         });
         const parsedAi = JSON.parse(rawAi);
@@ -1794,17 +2118,30 @@ export function createPlatformServer(options = {}) {
             const hit = keptMap.get(base.idx);
             if (!hit) continue;
             const aiBuyer = cleanBuyerCandidate(hit.buyerName);
+            const isWinnerOrSub = base.leadSubKind === "bid_winner" || base.leadSubKind === "policy_subsidy";
+            const rawAiPhone = String(hit.verifiedPhone || "").trim();
+            const safeAiPhone = /^(?:1[3-9]\d{9}|0\d{2,3}-\d{7,8})$/.test(rawAiPhone)
+              && !(isWinnerOrSub && base._buyerOrAgentPhones?.includes(rawAiPhone))
+              ? rawAiPhone
+              : "";
+            const nextPhone = hit.verifiedPhone !== undefined ? safeAiPhone : base.phone;
             const updated = {
               ...base,
               nickname: sanitizeForbiddenText(aiBuyer || base.nickname).slice(0, 60) || base.nickname,
+              winnerCompany: isWinnerOrSub && aiBuyer ? sanitizeForbiddenText(aiBuyer).slice(0, 60) : base.winnerCompany,
               modelText: sanitizeForbiddenText(hit.modelText || base.modelText).slice(0, 40) || base.modelText,
+              phone: nextPhone,
+              contactPhone: nextPhone,
+              phoneVerifiedForWinner: isWinnerOrSub ? Boolean(nextPhone) : Boolean(nextPhone),
               needLevel: hit.needLevel === "high" ? "high" : base.needLevel,
               reasonWhyReal: sanitizeForbiddenText(hit.reasonWhyReal || base.reasonWhyReal).slice(0, 90)
             };
+            // AI 改写主体名后再过一遍黑名单，防止三大运营商/机关借壳漏网
+            if (isInvalidBrokerageEntity(updated, feedbackBlocks)) continue;
             const reach = evaluateLeadReachability(updated);
             if (reach.reachabilityLevel === "unreachable") continue;
             updated.reachabilityLevel = reach.reachabilityLevel;
-            updated.reachabilityLabel = reach.reachabilityLabel;
+            updated.reachabilityLabel = isWinnerOrSub && !nextPhone ? "实名民营·待查官网" : reach.reachabilityLabel;
             nextLeads.push(updated);
           }
           filteredJunkCount += Math.max(0, beforeLen - nextLeads.length);
@@ -1815,6 +2152,9 @@ export function createPlatformServer(options = {}) {
         // AI 超时或失败时平滑保留规则提取结果，绝不白屏报错
       }
     }
+
+    // 5. 民营中标乙方/获补企业二段联网查号与同名核验（对不上号宁可留空标待查官网）
+    await enrichMissingCompanyContacts(ruleLeads, marketCfg, aiCfg);
 
     // 按直拨电话 > 临期急单 > 10万+预算大单排序
     ruleLeads.sort((a, b) => {
@@ -1834,7 +2174,7 @@ export function createPlatformServer(options = {}) {
       scannedCount,
       filteredAdCount: filteredJunkCount,
       filteredJunkCount,
-      leads: ruleLeads.map(({ idx: _omit, ...rest }) => rest)
+      leads: ruleLeads.map(({ idx: _omit, _tableExcerpt: _omit2, _buyerOrAgentPhones: _omit3, ...rest }) => rest)
     };
     if (discoverCache.size >= 100) {
       const oldestKey = discoverCache.keys().next().value;
@@ -1842,34 +2182,6 @@ export function createPlatformServer(options = {}) {
     }
     discoverCache.set(cacheKey, { at: Date.now(), payload });
     return { ...payload, cached: false, fromCache: false };
-  }
-
-  async function fetchCsdnCandidates(keyword = "GPU 算力租赁") {
-    try {
-      const url = `https://so.csdn.net/api/v3/search?q=${encodeURIComponent(keyword)}&t=all&p=1&s=new&tm=30`;
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4500);
-      try {
-        const r = await fetch(url, {
-          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" },
-          signal: ctrl.signal
-        });
-        if (!r.ok) return [];
-        const data = await r.json().catch(() => ({}));
-        const list = Array.isArray(data?.result_vos) ? data.result_vos : [];
-        return list.slice(0, 6).map((row) => ({
-          title: stripHtmlAndCompact(row.title || "", 110),
-          snippet: stripHtmlAndCompact(row.description || row.digest || "", 200),
-          url: String(row.url || "").trim(),
-          pubDate: String(row.create_time_str || "").slice(0, 10),
-          author: String(row.nickname || row.author || "").trim()
-        })).filter((x) => x.title && /^https?:\/\//i.test(x.url));
-      } finally {
-        clearTimeout(timer);
-      }
-    } catch {
-      return [];
-    }
   }
 
   function defaultAutoPatrolState() {
@@ -1909,9 +2221,10 @@ export function createPlatformServer(options = {}) {
       const clipToken = String(saved.clipToken || "").trim() || fallbackClipToken || fallback.clipToken;
       if (!fallbackClipToken) fallbackClipToken = clipToken;
       const todayStr = beijingDate();
+      const feedbackBlocks = getFeedbackBlockSets();
       const rawInbox = Array.isArray(saved.inbox) ? saved.inbox : [];
       const cleanInbox = rawInbox
-        .filter((it) => !shouldPurgeInvalidLead(it, { today: todayStr, maxDays: 60 }))
+        .filter((it) => !shouldPurgeInvalidLead(it, { today: todayStr, maxDays: 60, ...feedbackBlocks }))
         .slice(0, 80)
         .map((it) => {
           const nextSummary = cleanNoticeBodyText(it.summary || "");
@@ -1923,8 +2236,34 @@ export function createPlatformServer(options = {}) {
             nextDeadline = fixedDl;
             nextDaysLeft = Math.round((new Date(`${fixedDl}T00:00:00Z`).getTime() - new Date(`${todayStr}T00:00:00Z`).getTime()) / 86_400_000);
           }
-          if (nextSummary !== (it.summary || "") || nextRaw !== (it.rawText || "") || nextDeadline !== (it.deadline || "")) {
-            return { ...it, summary: nextSummary.slice(0, 160), rawText: nextRaw.slice(0, 220), deadline: nextDeadline, daysLeft: nextDaysLeft };
+          // 清洗历史中标/算力券卡片中误带的公告末尾甲方/代理座机
+          const isWinnerOrSub = it.leadSubKind === "bid_winner" || it.leadSubKind === "policy_subsidy";
+          const rawPhone = String(it.phone || it.contactPhone || "").trim();
+          const suspectBuyerLandline = isWinnerOrSub
+            && !it.phoneVerifiedForWinner
+            && /^0\d{2,3}-\d{7,8}$/.test(rawPhone);
+          const nextPhone = suspectBuyerLandline ? "" : rawPhone;
+          const nextContactName = suspectBuyerLandline ? "" : (it.contactName || "");
+          const nextReachLabel = suspectBuyerLandline ? "实名民营·待查官网" : it.reachabilityLabel;
+          const nextReachLevel = suspectBuyerLandline ? "named_entity" : it.reachabilityLevel;
+          if (
+            nextSummary !== (it.summary || "")
+            || nextRaw !== (it.rawText || "")
+            || nextDeadline !== (it.deadline || "")
+            || suspectBuyerLandline
+          ) {
+            return {
+              ...it,
+              summary: nextSummary.slice(0, 160),
+              rawText: nextRaw.slice(0, 220),
+              deadline: nextDeadline,
+              daysLeft: nextDaysLeft,
+              phone: nextPhone,
+              contactPhone: nextPhone,
+              contactName: nextContactName,
+              reachabilityLabel: nextReachLabel,
+              reachabilityLevel: nextReachLevel
+            };
           }
           return it;
         });
@@ -2267,6 +2606,13 @@ export function createPlatformServer(options = {}) {
   function withPatrolWriteLock(fn) {
     const next = patrolWriteChain.then(fn, fn);
     patrolWriteChain = next.catch(() => {});
+    return next;
+  }
+
+  let feedbackWriteChain = Promise.resolve();
+  function withFeedbackWriteLock(fn) {
+    const next = feedbackWriteChain.then(fn, fn);
+    feedbackWriteChain = next.catch(() => {});
     return next;
   }
 
@@ -2984,22 +3330,190 @@ export function createPlatformServer(options = {}) {
           return sendJson(res, 401, { error: "收客密钥无效或未登录，请从平台重新复制专属收客密钥" }, cors);
         }
         const body = await readJsonBody(req, 2 * 1024 * 1024).catch(() => ({}));
+        const feedbackBlocks = getFeedbackBlockSets();
         const parsed = parseClippedSocialPayload({
           platform: body.platform,
           title: body.title,
           url: body.url,
           comments: body.comments,
-          rawText: body.rawText
+          rawText: body.rawText,
+          blockedNames: feedbackBlocks.blockedNames,
+          today: beijingDate()
         });
-        const { addedCount, addedItems } = await withPatrolWriteLock(() => mergeIntoPatrolInbox(parsed.leads, { origin: "extension" }));
+
+        // 若已配置 DeepSeek，过一道社媒评论 AI 语义去伪（踢隐蔽同行双簧小号、探价贩子、DIY 单卡装机党、过期老评）
+        let finalLeads = parsed.leads;
+        let extraNoiseCount = 0;
+        let aiFiltered = false;
+        const aiCfg = readAiConfig();
+        if (aiCfg.apiKey && finalLeads.length > 0) {
+          try {
+            const sys = [
+              "你是算力居间撮合平台的社媒评论区去伪专家。我们只服务真正有 GPU/算力租用需求的 B 端企业/团队/高校买家。",
+              "请逐条判断候选评论是否为真实买方，以下 4 类一票否决（不要放进 kept）：",
+              "1. 同行卖卡马甲/双簧小号（例如假装问价实则引流、声称自己有卡/机房资源、互捧托儿）；",
+              "2. 个人游戏/学生单卡 DIY 装机党、买二手显卡或几块钱按小时租单卡玩游戏；",
+              "3. 纯闲聊、抬杠、吃瓜吐槽、无实际租用卡算力意图；",
+              "4. 明显超过 7 天的过期老评或已结束需求。",
+              "对真实买家保留，优先给尚未被博主回复（hostReplied=false）且需求清晰的买家标记 needLevel=high。",
+              '严格返回 JSON：{ "kept": [ { "idx": 原序号数字, "modelText": "卡型或算力类型", "needLevel": "high 或 normal", "reasonWhyReal": "≤40字大白话说明为何是真买家及破冰切入点" } ] }',
+              "严禁编造联系方式，严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
+            ].join("\n");
+            const compactComments = finalLeads.map((l, idx) => ({
+              idx,
+              nickname: l.nickname,
+              bio: l.bio || "",
+              time: l.metaTime || "",
+              hostReplied: Boolean(l.hostReplied),
+              replyTo: l.replyTo || "",
+              text: l.rawText || l.summary || ""
+            }));
+            const rawAi = await callDeepSeek({
+              ...aiCfg,
+              temperature: 0.1,
+              jsonMode: true,
+              messages: [
+                { role: "system", content: sys },
+                {
+                  role: "user",
+                  content: JSON.stringify({
+                    platform: parsed.platform,
+                    postTitle: parsed.title,
+                    postExcerpt: String(body.rawText || "").slice(0, 600),
+                    recentNegativeFeedback: feedbackBlocks.recentExamples,
+                    comments: compactComments
+                  })
+                }
+              ]
+            });
+            const parsedAi = JSON.parse(rawAi);
+            if (Array.isArray(parsedAi?.kept)) {
+              const keptMap = new Map(parsedAi.kept.map((k) => [Number(k.idx), k]));
+              const beforeLen = finalLeads.length;
+              finalLeads = finalLeads
+                .map((lead, idx) => {
+                  const hit = keptMap.get(idx);
+                  if (!hit) return null;
+                  return {
+                    ...lead,
+                    modelText: sanitizeForbiddenText(hit.modelText || lead.modelText).slice(0, 40) || lead.modelText,
+                    needLevel: hit.needLevel === "high" ? "high" : lead.needLevel,
+                    reasonWhyReal: sanitizeForbiddenText(hit.reasonWhyReal || lead.reasonWhyReal).slice(0, 90)
+                  };
+                })
+                .filter(Boolean);
+              extraNoiseCount = Math.max(0, beforeLen - finalLeads.length);
+              aiFiltered = true;
+            }
+          } catch {
+            // AI 超时或异常平滑回退规则结果
+          }
+        }
+
+        const { addedCount, addedItems } = await withPatrolWriteLock(() => mergeIntoPatrolInbox(finalLeads, { origin: "extension" }));
         return sendJson(res, 200, {
           ok: true,
           platform: parsed.platform,
-          totalExtracted: parsed.leads.length,
+          aiFiltered,
+          totalExtracted: finalLeads.length,
           addedCount,
-          filteredNoiseCount: parsed.filteredNoiseCount,
-          leads: addedItems.length ? addedItems : parsed.leads
+          filteredNoiseCount: parsed.filteredNoiseCount + extraNoiseCount,
+          leads: addedItems.length ? addedItems : finalLeads
         }, cors);
+      }
+
+      if (pathname === "/api/fishpond/feedback" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const { items } = readFishpondFeedback();
+        const blockedCount = items.filter((it) => it.reason !== "wrong_phone").length;
+        return sendJson(res, 200, { ok: true, items, total: items.length, blockedCount });
+      }
+
+      if (pathname === "/api/fishpond/feedback" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const reason = String(body.reason || "").trim();
+        if (!FISHPOND_FEEDBACK_REASON_MAP[reason]) {
+          return sendJson(res, 400, { error: "请选择有效的错单原因" });
+        }
+        const buyerName = sanitizeForbiddenText(String(body.buyerName || body.nickname || "").trim()).slice(0, 60);
+        const nickname = sanitizeForbiddenText(String(body.nickname || body.buyerName || "").trim()).slice(0, 60);
+        const winnerCompany = sanitizeForbiddenText(String(body.winnerCompany || "").trim()).slice(0, 60);
+        const sourceUrl = String(body.sourceUrl || "").trim().slice(0, 400);
+        const title = sanitizeForbiddenText(String(body.title || body.postTitle || "").trim()).slice(0, 120);
+        const platform = sanitizeForbiddenText(String(body.platform || "").trim()).slice(0, 40);
+        const inboxId = String(body.inboxId || "").trim();
+        if (!buyerName && !sourceUrl && !title) {
+          return sendJson(res, 400, { error: "缺少错单主体或链接信息" });
+        }
+        const entry = {
+          id: `fb_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`,
+          reason,
+          reasonLabel: FISHPOND_FEEDBACK_REASON_MAP[reason],
+          buyerName: buyerName || nickname || title.slice(0, 30),
+          nickname: nickname || buyerName,
+          winnerCompany,
+          title,
+          sourceUrl,
+          platform,
+          note: sanitizeForbiddenText(String(body.note || "").trim()).slice(0, 120),
+          createdAt: new Date().toISOString()
+        };
+
+        // 先从收件箱移出匹配的错单（避免后写反馈库时被 readAutoPatrolState 提前过滤导致统计失真），再写入持久反馈库
+        const { savedPatrol, removedInboxCount } = await withPatrolWriteLock(() => {
+          const prev = readAutoPatrolState();
+          const norm = (s) => String(s || "").trim().toLowerCase();
+          const nameSet = new Set([norm(entry.buyerName), norm(entry.nickname), norm(entry.winnerCompany)].filter(Boolean));
+          const beforeLen = prev.inbox.length;
+          const nextInbox = prev.inbox.filter((it) => {
+            if (inboxId && it.inboxId === inboxId) return false;
+            if (entry.sourceUrl && it.sourceUrl && norm(it.sourceUrl) === norm(entry.sourceUrl)) return false;
+            if (entry.reason !== "wrong_phone" && nameSet.size > 0) {
+              if (nameSet.has(norm(it.nickname)) || nameSet.has(norm(it.winnerCompany))) return false;
+            }
+            return true;
+          });
+          const savedState = saveAutoPatrolState({ ...prev, inbox: nextInbox });
+          return { savedPatrol: savedState, removedInboxCount: Math.max(0, beforeLen - nextInbox.length) };
+        });
+
+        const savedFb = await withFeedbackWriteLock(() => {
+          const cur = readFishpondFeedback();
+          const norm = (s) => String(s || "").trim().toLowerCase();
+          const filtered = cur.items.filter((it) => {
+            if (it.reason !== entry.reason) return true;
+            if (entry.sourceUrl && it.sourceUrl && norm(it.sourceUrl) === norm(entry.sourceUrl)) return false;
+            if (entry.buyerName && it.buyerName && norm(it.buyerName) === norm(entry.buyerName)) return false;
+            return true;
+          });
+          return saveFishpondFeedback({ items: [entry, ...filtered].slice(0, 200) });
+        });
+
+        discoverCache.clear();
+        return sendJson(res, 200, {
+          ok: true,
+          item: entry,
+          removedInboxCount,
+          items: savedFb.items,
+          inbox: savedPatrol.inbox
+        });
+      }
+
+      if (pathname === "/api/fishpond/feedback" && req.method === "DELETE") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const targetId = String(urlObj.searchParams.get("id") || body.id || "").trim();
+        if (!targetId) return sendJson(res, 400, { error: "请提供要撤销的反馈记录 id" });
+        const savedFb = await withFeedbackWriteLock(() => {
+          const cur = readFishpondFeedback();
+          return saveFishpondFeedback({ items: cur.items.filter((it) => it.id !== targetId) });
+        });
+        discoverCache.clear();
+        return sendJson(res, 200, { ok: true, items: savedFb.items, total: savedFb.items.length });
       }
 
       if (pathname === "/api/fishpond/autopatrol" && req.method === "GET") {

@@ -252,28 +252,35 @@ export function buildFishpondRadarLinks(engine = "bing", extraKeyword = "", { ti
 export const LIVE_DISCOVERY_SCENES = [
   {
     id: "gov_tender",
-    label: "高校 / 政企招采询价",
-    badge: "直连官招",
-    desc: "直抓全国高校实验室、医院与政企刚挂网的算力服务器采购及租赁公告，提取预算与采购电话"
+    label: "高校 / 科研算力租赁询价",
+    badge: "直连询价",
+    desc: "直抓全国高校实验室与科研院所刚挂网的算力租赁及比选询价公告，自动踢掉医院与机关硬件买断死标"
   },
   {
     id: "bid_winner",
-    label: "刚中标缺卡的集成商",
+    label: "刚中标缺卡的民营乙方",
     badge: "转包大单",
-    desc: "筛出近期中标智算中心或大模型项目的总包集成商，主动对接整机外采与补卡交付"
+    desc: "筛出近期中标智算或大模型服务的民营软件与集成商（踢掉三大运营商），对接整机外采交付"
   },
   {
     id: "web_buyer",
-    label: "全网企业求租与技术帖",
+    label: "企业公开求租与选型询价",
     badge: "实名买方",
-    desc: "扫描企业公开询价比选与 CSDN 等技术社区近期算力求租帖，自动拦截卖卡广告与门户软文"
+    desc: "扫描企业市场化算力租赁比选与公开求租需求，自动拦截卖卡广告、技术博客水文与门户融资旧闻"
   },
   {
     id: "policy_company",
-    label: "政府算力券 & 采购意向",
-    badge: "政策红利",
-    desc: "紧盯各地经信/科技部门刚公示的算力券获批企业名单与提前挂网的智算采购意向公开"
+    label: "算力券拟申领民营企业",
+    badge: "待花钱名单",
+    desc: "只抓刚获批待使用的算力券民营企业与采购意向，自动踢掉供给方服务商目录与事后报销兑现公示"
   }
+];
+
+export const FISHPOND_FEEDBACK_REASONS = [
+  { id: "seller_peer", code: "seller_peer", label: "卖卡同行 / 运营商 / 云大厂", hint: "对方本身在卖算力或属三大运营商/云厂商，永久拉黑主体" },
+  { id: "gov_heavy_bid", code: "gov_heavy_bid", label: "政府/医院死标或维保，居间做不了", hint: "政府发券机关、公立医院硬件买断或空调维保标，永久拉黑" },
+  { id: "single_card_diy", code: "single_card_diy", label: "个人单卡 DIY / 玩游戏", hint: "非 B 端整机包月需求，永久拉黑并提醒 AI 同类剔除" },
+  { id: "wrong_phone", code: "wrong_phone", label: "电话抓错（把甲方/代理座机当成了乙方）", hint: "保留企业主体仅清空错号，方便你改查该公司真实官网电话" }
 ];
 
 export function buildCommunityDirectLinks(extraKeyword = "") {
@@ -914,8 +921,61 @@ export function describeLeadIdentityBadge(lead = {}) {
   };
 }
 
-export function isStaleOrMediaDirtyLead(lead = {}, { today = dateToday() } = {}) {
+const TELECOM_OR_CLOUD_GIANT_RE = /(?:中国移动|中国联通|中国联合网络通信|中国电信|中国铁塔|中国广电|联通(?:（[^）]{1,12}）|\([^)]{1,12}\))?产业互联网|中移(?:系统集成|互联网|信息|在线|设计院|物联网|软件)|中电(?:信|鸿信|万维|福富)|天翼云|移动云|联通云|华为云|阿里云|腾讯云|百度智能云|火山引擎|电信股份|移动通信集团|联合网络通信)/i;
+const GOV_OR_HEAVY_PUBLIC_BUYER_RE = /(?:大数据应用发展管理局|大数据管理局|大数据发展局|数据局|发展和改革委员会|发改委|经济和信息化(?:局|委|厅)|工业和信息化(?:局|厅)|科学技术(?:局|厅)|科技局|财政局|政务服务和数字化|公安局|检察院|人民法院|海关|疾病预防控制中心|疾控中心|气候中心|气象局|气象台|特种设备检测研究院|城乡规划设计研究院|人民医院|盛京医院|医科大学附属|中心医院|中医院|妇幼保健院|肿瘤医院|儿童医院|口腔医院|胸科医院|肺科医院|脑科医院|第一医院|第二医院|第三医院|第四医院|第五医院|第六医院|总医院)/i;
+const INVALID_VOUCHER_OR_MAINT_RE = /(?:(?:算力券|智算券|模型券|训练券|算力补贴)[^。；\n]{0,28}(?:供给方|服务商|资源池|运营机构|供应方|拟兑现|兑现名单|兑现公示|资金拨付|事后补助|结算公示|报销公示)|(?:供给方|服务商|拟兑现|兑现)(?:名单|目录|企业名单|公示)[^。；\n]{0,20}(?:算力券|智算券)|精密空调|机房空调|UPS电源|消防改造|配电柜|电梯维保|医疗器械采购|试剂耗材|办公电脑采购|台式机采购)/i;
+
+export function isInvalidBrokerageTarget(lead = {}, { blockedNames = null } = {}) {
+  if (!lead || typeof lead !== "object" || lead.isDemo) return false;
+  const nick = String(lead.nickname || "").trim();
+  const winner = String(lead.winnerCompany || "").trim();
+  const buyer = String(lead.buyerUnit || "").trim();
+  const title = String(lead.postTitle || lead.title || "").trim();
+  const body = `${title} ${lead.rawText || ""} ${lead.summary || ""}`;
+  const url = String(lead.sourceUrl || "").trim();
+  const platform = String(lead.platform || "").trim();
+
+  if (blockedNames && blockedNames.size > 0) {
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    if ((nick && blockedNames.has(norm(nick))) || (winner && blockedNames.has(norm(winner)))) return true;
+  }
+
+  // 1) CSDN 博客噪音源（非浏览器插件主动点抓的自动巡客线索一律淘汰）
+  if (lead.origin !== "extension" && (/(?:^|\.|\/)csdn\.net(?:\/|$)/i.test(url) || platform === "CSDN 技术社区")) {
+    return true;
+  }
+
+  // 2) 三大运营商及云大厂（供给方/国资总包巨无霸，0 纯居间成交可能）
+  if (TELECOM_OR_CLOUD_GIANT_RE.test(nick) || TELECOM_OR_CLOUD_GIANT_RE.test(winner)) {
+    return true;
+  }
+  if (lead.leadSubKind !== "bid_winner" && TELECOM_OR_CLOUD_GIANT_RE.test(buyer)) {
+    return true;
+  }
+
+  // 3) 算力券供给方目录 / 拟兑现结算报销名单 / 空调基建维保
+  if (INVALID_VOUCHER_OR_MAINT_RE.test(body)) {
+    return true;
+  }
+
+  // 4) 政府发券委办局、海关、疾控、气象气候、特检院、公立医院硬件大标（非民营中标乙方场景）
+  if (lead.leadSubKind !== "bid_winner") {
+    if (GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(nick) || GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(buyer) || GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(title)) {
+      return true;
+    }
+  } else {
+    // 即使是中标场景，若中标人自身是机关/事业单位/医院，同样无外采居间空间
+    if (GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(nick) || GOV_OR_HEAVY_PUBLIC_BUYER_RE.test(winner)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function isStaleOrMediaDirtyLead(lead = {}, { today = dateToday(), blockedNames = null } = {}) {
   if (!lead || lead.isDemo) return false;
+  if (isInvalidBrokerageTarget(lead, { blockedNames })) return true;
   if (lead.sourceKind === "comment" || lead.sourceKind === "group_warm") return false;
   const text = `${lead.postTitle || ""} ${lead.rawText || ""} ${lead.summary || ""}`;
   const url = String(lead.sourceUrl || "");
@@ -1000,8 +1060,21 @@ export function healFishpondLeadRecord(lead = {}, { today = dateToday() } = {}) 
     }
   }
 
+  // 修复历史中标乙方卡片误带甲方机关/招标代理座机的脏数据
+  let nextPhone = String(lead.phone || "").trim();
+  let nextContactPhone = String(lead.contactPhone || "").trim();
+  if (lead.leadSubKind === "bid_winner" && (nextPhone || nextContactPhone) && !lead.phoneVerifiedForWinner) {
+    const checkScope = `${cleanedTitle} ${cleanedRaw} ${cleanedSummary} ${lead.buyerUnit || ""} ${lead.agentName || ""}`;
+    if (/^0\d{2,3}-\d{7,8}$/.test(nextPhone || nextContactPhone) && /(?:采购人信息|采购代理机构|对本次招标提出询问|凡对本次采购提出询问|海关|管理局|委员会|医院|中心|学院|大学)/.test(checkScope)) {
+      nextPhone = "";
+      nextContactPhone = "";
+    }
+  }
+
   return {
     ...lead,
+    phone: nextPhone,
+    contactPhone: nextContactPhone,
     postTitle: cleanedTitle || lead.postTitle || "",
     rawText: cleanedRaw || lead.rawText || "",
     summary: cleanedSummary || lead.summary || "",

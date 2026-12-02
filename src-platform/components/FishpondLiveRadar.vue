@@ -7,7 +7,7 @@
         </span>
         <div>
           <strong class="fp-step-title">按场景与机型实时精搜全国买方</strong>
-          <p class="fp-step-sub">直连全国高校/医院/政企官招库、CSDN 技术社区与各地算力券公示，自动抠出预算、截止日和采购电话</p>
+          <p class="fp-step-sub">直连高校/科研租赁询价、刚中标民营集成商与算力券待花钱企业，自动拦截三大运营商/大厂与无效硬件大标</p>
         </div>
       </div>
 
@@ -167,6 +167,13 @@
                 class="btn btn-sm btn-pri"
                 @click="$emit('convert-lead', item)"
               >转正式需求 →</button>
+
+              <button
+                type="button"
+                class="fp-bad-lead-btn"
+                title="标记为非真客户并拉黑学习"
+                @click="$emit('report-invalid', item)"
+              >✕ 不是真客户</button>
             </div>
           </div>
 
@@ -262,6 +269,7 @@ const emit = defineEmits([
   'focus-lead',
   'copy-contact',
   'toggle-bookmarks',
+  'report-invalid',
   'notify'
 ])
 
@@ -373,6 +381,24 @@ function importAllUnsaved() {
   emit('import-batch', unsavedLeads.value)
 }
 
+function removeDiscoveredLead(target, { clearPhoneOnly = false } = {}) {
+  if (!target) return
+  if (clearPhoneOnly) {
+    discoveredLeads.value = discoveredLeads.value.map((item) => {
+      const same = (target.sourceUrl && item.sourceUrl === target.sourceUrl)
+        || (target.nickname && item.nickname === target.nickname && item.postTitle === target.postTitle)
+      if (!same) return item
+      return { ...item, phone: '', contactPhone: '', reachabilityLabel: '实名民营·待查官网' }
+    })
+    return
+  }
+  discoveredLeads.value = discoveredLeads.value.filter((item) => {
+    if (target.sourceUrl && item.sourceUrl === target.sourceUrl) return false
+    if (target.nickname && item.nickname === target.nickname && item.postTitle === target.postTitle) return false
+    return true
+  })
+}
+
 watch(() => props.initialKeyword, (kw) => {
   const clean = String(kw || '').trim()
   if (clean && clean !== localKeyword.value) {
@@ -381,7 +407,7 @@ watch(() => props.initialKeyword, (kw) => {
   }
 }, { immediate: true })
 
-defineExpose({ runDiscover })
+defineExpose({ runDiscover, removeDiscoveredLead })
 </script>
 
 <style scoped>
@@ -677,6 +703,22 @@ defineExpose({ runDiscover })
   background: #ECFDF5;
   border-color: #A7F3D0;
   color: #065F46;
+}
+.fp-bad-lead-btn {
+  border: 1px solid #FECACA;
+  background: #FFF5F5;
+  color: #B91C1C;
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.fp-bad-lead-btn:hover {
+  background: #FEE2E2;
+  border-color: #F87171;
 }
 .fp-disc-main {
   display: grid;
