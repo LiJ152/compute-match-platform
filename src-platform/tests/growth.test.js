@@ -50,7 +50,12 @@ import {
   buildUpstreamEnterpriseLinks,
   computeUpstreamDemandGaps,
   computeInternalUpstreamPriceBand,
-  matchUpstreamLeadToActiveDemands
+  matchUpstreamLeadToActiveDemands,
+  UPSTREAM_KB_META,
+  UPSTREAM_SPEC_RULES,
+  BROKERAGE_ANTI_PITFALL_PLAYBOOK,
+  checkCorpScaleMismatch,
+  calculateUpstreamAllInMonthly
 } from "../store/growth.js";
 import { decodeChatFileBuffer, analyzeGroupChat } from "../chatparse.js";
 import {
@@ -1844,11 +1849,11 @@ test("27. 上游逻辑深度优化：4路公开硬源(20入口) + 配置自洽�
   reseedDemoState();
   resetDemo();
 
-  // 1) 4 组 20 个上游寻源入口（含工信部IDC新牌、国家算力互联网、政采成交商、运营商入围、上市金租公告）
+  // 1) 5 组 30 个上游寻源入口（含工信部IDC新牌、10大枢纽政府公示、国家算力互联网、政采成交商、运营商入围、上市金租公告）
   const groups = buildUpstreamPlatformLinks("H200");
-  assert.equal(groups.length, 4);
+  assert.equal(groups.length, 5);
   const links = groups.flatMap((g) => g.links);
-  assert.ok(links.length >= 20, `应覆盖至少 20 个上游硬源与社媒入口，实际 ${links.length}`);
+  assert.ok(links.length >= 30, `应覆盖至少 30 个上游硬源、枢纽与社媒入口，实际 ${links.length}`);
   assert.ok(links.some((l) => l.url.includes("dxzhgl.miit.gov.cn")));
   assert.ok(links.some((l) => l.url.includes("stateioc.cn")));
   assert.ok(links.some((l) => l.url.includes("ccgp.gov.cn")));
@@ -1917,9 +1922,10 @@ test("27. 上游逻辑深度优化：4路公开硬源(20入口) + 配置自洽�
   const sharp1 = buildUpstreamOutreachTexts({ lead: { nickname: "昌吉云盛智算", modelText: "H200 八卡整机", regionHint: "昌吉" }, variantIndex: 0 });
   assert.match(sharp1.text, /nvidia-smi/);
   const corpLinks = buildUpstreamEnterpriseLinks("昌吉云盛智算数据有限公司");
-  assert.equal(corpLinks.length, 3);
+  assert.equal(corpLinks.length, 4);
   assert.ok(corpLinks.some((l) => l.url.includes("qcc.com")));
   assert.ok(corpLinks.some((l) => l.url.includes("tianyancha.com")));
+  assert.ok(corpLinks.some((l) => l.url.includes("zhongdengwang.org.cn")));
 
   // 5) 轻量上下游联动：需求缺口热力 + 内部行情带(n<3不出数、n>=3出P25-P75) + 上游反向匹配活跃需求
   const gaps = computeUpstreamDemandGaps(
@@ -1961,4 +1967,66 @@ test("27. 上游逻辑深度优化：4路公开硬源(20入口) + 配置自洽�
   );
   assert.equal(matchedDemands.length, 1);
   assert.equal(matchedDemands[0].customerName, "上海视觉AI");
+});
+
+test("28. 实战干货四份黄金验收：3大黄金用例(8.5万H200远期溢价/8558+DDR5-5600/14人吹万卡) + 裸价折算全包月价 + 5大防坑条款零违禁词", () => {
+  assert.equal(UPSTREAM_KB_META.queriedAt, "2026-12-03");
+  assert.ok(UPSTREAM_SPEC_RULES.length >= 16);
+  assert.equal(BROKERAGE_ANTI_PITFALL_PLAYBOOK.length, 5);
+  for (const pit of BROKERAGE_ANTI_PITFALL_PLAYBOOK) {
+    assert.equal(scanCopyCompliance(pit.clause).hasBusinessRisk, false, `防坑条款 ${pit.id} 严禁含违禁词`);
+    assert.match(pit.clause, /律师审核/);
+  }
+
+  // 黄金用例 1：8.5 万 H200 报盘 + 一月交付 → 必须触发「远期溢价」红灯 + 高于西部挂牌参考 8.0 万提示
+  const gold1 = classifyUpstreamCandidate({
+    nickname: "某远期算力商",
+    rawText: "新疆 H200 141G 8卡整机 2 台 含税 8.5 万/台/月 一月交付"
+  });
+  assert.equal(gold1.accepted, true);
+  assert.equal(gold1.deliveryType, "远期期货");
+  assert.equal(gold1.riskLevel, "red", "8.5万 H200 + 一月交付必须亮远期溢价红灯");
+  assert.ok(gold1.riskFlags.some((f) => f.includes("远期溢价") && f.includes("80,000")));
+
+  // 黄金用例 2：8558×2 + DDR5-5600 × 32 → 必须触发「8558 与 5600/2DPC 矛盾」红灯
+  const gold2 = evaluateUpstreamRiskSignals("H100 8卡 8558×2 内存 DDR5-5600 ×32");
+  assert.equal(gold2.riskLevel, "red");
+  assert.ok(gold2.riskFlags.some((f) => f.includes("8558") && f.includes("5600")));
+
+  // 黄金用例 3：参保 14 人 + 宣称 10000 卡 → 必须触发「工商规模偏差 >10 倍」红灯
+  const gold3 = checkCorpScaleMismatch({ insuredCount: 14, claimedCards: 10000 });
+  assert.equal(gold3.mismatched, true);
+  assert.match(gold3.warning, />10 倍/);
+
+  // 裸价折算实例校验：新疆 H100 6.5 万裸价 → 含税 73,450 + 西部电 2,500 + IB 4,500 + 运维 1,000 = 81,450（吻合 SMM 西部均价 8.1 万）
+  const calcH100 = calculateUpstreamAllInMonthly({
+    quoteAmount: 65000,
+    quoteUnit: "元/台/月",
+    priceMode: "未税",
+    allInFlags: { tax: false, power: false, ib: false, ops: false },
+    modelText: "H100 80G 8卡",
+    regionHint: "新疆",
+    deliveryType: "现货"
+  });
+  assert.equal(calcH100.valid, true);
+  assert.equal(calcH100.allInMonthly, 81450);
+  assert.equal(calcH100.additions.length, 4);
+
+  // 异常低价排雷：4090 整机全包 5,000 → 触发异常低价预警
+  const calcLow4090 = calculateUpstreamAllInMonthly({
+    quoteAmount: 5000,
+    quoteUnit: "元/台/月",
+    priceMode: "含税",
+    allInFlags: { tax: true, power: true, ib: true, ops: true },
+    modelText: "RTX 4090 8卡",
+    regionHint: "四川",
+    deliveryType: "现货"
+  });
+  assert.ok(calcLow4090.priceAlerts.some((a) => a.text.includes("异常低价排雷")));
+
+  // 16条规则抽测：910B 24G、B200 288G、H800 900GB/s、拆机 SXM
+  assert.equal(evaluateUpstreamRiskSignals("昇腾 910B 24G 八卡整机").riskLevel, "red");
+  assert.equal(evaluateUpstreamRiskSignals("B200 288G 8卡整机").riskLevel, "red");
+  assert.equal(evaluateUpstreamRiskSignals("H800 NVLink 900 GB/s").riskLevel, "red");
+  assert.equal(evaluateUpstreamRiskSignals("拆机 SXM 单卡出").riskLevel, "red");
 });

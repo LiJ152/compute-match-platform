@@ -359,13 +359,30 @@
               <b>¥{{ (activeLead.taxIncludedEst || Math.round(Number(activeLead.quoteAmount) * 1.13)).toLocaleString('zh-CN') }}{{ activeLead.quoteUnit || '元/台/月' }}</b>，谈单前务必确认是否含电费与跨机互联。
             </div>
 
-            <!-- 红黄灯 & 配置自洽排雷预警条 -->
+            <!-- 红黄灯、配置自洽、异常价与工商规模偏差排雷预警条 -->
             <div
-              v-if="activeLead.riskFlags && activeLead.riskFlags.length"
-              :class="['fp-risk-alert-bar', 'small', activeLead.riskLevel === 'red' ? 'is-red' : 'is-yellow']"
+              v-if="activeUpstreamLiveRiskFlags.length"
+              :class="['fp-risk-alert-bar', 'small', activeUpstreamLiveRiskLevel === 'red' ? 'is-red' : 'is-yellow']"
             >
-              <b>{{ activeLead.riskLevel === 'red' ? '排雷红灯（高危/配置矛盾）：' : '排雷黄灯（需重点核验）：' }}</b>
-              <span>{{ activeLead.riskFlags.join('；') }}</span>
+              <b>{{ activeUpstreamLiveRiskLevel === 'red' ? '排雷红灯（高危/配置或规模矛盾）：' : '排雷黄灯（需重点核验）：' }}</b>
+              <span>{{ activeUpstreamLiveRiskFlags.join('；') }}</span>
+            </div>
+
+            <!-- 4 项全包口径 + 实时折算真实全包月价（仅内部可见） -->
+            <div v-if="state.role === 'boss' && activeUpstreamAllInCalc.valid" class="fp-allin-calc-bar small">
+              <div class="fp-allin-calc-main">
+                <span>
+                  <b>折算全包月价（{{ activeUpstreamAllInCalc.regionZone }}）：</b>
+                  <b class="fp-allin-num">¥{{ activeUpstreamAllInCalc.allInMonthly.toLocaleString('zh-CN') }} / 台 / 月</b>
+                </span>
+                <span v-if="activeUpstreamAllInCalc.refRange" class="tag teal">
+                  行情参考 ¥{{ (activeUpstreamAllInCalc.refRange[0] / 10000).toFixed(1) }}~{{ (activeUpstreamAllInCalc.refRange[1] / 10000).toFixed(1) }}万（{{ activeUpstreamAllInCalc.queriedAt }}）
+                </span>
+              </div>
+              <div v-if="activeUpstreamAllInCalc.additions.length" class="muted">
+                按当前未勾选口径补齐：{{ activeUpstreamAllInCalc.additions.map((a) => `+${a.label} ¥${a.amount.toLocaleString('zh-CN')}`).join(' · ') }}
+              </div>
+              <div v-else class="muted">四项全包口径已齐全（13%专票 + 电费 + IB + 运维）</div>
             </div>
 
             <!-- 清仓急出信号 + 上下游内部联动（匹配需求池客户 / 内部行情带） -->
@@ -434,9 +451,9 @@
               </select>
             </div>
 
-            <!-- 企业路径一键核验工商/牌照/年报电话（0爬虫合规核验） -->
+            <!-- 企业路径一键核验工商/牌照/中登网抵押 + 参保人数交叉防吹牛（0爬虫合规核验） -->
             <div v-if="activeUpstreamCorpLinks.length" class="fp-corp-verify-row small">
-              <span class="muted">企业工商/牌照核验：</span>
+              <span class="muted">企业核验：</span>
               <a
                 v-for="lk in activeUpstreamCorpLinks"
                 :key="lk.id"
@@ -445,6 +462,26 @@
                 rel="noopener noreferrer"
                 class="fp-lookup-btn"
               >{{ lk.label }} ↗</a>
+              <span class="fp-corp-scale-inputs">
+                <input
+                  type="number"
+                  min="0"
+                  class="input fp-tiny-num"
+                  placeholder="参保人数"
+                  :value="activeLead.insuredCount || ''"
+                  title="填入企查查看到的参保人数，自动比对宣称规模防空壳"
+                  @change="updateUpstreamQuickField('insuredCount', $event.target.value)"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  class="input fp-tiny-num"
+                  placeholder="宣称总卡数"
+                  :value="activeLead.claimedCards || activeLead.totalCards || ''"
+                  title="对方宣称的总卡数，与参保人数偏差超10倍亮红灯"
+                  @change="updateUpstreamQuickField('claimedCards', $event.target.value)"
+                />
+              </span>
             </div>
 
             <!-- 缺电话/微信时：1 行快速补录 -->
@@ -583,6 +620,34 @@
                 </div>
               </div>
             </div>
+
+            <!-- 折叠式：通用拆穿三件套 + 纯居间 5 大防跳单/履约避坑与一键复制条款 -->
+            <details class="fp-pitfall-drawer">
+              <summary class="fp-pitfall-summary small">
+                <span><b>防跳单与机房履约 5 大核验 + 必写条款模板</b>（点开一键复制，签约前须经律师审核）</span>
+                <span class="muted">展开 ▾</span>
+              </summary>
+              <div class="fp-pitfall-body">
+                <div class="fp-trio-box small">
+                  <b>验真必传三件套：</b>
+                  <span v-for="(item, idx) in UPSTREAM_VERIFY_TRIO" :key="idx">{{ idx + 1 }}. {{ item }}</span>
+                </div>
+                <div class="fp-pitfall-list">
+                  <div v-for="pit in BROKERAGE_ANTI_PITFALL_PLAYBOOK" :key="pit.id" class="fp-pitfall-item">
+                    <div class="fp-pitfall-top">
+                      <strong>{{ pit.title }}</strong>
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        @click="copyText(pit.clause, `已复制「${pit.title}」参考防坑条款`)"
+                      >复制防坑条款</button>
+                    </div>
+                    <div class="small muted">核验动作：{{ pit.checkAction }}</div>
+                    <div class="small fp-pitfall-clause">{{ pit.clause }}</div>
+                  </div>
+                </div>
+              </div>
+            </details>
 
             <!-- ③ 聊实后明确 3 路分流操作栏 -->
             <div class="fp-detail-foot">
@@ -1674,7 +1739,11 @@ import {
   buildUpstreamEnterpriseLinks,
   computeUpstreamDemandGaps,
   computeInternalUpstreamPriceBand,
-  matchUpstreamLeadToActiveDemands
+  matchUpstreamLeadToActiveDemands,
+  BROKERAGE_ANTI_PITFALL_PLAYBOOK,
+  UPSTREAM_VERIFY_TRIO,
+  checkCorpScaleMismatch,
+  calculateUpstreamAllInMonthly
 } from '../data.js'
 import { decodeChatFileBuffer, analyzeGroupChat } from '../chatparse.js'
 
@@ -2768,6 +2837,50 @@ const activeUpstreamCorpLinks = computed(() =>
     ? buildUpstreamEnterpriseLinks(activeLead.value.winnerCompany || activeLead.value.nickname || '')
     : []
 )
+
+const activeUpstreamAllInCalc = computed(() => {
+  const lead = activeLead.value
+  if (!lead || activeTrack.value !== 'upstream') return { valid: false, additions: [], priceAlerts: [] }
+  return calculateUpstreamAllInMonthly({
+    quoteAmount: lead.quoteAmount,
+    quoteUnit: lead.quoteUnit || '元/台/月',
+    priceMode: lead.priceMode || '',
+    allInFlags: lead.allInFlags || {},
+    modelText: lead.modelText || '',
+    regionHint: lead.regionHint || '',
+    deliveryType: lead.deliveryType || '现货'
+  })
+})
+
+const activeUpstreamLiveRiskFlags = computed(() => {
+  const lead = activeLead.value
+  if (!lead || activeTrack.value !== 'upstream') return []
+  const flags = [...(Array.isArray(lead.riskFlags) ? lead.riskFlags : [])]
+  const scale = checkCorpScaleMismatch({
+    insuredCount: lead.insuredCount,
+    claimedCards: lead.claimedCards || lead.totalCards,
+    claimedMachines: lead.machineCount
+  })
+  if (scale.mismatched && !flags.includes(scale.warning)) flags.unshift(scale.warning)
+  for (const pa of activeUpstreamAllInCalc.value.priceAlerts || []) {
+    if (!flags.includes(pa.text)) flags.push(pa.text)
+  }
+  return [...new Set(flags)]
+})
+
+const activeUpstreamLiveRiskLevel = computed(() => {
+  const lead = activeLead.value
+  if (!lead || activeTrack.value !== 'upstream') return 'none'
+  if (lead.riskLevel === 'red') return 'red'
+  const scale = checkCorpScaleMismatch({
+    insuredCount: lead.insuredCount,
+    claimedCards: lead.claimedCards || lead.totalCards,
+    claimedMachines: lead.machineCount
+  })
+  if (scale.mismatched) return 'red'
+  if ((activeUpstreamAllInCalc.value.priceAlerts || []).some((pa) => pa.level === 'red')) return 'red'
+  return activeUpstreamLiveRiskFlags.value.length ? 'yellow' : 'none'
+})
 
 function toggleUpstreamAllInFlag(key) {
   if (!activeLead.value) return
@@ -5171,6 +5284,95 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
+}
+.fp-corp-scale-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.fp-tiny-num {
+  width: 96px;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 0.78rem;
+}
+.fp-allin-calc-bar {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #F1F8FB;
+  border: 1px solid #C8DFEC;
+  display: grid;
+  gap: 4px;
+}
+.fp-allin-calc-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fp-allin-num {
+  color: var(--brand-ink);
+  font-size: 0.96rem;
+}
+.fp-pitfall-drawer {
+  border-radius: 10px;
+  border: 1px solid #DCE7EF;
+  background: #F9FBFD;
+  padding: 8px 12px;
+}
+.fp-pitfall-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.fp-pitfall-summary::-webkit-details-marker {
+  display: none;
+}
+.fp-pitfall-body {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.fp-trio-box {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #EFF7FA;
+  border: 1px solid #CDE0EC;
+  color: var(--brand-ink);
+}
+.fp-pitfall-list {
+  display: grid;
+  gap: 7px;
+}
+.fp-pitfall-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid #E1EAF0;
+  display: grid;
+  gap: 4px;
+}
+.fp-pitfall-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.fp-pitfall-clause {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #F8FAFC;
+  color: var(--ink-2);
+  line-height: 1.5;
 }
 .fp-quick-contact-bar {
   display: flex;

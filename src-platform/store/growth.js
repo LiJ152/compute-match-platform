@@ -1,5 +1,28 @@
 import { reverseCalculateDeal, DEFAULT_TAX_CONFIG } from "../calculations.js";
 import { formatLocalDate, dateToday } from "./templates.js";
+import {
+  UPSTREAM_KB_META,
+  UPSTREAM_SPEC_RULES,
+  runUpstreamSpecAudit,
+  checkCorpScaleMismatch,
+  UPSTREAM_ALLIN_BENCHMARKS,
+  calculateUpstreamAllInMonthly,
+  UPSTREAM_HUB_DIRECTORY_LINKS,
+  BROKERAGE_ANTI_PITFALL_PLAYBOOK,
+  UPSTREAM_VERIFY_TRIO
+} from "./upstream-kb.js";
+
+export {
+  UPSTREAM_KB_META,
+  UPSTREAM_SPEC_RULES,
+  runUpstreamSpecAudit,
+  checkCorpScaleMismatch,
+  UPSTREAM_ALLIN_BENCHMARKS,
+  calculateUpstreamAllInMonthly,
+  UPSTREAM_HUB_DIRECTORY_LINKS,
+  BROKERAGE_ANTI_PITFALL_PLAYBOOK,
+  UPSTREAM_VERIFY_TRIO
+};
 
 // ==================== 1. 双层违禁词与公域限流词合规引擎 ====================
 // 业务红线词典集中在纯 JS 模块，避免 .vue 源码中出现违禁词字面量
@@ -2434,46 +2457,69 @@ export const UPSTREAM_PLATFORM_GROUPS = [
       { id: "1688_host", platform: "1688", label: "1688 · 算力整机/机柜", url: (kw) => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(`${kw || "GPU"} 算力服务器租赁 八卡整机`)}` },
       { id: "maimai_host", platform: "脉脉", label: "脉脉 · 智算中心商务 BD", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:maimai.cn ${kw || "算力"} 智算中心 商务 渠道 机房`)}` }
     ]
+  },
+  {
+    id: "hub_gov",
+    title: "10 大重点算力枢纽 · 政府公开名录直达",
+    hint: "直达上海/杭州/北京/深圳/庆阳/中卫/和林格尔/贵安/克拉玛依/乌鲁木齐官方公示栏目，查本地落地智算运营方",
+    items: UPSTREAM_HUB_DIRECTORY_LINKS.map((h) => ({
+      id: h.id,
+      platform: h.platform,
+      label: h.label,
+      url: () => h.url
+    }))
   }
 ];
 
 export function detectUpstreamSpecConflicts(text = "") {
-  const raw = String(text || "");
-  if (!raw.trim()) return [];
-  const conflicts = [];
-  if (/\bH200\b/i.test(raw) && /\b80\s*G(?:B)?\b/i.test(raw) && !/141\s*G/i.test(raw)) {
-    conflicts.push("配置矛盾：H200 标配为 141G 显存，对方误写 80G（疑似三手抄错单）");
-  }
-  if (/\b(?:H100|H800|A100|A800)\b/i.test(raw) && /\b141\s*G(?:B)?\b/i.test(raw) && !/\bH200\b/i.test(raw)) {
-    conflicts.push("配置矛盾：H100/H800/A100 标配为 80G 显存，非 141G");
-  }
-  if (/(?:4090|5090)/i.test(raw) && /(?:NVLink|400G\s*IB|IB\s*400G)/i.test(raw) && !/(?:H200|H100|H800|A100|A800|B200)/i.test(raw)) {
-    conflicts.push("配置矛盾：消费级 4090/5090 不支持原厂 NVLink / 400G IB 互联");
-  }
-  if (/\b8558\b/.test(raw) && /5600/.test(raw) && /32\s*[×xX*条根]/.test(raw)) {
-    conflicts.push("配置存疑：8558 平台 32 条满插通常降频至 4800/5200，非 DDR5-5600");
-  }
-  return conflicts;
+  return runUpstreamSpecAudit(text).allFlags;
 }
 
-export function evaluateUpstreamRiskSignals(text = "") {
+export function evaluateUpstreamRiskSignals(text = "", opts = {}) {
   const raw = String(text || "");
-  const specConflicts = detectUpstreamSpecConflicts(raw);
-  const redFlags = [...specConflicts];
-  const yellowFlags = [];
+  const specAudit = runUpstreamSpecAudit(raw);
+  const redFlags = [...specAudit.redFlags];
+  const yellowFlags = [...specAudit.yellowFlags];
   for (const r of UPSTREAM_RED_RISK_RE) {
     if (r.re.test(raw)) redFlags.push(r.label);
   }
   for (const y of UPSTREAM_YELLOW_RISK_RE) {
     if (y.re.test(raw)) yellowFlags.push(y.label);
   }
-  const deliveryType = UPSTREAM_FUTURES_RE.test(raw) ? "远期期货" : "现货";
+  const hasMonthlyDelivery = /(?:[一二三四五六七八九十\d]+个?月(?:后)?交付|下月交付|远期交付)/.test(raw);
+  const deliveryType = (UPSTREAM_FUTURES_RE.test(raw) || hasMonthlyDelivery) ? "远期期货" : "现货";
+  if (hasMonthlyDelivery && !yellowFlags.some((f) => f.includes("远期"))) {
+    yellowFlags.push("黄灯：远期交付周期，务必核实具体上架日期并约定逾期违约金");
+  }
+  if (opts.insuredCount && (opts.claimedCards || opts.claimedMachines)) {
+    const corpCheck = checkCorpScaleMismatch({
+      insuredCount: opts.insuredCount,
+      claimedCards: opts.claimedCards,
+      claimedMachines: opts.claimedMachines
+    });
+    if (corpCheck.mismatched) redFlags.push(corpCheck.warning);
+  }
+  if (opts.quoteAmount) {
+    const allIn = calculateUpstreamAllInMonthly({
+      quoteAmount: opts.quoteAmount,
+      quoteUnit: opts.quoteUnit || "元/台/月",
+      priceMode: opts.priceMode || "",
+      allInFlags: opts.allInFlags || {},
+      modelText: opts.modelText || raw,
+      regionHint: opts.regionHint || "",
+      deliveryType: opts.deliveryType || deliveryType
+    });
+    for (const pa of allIn.priceAlerts || []) {
+      if (pa.level === "red") redFlags.push(pa.text);
+      else yellowFlags.push(pa.text);
+    }
+  }
   const isClearance = UPSTREAM_CLEARANCE_RE.test(raw);
   const riskLevel = redFlags.length ? "red" : (yellowFlags.length ? "yellow" : "none");
   return {
     riskLevel,
-    riskFlags: [...redFlags, ...yellowFlags],
-    specConflicts,
+    riskFlags: [...new Set([...redFlags, ...yellowFlags])],
+    specConflicts: specAudit.allFlags,
     deliveryType,
     isClearance
   };
@@ -2489,7 +2535,8 @@ export function buildUpstreamEnterpriseLinks(entityName = "") {
   return [
     { id: "qcc", label: "企查查核参保", url: `https://www.qcc.com/web/search?key=${enc}` },
     { id: "tyc", label: "天眼查年报电话", url: `https://www.tianyancha.com/search?key=${enc}` },
-    { id: "miit", label: "工信部查IDC牌照", url: `https://www.so.com/s?q=${encodeURIComponent(`site:dxzhgl.miit.gov.cn "${clean}"`)}` }
+    { id: "miit", label: "工信部查IDC牌照", url: `https://www.so.com/s?q=${encodeURIComponent(`site:dxzhgl.miit.gov.cn "${clean}"`)}` },
+    { id: "zdw", label: "中登网查金租抵押", url: "https://www.zhongdengwang.org.cn/" }
   ];
 }
 
@@ -2604,13 +2651,26 @@ export function classifyUpstreamCandidate(item = {}, { blockedNames = null } = {
     || /算力券供给方|算力服务商名单|国家算力互联网|政采成交上游|运营商过审机房/.test(item.platform || "");
   const isCarrier = !isCarrierPartnerDc && (UPSTREAM_CARRIER_RE.test(nick) || UPSTREAM_CARRIER_RE.test(item.winnerCompany || "") || UPSTREAM_CARRIER_RE.test(combined));
 
-  const risk = evaluateUpstreamRiskSignals(combined);
   const allInFlags = {
     tax: Boolean(item.allInFlags?.tax || priceMode === "含税"),
     power: Boolean(item.allInFlags?.power || /(?:包电|含电|含机柜电费)/.test(combined)),
     ib: Boolean(item.allInFlags?.ib || /(?:含\s*IB|包\s*IB|带\s*IB|IB\s*互联|RoCE|NVLink)/i.test(combined)),
     ops: Boolean(item.allInFlags?.ops || /(?:含运维|包运维|驻场运维|7\*24|7×24)/.test(combined))
   };
+  const cardsM = combined.match(/(\d+)\s*卡/);
+  const claimedCards = Number(item.claimedCards || item.totalCards) || (cardsM ? Number(cardsM[1]) : null);
+  const risk = evaluateUpstreamRiskSignals(combined, {
+    insuredCount: item.insuredCount,
+    claimedCards,
+    claimedMachines: machineCount,
+    quoteAmount,
+    quoteUnit,
+    priceMode,
+    allInFlags,
+    modelText: models.join(" ") || item.modelText || "",
+    regionHint,
+    deliveryType: item.deliveryType
+  });
 
   // 3) 硬踢空手套小号（说不出任何机房节点/台数/价格，只喊全系都有全网最低价，且非白名单）
   if (!isWhitelist && !isCarrier && UPSTREAM_EMPTY_SHELL_RE.test(combined) && !regionHint && !machineCount && !quoteAmount) {

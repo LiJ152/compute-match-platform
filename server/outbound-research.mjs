@@ -626,14 +626,32 @@ export function detectServerSpecConflicts(text = "") {
   if (/\bH200\b/i.test(raw) && /\b80\s*G(?:B)?\b/i.test(raw) && !/141\s*G/i.test(raw)) {
     conflicts.push("配置矛盾：H200 标配为 141G 显存，对方误写 80G");
   }
-  if (/\b(?:H100|H800|A100|A800)\b/i.test(raw) && /\b141\s*G(?:B)?\b/i.test(raw) && !/\bH200\b/i.test(raw)) {
+  if (/\b(?:H100|H800|A100|A800)\b/i.test(raw) && /\b141\s*G(?:B)?\b/i.test(raw) && !/\b(?:H200|H20)\b/i.test(raw)) {
     conflicts.push("配置矛盾：H100/H800/A100 标配为 80G 显存，非 141G");
+  }
+  if (/\b(?:H100|H200|H800)\b/i.test(raw) && /\bSXM[24]\b/i.test(raw)) {
+    conflicts.push("配置矛盾：H100/H200/H800 应为 SXM5（SXM4 是 A100）");
+  }
+  if (/\bH800\b/i.test(raw) && /900\s*GB\/s/i.test(raw)) {
+    conflicts.push("配置矛盾：H800 NVLink 带宽已限 400 GB/s，宣称 900 GB/s 不实");
+  }
+  if (/\bB200\b/i.test(raw) && /\b288\s*G(?:B)?\b/i.test(raw) && !/\bB300\b/i.test(raw)) {
+    conflicts.push("配置矛盾：B200 显存为 192G，288G 为 B300");
+  }
+  if (/\bGB200\b/i.test(raw) && /(?:8\s*卡|八卡)\s*(?:整机|HGX)/i.test(raw)) {
+    conflicts.push("配置矛盾：GB200 为超节点模组，非 8 卡 HGX 整机");
   }
   if (/(?:4090|5090)/i.test(raw) && /(?:NVLink|400G\s*IB|IB\s*400G)/i.test(raw) && !/(?:H200|H100|H800|A100|A800|B200)/i.test(raw)) {
     conflicts.push("配置矛盾：消费级 4090/5090 不支持原厂 NVLink / 400G IB");
   }
-  if (/\b8558\b/.test(raw) && /5600/.test(raw) && /32\s*[×xX*条根]/.test(raw)) {
-    conflicts.push("配置存疑：8558 平台 32 条满插通常为 4800/5200，非 5600");
+  if (/\b8558\b/.test(raw) && /5600/.test(raw) && /(?:32\s*[×xX*条根]|[×xX*]\s*32\b)/.test(raw)) {
+    conflicts.push("配置矛盾：8558 平台 32 条满插通常降频至 4800，写 DDR5-5600 自相矛盾");
+  }
+  if (/910B/i.test(raw) && /\b24\s*G(?:B)?\b/i.test(raw) && !/(?:32\s*G|64\s*G)/i.test(raw)) {
+    conflicts.push("型号冒充预警：24G 显存为昇腾 310P 推理卡，非 910B");
+  }
+  if (/(?:拆机|单卡散卖).{0,8}SXM|SXM.{0,8}(?:拆机|单卡)/i.test(raw)) {
+    conflicts.push("高危假货预警：SXM 模组无法单卡拆卖，拆机 SXM 必假");
   }
   return conflicts;
 }

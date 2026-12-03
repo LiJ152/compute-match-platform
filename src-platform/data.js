@@ -107,7 +107,14 @@ import {
   buildUpstreamEnterpriseLinks,
   computeUpstreamDemandGaps,
   computeInternalUpstreamPriceBand,
-  matchUpstreamLeadToActiveDemands
+  matchUpstreamLeadToActiveDemands,
+  UPSTREAM_KB_META,
+  UPSTREAM_ALLIN_BENCHMARKS,
+  BROKERAGE_ANTI_PITFALL_PLAYBOOK,
+  UPSTREAM_VERIFY_TRIO,
+  runUpstreamSpecAudit,
+  checkCorpScaleMismatch,
+  calculateUpstreamAllInMonthly
 } from "./store/growth.js";
 
 export {
@@ -142,7 +149,9 @@ export {
   buildUpstreamPlatformLinks, extractUpstreamQuoteInfo, classifyUpstreamCandidate,
   parseUpstreamSocialInput, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts,
   detectUpstreamSpecConflicts, evaluateUpstreamRiskSignals, buildUpstreamEnterpriseLinks,
-  computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands
+  computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands,
+  UPSTREAM_KB_META, UPSTREAM_ALLIN_BENCHMARKS, BROKERAGE_ANTI_PITFALL_PLAYBOOK,
+  UPSTREAM_VERIFY_TRIO, runUpstreamSpecAudit, checkCorpScaleMismatch, calculateUpstreamAllInMonthly
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -2777,6 +2786,8 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       riskFlags: Array.isArray(raw.riskFlags) ? raw.riskFlags.slice(0, 8) : [],
       specConflicts: Array.isArray(raw.specConflicts) ? raw.specConflicts.slice(0, 6) : [],
       corpCheckNote: String(raw.corpCheckNote || "").trim(),
+      insuredCount: raw.insuredCount != null && Number(raw.insuredCount) > 0 ? Number(raw.insuredCount) : null,
+      claimedCards: raw.claimedCards != null && Number(raw.claimedCards) > 0 ? Number(raw.claimedCards) : null,
       regionHint: String(raw.regionHint || "").trim(),
       canVisitDc: Boolean(raw.canVisitDc),
       quoteAmount: raw.quoteAmount != null && Number(raw.quoteAmount) > 0 ? Number(raw.quoteAmount) : null,
@@ -2975,7 +2986,9 @@ export function updateFishpondLeadFields(id, patch = {}) {
     ["totalCards", "卡数"],
     ["rentMonths", "租期"],
     ["budget", "预算"],
-    ["quoteAmount", "报价"]
+    ["quoteAmount", "报价"],
+    ["insuredCount", "参保人数"],
+    ["claimedCards", "宣称卡数"]
   ];
   for (const [key, label] of numKeys) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {

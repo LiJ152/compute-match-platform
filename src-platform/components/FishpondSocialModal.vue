@@ -8,7 +8,7 @@
             <b>{{ activeRole === 'upstream' ? '收上游机房 / 算力中心资源' : '收下游找卡客户' }}</b>
             <div class="small muted" style="margin-top:2px">
               {{ activeRole === 'upstream'
-                ? '粘贴放盘/评论/群聊直接提取，或切到「去平台找源」直达 20 个入口'
+                ? '粘贴放盘/评论/群聊直接提取，或切到「去平台找源」直达 30 个入口'
                 : '粘贴社媒评论、招采公告或群聊洗客，也可用插件刷帖一键收' }}
             </div>
           </div>
@@ -48,7 +48,7 @@
             :aria-selected="modalTab === 'platforms'"
             :class="['fp-im-nav-btn', { active: modalTab === 'platforms' }]"
             @click="modalTab = 'platforms'"
-          >② 去平台找源（{{ activeRole === 'upstream' ? '20 入口' : '5 社媒' }}）</button>
+          >② 去平台找源（{{ activeRole === 'upstream' ? '30 入口' : '5 社媒' }}）</button>
           <button
             type="button"
             role="tab"
@@ -355,6 +355,7 @@ const currentUpstreamGroup = computed(() =>
 function shortGroupLabel(id) {
   return {
     hard_official: '硬核牌照 / 政采',
+    hub_gov: '10大枢纽政府名录',
     social: '小红书 / 知乎 / 社媒',
     idc_forum: 'V2EX / IDC 论坛',
     b2b_wx: '白名单 / 公众号 / B2B'
@@ -658,9 +659,12 @@ function copyPairCode() {
 }
 .fp-grp-stage {
   flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 .fp-platform-cards {
   display: grid;
