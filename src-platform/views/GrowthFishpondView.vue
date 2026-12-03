@@ -307,6 +307,12 @@
               </div>
             </div>
 
+            <!-- 演示样例防误打扰横幅 -->
+            <div v-if="activeLead.isDemo" class="fp-tax-warn-bar small" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <span><b>提示：</b>这是一条演示体验样例（虚构数据，并非真实机房，请勿搜索微信或拨打电话）。</span>
+              <button type="button" class="btn btn-sm" @click="clearDemoFishpondLeads">一键清空演示样例</button>
+            </div>
+
             <!-- ① 机房底细与含税照妖镜 -->
             <div class="fp-detail-specs">
               <span class="fp-spec-pill"><b>{{ activeLead.modelText || '待核实卡型' }}</b></span>
@@ -2289,13 +2295,13 @@ function fillSampleTender() {
 function fillSampleUpstream() {
   isSamplePaste.value = true
   rawPasteText.value = [
-    '甘肃庆阳智算中心-陈经理',
-    '自家自持机房直出 8 台 H200 八卡 IB 整机，庆阳节点随时可实地看机房并支持免费远程压测，含 13% 专票包电底价 6.8 万/台/月，欢迎靠谱渠道直签对接。电话 13800138800 微信 qingyang_dc88',
+    '【演示样例】甘肃庆阳智算中心-陈经理',
+    '自家自持机房直出 8 台 H200 八卡 IB 整机，庆阳节点随时可实地看机房并支持免费远程压测，含 13% 专票包电底价 6.8 万/台/月，欢迎靠谱渠道直签对接（演示数据无真实联系方式）。',
     '',
-    '华东算力核心渠道-老吴',
-    '杭州机房刚空出 4 台 RTX 4090 八卡整机，未税价 18000 元/台/月，可约远程验卡，支持居间返佣。微信 hz_gpu_wu',
+    '【演示样例】华东算力核心渠道-老吴',
+    '杭州机房刚空出 4 台 RTX 4090 八卡整机，未税价 18000 元/台/月，可约远程验卡，支持居间返佣（演示数据无真实联系方式）。',
     '',
-    '某运营商省政企分公司',
+    '【演示样例】某运营商省政企分公司',
     '中国移动智算中心有 16 台昇腾 910B 整机可排期，可开专票，政企集采优先。',
     '',
     '个人玩家阿强',
@@ -2304,6 +2310,16 @@ function fillSampleUpstream() {
     '全型号显卡最低价秒发',
     '全型号都有全网最低价欢迎私我'
   ].join('\n')
+}
+
+function clearDemoFishpondLeads() {
+  const demoIds = (props.state.fishpondLeads || []).filter((l) => l.isDemo).map((l) => l.id)
+  if (!demoIds.length) return
+  for (const id of demoIds) {
+    props.api.deleteFishpondLead?.(id)
+  }
+  activeLeadId.value = ''
+  emit('notify', `已清空 ${demoIds.length} 条演示体验样例`)
 }
 
 function runUpstreamDemoShowcase() {
