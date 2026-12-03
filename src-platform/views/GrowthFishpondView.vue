@@ -22,8 +22,8 @@
           </button>
           <div v-if="showMoreMenu" class="fp-more-menu" role="menu" @click.stop>
             <button type="button" class="fp-more-item" :disabled="upstreamDiscoverRunning" @click="showMoreMenu = false; runUpstreamDiscoverNow()">
-              <span>{{ upstreamDiscoverRunning ? '正在巡白名单与论坛…' : '巡一批上游机房（白名单 + 论坛）' }}</span>
-              <span class="small muted">3路公开源</span>
+              <span>{{ upstreamDiscoverRunning ? '正在巡 7 路硬源机房…' : '巡一批上游机房（牌照/政采/白名单/论坛）' }}</span>
+              <span class="small muted">7路公开源</span>
             </button>
             <button type="button" class="fp-more-item" :disabled="patrolRunning" @click="showMoreMenu = false; runAutoPatrolNow()">
               <span>{{ patrolRunning ? '正在全网自动巡客…' : '立即巡一轮下游真客' }}</span>
@@ -163,6 +163,10 @@
                 </div>
 
                 <div class="fp-q-tags">
+                  <span v-if="lead.riskLevel === 'red'" class="tag red">红灯预警</span>
+                  <span v-else-if="lead.riskLevel === 'yellow'" class="tag amber">黄灯预警</span>
+                  <span v-if="lead.isClearance" class="tag red">清仓急出</span>
+                  <span v-if="lead.deliveryType === '远期期货'" class="tag amber">远期期货</span>
                   <span v-if="lead.priceMode === '未税'" class="tag amber">未税价</span>
                   <span v-else-if="lead.priceMode === '含税'" class="tag teal">含税</span>
                   <span v-if="lead.canVisitDc" class="tag blue">可看机/验机</span>
@@ -353,6 +357,94 @@
             <div v-if="activeLead.priceMode === '未税' && activeLead.quoteAmount" class="fp-tax-warn-bar small">
               <b>含税提醒：</b>对方初报为「未税/裸价」，按 13% 专票折算真实含税底价约
               <b>¥{{ (activeLead.taxIncludedEst || Math.round(Number(activeLead.quoteAmount) * 1.13)).toLocaleString('zh-CN') }}{{ activeLead.quoteUnit || '元/台/月' }}</b>，谈单前务必确认是否含电费与跨机互联。
+            </div>
+
+            <!-- 红黄灯 & 配置自洽排雷预警条 -->
+            <div
+              v-if="activeLead.riskFlags && activeLead.riskFlags.length"
+              :class="['fp-risk-alert-bar', 'small', activeLead.riskLevel === 'red' ? 'is-red' : 'is-yellow']"
+            >
+              <b>{{ activeLead.riskLevel === 'red' ? '排雷红灯（高危/配置矛盾）：' : '排雷黄灯（需重点核验）：' }}</b>
+              <span>{{ activeLead.riskFlags.join('；') }}</span>
+            </div>
+
+            <!-- 清仓急出信号 + 上下游内部联动（匹配需求池客户 / 内部行情带） -->
+            <div
+              v-if="activeLead.isClearance || activeUpstreamMatchedDemands.length || (state.role === 'boss' && activeUpstreamPriceBand.ready)"
+              class="fp-linkage-bar small"
+            >
+              <span v-if="activeLead.isClearance" class="tag red">清仓 / 急租信号</span>
+              <span v-if="state.role === 'boss' && activeUpstreamPriceBand.ready" class="tag teal">
+                内部行情参考（{{ activeUpstreamPriceBand.sampleCount }}条）：¥{{ activeUpstreamPriceBand.p25.toLocaleString('zh-CN') }} ~ ¥{{ activeUpstreamPriceBand.p75.toLocaleString('zh-CN') }}/台/月
+              </span>
+              <template v-if="activeUpstreamMatchedDemands.length">
+                <span class="muted">库里正缺该卡：</span>
+                <button
+                  v-for="md in activeUpstreamMatchedDemands"
+                  :key="md.id"
+                  type="button"
+                  class="chip-btn"
+                  @click="$emit('navigate', 'demand-detail', md.id)"
+                >{{ md.customerName }}<template v-if="md.machineCount">（{{ md.machineCount }}台）</template> ↗</button>
+              </template>
+            </div>
+
+            <!-- 4 项全包口径 + 手数 + 现货/远期 1 行快捷勾选核验 -->
+            <div class="fp-allin-bar small">
+              <span class="muted">全包核验：</span>
+              <button
+                type="button"
+                :class="['fp-check-pill', { active: activeLead.allInFlags?.tax }]"
+                @click="toggleUpstreamAllInFlag('tax')"
+              >{{ activeLead.allInFlags?.tax ? '✓' : '+' }} 含13%专票</button>
+              <button
+                type="button"
+                :class="['fp-check-pill', { active: activeLead.allInFlags?.power }]"
+                @click="toggleUpstreamAllInFlag('power')"
+              >{{ activeLead.allInFlags?.power ? '✓' : '+' }} 含电费</button>
+              <button
+                type="button"
+                :class="['fp-check-pill', { active: activeLead.allInFlags?.ib }]"
+                @click="toggleUpstreamAllInFlag('ib')"
+              >{{ activeLead.allInFlags?.ib ? '✓' : '+' }} 含IB互联</button>
+              <button
+                type="button"
+                :class="['fp-check-pill', { active: activeLead.allInFlags?.ops }]"
+                @click="toggleUpstreamAllInFlag('ops')"
+              >{{ activeLead.allInFlags?.ops ? '✓' : '+' }} 含运维</button>
+              <select
+                class="select fp-mini-select"
+                :value="activeLead.handTier || '未知'"
+                aria-label="核验手数"
+                @change="updateUpstreamQuickField('handTier', $event.target.value)"
+              >
+                <option value="未知">手数：未知</option>
+                <option value="一手">一手直签</option>
+                <option value="二手">二手核心渠</option>
+                <option value="三手">三手转介</option>
+              </select>
+              <select
+                class="select fp-mini-select"
+                :value="activeLead.deliveryType || '现货'"
+                aria-label="交付状态"
+                @change="updateUpstreamQuickField('deliveryType', $event.target.value)"
+              >
+                <option value="现货">现货可排期</option>
+                <option value="远期期货">远期期货</option>
+              </select>
+            </div>
+
+            <!-- 企业路径一键核验工商/牌照/年报电话（0爬虫合规核验） -->
+            <div v-if="activeUpstreamCorpLinks.length" class="fp-corp-verify-row small">
+              <span class="muted">企业工商/牌照核验：</span>
+              <a
+                v-for="lk in activeUpstreamCorpLinks"
+                :key="lk.id"
+                :href="lk.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="fp-lookup-btn"
+              >{{ lk.label }} ↗</a>
             </div>
 
             <!-- 缺电话/微信时：1 行快速补录 -->
@@ -1255,6 +1347,7 @@
       :ai-loading="aiLoading"
       :last-parse-summary="lastParseSummary"
       :filtered-noise="lastFilteredNoise"
+      :demand-gaps="upstreamDemandGaps"
       @close="showSocialModal = false"
       @update:role="(r) => { intakeModalRole = r }"
       @copy-text="copyText"
@@ -1577,7 +1670,11 @@ import {
   resolveChineseRelativeDate,
   parseUpstreamSocialInput,
   scoreUpstreamLeadPriority,
-  buildUpstreamOutreachTexts
+  buildUpstreamOutreachTexts,
+  buildUpstreamEnterpriseLinks,
+  computeUpstreamDemandGaps,
+  computeInternalUpstreamPriceBand,
+  matchUpstreamLeadToActiveDemands
 } from '../data.js'
 import { decodeChatFileBuffer, analyzeGroupChat } from '../chatparse.js'
 
@@ -2644,6 +2741,45 @@ const upstreamOutreachPack = computed(() =>
     variantIndex: outreachVariant.value
   })
 )
+
+const upstreamDemandGaps = computed(() =>
+  computeUpstreamDemandGaps(props.state.demands || [], props.state.resources || [], {
+    hideDemo: Boolean(props.state.settings?.hideDemo)
+  })
+)
+
+const activeUpstreamMatchedDemands = computed(() =>
+  activeLead.value && activeTrack.value === 'upstream'
+    ? matchUpstreamLeadToActiveDemands(activeLead.value, props.state.demands || [], { hideDemo: Boolean(props.state.settings?.hideDemo) })
+    : []
+)
+
+const activeUpstreamPriceBand = computed(() =>
+  activeLead.value && activeTrack.value === 'upstream'
+    ? computeInternalUpstreamPriceBand(props.state.fishpondLeads || [], props.state.resources || [], {
+      modelText: activeLead.value.modelText || '',
+      regionHint: activeLead.value.regionHint || ''
+    })
+    : { ready: false, sampleCount: 0 }
+)
+
+const activeUpstreamCorpLinks = computed(() =>
+  activeLead.value && activeTrack.value === 'upstream'
+    ? buildUpstreamEnterpriseLinks(activeLead.value.winnerCompany || activeLead.value.nickname || '')
+    : []
+)
+
+function toggleUpstreamAllInFlag(key) {
+  if (!activeLead.value) return
+  const cur = activeLead.value.allInFlags || { tax: false, power: false, ib: false, ops: false }
+  const next = { ...cur, [key]: !cur[key] }
+  props.api.updateFishpondLeadFields(activeLead.value.id, { allInFlags: next })
+}
+
+function updateUpstreamQuickField(field, value) {
+  if (!activeLead.value) return
+  props.api.updateFishpondLeadFields(activeLead.value.id, { [field]: value })
+}
 
 const activeInventoryMatch = computed(() =>
   activeLead.value ? getLeadInventoryMatch(activeLead.value) : { matched: false, badge: '', bestResource: null }
@@ -4971,6 +5107,70 @@ onUnmounted(() => {
   border: 1px solid #FCD34D;
   color: #92400E;
   line-height: 1.5;
+}
+.fp-risk-alert-bar {
+  padding: 9px 13px;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+.fp-risk-alert-bar.is-red {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #991B1B;
+}
+.fp-risk-alert-bar.is-yellow {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+}
+.fp-linkage-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #F0F9F7;
+  border: 1px solid #C6E6DD;
+}
+.fp-allin-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2EAF0;
+}
+.fp-check-pill {
+  border: 1px solid #CBD9E3;
+  background: #FFFFFF;
+  color: var(--ink-2);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fp-check-pill.active {
+  background: #E8F6F3;
+  border-color: #2B8A7E;
+  color: #0F594E;
+  font-weight: 700;
+}
+.fp-mini-select {
+  min-height: 27px;
+  padding: 2px 8px;
+  font-size: 0.78rem;
+  width: auto;
+}
+.fp-corp-verify-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
 }
 .fp-quick-contact-bar {
   display: flex;

@@ -36,8 +36,20 @@
           <!-- 左栏：1 键直达 12 个找源平台 + 浏览器插件 v2.1 配对 -->
           <div class="fp-im-left">
             <div class="fp-im-sec-title">
-              <span>① 选卡型 · 1 键直达平台找帖</span>
-              <span class="small muted">{{ activeRole === 'upstream' ? '覆盖 12 大机房/社区/白名单来源' : '社媒寻租直达' }}</span>
+              <span>① 选卡型 · 1 键直达平台找源</span>
+              <span class="small muted">{{ activeRole === 'upstream' ? '覆盖牌照/政采/社媒/论坛 20 个入口' : '社媒寻租直达' }}</span>
+            </div>
+
+            <div v-if="activeRole === 'upstream' && demandGaps.length" class="fp-im-gap-strip">
+              <span class="small"><b>当前急缺：</b></span>
+              <button
+                v-for="gap in demandGaps"
+                :key="gap.id"
+                type="button"
+                :class="['chip-btn', 'fp-gap-chip', { 'chip-active': searchKeyword === gap.keyword }]"
+                :title="`需求池有 ${gap.demandCount} 家客户在找，点一下自动填入搜索词`"
+                @click="searchKeyword = gap.keyword"
+              >{{ gap.label }}</button>
             </div>
 
             <div class="fp-im-kw-row">
@@ -201,7 +213,8 @@ const props = defineProps({
   rawText: { type: String, default: '' },
   aiLoading: { type: Boolean, default: false },
   lastParseSummary: { type: String, default: '' },
-  filteredNoise: { type: Array, default: () => [] }
+  filteredNoise: { type: Array, default: () => [] },
+  demandGaps: { type: Array, default: () => [] }
 })
 
 const emit = defineEmits([
@@ -352,6 +365,23 @@ function copyPairCode() {
 .fp-im-kw-row {
   display: grid;
   gap: 7px;
+}
+.fp-im-gap-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+}
+.fp-gap-chip {
+  background: #FFFFFF;
+  border-color: #F59E0B;
+  color: #92400E;
+  font-weight: 600;
 }
 .fp-im-kw-input {
   min-height: 36px;

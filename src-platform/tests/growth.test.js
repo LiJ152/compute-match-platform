@@ -44,7 +44,13 @@ import {
   classifyUpstreamCandidate,
   parseUpstreamSocialInput,
   scoreUpstreamLeadPriority,
-  buildUpstreamOutreachTexts
+  buildUpstreamOutreachTexts,
+  detectUpstreamSpecConflicts,
+  evaluateUpstreamRiskSignals,
+  buildUpstreamEnterpriseLinks,
+  computeUpstreamDemandGaps,
+  computeInternalUpstreamPriceBand,
+  matchUpstreamLeadToActiveDemands
 } from "../store/growth.js";
 import { decodeChatFileBuffer, analyzeGroupChat } from "../chatparse.js";
 import {
@@ -1832,4 +1838,127 @@ test("26. 上游机房寻源重构：12平台矩阵 + 严进排雷分级 + 运�
   assert.equal(peerCreated.channelRole, "上游找货同行");
   assert.equal(savedUp[1].status, "converted");
   assert.equal(savedUp[1].convertedIntermediaryId, peerCreated.id);
+});
+
+test("27. 上游逻辑深度优化：4路公开硬源(20入口) + 配置自洽与红黄灯排雷 + 运营商过审机房不折叠 + 需求缺口与内部行情带(n>=3)", () => {
+  reseedDemoState();
+  resetDemo();
+
+  // 1) 4 组 20 个上游寻源入口（含工信部IDC新牌、国家算力互联网、政采成交商、运营商入围、上市金租公告）
+  const groups = buildUpstreamPlatformLinks("H200");
+  assert.equal(groups.length, 4);
+  const links = groups.flatMap((g) => g.links);
+  assert.ok(links.length >= 20, `应覆盖至少 20 个上游硬源与社媒入口，实际 ${links.length}`);
+  assert.ok(links.some((l) => l.url.includes("dxzhgl.miit.gov.cn")));
+  assert.ok(links.some((l) => l.url.includes("stateioc.cn")));
+  assert.ok(links.some((l) => l.url.includes("ccgp.gov.cn")));
+  assert.ok(links.some((l) => l.url.includes("b2b.10086.cn")));
+  assert.ok(links.some((l) => l.url.includes("cninfo.com.cn")));
+
+  // 2) 配置自洽排雷 + 行话红黄灯 + 期货识别 + 清仓信号
+  assert.ok(detectUpstreamSpecConflicts("H200 八卡 80G 显存整机").length >= 1, "H200 误写 80G 必须触发配置矛盾");
+  assert.ok(detectUpstreamSpecConflicts("RTX 4090 八卡 支持 400G IB 和 NVLink").length >= 1, "4090 吹 NVLink/400G IB 必须触发配置矛盾");
+  assert.ok(detectUpstreamSpecConflicts("8558 CPU + 32条 DDR5-5600 内存").length >= 1, "8558 满插 5600 必须触发配置存疑");
+
+  const redRisk = evaluateUpstreamRiskSignals("H200 80G 整机 预付全款 拒绝视频看机");
+  assert.equal(redRisk.riskLevel, "red");
+  assert.ok(redRisk.riskFlags.length >= 3);
+
+  const yellowFutures = evaluateUpstreamRiskSignals("乌鲁木齐 H200 8台 一月期货 先付定金 月底甩卖清仓");
+  assert.equal(yellowFutures.riskLevel, "yellow");
+  assert.equal(yellowFutures.deliveryType, "远期期货");
+  assert.equal(yellowFutures.isClearance, true);
+
+  // 期货即使四要素齐备也不得进第一档置顶
+  const futuresGraded = classifyUpstreamCandidate({
+    nickname: "新疆某算力科技",
+    rawText: "乌鲁木齐机房 8 台 H200 一月期货 6.8万/台/月 可看机"
+  });
+  assert.equal(futuresGraded.accepted, true);
+  assert.equal(futuresGraded.upstreamTier, "tier_b");
+  assert.equal(futuresGraded.deliveryType, "远期期货");
+
+  // 3) 服务端：工信部新牌名单标「白·新牌机房」；运营商合作机房入围名单里第三方机房不折叠，运营商本尊仍折叠
+  const miitRows = splitVoucherSupplyTableCompanies(
+    "工信部 2026年第36批 互联网数据中心业务 许可证发放名单\n1 新疆若瑾数字产业有限公司 乌鲁木齐\n2 青海星算科技有限公司 西宁",
+    {
+      title: "2026年第36批互联网数据中心业务许可证发放名单",
+      leadSubKind: "miit_idc_new",
+      platform: "工信部IDC新牌",
+      today: "2026-12-03"
+    }
+  );
+  assert.equal(miitRows.length, 2);
+  assert.equal(miitRows[0].upstreamTier, "tier_a");
+  assert.equal(miitRows[0].upstreamTierLabel, "白·新牌机房");
+  assert.equal(miitRows[0].isNewLicense, true);
+
+  const partnerRows = splitVoucherSupplyTableCompanies(
+    "2026年移动智算合作机房寻源入围公示\n1 昌吉云盛智算数据有限公司 昌吉 0994-2223333\n2 中国移动通信集团新疆有限公司 乌鲁木齐",
+    {
+      title: "2026年智算IDC合作机房寻源入围公示",
+      leadSubKind: "carrier_partner_dc",
+      platform: "运营商过审机房",
+      today: "2026-12-03"
+    }
+  );
+  const thirdPartyDc = partnerRows.find((r) => r.nickname.includes("昌吉云盛"));
+  const carrierItself = partnerRows.find((r) => r.nickname.includes("中国移动"));
+  assert.equal(thirdPartyDc?.upstreamTier, "tier_a");
+  assert.equal(thirdPartyDc?.upstreamTierLabel, "运营商过审机房");
+  assert.equal(thirdPartyDc?.isCarrier, false, "运营商过审第三方机房应进主列表，不得折叠");
+  assert.equal(carrierItself?.isCarrier, true, "运营商本尊继续保持默认折叠");
+
+  // 4) 升级版「三句话灵魂核验狠话术」+ 企业核验直达链接 + 零违禁词
+  for (let i = 0; i < 3; i++) {
+    const out = buildUpstreamOutreachTexts({ lead: { nickname: "昌吉云盛智算", modelText: "H200 八卡整机", regionHint: "昌吉" }, variantIndex: i });
+    assert.equal(scanCopyCompliance(out.text).hasBusinessRisk, false);
+  }
+  const sharp1 = buildUpstreamOutreachTexts({ lead: { nickname: "昌吉云盛智算", modelText: "H200 八卡整机", regionHint: "昌吉" }, variantIndex: 0 });
+  assert.match(sharp1.text, /nvidia-smi/);
+  const corpLinks = buildUpstreamEnterpriseLinks("昌吉云盛智算数据有限公司");
+  assert.equal(corpLinks.length, 3);
+  assert.ok(corpLinks.some((l) => l.url.includes("qcc.com")));
+  assert.ok(corpLinks.some((l) => l.url.includes("tianyancha.com")));
+
+  // 5) 轻量上下游联动：需求缺口热力 + 内部行情带(n<3不出数、n>=3出P25-P75) + 上游反向匹配活跃需求
+  const gaps = computeUpstreamDemandGaps(
+    [
+      { id: "d1", customerName: "上海视觉AI", modelText: "H200 八卡", machineCount: 6, region: { city: "上海" }, status: "需求确认中", isDemo: false },
+      { id: "d2", customerName: "杭州多模态", modelText: "4090 八卡", machineCount: 4, region: { city: "杭州" }, status: "待核验", isDemo: false }
+    ],
+    [{ id: "r1", modelText: "H200 八卡", rentableMachines: 2, listingStatus: "上架可用", isDemo: false }],
+    { hideDemo: true }
+  );
+  assert.ok(gaps.length >= 2);
+  assert.equal(gaps[0].modelFamily, "H200");
+  assert.equal(gaps[0].gapMachines, 4);
+
+  const notEnoughBand = computeInternalUpstreamPriceBand(
+    [{ leadRole: "upstream", modelText: "H200 八卡", quoteAmount: 68000, quoteUnit: "元/台/月", priceMode: "含税", isDemo: false }],
+    [],
+    { modelText: "H200" }
+  );
+  assert.equal(notEnoughBand.ready, false, "样本不足 3 条时绝不出内部行情带");
+
+  const readyBand = computeInternalUpstreamPriceBand(
+    [
+      { leadRole: "upstream", modelText: "H200 八卡", quoteAmount: 64000, quoteUnit: "元/台/月", priceMode: "含税", isDemo: false },
+      { leadRole: "upstream", modelText: "H200 八卡", quoteAmount: 68000, quoteUnit: "元/台/月", priceMode: "含税", isDemo: false },
+      { leadRole: "upstream", modelText: "H200 八卡", quoteAmount: 72000, quoteUnit: "元/台/月", priceMode: "含税", isDemo: false }
+    ],
+    [],
+    { modelText: "H200" }
+  );
+  assert.equal(readyBand.ready, true);
+  assert.equal(readyBand.sampleCount, 3);
+  assert.ok(readyBand.p25 >= 64000 && readyBand.p75 <= 72000);
+
+  const matchedDemands = matchUpstreamLeadToActiveDemands(
+    { modelText: "H200 八卡整机" },
+    [{ id: "d1", customerName: "上海视觉AI", modelText: "H200 整机", machineCount: 4, status: "需求确认中", isDemo: false }],
+    { hideDemo: true }
+  );
+  assert.equal(matchedDemands.length, 1);
+  assert.equal(matchedDemands[0].customerName, "上海视觉AI");
 });

@@ -614,8 +614,50 @@ const UPSTREAM_EMPTY_SPAM_RE = /(?:全型号.{0,6}(?:都有|齐全|最低价|欢
 const UPSTREAM_SUPPLY_SIGNAL_RE = /(?:自有|自持|自家|直营|直出|直租|一手|源头|包柜|机房|智算中心|超算中心|算力中心|算力池|IDC|机柜|空机|可租|出租|放盘|清仓|余卡|可排期|包月|整机|8卡|八卡|IB|InfiniBand|RoCE|NVLink|算力券供给方|算力服务商|看机房|考察|验机|试机|专票|包电|裸金属)/i;
 const UPSTREAM_FIRSTHAND_RE = /(?:自有|自持|自家机房|机房直出|机房直租|直营机房|源头机房|一手直签|一手实盘|包柜|智算中心|超算中心|算力中心|算力池|随时可看机|欢迎考察|支持看机房|实地考察|可参观机房|算力券供给方|算力服务商|白名单)/i;
 const UPSTREAM_MODEL_RE = /(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|(?:RTX\s*)?(?:5090|4090D?|3090)|910[BC]?|Atlas\s*800[TI]?\s*A2|昇腾\s*910[BC]?)/i;
-const UPSTREAM_CITY_RE = /(北京|上海|深圳|广州|杭州|苏州|南京|无锡|宁波|合肥|芜湖|成都|重庆|武汉|西安|郑州|济南|青岛|天津|沈阳|大连|哈尔滨|长沙|厦门|福州|昆明|贵阳|贵安|庆阳|中卫|呼和浩特|乌兰察布|克拉玛依|哈密|韶关|张家口|廊坊|怀来|鄂尔多斯|青海|西宁|宁夏|内蒙古|新疆|甘肃|贵州|长三角|京津冀|大湾区|粤港澳)/;
-const VOUCHER_SUPPLY_LIST_RE = /(?:算力券.{0,12}(?:供给方|服务商|提供方|算力池|机构|合作)|算力服务商(?:名单|目录|名录)|算力供给方(?:名单|目录|名录)|智算中心(?:名单|目录|名录))/;
+const UPSTREAM_CITY_RE = /(北京|上海|深圳|广州|杭州|苏州|南京|无锡|宁波|合肥|芜湖|成都|重庆|武汉|西安|郑州|济南|青岛|天津|沈阳|大连|哈尔滨|长沙|厦门|福州|昆明|贵阳|贵安|庆阳|中卫|呼和浩特|乌兰察布|乌鲁木齐|昌吉|克拉玛依|哈密|韶关|张家口|廊坊|怀来|鄂尔多斯|青海|西宁|宁夏|内蒙古|新疆|甘肃|贵州|长三角|京津冀|大湾区|粤港澳)/;
+const VOUCHER_SUPPLY_LIST_RE = /(?:算力券.{0,12}(?:供给方|服务商|提供方|算力池|机构|合作)|算力服务商(?:名单|目录|名录)|算力供给方(?:名单|目录|名录)|智算中心(?:名单|目录|名录)|互联网数据中心业务.{0,12}(?:许可证|发放名单|公示)|合作机房.{0,12}(?:入围|中选|候选人)|算力互联网.{0,12}服务商)/;
+const UPSTREAM_CLEARANCE_RE = /(?:清仓|机柜到期|月底甩|季底甩|急租回血|退租急出|降价急出|出售算力设备|甩卖|余量急出|回血特价|不再经营算力)/i;
+const UPSTREAM_NEW_LICENSE_RE = /(?:工信部|电信业务市场|互联网数据中心业务|IDC\s*新牌|新发牌|许可证发放名单|白·新牌)/i;
+const UPSTREAM_FUTURES_RE = /(?:期货|期卡|远期交付|下月到货|预定排期|一月期货|两月期货|期货盘)/i;
+
+export function detectServerSpecConflicts(text = "") {
+  const raw = String(text || "");
+  const conflicts = [];
+  if (/\bH200\b/i.test(raw) && /\b80\s*G(?:B)?\b/i.test(raw) && !/141\s*G/i.test(raw)) {
+    conflicts.push("配置矛盾：H200 标配为 141G 显存，对方误写 80G");
+  }
+  if (/\b(?:H100|H800|A100|A800)\b/i.test(raw) && /\b141\s*G(?:B)?\b/i.test(raw) && !/\bH200\b/i.test(raw)) {
+    conflicts.push("配置矛盾：H100/H800/A100 标配为 80G 显存，非 141G");
+  }
+  if (/(?:4090|5090)/i.test(raw) && /(?:NVLink|400G\s*IB|IB\s*400G)/i.test(raw) && !/(?:H200|H100|H800|A100|A800|B200)/i.test(raw)) {
+    conflicts.push("配置矛盾：消费级 4090/5090 不支持原厂 NVLink / 400G IB");
+  }
+  if (/\b8558\b/.test(raw) && /5600/.test(raw) && /32\s*[×xX*条根]/.test(raw)) {
+    conflicts.push("配置存疑：8558 平台 32 条满插通常为 4800/5200，非 5600");
+  }
+  return conflicts;
+}
+
+export function evaluateServerUpstreamRisks(text = "") {
+  const raw = String(text || "");
+  const specConflicts = detectServerSpecConflicts(raw);
+  const redFlags = [...specConflicts];
+  const yellowFlags = [];
+  if (/(?:预付全款|全款预付)/i.test(raw)) redFlags.push("红灯：要求预付全款");
+  if (/(?:认购返利|算力认购|算力收益权|固定分红)/i.test(raw)) redFlags.push("红灯：疑似资金盘/收益权话术");
+  if (/(?:拒绝视频|不能看机|不支持看机|不支持测卡)/i.test(raw)) redFlags.push("红灯：拒绝视频看机或验卡");
+  if (/(?:只跟第三方签|只能签第三方)/i.test(raw)) redFlags.push("红灯：仅支持第三方签约");
+  if (UPSTREAM_FUTURES_RE.test(raw)) yellowFlags.push("黄灯：期货/远期交付，务必核实到货日");
+  if (/(?:先付定金|打定金才给看)/i.test(raw)) yellowFlags.push("黄灯：未验机先要定金");
+  if (/(?:全网最低|全型号都有|各种型号都有)/i.test(raw)) yellowFlags.push("黄灯：夸张全型号话术，重点核验手数");
+  return {
+    riskLevel: redFlags.length ? "red" : (yellowFlags.length ? "yellow" : "none"),
+    riskFlags: [...redFlags, ...yellowFlags],
+    specConflicts,
+    deliveryType: UPSTREAM_FUTURES_RE.test(raw) ? "远期期货" : "现货",
+    isClearance: UPSTREAM_CLEARANCE_RE.test(raw)
+  };
+}
 
 export function extractServerUpstreamQuote(text = "") {
   const s = String(text || "");
@@ -671,7 +713,10 @@ export function classifyServerUpstreamCandidate(item = {}, { blockedNames = null
     return { accepted: false, rejectReason: "大厂公有云官方自营" };
   }
 
-  const isCarrier = UPSTREAM_CARRIER_RE.test(nickname) || UPSTREAM_CARRIER_RE.test(raw);
+  const isNewLicense = Boolean(item.isNewLicense || item.leadSubKind === "miit_idc_new" || UPSTREAM_NEW_LICENSE_RE.test(full));
+  const isCarrierPartnerDc = Boolean(item.isCarrierPartnerDc || item.leadSubKind === "carrier_partner_dc")
+    && !UPSTREAM_CARRIER_RE.test(nickname);
+  const isCarrier = !isCarrierPartnerDc && (UPSTREAM_CARRIER_RE.test(nickname) || UPSTREAM_CARRIER_RE.test(raw));
   const modelM = ownText.match(UPSTREAM_MODEL_RE) || title.match(UPSTREAM_MODEL_RE);
   const modelText = modelM ? modelM[1].replace(/\s+/g, " ").trim() : (String(item.modelText || "").trim() || "GPU 算力整机");
   const machineM = ownText.match(/(\d+)\s*(?:台|机|节点)/);
@@ -680,54 +725,37 @@ export function classifyServerUpstreamCandidate(item = {}, { blockedNames = null
   const totalCards = item.totalCards != null ? Number(item.totalCards) : (cardsM ? Number(cardsM[1]) : null);
   const regionM = ownText.match(UPSTREAM_CITY_RE);
   const regionHint = String(item.regionHint || (regionM ? regionM[1] : "")).trim();
-  const canVisitDc = Boolean(item.canVisitDc || /(?:看机房|实地考察|欢迎考察|参观机房|验机|远程压测|免费测|支持测试)/.test(ownText));
+  const canVisitDc = Boolean(item.canVisitDc || /(?:看机房|实地考察|欢迎考察|参观机房|验机|远程压测|免费测|支持测试|nvidia-smi)/i.test(ownText));
   const quote = extractServerUpstreamQuote(ownText);
   const quoteAmount = item.quoteAmount ?? quote.quoteAmount;
   const quoteUnit = item.quoteUnit || quote.quoteUnit;
   const priceMode = item.priceMode || quote.priceMode;
   const taxIncludedEst = item.taxIncludedEst ?? quote.taxIncludedEst;
+  const risk = evaluateServerUpstreamRisks(ownText);
+  const allInFlags = {
+    tax: Boolean(priceMode === "含税"),
+    power: Boolean(/(?:包电|含电|含机柜电费)/.test(ownText)),
+    ib: Boolean(/(?:含\s*IB|包\s*IB|带\s*IB|IB\s*互联|RoCE|NVLink)/i.test(ownText)),
+    ops: Boolean(/(?:含运维|包运维|驻场运维|7\*24|7×24)/.test(ownText))
+  };
 
   const hasConcreteParam = Boolean(regionHint || machineCount || totalCards || quoteAmount || canVisitDc);
-  const isWhitelist = item.leadSubKind === "voucher_supply" || /算力券供给方|算力服务商|白名单/.test(full);
+  const isWhitelist = item.leadSubKind === "voucher_supply"
+    || item.leadSubKind === "stateioc_supply"
+    || item.leadSubKind === "ccgp_win_supply"
+    || isNewLicense
+    || isCarrierPartnerDc
+    || /算力券供给方|算力服务商|白名单|国家算力互联网|政采成交|运营商过审/.test(full);
 
   if (UPSTREAM_EMPTY_SPAM_RE.test(ownText) && !hasConcreteParam && !isWhitelist) {
     return { accepted: false, rejectReason: "无城市无数量无报价的空壳广告" };
   }
-  if (!UPSTREAM_SUPPLY_SIGNAL_RE.test(ownText) && !isWhitelist && !quoteAmount) {
+  if (!UPSTREAM_SUPPLY_SIGNAL_RE.test(ownText) && !isWhitelist && !quoteAmount && !risk.isClearance) {
     return { accepted: false, rejectReason: "未体现上游机房供给特征" };
   }
 
-  if (isCarrier) {
-    return {
-      accepted: true,
-      leadRole: "upstream",
-      upstreamTier: "tier_c_carrier",
-      upstreamTierLabel: "运营商机房",
-      isCarrier: true,
-      needLevel: "normal",
-      modelText,
-      machineCount,
-      totalCards,
-      regionHint,
-      canVisitDc,
-      quoteAmount,
-      quoteUnit,
-      priceMode,
-      taxIncludedEst
-    };
-  }
-
-  const isFirsthand = isWhitelist
-    || (UPSTREAM_FIRSTHAND_RE.test(full) && (hasConcreteParam || /(?:智算中心|超算中心|算力中心|机房)/.test(nickname)))
-    || (canVisitDc && Boolean(regionHint) && Boolean(machineCount || quoteAmount));
-
-  return {
-    accepted: true,
+  const shared = {
     leadRole: "upstream",
-    upstreamTier: isFirsthand ? "tier_a" : "tier_b",
-    upstreamTierLabel: isWhitelist ? "白名单合规机房" : (isFirsthand ? "疑似一手实盘" : "核心渠道·待验手数"),
-    isCarrier: false,
-    needLevel: isFirsthand ? "high" : "normal",
     modelText,
     machineCount,
     totalCards,
@@ -736,7 +764,45 @@ export function classifyServerUpstreamCandidate(item = {}, { blockedNames = null
     quoteAmount,
     quoteUnit,
     priceMode,
-    taxIncludedEst
+    taxIncludedEst,
+    allInFlags,
+    riskLevel: risk.riskLevel,
+    riskFlags: risk.riskFlags,
+    specConflicts: risk.specConflicts,
+    deliveryType: risk.deliveryType,
+    isClearance: Boolean(item.isClearance || risk.isClearance),
+    isNewLicense,
+    isCarrierPartnerDc
+  };
+
+  if (isCarrier) {
+    return {
+      accepted: true,
+      upstreamTier: "tier_c_carrier",
+      upstreamTierLabel: "运营商机房",
+      isCarrier: true,
+      needLevel: "normal",
+      ...shared
+    };
+  }
+
+  const fourElementsReady = Boolean(regionHint) && Boolean(machineCount || totalCards) && Boolean(quoteAmount)
+    && (canVisitDc || UPSTREAM_FIRSTHAND_RE.test(ownText));
+  const isFirsthand = (isWhitelist || fourElementsReady) && risk.riskLevel !== "red" && risk.deliveryType !== "远期期货";
+
+  const tierLabel = isNewLicense
+    ? "白·新牌机房"
+    : (isCarrierPartnerDc
+      ? "运营商过审机房"
+      : (isWhitelist ? "白名单合规机房" : (isFirsthand ? "疑似一手实盘" : (risk.deliveryType === "远期期货" ? "远期期货·待核交付" : "核心渠道·待验手数"))));
+
+  return {
+    accepted: true,
+    upstreamTier: isFirsthand ? "tier_a" : "tier_b",
+    upstreamTierLabel: tierLabel,
+    isCarrier: false,
+    needLevel: isFirsthand ? "high" : "normal",
+    ...shared
   };
 }
 
@@ -752,13 +818,15 @@ export function splitVoucherSupplyTableCompanies(tableExcerpt = "", {
   sourceUrl = "",
   publishedAt = "",
   today = "",
-  blockedNames = null
+  blockedNames = null,
+  leadSubKind = "voucher_supply",
+  platform = "算力券白名单"
 } = {}) {
   const rawTitle = String(title || "").trim();
   const text = String(tableExcerpt || "").trim();
   if (!text) return [];
   const headerCombined = `${rawTitle}\n${text.slice(0, 500)}`;
-  if (!VOUCHER_SUPPLY_LIST_RE.test(headerCombined)) return [];
+  if (leadSubKind === "voucher_supply" && !VOUCHER_SUPPLY_LIST_RE.test(headerCombined)) return [];
 
   const cityM = headerCombined.match(UPSTREAM_CITY_RE);
   const pageCity = cityM ? cityM[1] : "";
@@ -788,8 +856,10 @@ export function splitVoucherSupplyTableCompanies(tableExcerpt = "", {
         nickname: entityName,
         postTitle: rawTitle,
         rawText: `${rawTitle} ${line}`,
-        leadSubKind: "voucher_supply",
-        regionHint
+        leadSubKind,
+        regionHint,
+        isNewLicense: leadSubKind === "miit_idc_new",
+        isCarrierPartnerDc: leadSubKind === "carrier_partner_dc"
       }, { blockedNames });
       if (!graded.accepted) continue;
 
@@ -797,17 +867,25 @@ export function splitVoucherSupplyTableCompanies(tableExcerpt = "", {
       out.push({
         leadRole: "upstream",
         sourceKind: "web_lead",
-        leadSubKind: "voucher_supply",
-        platform: "算力券白名单",
+        leadSubKind,
+        platform,
         nickname: entityName,
         winnerCompany: entityName,
-        postTitle: rawTitle.slice(0, 110) || "算力券供给方官方白名单",
+        postTitle: rawTitle.slice(0, 110) || platform,
         sourceUrl,
         publishedAt: publishedAt || today || "",
-        metaTime: publishedAt || "官方白名单",
+        metaTime: publishedAt || platform,
         upstreamTier: graded.upstreamTier,
         upstreamTierLabel: graded.upstreamTierLabel,
         isCarrier: graded.isCarrier,
+        isNewLicense: graded.isNewLicense,
+        isCarrierPartnerDc: graded.isCarrierPartnerDc,
+        isClearance: graded.isClearance,
+        deliveryType: graded.deliveryType,
+        allInFlags: graded.allInFlags,
+        riskLevel: graded.riskLevel,
+        riskFlags: graded.riskFlags,
+        specConflicts: graded.specConflicts,
         regionHint: graded.regionHint,
         canVisitDc: true,
         modelText: graded.modelText,
@@ -822,11 +900,15 @@ export function splitVoucherSupplyTableCompanies(tableExcerpt = "", {
         wechat: "",
         email: "",
         needLevel: graded.needLevel,
-        whyNowHook: `入选「${rawTitle.slice(0, 32) || "算力券供给方白名单"}」合规算力服务商，具备正规开票与整机租赁资质`,
-        reasonWhyReal: graded.isCarrier ? "三大运营商属地算力节点（默认折叠备用）" : "官方算力券白名单合规机房，支持专票与直签",
-        signalChannels: ["算力券供给方白名单"],
+        whyNowHook: leadSubKind === "miit_idc_new"
+          ? `新获工信部 IDC 业务牌照（${rawTitle.slice(0, 26) || "近期批次"}），刚建好机房急出租回血`
+          : (leadSubKind === "carrier_partner_dc"
+            ? `通过运营商智算合作机房入围预审（第三方合规机房），具备高功率机柜与直签能力`
+            : `入选「${rawTitle.slice(0, 32) || platform}」合规算力服务商，具备正规开票与整机租赁资质`),
+        reasonWhyReal: graded.isCarrier ? "三大运营商属地算力节点（默认折叠备用）" : `${graded.upstreamTierLabel}，支持专票与直签`,
+        signalChannels: [platform],
         reachabilityLevel: phoneM ? "direct_contact" : "named_entity",
-        reachabilityLabel: phoneM ? "白名单附直连电话" : "合规机房·可查官网对接",
+        reachabilityLabel: phoneM ? "名单附直连电话" : "合规机房·可查官网对接",
         summary: line.slice(0, 160),
         rawText: `${rawTitle ? `【${rawTitle}】` : ""}${line}`.slice(0, 240)
       });
@@ -865,21 +947,48 @@ export async function runUpstreamDiscoverySweep({
 
   const queries = [
     {
+      route: "miit_idc_new",
+      platform: "工信部IDC新牌",
+      q: `(site:dxzhgl.miit.gov.cn OR 工信部) 互联网数据中心业务 许可证发放名单 ${year}${kwSuffix}`,
+      freshness: "oneYear",
+      tableList: true
+    },
+    {
       route: "voucher_supply",
       platform: "算力券白名单",
       q: `${year} 算力券 供给方名单 OR 算力服务商名单 公示 智算中心${kwSuffix}`,
+      freshness: "oneYear",
+      tableList: true
+    },
+    {
+      route: "carrier_partner_dc",
+      platform: "运营商过审机房",
+      q: `(site:b2b.10086.cn OR 电信阳光采购 OR 联通采购) 智算 IDC 合作机房 入围公示 ${year}${kwSuffix}`,
+      freshness: "oneYear",
+      tableList: true
+    },
+    {
+      route: "stateioc_supply",
+      platform: "国家算力互联网",
+      q: `(site:stateioc.cn OR 国家算力互联网服务平台) 算力服务商 OR 算力池 GPU${kwSuffix}`,
       freshness: "oneYear"
+    },
+    {
+      route: "ccgp_win_supply",
+      platform: "政采成交上游",
+      q: `(site:ccgp.gov.cn OR 高校采购) (算力服务 OR GPU算力) 成交公告 成交供应商 ${year}${kwSuffix}`,
+      freshness: "oneMonth"
+    },
+    {
+      route: "cninfo_lease",
+      platform: "上市/金租公告",
+      q: `(site:cninfo.com.cn OR 巨潮资讯) 算力设备 (经营租赁 OR 出租 OR 出售) ${year}${kwSuffix}`,
+      freshness: "oneMonth"
     },
     {
       route: "idc_forum",
       platform: "IDC硬核论坛",
-      q: `(site:v2ex.com OR site:nodeseek.com OR site:hostloc.com OR site:juejin.cn) (GPU服务器出租 OR 算力租赁 OR 4090 OR H100 OR H200) (机房 OR 整机 OR 包月)${kwSuffix}`,
-      freshness: "oneMonth"
-    },
-    {
-      route: "wechat_dc",
-      platform: "微信公众号",
-      q: `(site:mp.weixin.qq.com OR 智算中心) (机房直租 OR 整机出租 OR 算力清仓 OR 空机可租) (H200 OR H100 OR 4090 OR 910B)${kwSuffix}`,
+      q: `(site:v2ex.com OR site:nodeseek.com OR site:hostloc.com OR site:juejin.cn OR site:mp.weixin.qq.com) (GPU服务器出租 OR 算力租赁 OR 机房直租 OR 算力清仓) (4090 OR H100 OR H200 OR 910B)${kwSuffix}`,
       freshness: "oneMonth"
     }
   ];
@@ -887,7 +996,7 @@ export async function runUpstreamDiscoverySweep({
   for (const job of queries) {
     let searchRes = null;
     try {
-      searchRes = await runUnifiedWebSearch(job.q, marketCfg, { freshness: job.freshness, count: 8 });
+      searchRes = await runUnifiedWebSearch(job.q, marketCfg, { freshness: job.freshness, count: 6 });
     } catch {
       continue;
     }
@@ -900,13 +1009,15 @@ export async function runUpstreamDiscoverySweep({
       const snippet = String(it?.snippet || "").trim();
       if (!title && !snippet) continue;
 
-      if (job.route === "voucher_supply") {
+      if (job.tableList) {
         let splitRows = splitVoucherSupplyTableCompanies(`${title}\n${snippet}`, {
           title,
           sourceUrl: url,
           publishedAt: it.pubDate || today,
           today,
-          blockedNames
+          blockedNames,
+          leadSubKind: job.route,
+          platform: job.platform
         });
         if (splitRows.length === 0 && url && typeof fetchSafeHtml === "function") {
           try {
@@ -920,7 +1031,9 @@ export async function runUpstreamDiscoverySweep({
                 sourceUrl: url,
                 publishedAt: it.pubDate || today,
                 today,
-                blockedNames
+                blockedNames,
+                leadSubKind: job.route,
+                platform: job.platform
               });
             }
           } catch {}
@@ -940,7 +1053,7 @@ export async function runUpstreamDiscoverySweep({
               : /mp\.weixin\.qq\.com/i.test(url) ? "微信公众号"
                 : job.platform;
 
-      const coM = `${title} ${snippet}`.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,18}(?:智算中心|算力中心|超算中心|数据中心|科技有限公司|计算有限公司|网络科技有限公司))/);
+      const coM = `${title} ${snippet}`.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,22}(?:智算中心|算力中心|超算中心|数据中心|人工智能有限公司|智能科技有限公司|科技有限公司|计算有限公司|网络科技有限公司|股份有限公司))/);
       const nickname = coM ? coM[1] : `${detectedPlatform} · ${title.slice(0, 22)}`;
       const phoneM = `${title} ${snippet}`.match(PHONE_RE);
       const wxM = `${title} ${snippet}`.match(/(?:微信|vx|wx)[号：:\s]*([A-Za-z][A-Za-z0-9_-]{4,24})/i);
@@ -949,7 +1062,9 @@ export async function runUpstreamDiscoverySweep({
       const graded = classifyServerUpstreamCandidate({
         nickname,
         postTitle: title,
-        rawText: `${title} ${snippet}`
+        rawText: `${title} ${snippet}`,
+        leadSubKind: job.route,
+        isClearance: job.route === "cninfo_lease" && /出售|不再经营|清仓|转让/.test(`${title} ${snippet}`)
       }, { blockedNames });
       if (!graded.accepted) {
         filteredCount += 1;
@@ -970,6 +1085,14 @@ export async function runUpstreamDiscoverySweep({
         upstreamTier: graded.upstreamTier,
         upstreamTierLabel: graded.upstreamTierLabel,
         isCarrier: graded.isCarrier,
+        isNewLicense: graded.isNewLicense,
+        isCarrierPartnerDc: graded.isCarrierPartnerDc,
+        isClearance: graded.isClearance,
+        deliveryType: graded.deliveryType,
+        allInFlags: graded.allInFlags,
+        riskLevel: graded.riskLevel,
+        riskFlags: graded.riskFlags,
+        specConflicts: graded.specConflicts,
         regionHint: graded.regionHint,
         canVisitDc: graded.canVisitDc,
         modelText: graded.modelText,
@@ -984,11 +1107,15 @@ export async function runUpstreamDiscoverySweep({
         wechat: wxM ? wxM[1] : "",
         email: emailM ? emailM[1] : "",
         needLevel: graded.needLevel,
-        whyNowHook: `${detectedPlatform}公开放盘${graded.regionHint ? `（${graded.regionHint}）` : ""}${graded.quoteAmount ? `，初报 ¥${graded.quoteAmount.toLocaleString("zh-CN")}${graded.quoteUnit}` : ""}`,
+        whyNowHook: job.route === "ccgp_win_supply"
+          ? `刚中标政采/高校算力服务项目，属已验证可交付可开专票的合规上游`
+          : (job.route === "cninfo_lease"
+            ? `上市公司/金租公开算力设备出租或处置公告，出租回血意愿强`
+            : `${detectedPlatform}公开放盘${graded.regionHint ? `（${graded.regionHint}）` : ""}${graded.quoteAmount ? `，初报 ¥${graded.quoteAmount.toLocaleString("zh-CN")}${graded.quoteUnit}` : ""}`),
         reasonWhyReal: graded.upstreamTierLabel,
         signalChannels: [detectedPlatform],
         reachabilityLevel: (phoneM || wxM || emailM) ? "direct_contact" : "named_entity",
-        reachabilityLabel: (phoneM || wxM) ? "贴内附联系方式" : "可循原帖对接",
+        reachabilityLabel: (phoneM || wxM) ? "贴内附联系方式" : "可查企业年报/官网对接",
         summary: snippet.slice(0, 160) || title.slice(0, 160),
         rawText: `${title} ${snippet}`.slice(0, 240)
       });

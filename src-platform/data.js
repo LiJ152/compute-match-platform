@@ -101,7 +101,13 @@ import {
   classifyUpstreamCandidate,
   parseUpstreamSocialInput,
   scoreUpstreamLeadPriority,
-  buildUpstreamOutreachTexts
+  buildUpstreamOutreachTexts,
+  detectUpstreamSpecConflicts,
+  evaluateUpstreamRiskSignals,
+  buildUpstreamEnterpriseLinks,
+  computeUpstreamDemandGaps,
+  computeInternalUpstreamPriceBand,
+  matchUpstreamLeadToActiveDemands
 } from "./store/growth.js";
 
 export {
@@ -134,7 +140,9 @@ export {
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
   fishpondLeadChannel, buildFishpondWeeklyStats, getDueFishpondFollowups, addDaysIso, checkXhsRepeat,
   buildUpstreamPlatformLinks, extractUpstreamQuoteInfo, classifyUpstreamCandidate,
-  parseUpstreamSocialInput, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts
+  parseUpstreamSocialInput, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts,
+  detectUpstreamSpecConflicts, evaluateUpstreamRiskSignals, buildUpstreamEnterpriseLinks,
+  computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -2751,6 +2759,24 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       upstreamTier: String(raw.upstreamTier || "").trim(),
       upstreamTierLabel: String(raw.upstreamTierLabel || "").trim(),
       isCarrier: Boolean(raw.isCarrier || raw.upstreamTier === "tier_c_carrier"),
+      isNewLicense: Boolean(raw.isNewLicense),
+      isCarrierPartnerDc: Boolean(raw.isCarrierPartnerDc),
+      isClearance: Boolean(raw.isClearance),
+      handTier: String(raw.handTier || "").trim(),
+      deliveryType: String(raw.deliveryType || "").trim(),
+      deliveryDate: String(raw.deliveryDate || "").trim(),
+      allInFlags: raw.allInFlags && typeof raw.allInFlags === "object"
+        ? {
+          tax: Boolean(raw.allInFlags.tax),
+          power: Boolean(raw.allInFlags.power),
+          ib: Boolean(raw.allInFlags.ib),
+          ops: Boolean(raw.allInFlags.ops)
+        }
+        : { tax: raw.priceMode === "含税", power: false, ib: false, ops: false },
+      riskLevel: String(raw.riskLevel || "none").trim(),
+      riskFlags: Array.isArray(raw.riskFlags) ? raw.riskFlags.slice(0, 8) : [],
+      specConflicts: Array.isArray(raw.specConflicts) ? raw.specConflicts.slice(0, 6) : [],
+      corpCheckNote: String(raw.corpCheckNote || "").trim(),
       regionHint: String(raw.regionHint || "").trim(),
       canVisitDc: Boolean(raw.canVisitDc),
       quoteAmount: raw.quoteAmount != null && Number(raw.quoteAmount) > 0 ? Number(raw.quoteAmount) : null,
@@ -2925,7 +2951,7 @@ export function updateFishpondLeadFields(id, patch = {}) {
     if (!nick) throw new Error("买家称呼不能为空。");
     lead.nickname = nick.slice(0, 80);
   }
-  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "deadline", "regionHint", "quoteUnit", "priceMode", "upstreamTier", "upstreamTierLabel"];
+  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "deadline", "regionHint", "quoteUnit", "priceMode", "upstreamTier", "upstreamTierLabel", "handTier", "deliveryType", "deliveryDate", "corpCheckNote"];
   for (const key of strKeys) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {
       const val = String(patch[key] ?? "").trim();
@@ -2935,6 +2961,14 @@ export function updateFishpondLeadFields(id, patch = {}) {
   }
   if (Object.prototype.hasOwnProperty.call(patch, "canVisitDc")) {
     lead.canVisitDc = Boolean(patch.canVisitDc);
+  }
+  if (patch.allInFlags && typeof patch.allInFlags === "object") {
+    lead.allInFlags = {
+      tax: Boolean(patch.allInFlags.tax),
+      power: Boolean(patch.allInFlags.power),
+      ib: Boolean(patch.allInFlags.ib),
+      ops: Boolean(patch.allInFlags.ops)
+    };
   }
   const numKeys = [
     ["machineCount", "台数"],
