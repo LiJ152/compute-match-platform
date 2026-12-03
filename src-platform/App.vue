@@ -331,7 +331,7 @@ import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, 
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { isSuccessToastText } from './motion.js'
-import { state, cloudSyncStatus, getCloudRev, hasUnsyncedLocalChanges, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, syncAfterVisibilityReturn, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hasUnsyncedLocalChanges, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, syncAfterVisibilityReturn, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, convertFishpondLeadToResource, convertFishpondLeadToIntermediary, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
 function reloadOnceForChunkError() {
   try {
     const key = 'suanli_chunk_reload_at'
@@ -445,7 +445,7 @@ const api = {
   calculateProfit, reverseCalculateDeal, hydrateFromCloud, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData,
   computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched,
   findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES,
-  saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, saveXhsPublishLog, deleteXhsPublishLog
+  saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, convertFishpondLeadToResource, convertFishpondLeadToIntermediary, saveXhsPublishLog, deleteXhsPublishLog
 }
 
 const currentView = computed(() => ({
@@ -472,6 +472,7 @@ const freshFishpondLeadCount = computed(() => {
   return (state.fishpondLeads || []).filter(item => {
     if (state.settings.hideDemo && item.isDemo) return false
     if (item.status && item.status !== 'fresh') return false
+    if (item.isCarrier || item.upstreamTier === 'tier_c_carrier') return false
     if (item.isExpired) return false
     if (item.deadline && item.deadline < todayStr) return false
     if (Number(item.daysAgo) > 5) return false
@@ -542,7 +543,7 @@ const pageMeta = computed(() => ({
   leases: { title: '在租台账', sub: '已交付在租客户、到期续租盯防与分期收款' },
   'new-deal': { title: '新建商机', sub: '从撮合结果立项建单' },
   intermediaries: { title: '人脉同行', sub: '居间人、上下游通讯录管理' },
-  fishpond: { title: '找客鱼塘', sub: '全网招采/热帖蹲评截流与小红书 3 分钟出图' },
+  fishpond: { title: '找客鱼塘', sub: '上游机房寻源与下游客户双轨工作台' },
   'spec-kb': { title: '算力装机库', sub: '主流服务器标配知识库与装机式租金测算' }
 })[page.value] || { title: '工作台', sub: '算力整合平台' })
 

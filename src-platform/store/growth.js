@@ -427,9 +427,20 @@ export function buildFishpondLeadIdentity(item = {}, fallbackPostId = "") {
 
 export function isSameFishpondBuyer(existing = {}, incoming = {}, fallbackPostId = "") {
   if (!existing || !incoming) return false;
+  const roleA = existing.leadRole === "upstream" ? "upstream" : "downstream";
+  const roleB = incoming.leadRole === "upstream" ? "upstream" : "downstream";
+  if (roleA !== roleB) return false;
+
   const urlA = normIdentityUrl(existing.sourceUrl);
   const urlB = normIdentityUrl(incoming.sourceUrl);
-  if (urlA && urlB && urlA === urlB) return true;
+  const isCommentA = existing.sourceKind === "comment";
+  const isCommentB = incoming.sourceKind === "comment";
+  if (urlA && urlB && urlA === urlB && !isCommentA && !isCommentB) {
+    // 同一公告拆分出的多家不同公司（例如算力券供给方白名单表格）按公司名区分，绝不误合并
+    const nickA0 = normIdentityToken(existing.nickname || existing.contactName);
+    const nickB0 = normIdentityToken(incoming.nickname || incoming.contactName);
+    if (!nickA0 || !nickB0 || nickA0 === nickB0) return true;
+  }
 
   const phoneA = normIdentityPhone(existing.phone);
   const phoneB = normIdentityPhone(incoming.phone);
@@ -974,6 +985,16 @@ const INVALID_VOUCHER_OR_MAINT_RE = /(?:(?:算力券|智算券|模型券|训练�
 
 export function isInvalidBrokerageTarget(lead = {}, { blockedNames = null } = {}) {
   if (!lead || typeof lead !== "object" || lead.isDemo) return false;
+  // 上游机房池有独立的严进分级门禁（且算力券供给方/运营商归入上游分级），绝不用下游买家门禁误杀
+  if (lead.leadRole === "upstream") {
+    if (blockedNames && blockedNames.size > 0) {
+      const norm = (s) => String(s || "").trim().toLowerCase();
+      const nick = String(lead.nickname || "").trim();
+      const winner = String(lead.winnerCompany || "").trim();
+      if ((nick && blockedNames.has(norm(nick))) || (winner && blockedNames.has(norm(winner)))) return true;
+    }
+    return false;
+  }
   const nick = String(lead.nickname || "").trim();
   const winner = String(lead.winnerCompany || "").trim();
   const buyer = String(lead.buyerUnit || "").trim();
@@ -2332,5 +2353,411 @@ export function checkXhsRepeat(logs = [], { sourceId = "", template = "", today 
     publishCount: related.length,
     isRepeat: Boolean(sameTemplateRecent),
     repeatDaysAgo: sameTemplateRecent ? sameTemplateRecent.daysAgo : null
+  };
+}
+
+// ==================== 11. 找上游机房核心引擎（严进分级 + 12大平台矩阵 + 上游核验话术） ====================
+const UPSTREAM_CARRIER_RE = /(?:中国移动|中国联通|中国联合网络通信|中国电信|中国铁塔|中国广电|联通(?:（[^）]{1,12}）|\([^)]{1,12}\))?产业互联网|中移(?:系统集成|互联网|信息|在线|设计院|物联网|软件)|中电(?:信|鸿信|万维|福富)|天翼云|移动云|联通云|电信股份|移动通信集团|联合网络通信)/i;
+const UPSTREAM_PUBLIC_CLOUD_OFFICIAL_RE = /(?:阿里云官方|阿里云官网|腾讯云官方|腾讯云官网|华为云官方|华为云官网|火山引擎官网|百度智能云官网|aliyun\.com\/product|cloud\.tencent\.com\/product|huaweicloud\.com\/product)/i;
+const UPSTREAM_DIY_GAMING_RE = /(?:单张二手|个人自用出|自己装机|组装电脑|游戏主机|打游戏|黑神话|吃鸡|显卡天梯|买一张|单卡玩|笔记本电脑|拆机单卡|矿卡散卖|网吧淘汰|自用卡出|个人单卡|单卡.{0,8}二手|二手游戏卡)/i;
+const UPSTREAM_EMPTY_SHELL_RE = /(?:全系(?:列)?(?:显卡|GPU|算力)?都有|全型号.{0,6}(?:都有|齐全|最低价|现货)|要什么有什么|全网最低价|无限供应|海量现货私|全型号现货私|找我拿底价|加我发报价表)/i;
+const UPSTREAM_NODE_CITY_RE = /(宁夏|中卫|克拉玛依|乌兰察布|庆阳|芜湖|雅安|廊坊|临港|张北|和林格尔|贵安|韶关|深圳|广州|北京|上海|杭州|成都|合肥|武汉|南京|苏州|天津|青岛|西安|重庆|郑州|宁波|无锡|济南|大连|厦门|长沙|福州|佛山|东莞|昆明|太原|呼和浩特|银川|兰州|新疆|内蒙古|贵州|青海|四川|湖北|浙江|江苏|广东|河北|山东|香港)/;
+const UPSTREAM_FIRSTHAND_SIGNAL_RE = /(?:自有机房|自有智算|自建机房|自建智算|一手直签|机房直出|机房直租|机房直供|直签机房|实地看机房|支持看机房|可看机房|欢迎看机|远程测卡|远程测试|免费试机|支持试机|包柜|整柜|裸金属整机|智算中心|算力中心|算力运营|T3\+?|Tier\s*3|13%\s*专票|可开专票|双路电源|IB\s*互联|RoCE)/i;
+const UPSTREAM_SUPPLY_SIGNAL_RE = /(?:出租|直租|放盘|有空机|空机|可租|可出|算力中心|智算中心|机房直出|机房直租|一手资源|源头机房|包柜|机柜托管|服务器租赁|GPU\s*租赁|整机出租|可看机房|支持试机|远程测卡|欢迎同行|渠道合作|招代理|算力服务商|算力供给方|独服|裸金属)/i;
+const UPSTREAM_PURE_BUYER_RE = /^(?:求租|急找|急租|求推荐|请问|求助|找卡|寻租|想租|有没有靠谱)/;
+
+export const UPSTREAM_OUTREACH_ANGLES = [
+  { id: "verify_firsthand", label: "① 验一手与空机" },
+  { id: "verify_price", label: "② 对含税包电底价" },
+  { id: "agency_coop", label: "③ 谈居间合作返佣" }
+];
+
+export const UPSTREAM_PLATFORM_GROUPS = [
+  {
+    id: "social",
+    title: "主流社媒 · 放盘帖 & 找卡帖评论区",
+    hint: "机房商务最爱在找卡热帖底下留货，刷到后点浏览器插件 1 键收进上游池",
+    items: [
+      { id: "xhs_host", platform: "小红书", label: "小红书 · 机房放盘", url: (kw) => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(`${kw || "H200 4090"} 机房直租 智算中心 整机`)}&source=web_search_result_notes` },
+      { id: "xhs_seek_comment", platform: "小红书", label: "小红书 · 找卡帖评论区", url: (kw) => `https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(`租 ${kw || "H200 4090"} 算力服务器 推荐`)}&source=web_search_result_notes` },
+      { id: "zhihu_host", platform: "知乎", label: "知乎 · 算力机房直签", url: (kw) => `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(`${kw || "GPU"} 算力中心 机房直租 裸金属 整机`)}` },
+      { id: "tieba_host", platform: "百度贴吧", label: "贴吧 · 服务器放盘", url: (kw) => `https://tieba.baidu.com/f/search/res?qw=${encodeURIComponent(`${kw || "4090 H200"} 服务器 租赁 机房`)}` },
+      { id: "bili_host", platform: "B站", label: "B站 · 机房实拍/放盘", url: (kw) => `https://search.bilibili.com/all?keyword=${encodeURIComponent(`${kw || "算力"} 智算中心 机房 服务器租赁`)}&order=pubdate` },
+      { id: "douyin_host", platform: "抖音", label: "抖音 · 机房直出实拍", url: (kw) => `https://www.douyin.com/search/${encodeURIComponent(`${kw || "GPU"} 算力中心 机房 整机租赁`)}` }
+    ]
+  },
+  {
+    id: "idc_forum",
+    title: "硬核 IDC & 开发者垂直论坛",
+    hint: "独立机房老板与独服运维聚集地，常直接发真实节点配置单与实盘价",
+    items: [
+      { id: "v2ex_host", platform: "V2EX", label: "V2EX · GPU/独服放盘", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:v2ex.com ${kw || "GPU 算力"} 服务器 出租 机房`)}` },
+      { id: "nodeseek_host", platform: "NodeSeek", label: "NodeSeek · 独服机房盘", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:nodeseek.com ${kw || "GPU 算力"} 独服 服务器 机房`)}` },
+      { id: "hostloc_host", platform: "Hostloc", label: "Hostloc 全球主机 · 放盘", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:hostloc.com ${kw || "GPU 算力"} 服务器 出租 机柜`)}` },
+      { id: "juejin_host", platform: "稀土掘金", label: "稀土掘金 · 算力机房", url: (kw) => `https://juejin.cn/search?query=${encodeURIComponent(`${kw || "GPU"} 算力租赁 机房 裸金属`)}` }
+    ]
+  },
+  {
+    id: "b2b_wx",
+    title: "微信公众号 / B2B / 职场直连",
+    hint: "地方智算中心开业招商、1688/闲鱼机房整机引流、脉脉直找算力 BD",
+    items: [
+      { id: "weixin_mp", platform: "微信公众号", label: "微信搜一搜 · 智算招商", url: (kw) => `https://weixin.sogou.com/weixin?type=2&query=${encodeURIComponent(`${kw || "H200 4090"} 智算中心 算力租赁 机房直租`)}` },
+      { id: "xianyu_host", platform: "闲鱼", label: "闲鱼 · 机房整机租赁", url: (kw) => `https://www.goofish.com/search?q=${encodeURIComponent(`${kw || "H200 4090"} 八卡 算力服务器 机房租赁`)}` },
+      { id: "1688_host", platform: "1688", label: "1688 · 算力整机/机柜", url: (kw) => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(`${kw || "GPU"} 算力服务器租赁 八卡整机`)}` },
+      { id: "maimai_host", platform: "脉脉", label: "脉脉 · 智算中心商务 BD", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:maimai.cn ${kw || "算力"} 智算中心 商务 渠道 机房`)}` },
+      { id: "voucher_supply", platform: "算力券白名单", label: "各省市 · 算力券供给方白名单", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`2026 算力券 供给方名单 OR 服务商名单 公示 ${kw || "智算中心"}`)}` }
+    ]
+  }
+];
+
+export function buildUpstreamPlatformLinks(keyword = "") {
+  const cleanKw = String(keyword || "").trim();
+  return UPSTREAM_PLATFORM_GROUPS.map((g) => {
+    const mapped = g.items.map((it) => ({
+      id: it.id,
+      platform: it.platform,
+      label: it.label,
+      url: it.url(cleanKw)
+    }));
+    return {
+      ...g,
+      label: g.title,
+      items: mapped,
+      links: mapped
+    };
+  });
+}
+
+export function extractUpstreamQuoteInfo(text = "") {
+  const raw = String(text || "");
+  if (!raw.trim()) return { quoteAmount: null, quoteUnit: "元 / 台 / 月", priceMode: "待确认", taxIncludedEst: null };
+  const isUntaxed = /(?:未税|不含税|裸价|税前|不开票)/.test(raw);
+  const isTaxed = !isUntaxed && /(?:含税|含\s*13%|含\s*6%|带专票|开专票)/.test(raw);
+  const priceMode = isUntaxed ? "未税" : (isTaxed ? "含税" : "待确认");
+
+  let quoteAmount = null;
+  let quoteUnit = "元 / 台 / 月";
+  const wanUnitM = raw.match(/(\d+(?:\.\d+)?)\s*[万wW]\s*(?:\/\s*(?:台|机|节点))?(?:\s*\/\s*月|每?月|包月)/)
+    || raw.match(/(?:月租|包月|整机|底价|报价)[^0-9]{0,6}[￥¥]?\s*(\d+(?:\.\d+)?)\s*[万wW]/);
+  const yuanMonthM = raw.match(/[￥¥]?\s*(\d{4,6})\s*元?\s*(?:\/\s*(?:台|机))?\s*(?:\/\s*月|每月|包月)/);
+  const cardMonthM = raw.match(/[￥¥]?\s*(\d{3,5})\s*元?\s*\/\s*卡\s*\/\s*月/);
+  const cardHourM = raw.match(/[￥¥]?\s*(\d+(?:\.\d+)?)\s*元?\s*(?:\/\s*卡\s*\/\s*(?:时|小时|h)|每?卡每?小时)/i);
+
+  if (wanUnitM) {
+    const v = Math.round(Number(wanUnitM[1]) * 10000);
+    if (Number.isFinite(v) && v >= 3000 && v <= 2_000_000) quoteAmount = v;
+  } else if (yuanMonthM) {
+    const v = Math.round(Number(yuanMonthM[1]));
+    if (Number.isFinite(v) && v >= 3000 && v <= 2_000_000) quoteAmount = v;
+  } else if (cardMonthM) {
+    const v = Math.round(Number(cardMonthM[1]));
+    if (Number.isFinite(v) && v >= 300 && v <= 200_000) {
+      quoteAmount = v;
+      quoteUnit = "元 / 卡 / 月";
+    }
+  } else if (cardHourM) {
+    const v = Number(cardHourM[1]);
+    if (Number.isFinite(v) && v >= 0.5 && v <= 500) {
+      quoteAmount = v;
+      quoteUnit = "元 / 卡 / 小时";
+    }
+  }
+  const taxIncludedEst = (priceMode === "未税" && quoteAmount > 0)
+    ? Math.round(quoteAmount * 1.13 * 100) / 100
+    : null;
+  return { quoteAmount, quoteUnit, priceMode, taxIncludedEst };
+}
+
+/**
+ * 严进分级排雷器：筛选与评级上游算力中心 / 机房租赁资源
+ * 返回：{ rejected, rejectReason, upstreamTier, upstreamTierLabel, isCarrier, regionHint, canVisitDc, quoteAmount, quoteUnit, priceMode, taxIncludedEst }
+ */
+export function classifyUpstreamCandidate(item = {}, { blockedNames = null } = {}) {
+  const nick = String(item.nickname || item.supplierName || item.winnerCompany || "").trim();
+  const title = String(item.postTitle || item.title || "").trim();
+  const body = String(item.rawText || item.summary || "").trim();
+  const url = String(item.sourceUrl || "").trim();
+  const combined = `${nick} ${title} ${body}`;
+
+  if (blockedNames && blockedNames.size > 0) {
+    const norm = (s) => String(s || "").trim().toLowerCase();
+    if (nick && blockedNames.has(norm(nick))) {
+      return { accepted: false, rejected: true, rejectReason: "已拉黑不靠谱账号" };
+    }
+  }
+
+  // 1) 硬踢单张二手显卡/装机/游戏整机（闲鱼/贴吧高发噪音）
+  if (UPSTREAM_DIY_GAMING_RE.test(combined) && !/(?:八卡|8卡|4卡|整机|机柜|智算中心|机房直租|裸金属)/.test(combined)) {
+    return { accepted: false, rejected: true, rejectReason: "单卡二手装机/游戏散卖" };
+  }
+
+  // 2) 硬踢公有云大厂官网自营推广页
+  if (UPSTREAM_PUBLIC_CLOUD_OFFICIAL_RE.test(`${combined} ${url}`)) {
+    return { accepted: false, rejected: true, rejectReason: "公有云大厂官网自营" };
+  }
+
+  const regionM = combined.match(UPSTREAM_NODE_CITY_RE);
+  const regionHint = String(item.regionHint || (regionM ? regionM[1] : "")).trim();
+  const models = extractModelsFromText(combined);
+  const hasModel = models.length > 0 || (item.modelText && !/待沟通|待确认/.test(item.modelText));
+  const machineM = combined.match(/(\d+)\s*(?:台|套|节点|机柜|柜)/);
+  const machineCount = item.machineCount || (machineM ? Number(machineM[1]) : null);
+  const quoteParsed = extractUpstreamQuoteInfo(combined);
+  const quoteAmount = item.quoteAmount || quoteParsed.quoteAmount;
+  const quoteUnit = item.quoteUnit || quoteParsed.quoteUnit;
+  const priceMode = item.priceMode && item.priceMode !== "待确认" ? item.priceMode : quoteParsed.priceMode;
+  const taxIncludedEst = priceMode === "未税" && quoteAmount > 0
+    ? Math.round(quoteAmount * 1.13)
+    : quoteParsed.taxIncludedEst;
+  const canVisitDc = Boolean(item.canVisitDc || /(?:看机房|实地考察|远程测|试机|测卡|验机|验卡)/.test(combined));
+  const isWhitelist = item.leadSubKind === "voucher_supply" || /算力券供给方|算力服务商名单/.test(item.platform || "");
+  const isCarrier = UPSTREAM_CARRIER_RE.test(nick) || UPSTREAM_CARRIER_RE.test(item.winnerCompany || "") || UPSTREAM_CARRIER_RE.test(combined);
+
+  // 3) 硬踢空手套小号（说不出任何机房节点/台数/价格，只喊全系都有全网最低价，且非白名单）
+  if (!isWhitelist && !isCarrier && UPSTREAM_EMPTY_SHELL_RE.test(combined) && !regionHint && !machineCount && !quoteAmount) {
+    return { accepted: false, rejected: true, rejectReason: "无节点/无台数/无价格空手套引流" };
+  }
+  // 无任何卡型、无地区、无价格、无供应信号的纯水贴也拦截
+  if (!isWhitelist && !isCarrier && !hasModel && !regionHint && !quoteAmount && !UPSTREAM_FIRSTHAND_SIGNAL_RE.test(combined)) {
+    return { accepted: false, rejected: true, rejectReason: "缺少具体机房或整机租赁信息" };
+  }
+
+  // 4) 三级分级：运营商默认折叠 -> 疑似一手/白名单置顶 -> 核心渠道待验手数次席
+  if (isCarrier) {
+    return {
+      accepted: true,
+      rejected: false,
+      rejectReason: "",
+      upstreamTier: "tier_c_carrier",
+      upstreamTierLabel: "运营商机房",
+      isCarrier: true,
+      regionHint,
+      machineCount,
+      canVisitDc,
+      quoteAmount,
+      quoteUnit,
+      priceMode,
+      taxIncludedEst
+    };
+  }
+
+  const isExplicitChannel = /(?:渠道|代理|返佣|转介|居间)/.test(`${nick} ${combined}`)
+    && !/(?:自有|自持|自家机房|自建机房|一手直签|机房直出|机房直租|智算中心|算力中心)/.test(`${nick} ${combined}`);
+  const firsthandHits = (regionHint ? 1 : 0)
+    + (machineCount ? 1 : 0)
+    + (UPSTREAM_FIRSTHAND_SIGNAL_RE.test(combined) ? 1 : 0)
+    + (canVisitDc ? 1 : 0)
+    + (/(?:智算中心|算力中心|智算科技|算力科技|数据中心|数据港|IDC)/i.test(nick) ? 1 : 0);
+
+  if (isWhitelist || (!isExplicitChannel && firsthandHits >= 2)) {
+    return {
+      accepted: true,
+      rejected: false,
+      rejectReason: "",
+      upstreamTier: "tier_a",
+      upstreamTierLabel: isWhitelist ? "白名单合规机房" : "疑似一手实盘",
+      isCarrier: false,
+      regionHint,
+      machineCount,
+      canVisitDc,
+      quoteAmount,
+      quoteUnit,
+      priceMode,
+      taxIncludedEst
+    };
+  }
+
+  return {
+    accepted: true,
+    rejected: false,
+    rejectReason: "",
+    upstreamTier: "tier_b",
+    upstreamTierLabel: "核心渠道·待验手数",
+    isCarrier: false,
+    regionHint,
+    machineCount,
+    canVisitDc,
+    quoteAmount,
+    quoteUnit,
+    priceMode,
+    taxIncludedEst
+  };
+}
+
+export function parseUpstreamSocialInput(rawText = "", {
+  platform = "小红书",
+  postTitle = "社媒/群聊上游放盘",
+  sourceUrl = "",
+  today = dateToday(),
+  blockedNames = null
+} = {}) {
+  const raw = String(rawText || "").trim();
+  if (!raw) {
+    return { leads: [], filteredNoise: [], stats: { totalBlocks: 0, keptCount: 0, noiseCount: 0 } };
+  }
+
+  const blocks = segmentCommentBlocks(raw);
+  const leads = [];
+  const filteredNoise = [];
+
+  for (const blk of blocks) {
+    const cleanBody = sanitizePublicCopy(blk.body, { includePublic: false }).text.trim();
+    if (!cleanBody) continue;
+    const nick = String(blk.nickname || "机房商务").trim();
+
+    if (COMMENT_NOISE_RE.test(cleanBody) || cleanBody.length < 4) {
+      filteredNoise.push({ nickname: nick, text: cleanBody.slice(0, 60), reason: "水贴/无内容" });
+      continue;
+    }
+
+    // 在上游模式下，过滤掉纯买方求租贴（开头求租/急找且完全不含放盘出货信号）
+    if (UPSTREAM_PURE_BUYER_RE.test(cleanBody) && !UPSTREAM_SUPPLY_SIGNAL_RE.test(cleanBody)) {
+      filteredNoise.push({ nickname: nick, text: cleanBody.slice(0, 60), reason: "下游求租买家（非上游出货）" });
+      continue;
+    }
+
+    const models = extractModelsFromText(cleanBody);
+    const hasSupplySignal = UPSTREAM_SUPPLY_SIGNAL_RE.test(cleanBody)
+      || UPSTREAM_FIRSTHAND_SIGNAL_RE.test(cleanBody)
+      || /(?:算力|智算|机房|IDC|算云|主机)/i.test(nick);
+    if (!hasSupplySignal && !models.length) {
+      filteredNoise.push({ nickname: nick, text: cleanBody.slice(0, 60), reason: "无明显机房放盘信号" });
+      continue;
+    }
+
+    const phoneMatch = cleanBody.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}-\d{7,8})(?!\d)/);
+    const wxMatch = cleanBody.match(/(?:微信|vx|wx|V)[号：:\s]*([A-Za-z][A-Za-z0-9_-]{4,24})/i);
+    const emailMatch = cleanBody.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const daysAgo = parseDaysAgoFromMeta(blk.meta, today);
+
+    const draft = {
+      leadRole: "upstream",
+      sourceKind: platform === "微信群聊" ? "group_warm" : "comment",
+      leadSubKind: "upstream_social",
+      platform,
+      postTitle,
+      sourceUrl,
+      nickname: nick,
+      contactName: nick,
+      phone: phoneMatch ? phoneMatch[1].replace(/\s+/g, "") : "",
+      wechat: wxMatch ? wxMatch[1].trim() : "",
+      email: emailMatch ? emailMatch[0] : "",
+      modelText: models.length ? models.join(" / ") : "GPU算力整机",
+      daysAgo,
+      metaTime: blk.meta || "刚手动导入",
+      rawText: cleanBody.slice(0, 320),
+      summary: cleanBody.slice(0, 140),
+      status: "fresh",
+      capturedDate: today,
+      isDemo: false
+    };
+
+    const verdict = classifyUpstreamCandidate(draft, { blockedNames });
+    if (verdict.rejected) {
+      filteredNoise.push({ nickname: nick, text: cleanBody.slice(0, 60), reason: verdict.rejectReason });
+      continue;
+    }
+
+    const reasonParts = [
+      verdict.upstreamTierLabel,
+      verdict.regionHint ? `${verdict.regionHint}节点` : "",
+      verdict.machineCount ? `约 ${verdict.machineCount} 台` : "",
+      verdict.canVisitDc ? "支持看机房/实测" : "",
+      verdict.priceMode === "未税" && verdict.taxIncludedEst
+        ? `未税 ¥${verdict.quoteAmount.toLocaleString("zh-CN")}（折13%含税约 ¥${verdict.taxIncludedEst.toLocaleString("zh-CN")}）`
+        : (verdict.quoteAmount ? `报 ¥${verdict.quoteAmount.toLocaleString("zh-CN")} ${verdict.quoteUnit}` : "")
+    ].filter(Boolean);
+
+    leads.push({
+      ...draft,
+      upstreamTier: verdict.upstreamTier,
+      upstreamTierLabel: verdict.upstreamTierLabel,
+      isCarrier: verdict.isCarrier,
+      regionHint: verdict.regionHint,
+      machineCount: verdict.machineCount || null,
+      canVisitDc: verdict.canVisitDc,
+      quoteAmount: verdict.quoteAmount,
+      quoteUnit: verdict.quoteUnit,
+      priceMode: verdict.priceMode,
+      taxIncludedEst: verdict.taxIncludedEst,
+      budget: verdict.quoteAmount || null,
+      needLevel: verdict.upstreamTier === "tier_a" ? "high" : "normal",
+      reachabilityLevel: (draft.phone || draft.wechat || draft.email) ? "direct_contact" : "social_reply",
+      reachabilityLabel: draft.phone ? "有直拨电话" : (draft.wechat ? "有微信号" : (draft.email ? "有联系邮箱" : "原帖可私信")),
+      reasonWhyReal: reasonParts.join(" · ")
+    });
+  }
+
+  leads.sort((a, b) => scoreUpstreamLeadPriority(b, { today }) - scoreUpstreamLeadPriority(a, { today }));
+  return {
+    leads,
+    filteredNoise,
+    stats: {
+      totalBlocks: blocks.length,
+      keptCount: leads.length,
+      noiseCount: filteredNoise.length,
+      carrierCount: leads.filter((l) => l.isCarrier || l.upstreamTier === "tier_c_carrier").length
+    }
+  };
+}
+
+export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday() } = {}) {
+  let score = 0;
+  if (lead.nextFollowAt && lead.nextFollowAt <= today && lead.status !== "converted" && lead.status !== "archived") {
+    score += 500;
+  }
+  if (lead.isCarrier || lead.upstreamTier === "tier_c_carrier") {
+    score -= 400;
+  } else if (lead.upstreamTier === "tier_a") {
+    score += 300;
+  } else {
+    score += 120;
+  }
+  if (lead.phone) score += 160;
+  else if (lead.wechat) score += 130;
+  else if (lead.email) score += 90;
+  if (lead.quoteAmount > 0 || lead.budget > 0) score += 60;
+  if (lead.canVisitDc) score += 45;
+  if (lead.regionHint) score += 35;
+  score -= Math.min(60, (Number(lead.daysAgo) || 0) * 8);
+  return score;
+}
+
+export function buildUpstreamOutreachTexts({ lead = {}, myDemandHint = "", variantIndex = 0 } = {}) {
+  const hostName = String(lead.nickname || "老板").trim();
+  const model = String(lead.modelText && !/待沟通|待确认/.test(lead.modelText) ? lead.modelText : "八卡 GPU 整机").trim();
+  const regionStr = lead.regionHint ? `${lead.regionHint}` : "";
+  const qtyStr = lead.machineCount ? `${lead.machineCount} 台` : "整机";
+  const demandLine = myDemandHint ? `（我这边刚巧有下游客户在看 ${myDemandHint}）` : "（我这边专做算力撮合，手头常年有企业客户找合规包月整机）";
+  const activeIdx = ((Number(variantIndex) || 0) % UPSTREAM_OUTREACH_ANGLES.length + UPSTREAM_OUTREACH_ANGLES.length) % UPSTREAM_OUTREACH_ANGLES.length;
+
+  const texts = [
+    // ① 验一手与空机
+    `老板您好，刚看到您在发${regionStr ? ` ${regionStr} 节点` : ""} ${model} 的机器资源${demandLine}。方便先跟您核实 3 个信息吗：1）这批机器是咱们机房一手直签的吗？具体在哪个城市节点；2）目前实际在架空着大概几台；3）下游客户如果想远程测下显存和互联带宽，或者约实地看机房，咱们这边支持吗？`,
+    // ② 对含税包电底价
+    `您好 ${hostName}，这边做 GPU 算力居间撮合，正给客户核 ${model} 包月方案。麻烦同步下您这边最新一手渠道底价：含 13% 专票、包电包常规带宽的话，按台/月大概做到什么区间？付款方式是押一付三还是月结，报价有效期到什么时候？方便加个微信发份配置单我直接推给客户。`,
+    // ③ 谈居间合作与防跳单
+    `您好 ${hostName}，我们是纯算力居间撮合方，模式很干净：供需双方直接签主合同，不要求垫资，单列居间服务费或按渠道价差返佣。手头正在跑几家民营 AI 团队的 ${model} 整机需求，想问下咱们机房支持渠道客户报备保护期吗？如果配合顺畅，以后有同卡型需求我都优先推您这边的空机。`
+  ];
+
+  const checklist = [
+    lead.regionHint ? `核实 ${lead.regionHint} 机房是否为一手直签、具体运营商/IDC 名称` : "先问清机房所在城市与是不是一手直签（排查三四手空手套）",
+    lead.priceMode === "未税" && lead.taxIncludedEst
+      ? `对方原报未税，必须对清含 13% 专票（约 ¥${lead.taxIncludedEst.toLocaleString("zh-CN")}）及电费/带宽包含项`
+      : "对清含 13% 专票、包电包带宽的真实包月底价与报价有效期",
+    "确认是否支持远程测卡/看机房，以及供需直签时的客户报备保护期"
+  ];
+
+  const cleanText = sanitizePublicCopy(texts[activeIdx], { includePublic: false }).text;
+  return {
+    angles: UPSTREAM_OUTREACH_ANGLES,
+    activeIdx,
+    activeAngle: UPSTREAM_OUTREACH_ANGLES[activeIdx],
+    title: UPSTREAM_OUTREACH_ANGLES[activeIdx].label,
+    badge: lead.upstreamTierLabel || "上游核验",
+    text: cleanText,
+    checklist,
+    hint: "复制后自动标为已联系并默认约 2 天后回访；聊实底价后点下方「转入正式货源库」即可直接去撮合大厅配单"
   };
 }

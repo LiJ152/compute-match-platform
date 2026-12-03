@@ -2,45 +2,86 @@
   <section class="page fishpond-page">
     <PageHeader title="找客鱼塘" tabs-label="找客工作模式切换">
       <template #subtitle>
-        <span v-if="hasWeeklyActivity" class="fp-weekly-stat-line">
-          本周筛出 <b>{{ weeklyStats.captured }}</b> 人 · 已联系 <b>{{ weeklyStats.contacted }}</b> 人 · 转正式需求 <b>{{ weeklyStats.converted }}</b> 单<template v-if="weeklyStats.topChannel"> · 最出客渠道：<b>{{ weeklyStats.topChannel }}</b></template>
+        <span class="fp-weekly-stat-line">
+          上游待核验 <b>{{ upstreamFreshVisibleCount }}</b> 家 · 下游待联系 <b>{{ downstreamFreshLeads.length }}</b> 位<template v-if="totalConvertedCount"> · 已入库 <b>{{ totalConvertedCount }}</b> 条</template><template v-if="upstreamCarrierCount"> · 已折叠运营商 <b>{{ upstreamCarrierCount }}</b> 家</template>
         </span>
-        <template v-else>
-          后台每天定时自动抓全国招采、中标集成商与算力券企业，小红书/知乎/贴吧配插件 1 键收进工作台
-        </template>
       </template>
 
       <template #actions>
-        <button type="button" class="btn fp-hero-btn" @click="openWechatImportModal">
-          导入微信群聊
+        <button type="button" class="btn btn-pri fp-hero-btn" @click="openIntakeModal()">
+          + 收机房 / 客户
         </button>
-        <button type="button" class="btn fp-hero-btn" @click="openCampaignModal()">
-          以货找客战役
-        </button>
-        <button type="button" class="btn btn-pri fp-hero-btn" :disabled="patrolRunning" @click="runAutoPatrolNow">
-          {{ patrolRunning ? '正在全网自动巡客…' : '立即巡一轮' }}
-        </button>
+        <div ref="moreMenuRef" class="fp-more-wrap">
+          <button
+            type="button"
+            class="btn fp-hero-btn"
+            :aria-expanded="showMoreMenu"
+            @click.stop="showMoreMenu = !showMoreMenu"
+          >
+            更多工具 ▾
+          </button>
+          <div v-if="showMoreMenu" class="fp-more-menu" role="menu" @click.stop>
+            <button type="button" class="fp-more-item" :disabled="upstreamDiscoverRunning" @click="showMoreMenu = false; runUpstreamDiscoverNow()">
+              <span>{{ upstreamDiscoverRunning ? '正在巡白名单与论坛…' : '巡一批上游机房（白名单 + 论坛）' }}</span>
+              <span class="small muted">3路公开源</span>
+            </button>
+            <button type="button" class="fp-more-item" :disabled="patrolRunning" @click="showMoreMenu = false; runAutoPatrolNow()">
+              <span>{{ patrolRunning ? '正在全网自动巡客…' : '立即巡一轮下游真客' }}</span>
+              <span class="small muted">4路民营源</span>
+            </button>
+            <label class="fp-more-item fp-more-toggle" @click.stop>
+              <span>每日定时自动巡源（08:30 / 13:30）</span>
+              <input type="checkbox" :checked="patrolConfig.enabled" @change="toggleAutoPatrol($event.target.checked)" />
+            </label>
+            <div class="fp-more-sep"></div>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; openWechatImportModal()">
+              <span>导入微信群聊（下游踢贩子洗客）</span>
+            </button>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; openCampaignModal()">
+              <span>以货找客定向战役</span>
+            </button>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; activeTab = 'xhs'">
+              <span>小红书钓鱼出图</span>
+              <span v-if="xhsSources.length" class="small muted">{{ xhsSources.length }} 批好货</span>
+            </button>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; openMailModal(mailStats.unreadHotCount > 0 ? 'replies' : 'approval')">
+              <span>冷邮件自动外联</span>
+              <span class="small muted">已发 {{ mailStats.todaySentTotal || 0 }}<template v-if="mailStats.hotReplyCount"> · 热复 {{ mailStats.hotReplyCount }}</template></span>
+            </button>
+            <div class="fp-more-sep"></div>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; openManualRadarModal()">
+              <span>手动精搜雷达 / 常看热帖夹</span>
+              <span class="small muted">{{ visiblePosts.length }} 篇</span>
+            </button>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; openMailModal('progress')">
+              <span>数据源 ROI 战报</span>
+            </button>
+            <button type="button" class="fp-more-item" @click="showMoreMenu = false; openFeedbackHistory()">
+              <span>错单与拉黑学习库</span>
+              <span class="small muted">{{ feedbackItems.length }} 条</span>
+            </button>
+          </div>
+        </div>
       </template>
 
       <template #tabs>
         <button
           type="button"
-          :class="['ph-tab', { active: activeTab === 'cockpit' }]"
-          @click="activeTab = 'cockpit'"
+          :class="['ph-tab', { active: activeTab === 'cockpit' && activeTrack === 'upstream' }]"
+          @click="switchTrack('upstream')"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          刷客跟进台
-          <span v-if="freshLeads.length" class="ph-tab-badge red">待联系 {{ freshLeads.length }}</span>
-          <span v-if="todayNewCount" class="ph-tab-badge teal">今日新到 {{ todayNewCount }}</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
+          找上游机房
+          <span v-if="upstreamFreshVisibleCount" class="ph-tab-badge teal">待核验 {{ upstreamFreshVisibleCount }}</span>
         </button>
         <button
           type="button"
-          :class="['ph-tab', { active: activeTab === 'xhs' }]"
-          @click="activeTab = 'xhs'"
+          :class="['ph-tab', { active: activeTab === 'cockpit' && activeTrack === 'downstream' }]"
+          @click="switchTrack('downstream')"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-          小红书钓鱼出图
-          <span v-if="xhsSources.length" class="ph-tab-badge teal">{{ xhsSources.length }} 批好货</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          找下游客户
+          <span v-if="downstreamFreshLeads.length" class="ph-tab-badge red">待联系 {{ downstreamFreshLeads.length }}</span>
         </button>
       </template>
     </PageHeader>
@@ -51,82 +92,47 @@
       <button type="button" class="link-button" @click="executeUndo">5 秒内撤销</button>
     </div>
 
-    <!-- ==================== 页签 1：刷客跟进台（砍掉收件箱直通待联系 · 极简一屏双栏） ==================== -->
+    <!-- ==================== 页签 1：极简双轨跟进台（默认「找上游机房」，一键切换「找下游客户」） ==================== -->
     <div v-if="activeTab === 'cockpit'" class="fp-cockpit-wrap">
-      <!-- AI 拓客业绩战情条 + 高频工具入口（自动巡客/插件新客直落待联系顶部，零中间搬砖） -->
-      <section class="fp-war-strip">
-        <div class="fp-war-metrics">
-          <span class="fp-war-pill">
-            <span class="fp-live-dot" aria-hidden="true"></span>
-            今日新到 <b>{{ todayNewCount }}</b>
-          </span>
-          <span class="fp-war-pill match">
-            库里有可配 <b>{{ matchedInventoryLeadCount }}</b>
-          </span>
-          <span class="fp-war-pill">
-            挖通直连 <b>{{ directContactLeadCount }}</b>
-          </span>
-          <button
-            type="button"
-            :class="['fp-war-pill', 'fp-war-btn', { hot: mailStats.unreadHotCount > 0 }]"
-            @click="openMailModal(mailStats.unreadHotCount > 0 ? 'replies' : 'approval')"
-          >
-            邮件外联
-            <b>已发 {{ mailStats.todaySentTotal || 0 }}</b>
-            <template v-if="mailStats.pendingCount"> · 待审 {{ mailStats.pendingCount }}</template>
-            <template v-if="mailStats.hotReplyCount"> · 热复 {{ mailStats.hotReplyCount }}</template>
-          </button>
-          <label class="fp-toggle-label fp-war-toggle" title="每天 08:30 / 13:30 自动巡 4 路民营真客水源并直落待联系">
-            <input type="checkbox" :checked="patrolConfig.enabled" @change="toggleAutoPatrol($event.target.checked)" />
-            <span>每日自动巡客</span>
-          </label>
-        </div>
-
-        <div class="fp-war-actions">
-          <button type="button" class="btn btn-sm" @click="openMailModal('progress')">水源 ROI 战报</button>
-          <button type="button" class="btn btn-sm" @click="openManualRadarModal">手动精搜 / 热帖 ({{ visiblePosts.length }})</button>
-          <button type="button" class="btn btn-sm" @click="openSocialModal('extension')">社媒插件 / 粘贴</button>
-          <button type="button" class="btn btn-sm" @click="openFeedbackHistory">错单学习库 ({{ feedbackItems.length }})</button>
-        </div>
-      </section>
-
-      <!-- 干净的左右双栏：左列选买家（支持 ↑/↓ 键切人），右列专心跟进当前这 1 位买家 -->
+      <!-- 干净的左右双栏：左列极简选人（3 状态 + 搜索），右列专心核验/跟进 -->
       <div class="fp-cockpit-grid">
-        <!-- 左列：待跟进客户队列 -->
+        <!-- 左列：队列 -->
         <section class="card fp-queue-card">
           <div class="fp-queue-head">
             <div class="fp-status-row">
-              <div class="fp-status-pills" role="tablist" aria-label="买家跟进状态">
+              <div class="fp-status-pills" role="tablist" :aria-label="activeTrack === 'upstream' ? '上游机房核验状态' : '下游客户跟进状态'">
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'fresh' }]" @click="leadStatusTab = 'fresh'">
-                  待联系 <span class="qv-count">{{ freshLeads.length }}</span>
+                  {{ activeTrack === 'upstream' ? '待核验' : '待联系' }} <span class="qv-count">{{ activeTrack === 'upstream' ? upstreamFreshVisibleCount : downstreamFreshLeads.length }}</span>
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'contacted' }]" @click="leadStatusTab = 'contacted'">
                   已联系 <span class="qv-count">{{ contactedLeads.length }}</span>
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'converted' }]" @click="leadStatusTab = 'converted'">
-                  已转需求 <span class="qv-count">{{ convertedLeads.length }}</span>
-                </button>
-                <button type="button" :class="['qv-pill', { active: leadStatusTab === 'archived' }]" @click="leadStatusTab = 'archived'">
-                  已归档 <span class="qv-count">{{ archivedLeads.length }}</span>
+                  {{ activeTrack === 'upstream' ? '已入库' : '已转需求' }} <span class="qv-count">{{ convertedLeads.length }}</span>
                 </button>
               </div>
               <button
-                v-if="leadStatusTab === 'fresh'"
                 type="button"
-                :class="['fp-new-only-pill', { active: onlyTodayNew }]"
-                @click="onlyTodayNew = !onlyTodayNew"
-              >只看今日新到 ({{ todayNewCount }})</button>
+                class="fp-patrol-mini-btn"
+                :disabled="activeTrack === 'upstream' ? upstreamDiscoverRunning : patrolRunning"
+                :title="activeTrack === 'upstream' ? '后台巡一批算力券白名单机房与 V2EX/NodeSeek/Hostloc 放盘' : '后台巡一轮 4 路民营真客'"
+                @click="activeTrack === 'upstream' ? runUpstreamDiscoverNow() : runAutoPatrolNow()"
+              >{{ (activeTrack === 'upstream' ? upstreamDiscoverRunning : patrolRunning) ? '巡源中…' : '巡新盘' }}</button>
             </div>
 
-            <div class="fp-channel-bar">
+            <div class="fp-queue-search-row">
+              <input
+                v-model="queueSearch"
+                class="input fp-queue-search-input"
+                :placeholder="activeTrack === 'upstream' ? '搜机房名、卡型、城市或平台…' : '搜客户名、卡型或渠道…'"
+              />
               <button
-                v-for="ch in channelFilters"
-                :key="ch.id"
+                v-if="queueSearch"
                 type="button"
-                :class="['fp-ch-pill', { active: channelFilter === ch.id }]"
-                @click="channelFilter = ch.id"
-              >{{ ch.label }}<template v-if="ch.id === 'channel_peer' && channelPeerCount"> ({{ channelPeerCount }})</template></button>
-              <span class="fp-kbd-tip small muted" title="在页面任意非输入区域按键盘 ↑ / ↓ 可极速切换上下位买家">↑↓ 切人</span>
+                class="link-button small"
+                @click="queueSearch = ''"
+              >清空</button>
+              <span v-else class="fp-kbd-tip small muted" title="按键盘 ↑ / ↓ 极速切换上下条">↑↓</span>
             </div>
           </div>
 
@@ -135,66 +141,392 @@
               v-for="lead in displayedLeads"
               :key="lead.id"
               :data-lead-id="lead.id"
-              :class="['fp-q-item', { active: activeLead?.id === lead.id, urgent: isUrgentQueueLead(lead) }]"
+              :class="['fp-q-item', { active: activeLead?.id === lead.id, urgent: activeTrack === 'downstream' && isUrgentQueueLead(lead) }]"
               @click="selectLead(lead)"
             >
-              <div class="fp-q-top">
-                <div class="fp-q-title-row">
-                  <span v-if="isTodayNewLead(lead)" class="tag red fp-new-tag">新到</span>
-                  <span class="tag" :class="leadIdentity(lead).categoryColor">
-                    {{ leadIdentity(lead).categoryLabel }}
-                  </span>
-                  <strong class="fp-q-name">{{ lead.nickname }}</strong>
+              <!-- 上游机房卡片 -->
+              <template v-if="activeTrack === 'upstream'">
+                <div class="fp-q-top">
+                  <div class="fp-q-title-row">
+                    <span :class="['tag', upstreamTierBadge(lead).color]">{{ upstreamTierBadge(lead).label }}</span>
+                    <strong class="fp-q-name">{{ lead.nickname }}</strong>
+                  </div>
+                  <span class="tag gray">{{ lead.platform || '社媒' }}</span>
                 </div>
-                <span :class="['tag', leadIdentity(lead).reachColor]">{{ leadIdentity(lead).reachLabel }}</span>
-              </div>
 
-              <div class="fp-q-meta small">
-                <b>{{ lead.modelText || '待确认卡型' }}</b>
-                <span v-if="lead.machineCount">· {{ lead.machineCount }} 台</span>
-                <span v-else-if="lead.totalCards">· {{ lead.totalCards }} 卡</span>
-                <span v-if="lead.budget" class="fp-q-budget">· ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
-                <span v-if="lead.phone" class="fp-q-phone">· {{ lead.phone }}</span>
-                <span v-else-if="lead.email" class="fp-q-phone">· {{ lead.email }}</span>
-              </div>
+                <div class="fp-q-meta small">
+                  <b>{{ lead.modelText || '待核实卡型' }}</b>
+                  <span v-if="lead.machineCount">· {{ lead.machineCount }} 台</span>
+                  <span v-else-if="lead.totalCards">· {{ lead.totalCards }} 卡</span>
+                  <span v-if="lead.regionHint">· {{ lead.regionHint }}</span>
+                  <span v-if="lead.quoteAmount" class="fp-q-budget">· ¥{{ Number(lead.quoteAmount).toLocaleString('zh-CN') }}{{ lead.quoteUnit || '' }}</span>
+                </div>
 
-              <div class="fp-q-tags">
-                <span v-if="getLeadInventoryMatch(lead).matched" class="tag teal fp-match-tag">{{ getLeadInventoryMatch(lead).badge }}</span>
-                <span v-if="lead.contactRole" class="tag blue">{{ lead.contactRole }}</span>
-                <span v-if="lead.signalChannels && lead.signalChannels.length >= 2" class="tag amber">{{ lead.signalChannels.length }} 路信号合档</span>
-                <span v-if="lead.isDemo" class="tag gray">样例体验</span>
-                <span v-if="lead.needLevel === 'high'" class="tag teal">高意向</span>
-                <span
-                  v-if="lead.nextFollowAt && lead.status !== 'converted' && lead.status !== 'archived'"
-                  :class="['tag', lead.nextFollowAt < todayStr ? 'red' : (lead.nextFollowAt === todayStr ? 'amber' : 'blue')]"
-                >
-                  {{ lead.nextFollowAt < todayStr ? `超期 ${lead.nextFollowAt.slice(5)}` : (lead.nextFollowAt === todayStr ? '今日回访' : `${lead.nextFollowAt.slice(5)} 回访`) }}
-                </span>
-                <span v-if="lead.deadline" :class="['tag', lead.isExpired ? 'gray' : (lead.daysLeft <= 3 ? 'red' : 'amber')]">
-                  {{ lead.isExpired ? '已截止' : `截止剩${lead.daysLeft ?? '?'}天` }}
-                </span>
-              </div>
+                <div class="fp-q-tags">
+                  <span v-if="lead.priceMode === '未税'" class="tag amber">未税价</span>
+                  <span v-else-if="lead.priceMode === '含税'" class="tag teal">含税</span>
+                  <span v-if="lead.canVisitDc" class="tag blue">可看机/验机</span>
+                  <span v-if="lead.phone || lead.wechat" class="tag teal">有直联</span>
+                  <span v-if="lead.isDemo" class="tag gray">样例</span>
+                </div>
 
-              <p class="fp-q-preview">{{ lead.whyNowHook || lead.rawText || lead.summary }}</p>
+                <p class="fp-q-preview">{{ lead.summary || lead.rawText }}</p>
+              </template>
+
+              <!-- 下游客户卡片（原汁原味保留） -->
+              <template v-else>
+                <div class="fp-q-top">
+                  <div class="fp-q-title-row">
+                    <span v-if="isTodayNewLead(lead)" class="tag red fp-new-tag">新到</span>
+                    <span class="tag" :class="leadIdentity(lead).categoryColor">
+                      {{ leadIdentity(lead).categoryLabel }}
+                    </span>
+                    <strong class="fp-q-name">{{ lead.nickname }}</strong>
+                  </div>
+                  <span :class="['tag', leadIdentity(lead).reachColor]">{{ leadIdentity(lead).reachLabel }}</span>
+                </div>
+
+                <div class="fp-q-meta small">
+                  <b>{{ lead.modelText || '待确认卡型' }}</b>
+                  <span v-if="lead.machineCount">· {{ lead.machineCount }} 台</span>
+                  <span v-else-if="lead.totalCards">· {{ lead.totalCards }} 卡</span>
+                  <span v-if="lead.budget" class="fp-q-budget">· ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
+                  <span v-if="lead.phone" class="fp-q-phone">· {{ lead.phone }}</span>
+                  <span v-else-if="lead.email" class="fp-q-phone">· {{ lead.email }}</span>
+                </div>
+
+                <div class="fp-q-tags">
+                  <span v-if="getLeadInventoryMatch(lead).matched" class="tag teal fp-match-tag">{{ getLeadInventoryMatch(lead).badge }}</span>
+                  <span v-if="lead.contactRole" class="tag blue">{{ lead.contactRole }}</span>
+                  <span v-if="lead.isDemo" class="tag gray">样例体验</span>
+                  <span v-if="lead.needLevel === 'high'" class="tag teal">高意向</span>
+                  <span
+                    v-if="lead.nextFollowAt && lead.status !== 'converted' && lead.status !== 'archived'"
+                    :class="['tag', lead.nextFollowAt < todayStr ? 'red' : (lead.nextFollowAt === todayStr ? 'amber' : 'blue')]"
+                  >
+                    {{ lead.nextFollowAt < todayStr ? `超期 ${lead.nextFollowAt.slice(5)}` : (lead.nextFollowAt === todayStr ? '今日回访' : `${lead.nextFollowAt.slice(5)} 回访`) }}
+                  </span>
+                  <span v-if="lead.deadline" :class="['tag', lead.isExpired ? 'gray' : (lead.daysLeft <= 3 ? 'red' : 'amber')]">
+                    {{ lead.isExpired ? '已截止' : `截止剩${lead.daysLeft ?? '?'}天` }}
+                  </span>
+                </div>
+
+                <p class="fp-q-preview">{{ lead.whyNowHook || lead.rawText || lead.summary }}</p>
+              </template>
             </article>
+
+            <!-- 上游模式：三大运营商默认折叠条 -->
+            <div v-if="activeTrack === 'upstream' && foldedCarrierCount > 0" class="fp-carrier-fold-bar">
+              <span class="small muted">
+                {{ showCarriers ? `已展开 ${foldedCarrierCount} 家三大运营商机房` : `已默认折叠 ${foldedCarrierCount} 家三大运营商机房` }}
+              </span>
+              <button type="button" class="link-button small" @click="showCarriers = !showCarriers">
+                {{ showCarriers ? '重新折叠' : '展开查看' }}
+              </button>
+            </div>
           </div>
 
-          <!-- 极简空状态：一眼看懂去哪拿新客户 -->
+          <!-- 极简空状态 -->
           <div v-else class="fp-queue-empty">
-            <strong class="fp-guide-title">「{{ statusTabLabel }}」里还没有买家</strong>
-            <p class="small muted" style="margin:0">你可以直接点「立即巡一轮」自动扫 4 路民营真客、导入微信算力群踢贩子洗客，或派 AI 按手头好货定向找买家</p>
-            <div class="fp-empty-actions">
-              <button type="button" class="btn btn-pri" :disabled="patrolRunning" @click="runAutoPatrolNow">立即巡一轮民营真客</button>
-              <button type="button" class="btn" @click="openWechatImportModal">导入微信群聊</button>
-              <button type="button" class="btn" @click="openManualRadarModal">手动精搜</button>
-              <button v-if="leadStatusTab === 'fresh'" type="button" class="link-button small" @click="runDemoShowcase">载入演示买家体验</button>
-            </div>
+            <template v-if="activeTrack === 'upstream'">
+              <strong class="fp-guide-title">「{{ statusTabLabel }}」里还没有上游机房</strong>
+              <p class="small muted" style="margin:0">点「+ 收机房 / 客户」直达小红书、知乎、V2EX、NodeSeek 等 12 个平台捞放盘帖与评论区源头报价，或一键巡一批官方白名单机房</p>
+              <div class="fp-empty-actions">
+                <button type="button" class="btn btn-pri" @click="openIntakeModal('upstream')">+ 收机房 / 贴评论</button>
+                <button type="button" class="btn" :disabled="upstreamDiscoverRunning" @click="runUpstreamDiscoverNow">巡白名单 + 论坛机房</button>
+                <button v-if="leadStatusTab === 'fresh'" type="button" class="link-button small" @click="runUpstreamDemoShowcase">载入上游放盘样例体验</button>
+              </div>
+              <div v-if="foldedCarrierCount > 0 && !showCarriers" class="fp-carrier-fold-bar" style="margin-top:8px;width:100%">
+                <span class="small muted">另有 {{ foldedCarrierCount }} 家三大运营商机房已默认折叠</span>
+                <button type="button" class="link-button small" @click="showCarriers = true">展开查看</button>
+              </div>
+            </template>
+            <template v-else>
+              <strong class="fp-guide-title">「{{ statusTabLabel }}」里还没有下游买家</strong>
+              <p class="small muted" style="margin:0">点「+ 收机房 / 客户」粘贴社媒评论或微信群，或直接巡一轮民营真客</p>
+              <div class="fp-empty-actions">
+                <button type="button" class="btn btn-pri" @click="openIntakeModal('downstream')">+ 收下游客户</button>
+                <button type="button" class="btn" :disabled="patrolRunning" @click="runAutoPatrolNow">巡一轮民营真客</button>
+                <button v-if="leadStatusTab === 'fresh'" type="button" class="link-button small" @click="runDemoShowcase">载入演示买家体验</button>
+              </div>
+            </template>
           </div>
         </section>
 
-        <!-- 右列：专注跟进当前选中这 1 位买家 -->
+        <!-- 右列：专注核验上游机房 或 跟进下游客户 -->
         <div class="fp-detail-col">
-          <section v-if="activeLead" class="card fp-detail-card">
+          <!-- ===== 右列 A：上游机房 3 步核验闭环 ===== -->
+          <section v-if="activeLead && activeTrack === 'upstream'" class="card fp-detail-card">
+            <div class="fp-detail-head">
+              <div class="fp-detail-title-block">
+                <div class="fp-detail-badges">
+                  <span :class="['tag', upstreamTierBadge(activeLead).color]">{{ upstreamTierBadge(activeLead).label }}</span>
+                  <span class="tag gray">{{ activeLead.platform || '社媒' }}</span>
+                  <span v-if="activeLead.canVisitDc" class="tag blue">支持看机/验机</span>
+                  <span v-if="activeLead.isDemo" class="tag gray">样例体验</span>
+                </div>
+                <h2 class="fp-detail-name">{{ activeLead.nickname }}</h2>
+                <div class="small muted">
+                  {{ activeLead.postTitle && activeLead.postTitle !== activeLead.nickname ? `来源：${activeLead.postTitle}` : '' }}
+                  {{ activeLead.metaTime ? ` · ${activeLead.metaTime}` : '' }}
+                  {{ activeLead.contactedAt ? ` · 已联系 ${activeLead.contactedAt.slice(5)}` : '' }}
+                </div>
+              </div>
+
+              <div class="fp-inline-btns">
+                <a
+                  v-if="activeLead.sourceUrl"
+                  :href="activeLead.sourceUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-sm"
+                >查看原帖 ↗</a>
+                <button
+                  type="button"
+                  :class="['btn', 'btn-sm', showEditLead ? 'btn-pri' : '']"
+                  @click="toggleEditLead"
+                >{{ showEditLead ? '收起修改' : '改信息' }}</button>
+                <button
+                  v-if="activeLead.status !== 'converted'"
+                  type="button"
+                  class="btn btn-sm btn-pri"
+                  @click="openConvertResourceModal(activeLead)"
+                >转入正式货源库 →</button>
+                <button
+                  v-else-if="activeLead.convertedResourceId"
+                  type="button"
+                  class="btn btn-sm btn-pri"
+                  @click="$emit('navigate', 'resources')"
+                >去货源全表查看 →</button>
+                <button
+                  v-else-if="activeLead.convertedIntermediaryId"
+                  type="button"
+                  class="btn btn-sm btn-pri"
+                  @click="$emit('navigate', 'intermediaries')"
+                >去人脉同行查看 →</button>
+              </div>
+            </div>
+
+            <!-- ① 机房底细与含税照妖镜 -->
+            <div class="fp-detail-specs">
+              <span class="fp-spec-pill"><b>{{ activeLead.modelText || '待核实卡型' }}</b></span>
+              <span v-if="activeLead.machineCount" class="fp-spec-pill">{{ activeLead.machineCount }} 台</span>
+              <span v-else-if="activeLead.totalCards" class="fp-spec-pill">{{ activeLead.totalCards }} 卡</span>
+              <span v-if="activeLead.regionHint" class="fp-spec-pill">{{ activeLead.regionHint }}</span>
+              <span v-if="activeLead.quoteAmount" class="fp-spec-pill budget">
+                初报 ¥{{ Number(activeLead.quoteAmount).toLocaleString('zh-CN') }}{{ activeLead.quoteUnit || '元/台/月' }}
+                <template v-if="activeLead.priceMode">（{{ activeLead.priceMode }}）</template>
+              </span>
+
+              <button
+                v-if="activeLead.phone"
+                type="button"
+                class="fp-contact-btn"
+                @click="copyText(activeLead.phone, `已复制电话 ${activeLead.phone}`)"
+              >电话：{{ activeLead.phone }} 复制</button>
+              <button
+                v-if="activeLead.wechat"
+                type="button"
+                class="fp-contact-btn"
+                @click="copyText(activeLead.wechat, `已复制微信号 ${activeLead.wechat}`)"
+              >微信：{{ activeLead.wechat }} 复制</button>
+              <button
+                v-if="activeLead.email"
+                type="button"
+                class="fp-contact-btn"
+                @click="copyText(activeLead.email, `已复制邮箱 ${activeLead.email}`)"
+              >邮箱：{{ activeLead.email }} 复制</button>
+              <button
+                type="button"
+                class="fp-contact-btn"
+                @click="copyNickname(activeLead)"
+              >复制账号名</button>
+            </div>
+
+            <!-- 未税报价自动折算 13% 专票提醒 -->
+            <div v-if="activeLead.priceMode === '未税' && activeLead.quoteAmount" class="fp-tax-warn-bar small">
+              <b>含税提醒：</b>对方初报为「未税/裸价」，按 13% 专票折算真实含税底价约
+              <b>¥{{ (activeLead.taxIncludedEst || Math.round(Number(activeLead.quoteAmount) * 1.13)).toLocaleString('zh-CN') }}{{ activeLead.quoteUnit || '元/台/月' }}</b>，谈单前务必确认是否含电费与跨机互联。
+            </div>
+
+            <!-- 缺电话/微信时：1 行快速补录 -->
+            <form v-if="!activeLead.phone && !activeLead.wechat" class="fp-quick-contact-bar" @submit.prevent="saveQuickContact">
+              <span class="small muted">补录联系方式：</span>
+              <input v-model="quickPhoneDraft" class="input fp-quick-phone-input" placeholder="手机号 / 座机" />
+              <input v-model="quickWechatDraft" class="input fp-quick-phone-input" placeholder="微信号" />
+              <button type="submit" class="btn btn-sm btn-pri" :disabled="!quickPhoneDraft.trim() && !quickWechatDraft.trim()">保存</button>
+            </form>
+
+            <!-- 原帖 / 评论摘录 -->
+            <div class="fp-detail-quote-box">
+              <p class="fp-lead-quote">{{ activeLead.rawText || activeLead.summary }}</p>
+              <div v-if="activeLead.reasonWhyReal" class="fp-lead-reason small">
+                分级依据：{{ activeLead.reasonWhyReal }}
+              </div>
+              <div v-if="activeLead.note" class="fp-lead-note-line small">
+                <b>最新备注：</b>{{ activeLead.note }}
+              </div>
+            </div>
+
+            <!-- 可展开：修改上游机房信息 -->
+            <form v-if="showEditLead" class="fp-edit-lead-box" @submit.prevent="submitEditLead">
+              <div class="fp-edit-grid-4">
+                <label class="field">
+                  <span>机房 / 对接人名称 *</span>
+                  <input v-model="editLeadForm.nickname" class="input" required />
+                </label>
+                <label class="field">
+                  <span>主力卡型</span>
+                  <input v-model="editLeadForm.modelText" class="input" placeholder="如：H200 8卡整机" />
+                </label>
+                <label class="field">
+                  <span>空机台数</span>
+                  <input v-model="editLeadForm.machineCount" type="number" min="0" step="1" class="input" placeholder="台" />
+                </label>
+                <label class="field">
+                  <span>机房所在城市</span>
+                  <input v-model="editLeadForm.regionHint" class="input" placeholder="如：庆阳 / 杭州 / 贵安" />
+                </label>
+              </div>
+              <div class="fp-edit-grid-4">
+                <label class="field">
+                  <span>初报单价（元）</span>
+                  <input v-model="editLeadForm.quoteAmount" type="number" min="0" step="100" class="input" placeholder="如 65000" />
+                </label>
+                <label class="field">
+                  <span>税费口径</span>
+                  <select v-model="editLeadForm.priceMode" class="select">
+                    <option value="">待确认</option>
+                    <option value="含税">含税（可开专票）</option>
+                    <option value="未税">未税（需折13%专票）</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>电话</span>
+                  <input v-model="editLeadForm.phone" class="input" placeholder="手机号或座机" />
+                </label>
+                <label class="field">
+                  <span>微信号</span>
+                  <input v-model="editLeadForm.wechat" class="input" placeholder="微信号" />
+                </label>
+              </div>
+              <div class="fp-edit-actions">
+                <button type="button" class="btn btn-sm" @click="showEditLead = false">取消</button>
+                <button type="submit" class="btn btn-sm btn-pri">保存修改</button>
+              </div>
+            </form>
+
+            <!-- ② 核一手 + 问含税底价 3 角度一键复制话术 -->
+            <div class="fp-checklist-strip small">
+              <b>核验上游必问 3 件事：</b>
+              <span v-for="(tip, idx) in upstreamOutreachPack.checklist" :key="idx" class="fp-check-item">
+                {{ idx + 1 }}. {{ tip }}
+              </span>
+            </div>
+
+            <div class="fp-script-box">
+              <div class="fp-script-head">
+                <div>
+                  <strong>{{ upstreamOutreachPack.title }}</strong>
+                  <span class="tag teal" style="margin-left:6px">{{ upstreamOutreachPack.badge }}</span>
+                </div>
+                <div class="fp-inline-btns">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-pri"
+                    @click="copyOutreachAndMark(upstreamOutreachPack.text, `已复制「${upstreamOutreachPack.activeAngle.label}」核验话术`)"
+                  >复制话术并标已联系</button>
+                </div>
+              </div>
+              <div class="fp-angle-tabs">
+                <button
+                  v-for="(ang, idx) in upstreamOutreachPack.angles"
+                  :key="ang.id"
+                  type="button"
+                  :class="['mini-seg-btn', { active: outreachVariant === idx }]"
+                  @click="outreachVariant = idx"
+                >{{ ang.label }}</button>
+              </div>
+              <div class="fp-script-body pre-wrap">{{ upstreamOutreachPack.text }}</div>
+              <div class="small muted">复制后直接发对方微信/私信，自动标为已联系并约 2 天后回访</div>
+            </div>
+
+            <!-- 跟进备注与回访提醒 -->
+            <div class="fp-followup-box">
+              <div class="fp-followup-head">
+                <strong>核验备注 & 下次回访</strong>
+                <span class="small muted">设好日期后会自动出现在「工作台」提醒你跟进</span>
+              </div>
+              <div class="fp-followup-form">
+                <input
+                  v-model="noteDraft.text"
+                  class="input fp-note-input"
+                  placeholder="记一句核验结论，如：确认是一手自持机房，8卡H200含13%专票底价 6.6w/台/月，可约看机"
+                  @keydown.enter.prevent="submitFollowNote"
+                />
+                <div class="fp-followup-date-row">
+                  <span class="small muted">下次回访：</span>
+                  <DatePicker v-model="noteDraft.nextFollowAt" :compact="true" preset="followup" style="width:148px" aria-label="下次回访日期" />
+                  <button
+                    v-for="preset in followPresets"
+                    :key="preset.key"
+                    type="button"
+                    :class="['qv-pill', { active: noteDraft.nextFollowAt === preset.date }]"
+                    style="padding:3px 10px;font-size:12px"
+                    @click="noteDraft.nextFollowAt = preset.date"
+                  >{{ preset.label }}</button>
+                  <button type="button" class="btn btn-sm btn-pri" style="margin-left:auto" @click="submitFollowNote">保存备注</button>
+                </div>
+              </div>
+              <div v-if="activeLead.followLogs && activeLead.followLogs.length" class="fp-follow-log-list">
+                <div v-for="log in activeLead.followLogs.slice(0, 5)" :key="log.id" class="fp-follow-log-item small">
+                  <span class="tag gray">{{ log.date }}</span>
+                  <span>{{ log.text }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- ③ 聊实后明确 3 路分流操作栏 -->
+            <div class="fp-detail-foot">
+              <div class="fp-upstream-route-btns">
+                <button
+                  v-if="activeLead.status !== 'converted'"
+                  type="button"
+                  class="btn btn-sm btn-pri"
+                  @click="openConvertResourceModal(activeLead)"
+                >转入正式货源库 →</button>
+                <button
+                  v-if="activeLead.status !== 'converted'"
+                  type="button"
+                  class="btn btn-sm"
+                  @click="saveLeadAsUpstreamPeer(activeLead)"
+                >存为上游合作同行</button>
+                <button
+                  v-if="activeLead.status !== 'converted'"
+                  type="button"
+                  class="fp-bad-lead-btn"
+                  @click="openFeedbackModal(activeLead, 'lead')"
+                >✕ 不靠谱 · 永久拉黑</button>
+              </div>
+              <div class="fp-lead-state-btns">
+                <button
+                  v-if="activeLead.status === 'fresh'"
+                  type="button"
+                  class="link-button small"
+                  @click="markLeadContactedQuick(activeLead)"
+                >标为已联系</button>
+                <button
+                  v-if="activeLead.status === 'contacted'"
+                  type="button"
+                  class="link-button small"
+                  @click="markLeadStatus(activeLead, 'fresh', `已将「${activeLead.nickname}」放回待核验`)"
+                >放回待核验</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== 右列 B：下游客户跟进台（保留全部成熟能力） ===== -->
+          <section v-else-if="activeLead" class="card fp-detail-card">
             <!-- 买家核心档案头 -->
             <div class="fp-detail-head">
               <div class="fp-detail-title-block">
@@ -542,15 +874,23 @@
           </section>
 
           <section v-else class="card fp-detail-empty">
-            <strong>在左侧点选任意一位买家</strong>
-            <p class="small muted">选中后这里会自动显示对方的采购预算、一键复制电话、现成回复话术与转正式需求按钮。</p>
+            <strong>{{ activeTrack === 'upstream' ? '在左侧点选任意一家上游机房' : '在左侧点选任意一位下游买家' }}</strong>
+            <p class="small muted">
+              {{ activeTrack === 'upstream'
+                ? '选中后这里会自动显示机房卡型、含税底价折算提醒、3 套核验一手与底价话术，以及一键转正式货源库/合作同行按钮。'
+                : '选中后这里会自动显示对方的采购预算、一键复制电话、现成回复话术与转正式需求按钮。' }}
+            </p>
           </section>
         </div>
       </div>
     </div>
 
-    <!-- ==================== 页签 2：小红书钓鱼出图（含 3 套爆款干货钩子图） ==================== -->
+    <!-- ==================== 页签 2（通过「更多工具」进入）：小红书钓鱼出图 ==================== -->
     <div v-else-if="activeTab === 'xhs'" class="fp-xhs-wrap">
+      <div class="fp-xhs-back-bar">
+        <button type="button" class="btn btn-sm" @click="activeTab = 'cockpit'">← 返回找客鱼塘</button>
+        <span class="small muted">小红书钓鱼出图工具 · 自动隐去上游机房名称与内部拿货底价</span>
+      </div>
       <!-- 第 1 步：挑一批好货 -->
       <section class="card fp-step-card">
         <div class="fp-step-head">
@@ -815,9 +1155,94 @@
       </div>
     </Teleport>
 
+    <!-- 上游机房转入正式货源库：确认弹窗 -->
+    <Teleport to="body">
+      <div v-if="convertResourceModalLead" class="modal-backdrop fp-clean-modal-backdrop" @click.self="convertResourceModalLead = null">
+        <section class="modal-card fp-convert-modal" role="dialog" aria-modal="true" aria-label="确认转入正式货源库">
+          <div class="card-h" style="padding:0 0 12px;margin-bottom:12px;background:transparent">
+            <div>
+              <b>确认转入正式货源库</b>
+              <div class="small muted" style="margin-top:2px">入库后自动上架到「货源全表」与「撮合大厅」，可直接给下游客户配货报价</div>
+            </div>
+            <button class="drawer-close" type="button" aria-label="关闭" @click="convertResourceModalLead = null">×</button>
+          </div>
+
+          <form class="fp-convert-form" @submit.prevent="confirmCreateResource">
+            <div class="fp-form-row-2">
+              <label class="field">
+                <span>上游机房 / 供应方名称 *</span>
+                <input v-model="convertResourceForm.supplierName" class="input" required />
+              </label>
+              <label class="field">
+                <span>主力卡型 / 机型 *</span>
+                <input v-model="convertResourceForm.modelText" class="input" placeholder="如：H200 8卡整机" required />
+              </label>
+            </div>
+            <div class="fp-edit-grid-3">
+              <label class="field">
+                <span>可租台数</span>
+                <input v-model="convertResourceForm.rentableMachines" type="number" min="0" step="1" class="input" placeholder="台" />
+              </label>
+              <label class="field">
+                <span>所在城市 / 区域</span>
+                <input v-model="convertResourceForm.region" class="input" placeholder="如：庆阳 / 杭州" />
+              </label>
+              <label class="field">
+                <span>货源层级</span>
+                <select v-model="convertResourceForm.ownership" class="select">
+                  <option value="一手直签">一手直签（自持/包柜）</option>
+                  <option value="渠道代维">核心渠道 / 代理</option>
+                </select>
+              </label>
+            </div>
+            <div class="fp-edit-grid-3">
+              <label class="field">
+                <span>核实底价（元）</span>
+                <input v-model="convertResourceForm.quoteAmount" type="number" min="0" step="100" class="input" placeholder="选填，如 65000" />
+              </label>
+              <label class="field">
+                <span>报价单位</span>
+                <select v-model="convertResourceForm.quoteUnit" class="select">
+                  <option value="元/台/月">元/台/月</option>
+                  <option value="元/卡/月">元/卡/月</option>
+                  <option value="元/卡/时">元/卡/时</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>税费口径</span>
+                <select v-model="convertResourceForm.priceMode" class="select">
+                  <option value="含税">含税（13% 专票）</option>
+                  <option value="未税">未税（裸价）</option>
+                </select>
+              </label>
+            </div>
+            <div class="fp-edit-grid-3">
+              <label class="field">
+                <span>对接人</span>
+                <input v-model="convertResourceForm.contactName" class="input" placeholder="选填" />
+              </label>
+              <label class="field">
+                <span>电话</span>
+                <input v-model="convertResourceForm.phone" class="input" placeholder="手机号或座机" />
+              </label>
+              <label class="field">
+                <span>微信号</span>
+                <input v-model="convertResourceForm.wechat" class="input" placeholder="微信号" />
+              </label>
+            </div>
+
+            <div class="modal-actions" style="margin-top:6px">
+              <button type="button" class="btn" @click="convertResourceModalLead = null">取消</button>
+              <button type="submit" class="btn btn-pri">确认转入正式货源库</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </Teleport>
+
     <FishpondSocialModal
       :open="showSocialModal"
-      :initial-mode="socialModalMode"
+      :role="intakeModalRole"
       :clip-token="patrolConfig.clipToken"
       :clip-token-masked="patrolConfig.clipTokenMasked"
       :raw-text="rawPasteText"
@@ -825,13 +1250,16 @@
       :last-parse-summary="lastParseSummary"
       :filtered-noise="lastFilteredNoise"
       @close="showSocialModal = false"
+      @update:role="(r) => { intakeModalRole = r }"
       @copy-text="copyText"
       @rotate-token="rotateClipToken"
       @update:raw-text="(v) => { rawPasteText = v; isSamplePaste = false }"
-      @fill-sample="(kind) => kind === 'tender' ? fillSampleTender() : fillSampleComments()"
+      @fill-sample="(kind) => kind === 'upstream' ? fillSampleUpstream() : (kind === 'tender' ? fillSampleTender() : fillSampleComments())"
+      @parse-upstream="runUpstreamLocalParse"
       @parse-local="runLocalParse"
       @parse-ai="runAiParse"
       @clear-paste="clearPasteBox"
+      @notify="(msg) => emit('notify', msg)"
     />
 
     <!-- 错单纠偏：极简 4 选 1 原因弹窗（点一下立刻拉黑学习，不繁琐） -->
@@ -1140,7 +1568,10 @@ import {
   buildFishpondWeeklyStats,
   addDaysIso,
   checkXhsRepeat,
-  resolveChineseRelativeDate
+  resolveChineseRelativeDate,
+  parseUpstreamSocialInput,
+  scoreUpstreamLeadPriority,
+  buildUpstreamOutreachTexts
 } from '../data.js'
 import { decodeChatFileBuffer, analyzeGroupChat } from '../chatparse.js'
 
@@ -1164,6 +1595,12 @@ const hasWeeklyActivity = computed(() =>
 )
 
 const activeTab = ref('cockpit')
+const activeTrack = ref('upstream') // 默认首屏直达「找上游机房」，可一键切换「找下游客户」
+const showMoreMenu = ref(false)
+const moreMenuRef = ref(null)
+const queueSearch = ref('')
+const showCarriers = ref(false)
+const upstreamDiscoverRunning = ref(false)
 const radarKeyword = ref('')
 const radarRef = ref(null)
 const showManualRadarModal = ref(false)
@@ -1173,6 +1610,25 @@ const mailModalTab = ref('approval')
 const mailModalRef = ref(null)
 const mailStats = ref({})
 const mailDraftingLead = ref(false)
+
+function handleDocClickForMore(e) {
+  if (!showMoreMenu.value) return
+  if (moreMenuRef.value && moreMenuRef.value.contains(e.target)) return
+  showMoreMenu.value = false
+}
+
+function switchTrack(track) {
+  activeTab.value = 'cockpit'
+  activeTrack.value = track === 'downstream' ? 'downstream' : 'upstream'
+  leadStatusTab.value = 'fresh'
+  showEditLead.value = false
+  outreachVariant.value = 0
+  queueSearch.value = ''
+  nextTick(() => {
+    if (displayedLeads.value.length) selectLead(displayedLeads.value[0])
+    else activeLeadId.value = ''
+  })
+}
 
 function openMailModal(tab = 'approval') {
   mailModalTab.value = tab
@@ -1500,13 +1956,47 @@ async function deleteFeedbackRecord(id) {
   }
 }
 
-// ==================== 社媒收客 / 插件弹窗 ====================
+// ==================== 统一「+ 收机房 / 客户」弹窗 ====================
 const showSocialModal = ref(false)
-const socialModalMode = ref('extension')
-function openSocialModal(mode = 'extension') {
-  socialModalMode.value = mode
+const intakeModalRole = ref('upstream')
+function openIntakeModal(role = '') {
+  intakeModalRole.value = role === 'downstream' || role === 'upstream' ? role : activeTrack.value
   showSocialModal.value = true
   loadAutoPatrol()
+}
+function openSocialModal(mode = 'extension') {
+  openIntakeModal(mode === 'downstream' ? 'downstream' : activeTrack.value)
+}
+
+async function runUpstreamDiscoverNow() {
+  if (upstreamDiscoverRunning.value) return
+  upstreamDiscoverRunning.value = true
+  try {
+    const res = await fetch('/api/fishpond/upstream/discover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keyword: queueSearch.value.trim() })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      emit('notify', data.error || '上游寻源失败，请稍后重试')
+      return
+    }
+    const incoming = Array.isArray(data.leads) ? data.leads : []
+    const resIn = incoming.length ? await ingestNewArrivalsDirectly(incoming) : { added: 0, merged: 0 }
+    activeTab.value = 'cockpit'
+    activeTrack.value = 'upstream'
+    leadStatusTab.value = 'fresh'
+    if (resIn.added > 0 || incoming.length > 0) {
+      emit('notify', `上游巡源完成！收入 ${Math.max(resIn.added, Number(data.addedCount) || 0)} 家合规机房/论坛放盘（运营商已自动折叠备用）`)
+    } else {
+      emit('notify', `巡源完成（已扫 ${data.scannedCount || 0} 条，暂未发现新机房放盘，建议点「+ 收机房 / 客户」直达社媒/论坛采集）`)
+    }
+  } catch {
+    emit('notify', '无法连接本地上游巡源服务，请确认后台服务正常运行')
+  } finally {
+    upstreamDiscoverRunning.value = false
+  }
 }
 
 // ==================== 后台每日自动巡客 + 新客收件箱 ====================
@@ -1796,6 +2286,67 @@ function fillSampleTender() {
   ].join('\n')
 }
 
+function fillSampleUpstream() {
+  isSamplePaste.value = true
+  rawPasteText.value = [
+    '甘肃庆阳智算中心-陈经理',
+    '自家自持机房直出 8 台 H200 八卡 IB 整机，庆阳节点随时可实地看机房并支持免费远程压测，含 13% 专票包电底价 6.8 万/台/月，欢迎靠谱渠道直签对接。电话 13800138800 微信 qingyang_dc88',
+    '',
+    '华东算力核心渠道-老吴',
+    '杭州机房刚空出 4 台 RTX 4090 八卡整机，未税价 18000 元/台/月，可约远程验卡，支持居间返佣。微信 hz_gpu_wu',
+    '',
+    '某运营商省政企分公司',
+    '中国移动智算中心有 16 台昇腾 910B 整机可排期，可开专票，政企集采优先。',
+    '',
+    '个人玩家阿强',
+    '自己装机出闲置单卡 4090 二手显卡，平时打黑神话用',
+    '',
+    '全型号显卡最低价秒发',
+    '全型号都有全网最低价欢迎私我'
+  ].join('\n')
+}
+
+function runUpstreamDemoShowcase() {
+  fillSampleUpstream()
+  runUpstreamLocalParse()
+}
+
+function runUpstreamLocalParse() {
+  if (!rawPasteText.value.trim()) {
+    emit('notify', '请先粘贴放盘帖、找卡帖评论区或微信群聊天记录')
+    return
+  }
+  const blockedNames = new Set(
+    feedbackItems.value
+      .filter((it) => it.direction !== 'positive' && it.reason !== 'wrong_phone')
+      .flatMap((it) => [it.buyerName, it.nickname, it.winnerCompany])
+      .map((s) => String(s || '').trim().toLowerCase())
+      .filter((s) => s.length >= 2)
+  )
+  const parsed = parseUpstreamSocialInput(rawPasteText.value, {
+    platform: '社媒/群聊粘贴',
+    today: dateToday(),
+    blockedNames
+  })
+  lastFilteredNoise.value = parsed.filteredNoise || []
+  if (!parsed.leads.length) {
+    lastParseSummary.value = `已检查 ${parsed.stats.totalBlocks} 条内容，剔除 ${parsed.stats.noiseCount} 条单卡/空壳/噪音，暂未识别到有效上游机房`
+    emit('notify', '未识别到有效上游机房，请检查是否包含机型、城市、数量或报价信息')
+    return
+  }
+  const demoFlag = Boolean(isSamplePaste.value)
+  const saved = props.api.saveFishpondLeads(parsed.leads.map((l) => ({ ...l, leadRole: 'upstream', isDemo: demoFlag })))
+  const mergedCount = Number(saved.mergedCount) || 0
+  activeTab.value = 'cockpit'
+  activeTrack.value = 'upstream'
+  leadStatusTab.value = 'fresh'
+  const nonCarrierFirst = (saved.find((x) => !x.isCarrier) || saved.mergedLeads?.find((x) => !x.isCarrier) || saved[0] || saved.mergedLeads?.[0])
+  if (nonCarrierFirst) selectLead(nonCarrierFirst)
+  lastParseSummary.value = `提取完成：收入 ${saved.length} 条上游机房${mergedCount ? `（补全已有 ${mergedCount} 条）` : ''} · 剔除 ${parsed.stats.noiseCount} 条单卡/空壳噪音${parsed.stats.carrierCount ? ` · 已默认折叠 ${parsed.stats.carrierCount} 家运营商` : ''}`
+  emit('notify', `已收入 ${saved.length || mergedCount} 家上游机房线索，并自动踢掉 ${parsed.stats.noiseCount} 条单卡/空壳垃圾`)
+  showSocialModal.value = false
+}
+
 function runDemoShowcase() {
   fillSampleComments()
   runLocalParse()
@@ -1830,12 +2381,18 @@ function runLocalParse() {
     lastParseSummary.value = `提取完成：新筛出 ${saved.length} 位意向买家 · 自动剔除 ${parsed.stats.noiseCount} 条水贴与自回`
   }
   if (saved.length) {
+    activeTab.value = 'cockpit'
+    activeTrack.value = 'downstream'
     leadStatusTab.value = saved[0].status === 'archived' ? 'archived' : 'fresh'
     selectLead(saved[0])
-    emit('notify', `成功筛出 ${saved.length} 位意向买家，下方已自动备好联系话术`)
+    showSocialModal.value = false
+    emit('notify', `成功筛出 ${saved.length} 位意向买家，右侧已自动备好联系话术`)
   } else if (mergedCount && saved.mergedLeads?.[0]) {
+    activeTab.value = 'cockpit'
+    activeTrack.value = 'downstream'
     leadStatusTab.value = saved.mergedLeads[0].status === 'archived' ? 'archived' : 'fresh'
     selectLead(saved.mergedLeads[0])
+    showSocialModal.value = false
     emit('notify', '同买家已在右侧名单中，已智能合并补全字段（不重复建卡）')
   } else {
     emit('notify', '这几位买家已经在右侧名单里了（已自动去重）')
@@ -1882,12 +2439,18 @@ async function runAiParse() {
       lastParseSummary.value = `AI 深度识别完成：新筛出 ${saved.length} 位意向买家`
     }
     if (saved.length) {
+      activeTab.value = 'cockpit'
+      activeTrack.value = 'downstream'
       leadStatusTab.value = 'fresh'
       selectLead(saved[0])
+      showSocialModal.value = false
       emit('notify', `AI 识别完成，新筛出 ${saved.length} 位意向买家`)
     } else if (mergedCount && saved.mergedLeads?.[0]) {
+      activeTab.value = 'cockpit'
+      activeTrack.value = 'downstream'
       leadStatusTab.value = saved.mergedLeads[0].status === 'archived' ? 'archived' : 'fresh'
       selectLead(saved.mergedLeads[0])
+      showSocialModal.value = false
       emit('notify', `AI 已把精确参数合并补全到右侧「${saved.mergedLeads[0].nickname}」卡片，未重复建卡`)
     } else {
       emit('notify', 'AI 识别到的买家均已在名单中（已自动去重）')
@@ -1907,16 +2470,28 @@ const outreachVariant = ref(0)
 const undoBanner = ref(null)
 let undoTimer = null
 
-const statusTabLabel = computed(() => ({
-  fresh: '待联系',
-  contacted: '已联系',
-  converted: '已转正式需求',
-  archived: '已归档'
-}[leadStatusTab.value] || '待联系'))
+const statusTabLabel = computed(() => {
+  if (activeTrack.value === 'upstream') {
+    return {
+      fresh: '待核验',
+      contacted: '已联系',
+      converted: '已入库',
+      archived: '已归档'
+    }[leadStatusTab.value] || '待核验'
+  }
+  return {
+    fresh: '待联系',
+    contacted: '已联系',
+    converted: '已转正式需求',
+    archived: '已归档'
+  }[leadStatusTab.value] || '待联系'
+})
 
 function effectiveLeadStatus(lead) {
   if (!lead) return 'archived'
   if (lead.status === 'converted' || lead.status === 'contacted' || lead.status === 'archived') return lead.status
+  // 上游机房不做 5 天过期强归档（机房资源长期有效）
+  if (lead.leadRole === 'upstream') return 'fresh'
   if (lead.isExpired) return 'archived'
   if (lead.deadline && lead.deadline < dateToday()) return 'archived'
   if (Number(lead.daysAgo) > 5) return 'archived'
@@ -1933,6 +2508,21 @@ const allVisibleLeads = computed(() =>
     .filter(l => !props.state.settings?.hideDemo || !l.isDemo)
     .map(l => ({ ...l, _effectiveStatus: effectiveLeadStatus(l) }))
 )
+
+const upstreamAllLeads = computed(() => allVisibleLeads.value.filter(l => l.leadRole === 'upstream'))
+const downstreamAllLeads = computed(() => allVisibleLeads.value.filter(l => l.leadRole !== 'upstream'))
+const trackScopedLeads = computed(() => activeTrack.value === 'upstream' ? upstreamAllLeads.value : downstreamAllLeads.value)
+
+function upstreamTierBadge(lead) {
+  if (lead?.isCarrier || lead?.upstreamTier === 'tier_c_carrier') {
+    return { color: 'gray', label: '⚪ 运营商机房' }
+  }
+  if (lead?.upstreamTier === 'tier_a') {
+    const lbl = lead.upstreamTierLabel || '疑似一手实盘'
+    return { color: 'teal', label: `🟢 ${lbl}` }
+  }
+  return { color: 'blue', label: `🔵 ${lead?.upstreamTierLabel || '核心渠道·待验手数'}` }
+}
 
 function leadIdentity(lead) {
   return describeLeadIdentityBadge(lead || {})
@@ -1958,61 +2548,85 @@ function isTodayNewLead(lead) {
   return Boolean(lead.isNewArrival && lead.capturedDate === todayStr.value)
 }
 
-const freshLeads = computed(() =>
-  allVisibleLeads.value
+const upstreamFreshLeads = computed(() =>
+  upstreamAllLeads.value
+    .filter(l => l._effectiveStatus === 'fresh')
+    .sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value }) - scoreUpstreamLeadPriority(a, { today: todayStr.value }))
+)
+const upstreamFreshVisibleCount = computed(() => upstreamFreshLeads.value.filter(l => !l.isCarrier && l.upstreamTier !== 'tier_c_carrier').length)
+const upstreamCarrierCount = computed(() => upstreamAllLeads.value.filter(l => l._effectiveStatus === 'fresh' && (l.isCarrier || l.upstreamTier === 'tier_c_carrier')).length)
+
+const downstreamFreshLeads = computed(() =>
+  downstreamAllLeads.value
     .filter(l => l._effectiveStatus === 'fresh')
     .sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(b).matched })
       - scoreFishpondLeadPriority(a, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(a).matched }))
 )
-const contactedLeads = computed(() =>
-  allVisibleLeads.value
-    .filter(l => l._effectiveStatus === 'contacted')
-    .sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(b).matched })
-      - scoreFishpondLeadPriority(a, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(a).matched }))
-)
-const convertedLeads = computed(() => allVisibleLeads.value.filter(l => l._effectiveStatus === 'converted'))
-const archivedLeads = computed(() => allVisibleLeads.value.filter(l => l._effectiveStatus === 'archived'))
+
+const freshLeads = computed(() => activeTrack.value === 'upstream' ? upstreamFreshLeads.value : downstreamFreshLeads.value)
+const contactedLeads = computed(() => {
+  const list = trackScopedLeads.value.filter(l => l._effectiveStatus === 'contacted')
+  if (activeTrack.value === 'upstream') {
+    return list.sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value }) - scoreUpstreamLeadPriority(a, { today: todayStr.value }))
+  }
+  return list.sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(b).matched })
+    - scoreFishpondLeadPriority(a, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(a).matched }))
+})
+const convertedLeads = computed(() => trackScopedLeads.value.filter(l => l._effectiveStatus === 'converted'))
+const archivedLeads = computed(() => trackScopedLeads.value.filter(l => l._effectiveStatus === 'archived'))
+const totalConvertedCount = computed(() => allVisibleLeads.value.filter(l => l._effectiveStatus === 'converted').length)
 
 const todayNewCount = computed(() => freshLeads.value.filter((l) => isTodayNewLead(l)).length)
-const matchedInventoryLeadCount = computed(() => freshLeads.value.filter((l) => getLeadInventoryMatch(l).matched).length)
+const matchedInventoryLeadCount = computed(() => downstreamFreshLeads.value.filter((l) => getLeadInventoryMatch(l).matched).length)
 const directContactLeadCount = computed(() => freshLeads.value.filter((l) => Boolean(l.phone || l.email || l.wechat)).length)
-const channelPeerCount = computed(() => freshLeads.value.filter((l) => l.leadSubKind === 'channel_peer').length)
+const channelPeerCount = computed(() => downstreamFreshLeads.value.filter((l) => l.leadSubKind === 'channel_peer').length)
 
 const channelFilter = ref('all')
-const channelFilters = [
-  { id: 'all', label: '终端全部' },
-  { id: 'enterprise_b2b', label: '民营/算力券/开源' },
-  { id: 'social_comment', label: '小红书 / 社媒' },
-  { id: 'wechat_group', label: '微信群客' },
-  { id: 'tender_bid', label: '高校询价' },
-  { id: 'channel_peer', label: '带客同行' }
-]
+
+const statusScopedBaseLeads = computed(() => {
+  if (leadStatusTab.value === 'contacted') return contactedLeads.value
+  if (leadStatusTab.value === 'converted') return convertedLeads.value
+  if (leadStatusTab.value === 'archived') return archivedLeads.value
+  return freshLeads.value
+})
+
+const foldedCarrierCount = computed(() => {
+  if (activeTrack.value !== 'upstream') return 0
+  return statusScopedBaseLeads.value.filter((l) => l.isCarrier || l.upstreamTier === 'tier_c_carrier').length
+})
 
 const displayedLeads = computed(() => {
-  const base = leadStatusTab.value === 'contacted'
-    ? contactedLeads.value
-    : leadStatusTab.value === 'converted'
-      ? convertedLeads.value
-      : leadStatusTab.value === 'archived'
-        ? archivedLeads.value
-        : freshLeads.value
-  let list = base
-  if (leadStatusTab.value === 'fresh' && onlyTodayNew.value) {
-    list = list.filter((l) => isTodayNewLead(l))
+  let list = statusScopedBaseLeads.value
+  if (activeTrack.value === 'upstream') {
+    if (!showCarriers.value) {
+      list = list.filter((l) => !l.isCarrier && l.upstreamTier !== 'tier_c_carrier')
+    }
+  } else {
+    if (leadStatusTab.value === 'fresh' && onlyTodayNew.value) {
+      list = list.filter((l) => isTodayNewLead(l))
+    }
   }
-  if (channelFilter.value === 'channel_peer') {
-    return list.filter((l) => l.leadSubKind === 'channel_peer')
+  const kw = queueSearch.value.trim().toLowerCase()
+  if (kw) {
+    list = list.filter((l) => {
+      const hay = [l.nickname, l.modelText, l.regionHint, l.platform, l.summary, l.rawText, l.phone, l.wechat].join(' ').toLowerCase()
+      return hay.includes(kw)
+    })
   }
-  // 终端视角自动隔离带客同行，不污染终端买家队列
-  const terminalOnly = list.filter((l) => l.leadSubKind !== 'channel_peer')
-  if (channelFilter.value === 'all') return terminalOnly
-  return terminalOnly.filter((l) => resolveLeadPlaybookMode(l) === channelFilter.value)
+  return list
 })
 
 const activeLead = computed(() =>
   displayedLeads.value.find(l => l.id === activeLeadId.value)
   || displayedLeads.value[0]
   || null
+)
+
+const upstreamOutreachPack = computed(() =>
+  buildUpstreamOutreachTexts({
+    lead: activeLead.value || {},
+    variantIndex: outreachVariant.value
+  })
 )
 
 const activeInventoryMatch = computed(() =>
@@ -2062,6 +2676,7 @@ const step1CopyLabel = computed(() => {
 })
 
 const quickPhoneDraft = ref('')
+const quickWechatDraft = ref('')
 
 function saveQuickPhone() {
   if (!activeLead.value) return
@@ -2076,6 +2691,24 @@ function saveQuickPhone() {
   }
 }
 
+function saveQuickContact() {
+  if (!activeLead.value) return
+  const phone = quickPhoneDraft.value.trim()
+  const wechat = quickWechatDraft.value.trim()
+  if (!phone && !wechat) return
+  try {
+    const patch = {}
+    if (phone) patch.phone = phone
+    if (wechat) patch.wechat = wechat
+    props.api.updateFishpondLeadFields(activeLead.value.id, patch)
+    quickPhoneDraft.value = ''
+    quickWechatDraft.value = ''
+    emit('notify', '联系方式已保存，可直接点击复制对接')
+  } catch (err) {
+    emit('notify', err?.message || '保存联系方式失败')
+  }
+}
+
 const leadListRef = ref(null)
 const showEditLead = ref(false)
 const editLeadForm = ref({
@@ -2085,6 +2718,9 @@ const editLeadForm = ref({
   machineCount: '',
   rentMonths: '',
   budget: '',
+  regionHint: '',
+  quoteAmount: '',
+  priceMode: '',
   phone: '',
   wechat: '',
   email: ''
@@ -2105,6 +2741,9 @@ function fillEditLeadForm(lead) {
     machineCount: lead.machineCount ?? '',
     rentMonths: lead.rentMonths ?? '',
     budget: lead.budget ?? '',
+    regionHint: lead.regionHint || '',
+    quoteAmount: lead.quoteAmount ?? '',
+    priceMode: lead.priceMode || '',
     phone: lead.phone || '',
     wechat: lead.wechat || '',
     email: lead.email || ''
@@ -2114,6 +2753,7 @@ function fillEditLeadForm(lead) {
 watch(() => activeLead.value?.id, () => {
   const lead = activeLead.value
   quickPhoneDraft.value = ''
+  quickWechatDraft.value = ''
   noteDraft.value = {
     text: '',
     nextFollowAt: lead?.nextFollowAt || ''
@@ -2141,7 +2781,8 @@ function focusLeadById(rawId) {
   const found = allVisibleLeads.value.find(l => l.id === targetId)
   if (!found) return false
   activeTab.value = 'cockpit'
-  channelFilter.value = 'all'
+  activeTrack.value = found.leadRole === 'upstream' ? 'upstream' : 'downstream'
+  if (found.isCarrier || found.upstreamTier === 'tier_c_carrier') showCarriers.value = true
   leadStatusTab.value = found._effectiveStatus || 'fresh'
   selectLead(found)
   nextTick(() => {
@@ -2239,6 +2880,71 @@ function executeUndo() {
   clearTimeout(undoTimer)
   undoBanner.value = null
   emit('notify', '已撤销刚才的操作')
+}
+
+// ==================== 上游机房转正式货源库 / 转上游合作同行 ====================
+const convertResourceModalLead = ref(null)
+const convertResourceForm = ref({
+  supplierName: '',
+  modelText: '',
+  rentableMachines: '',
+  region: '',
+  ownership: '一手直签',
+  quoteAmount: '',
+  quoteUnit: '元/台/月',
+  priceMode: '含税',
+  contactName: '',
+  phone: '',
+  wechat: ''
+})
+
+function openConvertResourceModal(lead) {
+  if (!lead) return
+  convertResourceModalLead.value = lead
+  convertResourceForm.value = {
+    supplierName: lead.nickname || lead.contactName || '',
+    modelText: lead.modelText || '',
+    rentableMachines: lead.machineCount ?? '',
+    region: lead.regionHint || '',
+    ownership: lead.upstreamTier === 'tier_a' ? '一手直签' : '渠道代维',
+    quoteAmount: lead.quoteAmount ?? '',
+    quoteUnit: lead.quoteUnit || '元/台/月',
+    priceMode: lead.priceMode || '含税',
+    contactName: lead.contactName || lead.nickname || '',
+    phone: lead.phone || '',
+    wechat: lead.wechat || ''
+  }
+}
+
+function confirmCreateResource() {
+  if (!convertResourceModalLead.value) return
+  try {
+    const srcLead = convertResourceModalLead.value
+    const resource = props.api.convertFishpondLeadToResource(srcLead.id, {
+      ...convertResourceForm.value,
+      forceNew: true
+    })
+    recordPositiveFeedbackSilently(srcLead)
+    convertResourceModalLead.value = null
+    leadStatusTab.value = 'converted'
+    emit('notify', `已转入正式货源库「${resource.supplierName}」，可在货源全表与撮合大厅直接配货`)
+  } catch (err) {
+    emit('notify', err?.message || '转入正式货源库失败')
+  }
+}
+
+function saveLeadAsUpstreamPeer(lead) {
+  if (!lead) return
+  try {
+    const peer = props.api.convertFishpondLeadToIntermediary(lead.id, {
+      channelRole: '上游找货同行'
+    })
+    recordPositiveFeedbackSilently(lead)
+    leadStatusTab.value = 'converted'
+    emit('notify', `已将「${peer.name}」存入人脉同行（上游找货同行），方便日后调货对缝`)
+  } catch (err) {
+    emit('notify', err?.message || '存入上游合作同行失败')
+  }
 }
 
 // ==================== 转入正式需求：确认小窗 + 相似老客户防撞单 ====================
@@ -2601,7 +3307,7 @@ function handleQueueKeydown(e) {
   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
   const tag = String(e.target?.tagName || '').toLowerCase()
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return
-  if (showManualRadarModal.value || showWechatImportModal.value || showCampaignModal.value || showSocialModal.value || showMailModal.value || feedbackModal.value || showFeedbackHistory.value || convertModalLead.value) return
+  if (showManualRadarModal.value || showWechatImportModal.value || showCampaignModal.value || showSocialModal.value || showMailModal.value || feedbackModal.value || showFeedbackHistory.value || convertModalLead.value || convertResourceModalLead.value) return
   const list = displayedLeads.value
   if (list.length <= 1) return
   e.preventDefault()
@@ -2632,9 +3338,10 @@ onMounted(() => {
   loadMailStatsQuick()
   patrolPollTimer = setInterval(loadAutoPatrol, 60000)
   window.addEventListener('keydown', handleQueueKeydown)
+  document.addEventListener('click', handleDocClickForMore)
   const handled = applyRouteDeepLink()
   if (!handled && activeTab.value === 'cockpit') {
-    if (freshLeads.value.length) selectLead(freshLeads.value[0])
+    if (displayedLeads.value.length) selectLead(displayedLeads.value[0])
     else if (contactedLeads.value.length) {
       leadStatusTab.value = 'contacted'
       selectLead(contactedLeads.value[0])
@@ -2646,6 +3353,7 @@ onUnmounted(() => {
   clearTimeout(undoTimer)
   clearInterval(patrolPollTimer)
   window.removeEventListener('keydown', handleQueueKeydown)
+  document.removeEventListener('click', handleDocClickForMore)
 })
 </script>
 
@@ -4147,6 +4855,136 @@ onUnmounted(() => {
   min-width: 0;
   display: grid;
   gap: 3px;
+}
+
+/* ==================== 上游寻源 & 极简布局样式 ==================== */
+.fp-more-wrap {
+  position: relative;
+}
+.fp-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 268px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid #D1E0EA;
+  box-shadow: 0 12px 32px rgba(15, 36, 46, 0.14);
+  display: grid;
+  gap: 2px;
+}
+.fp-more-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 8px 11px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.86rem;
+  color: var(--ink-1);
+  text-align: left;
+  cursor: pointer;
+}
+.fp-more-item:hover:not(:disabled) {
+  background: #F1F7FA;
+  color: var(--brand-ink);
+}
+.fp-more-item:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.fp-more-toggle {
+  cursor: pointer;
+  user-select: none;
+}
+.fp-more-sep {
+  height: 1px;
+  background: #E7EFF4;
+  margin: 4px 6px;
+}
+.fp-patrol-mini-btn {
+  border: 1px solid #C8DCE6;
+  background: #F1F8FB;
+  color: var(--brand-ink);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fp-patrol-mini-btn:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: #E4F2F7;
+}
+.fp-patrol-mini-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.fp-queue-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fp-queue-search-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  font-size: 0.85rem;
+}
+.fp-carrier-fold-bar {
+  margin-top: 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #F4F7FA;
+  border: 1px dashed #CBD9E3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fp-tax-warn-bar {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: #FFFBEB;
+  border: 1px solid #FCD34D;
+  color: #92400E;
+  line-height: 1.5;
+}
+.fp-quick-contact-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #F6FAFC;
+  border: 1px solid #DCE7EF;
+}
+.fp-quick-contact-bar .fp-quick-phone-input {
+  flex: 1 1 130px;
+  min-width: 120px;
+  min-height: 32px;
+}
+.fp-upstream-route-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fp-xhs-back-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #F3F8FB;
+  border: 1px solid #DCE7EF;
 }
 
 @media (max-width: 1120px) {

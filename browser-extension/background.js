@@ -12,6 +12,14 @@ function detectPlatform(url = "") {
   if (/tieba\.baidu\.com/i.test(url)) return "百度贴吧";
   if (/bilibili\.com/i.test(url)) return "B站";
   if (/douyin\.com/i.test(url)) return "抖音";
+  if (/v2ex\.com/i.test(url)) return "V2EX";
+  if (/nodeseek\.com/i.test(url)) return "NodeSeek";
+  if (/hostloc\.com/i.test(url)) return "Hostloc";
+  if (/juejin\.cn/i.test(url)) return "稀土掘金";
+  if (/goofish\.com|2\.taobao\.com/i.test(url)) return "闲鱼";
+  if (/1688\.com/i.test(url)) return "1688";
+  if (/maimai\.cn/i.test(url)) return "脉脉";
+  if (/mp\.weixin\.qq\.com/i.test(url)) return "微信公众号";
   if (/ccgp\.gov\.cn|\.edu\.cn|\.gov\.cn/i.test(url)) return "招采公示";
   return "公开网页";
 }
@@ -22,7 +30,8 @@ async function loadConfig() {
   return {
     serverUrl: String(cfg.serverUrl || "").trim().replace(/\/+$/, ""),
     clipToken: String(cfg.clipToken || "").trim(),
-    inlineReplyEnabled: cfg.inlineReplyEnabled !== false
+    inlineReplyEnabled: cfg.inlineReplyEnabled !== false,
+    clipMode: cfg.clipMode === "downstream" ? "downstream" : "upstream"
   };
 }
 
@@ -299,9 +308,11 @@ async function runWatchlistSlowPatrol() {
           });
           const snap = injected?.[0]?.result;
           if (snap) {
+            const curCfg = await loadConfig();
             const clipRes = await callPlatformApi("/api/fishpond/clip", {
               method: "POST",
               body: {
+                mode: curCfg.clipMode || "upstream",
                 platform: post.platform || detectPlatform(snap.url),
                 title: snap.title || post.title,
                 url: snap.url || post.url,
@@ -394,7 +405,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (type === "EXT_GET_BOOTSTRAP") {
       const cfg = await loadConfig();
       if (!cfg.serverUrl || !cfg.clipToken) {
-        sendResponse({ ok: true, configured: false, inlineReplyEnabled: cfg.inlineReplyEnabled, blockedNicknames: [] });
+        sendResponse({ ok: true, configured: false, inlineReplyEnabled: cfg.inlineReplyEnabled, clipMode: cfg.clipMode, blockedNicknames: [] });
         return;
       }
       const watchRes = await callPlatformApi("/api/fishpond/ext/watchlist", { method: "GET" });
@@ -402,8 +413,29 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         ok: true,
         configured: true,
         inlineReplyEnabled: cfg.inlineReplyEnabled,
+        clipMode: cfg.clipMode,
         blockedNicknames: Array.isArray(watchRes.data?.recentBlockedNicknames) ? watchRes.data.recentBlockedNicknames : []
       });
+      return;
+    }
+
+    if (type === "EXT_CLIP_SINGLE_UPSTREAM") {
+      const p = msg.payload || {};
+      const res = await callPlatformApi("/api/fishpond/clip", {
+        method: "POST",
+        body: {
+          mode: "upstream",
+          platform: p.platform || "",
+          title: p.postTitle || "",
+          url: p.url || "",
+          comments: [{
+            nickname: p.nickname || "上游机房",
+            text: p.text || "",
+            isAuthor: Boolean(p.isAuthor)
+          }]
+        }
+      });
+      sendResponse(res);
       return;
     }
 

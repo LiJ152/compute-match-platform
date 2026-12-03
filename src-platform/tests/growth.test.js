@@ -39,7 +39,12 @@ import {
   evaluateBatchResourcePriceTruth,
   buildFishpondWeeklyStats,
   getDueFishpondFollowups,
-  checkXhsRepeat
+  checkXhsRepeat,
+  buildUpstreamPlatformLinks,
+  classifyUpstreamCandidate,
+  parseUpstreamSocialInput,
+  scoreUpstreamLeadPriority,
+  buildUpstreamOutreachTexts
 } from "../store/growth.js";
 import { decodeChatFileBuffer, analyzeGroupChat } from "../chatparse.js";
 import {
@@ -55,6 +60,8 @@ import {
   markFishpondLeadContacted,
   linkFishpondLeadToDemand,
   convertFishpondLeadToDemand,
+  convertFishpondLeadToResource,
+  convertFishpondLeadToIntermediary,
   purgeDirtyFishpondLeads,
   saveXhsPublishLog,
   deleteXhsPublishLog,
@@ -68,6 +75,8 @@ import {
   isInvalidBrokerageEntity,
   extractHtmlTablePreservingText,
   isJunkOrSellerAd,
+  parseClippedUpstreamPayload,
+  splitVoucherSupplyTableCompanies,
   parseSoSearchHtml,
   parseCcgpSearchHtml,
   parseTenderDetailHtml,
@@ -664,7 +673,8 @@ test("11. 鱼塘第二轮完善：跟进提醒联动、修改识别信息、复�
   assert.equal(edited.nextFollowAt, "");
   assert.equal(getDueFishpondFollowups(state.fishpondLeads, { today: "2026-12-04", hideDemo: true }).length, 0);
 
-  // 5) 本周轻量效果统计
+  // 5) 本周轻量效果统计（锁定同一基准日，防止跨午夜日期漂移）
+  edited.convertedAt = "2026-12-02";
   const stats = buildFishpondWeeklyStats(state.fishpondLeads, { today: "2026-12-02", hideDemo: true });
   assert.equal(stats.captured, 1);
   assert.equal(stats.contacted, 1);
@@ -1683,4 +1693,143 @@ test("20. 第2A批前端业务与服务端战役闭环：库里有可配绿标�
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("26. 上游机房寻源重构：12平台矩阵 + 严进排雷分级 + 运营商折叠 + 未税13%折算 + 白名单裂变 + 转货源库/转合作同行全闭环", () => {
+  reseedDemoState();
+  resetDemo();
+
+  // 1) 12 平台寻源分组链接（覆盖小红书/知乎/贴吧/B站/抖音/V2EX/NodeSeek/Hostloc/掘金/闲鱼/1688/脉脉/白名单/公众号）
+  const groups = buildUpstreamPlatformLinks("H200");
+  const allLinks = groups.flatMap((g) => g.links);
+  assert.ok(groups.length >= 3);
+  assert.ok(allLinks.length >= 12, `应至少覆盖 12 个上游寻源平台，实际 ${allLinks.length}`);
+  assert.ok(allLinks.some((l) => l.url.includes("v2ex.com")));
+  assert.ok(allLinks.some((l) => l.url.includes("nodeseek.com")));
+  assert.ok(allLinks.some((l) => l.url.includes("hostloc.com")));
+  assert.ok(allLinks.some((l) => l.url.includes("juejin.cn")));
+  assert.ok(allLinks.some((l) => l.url.includes("goofish.com")));
+  assert.ok(allLinks.some((l) => l.url.includes("1688.com")));
+  assert.ok(allLinks.some((l) => l.url.includes("maimai.cn")));
+
+  // 2) 严进排雷 + 三级分级 + 未税价自动折算 13% 专票
+  assert.equal(classifyUpstreamCandidate({ nickname: "玩家阿强", rawText: "自己装机出闲置单卡 4090 二手显卡，打黑神话用" }).accepted, false);
+  assert.equal(classifyUpstreamCandidate({ nickname: "全型号最低价", rawText: "全型号都有全网最低价欢迎私我" }).accepted, false);
+  assert.equal(classifyUpstreamCandidate({ nickname: "阿里云官方旗舰", rawText: "阿里云官网活动 GPU 服务器租赁" }).accepted, false);
+
+  const tierA = classifyUpstreamCandidate({
+    nickname: "甘肃庆阳智算中心",
+    rawText: "自家自持机房直出 8 台 H200 八卡整机，庆阳节点随时可实地看机房，含 13% 专票底价 6.8 万/台/月"
+  });
+  assert.equal(tierA.accepted, true);
+  assert.equal(tierA.upstreamTier, "tier_a");
+  assert.equal(tierA.isCarrier, false);
+  assert.equal(tierA.regionHint, "庆阳");
+  assert.equal(tierA.quoteAmount, 68000);
+  assert.equal(tierA.priceMode, "含税");
+
+  const tierB = classifyUpstreamCandidate({
+    nickname: "华东算力老吴",
+    rawText: "杭州机房刚空出 4 台 RTX 4090 八卡整机，未税价 18000 元/台/月，支持远程验卡与返佣"
+  });
+  assert.equal(tierB.accepted, true);
+  assert.equal(tierB.upstreamTier, "tier_b");
+  assert.equal(tierB.priceMode, "未税");
+  assert.equal(tierB.taxIncludedEst, Math.round(18000 * 1.13));
+
+  const tierC = classifyUpstreamCandidate({
+    nickname: "中国移动某省政企分公司",
+    rawText: "中国移动智算中心有 16 台昇腾 910B 整机可排期，可开专票"
+  });
+  assert.equal(tierC.accepted, true);
+  assert.equal(tierC.upstreamTier, "tier_c_carrier");
+  assert.equal(tierC.isCarrier, true);
+
+  assert.ok(scoreUpstreamLeadPriority(tierA) > scoreUpstreamLeadPriority(tierB));
+  assert.ok(scoreUpstreamLeadPriority(tierB) > scoreUpstreamLeadPriority(tierC));
+
+  // 3) 社媒/评论区/群聊一键提取 + 上游核验 3 角度话术零违禁词
+  const sampleText = [
+    "甘肃庆阳智算中心-陈经理",
+    "自家自持机房直出 8 台 H200 八卡整机，庆阳节点随时可看机房，含税 6.8 万/台/月，电话 13800138800",
+    "",
+    "华东渠道老吴",
+    "杭州 4 台 4090 八卡整机，未税价 18000 元/台/月，微信 hz_wu88",
+    "",
+    "中国联通智算节点",
+    "中国联通算力中心 10 台 910B 整机可租",
+    "",
+    "散户阿强",
+    "个人单卡 4090 二手游戏卡出售"
+  ].join("\n");
+  const parsedUp = parseUpstreamSocialInput(sampleText, { platform: "小红书", today: "2026-12-03" });
+  assert.equal(parsedUp.leads.length, 3);
+  assert.equal(parsedUp.stats.carrierCount, 1);
+  assert.ok(parsedUp.stats.noiseCount >= 1);
+  assert.equal(parsedUp.leads[0].upstreamTier, "tier_a", "一手实盘应排第 1");
+
+  for (let i = 0; i < 3; i++) {
+    const out = buildUpstreamOutreachTexts({ lead: parsedUp.leads[0], variantIndex: i });
+    assert.ok(out.text.length >= 25);
+    assert.equal(scanCopyCompliance(out.text).hasBusinessRisk, false, `上游核验话术角度 ${i} 不得含业务违禁词`);
+  }
+
+  // 4) 算力券供给方官方白名单表格裂变（反转下游黑名单成上游金矿）
+  const supplyTable = [
+    "2026年上海市算力券服务商名单（算力供给方目录）公示",
+    "序号 单位名称 所在区域 联系电话",
+    "1 上海临港智算科技有限公司 上海 021-58881122",
+    "2 中国电信股份有限公司上海分公司 上海 021-58883344",
+    "3 上海市数据局 上海 021-58885566",
+    "4 阿里云计算有限公司 杭州 0571-88889999"
+  ].join("\n");
+  const supplyLeads = splitVoucherSupplyTableCompanies(supplyTable, {
+    title: "2026年上海市算力券服务商名单公示",
+    sourceUrl: "https://example.gov.cn/supply",
+    today: "2026-12-03"
+  });
+  assert.equal(supplyLeads.length, 2, "应剔除政府机关与大厂公有云，保留合规民营机房与折叠运营商");
+  const privateSupply = supplyLeads.find((x) => x.nickname.includes("临港智算"));
+  const carrierSupply = supplyLeads.find((x) => x.nickname.includes("中国电信"));
+  assert.equal(privateSupply?.upstreamTier, "tier_a");
+  assert.equal(privateSupply?.isCarrier, false);
+  assert.equal(carrierSupply?.upstreamTier, "tier_c_carrier");
+  assert.equal(carrierSupply?.isCarrier, true);
+
+  // 5) 服务端插件上游采集解析（把找卡帖评论区里冒泡的机房直接收进上游池）
+  const clippedUp = parseClippedUpstreamPayload({
+    platform: "小红书",
+    title: "求租 4 台 H200 算力机房推荐",
+    url: "https://www.xiaohongshu.com/explore/up_demo",
+    comments: [
+      { nickname: "庆阳源头机房张工", text: "我们庆阳自家机房一手直出 6 台 H200 八卡整机，可实地看机房，含专票 6.7 万/台/月" },
+      { nickname: "路人甲", text: "蹲一个同问" },
+      { nickname: "空壳广告号", text: "全型号都有全网最低价欢迎私我" }
+    ]
+  });
+  assert.equal(clippedUp.leads.length, 1);
+  assert.equal(clippedUp.leads[0].leadRole, "upstream");
+  assert.equal(clippedUp.leads[0].upstreamTier, "tier_a");
+  assert.ok(clippedUp.filteredNoiseCount >= 2);
+
+  // 6) 上游线索一键转正式货源库 + 一键存为上游合作同行
+  const savedUp = saveFishpondLeads(parsedUp.leads.map((l) => ({ ...l, isDemo: false })));
+  assert.equal(savedUp.length, 3);
+  const resCreated = convertFishpondLeadToResource(savedUp[0].id, {
+    supplierName: "庆阳一手智算机房",
+    rentableMachines: 8,
+    quoteAmount: 68000,
+    priceMode: "含税"
+  });
+  assert.ok(resCreated.id);
+  assert.equal(resCreated.supplierName, "庆阳一手智算机房");
+  assert.equal(resCreated.ownership, "一手直签");
+  assert.equal(savedUp[0].status, "converted");
+  assert.equal(savedUp[0].convertedResourceId, resCreated.id);
+
+  const peerCreated = convertFishpondLeadToIntermediary(savedUp[1].id);
+  assert.ok(peerCreated.id);
+  assert.equal(peerCreated.channelRole, "上游找货同行");
+  assert.equal(savedUp[1].status, "converted");
+  assert.equal(savedUp[1].convertedIntermediaryId, peerCreated.id);
 });

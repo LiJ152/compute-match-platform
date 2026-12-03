@@ -93,7 +93,15 @@ import {
   buildFishpondWeeklyStats,
   getDueFishpondFollowups,
   addDaysIso,
-  checkXhsRepeat
+  checkXhsRepeat,
+  UPSTREAM_OUTREACH_ANGLES,
+  UPSTREAM_PLATFORM_GROUPS,
+  buildUpstreamPlatformLinks,
+  extractUpstreamQuoteInfo,
+  classifyUpstreamCandidate,
+  parseUpstreamSocialInput,
+  scoreUpstreamLeadPriority,
+  buildUpstreamOutreachTexts
 } from "./store/growth.js";
 
 export {
@@ -113,6 +121,7 @@ export {
   DEFAULT_SPEC_BENCHMARKS, RIG_SCENARIO_PRESETS, getMergedBenchmarks,
   evaluateLlmCapability, estimateRigPrice, buildRigShareText, buildRigCompareText,
   RADAR_ENGINES, RADAR_TIME_RANGES, LIVE_DISCOVERY_SCENES, LIVE_DISCOVERY_SCENES_V2, FISHPOND_FEEDBACK_REASONS, OUTREACH_ANGLES, TENDER_CALL_ANGLES, B2B_CALL_ANGLES,
+  UPSTREAM_OUTREACH_ANGLES, UPSTREAM_PLATFORM_GROUPS,
   scanCopyCompliance, sanitizePublicCopy,
   splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
   extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
@@ -123,7 +132,9 @@ export {
   buildFishpondOutreachTexts, getXhsRecommendedSources,
   buildXhsCopyPack, resolveChineseRelativeDate, matchActiveDealFromPrivateChat,
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
-  fishpondLeadChannel, buildFishpondWeeklyStats, getDueFishpondFollowups, addDaysIso, checkXhsRepeat
+  fishpondLeadChannel, buildFishpondWeeklyStats, getDueFishpondFollowups, addDaysIso, checkXhsRepeat,
+  buildUpstreamPlatformLinks, extractUpstreamQuoteInfo, classifyUpstreamCandidate,
+  parseUpstreamSocialInput, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -2736,12 +2747,22 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
     if (!raw || typeof raw !== "object") continue;
     const item = {
       id: raw.id || makeId("flead"),
+      leadRole: raw.leadRole === "upstream" ? "upstream" : "downstream",
+      upstreamTier: String(raw.upstreamTier || "").trim(),
+      upstreamTierLabel: String(raw.upstreamTierLabel || "").trim(),
+      isCarrier: Boolean(raw.isCarrier || raw.upstreamTier === "tier_c_carrier"),
+      regionHint: String(raw.regionHint || "").trim(),
+      canVisitDc: Boolean(raw.canVisitDc),
+      quoteAmount: raw.quoteAmount != null && Number(raw.quoteAmount) > 0 ? Number(raw.quoteAmount) : null,
+      quoteUnit: String(raw.quoteUnit || "").trim(),
+      priceMode: String(raw.priceMode || "").trim(),
+      taxIncludedEst: raw.taxIncludedEst != null && Number(raw.taxIncludedEst) > 0 ? Number(raw.taxIncludedEst) : null,
       sourceKind: raw.sourceKind || "comment",
       leadSubKind: String(raw.leadSubKind || "").trim(),
       postId: raw.postId || postId || "",
       postTitle: String(raw.postTitle || "").trim(),
       platform: String(raw.platform || "小红书").trim(),
-      nickname: String(raw.nickname || raw.contactName || "潜客").trim(),
+      nickname: String(raw.nickname || raw.contactName || (raw.leadRole === "upstream" ? "上游机房" : "潜客")).trim(),
       buyerUnit: String(raw.buyerUnit || "").trim(),
       winnerCompany: String(raw.winnerCompany || "").trim(),
       agentName: String(raw.agentName || "").trim(),
@@ -2786,6 +2807,8 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       convertedAt: String(raw.convertedAt || "").trim(),
       followLogs: Array.isArray(raw.followLogs) ? clone(raw.followLogs) : [],
       convertedDemandId: String(raw.convertedDemandId || ""),
+      convertedResourceId: String(raw.convertedResourceId || ""),
+      convertedIntermediaryId: String(raw.convertedIntermediaryId || ""),
       capturedDate: raw.capturedDate || todayStr,
       isDemo: Boolean(raw.isDemo),
       createdAt: raw.createdAt || time,
@@ -2794,6 +2817,22 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
 
     const existing = state.fishpondLeads.find((cur) => isSameFishpondBuyer(cur, item, postId));
     if (existing) {
+      if (item.leadRole === "upstream") {
+        existing.leadRole = "upstream";
+        if (item.upstreamTier === "tier_a" || !existing.upstreamTier) {
+          existing.upstreamTier = item.upstreamTier;
+          existing.upstreamTierLabel = item.upstreamTierLabel;
+        }
+        if (item.isCarrier && !existing.upstreamTier) existing.isCarrier = true;
+        if (!existing.regionHint && item.regionHint) existing.regionHint = item.regionHint;
+        if (item.canVisitDc) existing.canVisitDc = true;
+        if (existing.quoteAmount == null && item.quoteAmount != null) {
+          existing.quoteAmount = item.quoteAmount;
+          existing.quoteUnit = item.quoteUnit;
+          existing.priceMode = item.priceMode;
+          existing.taxIncludedEst = item.taxIncludedEst;
+        }
+      }
       if (!existing.phone && item.phone) existing.phone = item.phone;
       if (!existing.wechat && item.wechat) existing.wechat = item.wechat;
       if (!existing.email && item.email) existing.email = item.email;
@@ -2886,7 +2925,7 @@ export function updateFishpondLeadFields(id, patch = {}) {
     if (!nick) throw new Error("买家称呼不能为空。");
     lead.nickname = nick.slice(0, 80);
   }
-  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "deadline"];
+  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "deadline", "regionHint", "quoteUnit", "priceMode", "upstreamTier", "upstreamTierLabel"];
   for (const key of strKeys) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {
       const val = String(patch[key] ?? "").trim();
@@ -2894,11 +2933,15 @@ export function updateFishpondLeadFields(id, patch = {}) {
       if (key === "modelText") lead.inheritedFromPost = false;
     }
   }
+  if (Object.prototype.hasOwnProperty.call(patch, "canVisitDc")) {
+    lead.canVisitDc = Boolean(patch.canVisitDc);
+  }
   const numKeys = [
     ["machineCount", "台数"],
     ["totalCards", "卡数"],
     ["rentMonths", "租期"],
-    ["budget", "预算"]
+    ["budget", "预算"],
+    ["quoteAmount", "报价"]
   ];
   for (const [key, label] of numKeys) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {
@@ -2911,6 +2954,11 @@ export function updateFishpondLeadFields(id, patch = {}) {
         lead[key] = n === 0 ? null : n;
       }
     }
+  }
+  if (lead.leadRole === "upstream") {
+    lead.taxIncludedEst = lead.priceMode === "未税" && Number(lead.quoteAmount) > 0
+      ? Math.round(Number(lead.quoteAmount) * 1.13)
+      : null;
   }
   lead.updatedAt = now();
   persist();
@@ -3099,6 +3147,127 @@ export function convertFishpondLeadToDemand(leadId, overrides = {}) {
   return demand;
 }
 
+export function convertFishpondLeadToResource(leadId, overrides = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === leadId);
+  if (!lead) throw new Error("找不到该上游机房线索。");
+  if (lead.convertedResourceId && !overrides.forceNew) {
+    const existing = state.resources.find((r) => r.id === lead.convertedResourceId);
+    if (existing) return existing;
+  }
+  const supplierName = String(overrides.supplierName || lead.nickname || lead.contactName || "上游机房").trim();
+  const modelText = String(overrides.modelText ?? lead.modelText ?? "").trim() || "待核实型号";
+  const finalContactName = String(overrides.contactName ?? lead.contactName ?? lead.nickname ?? "").trim();
+  const finalPhone = String(overrides.phone ?? lead.phone ?? "").trim();
+  const finalWechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
+  const contacts = [];
+  if (finalContactName || finalPhone || finalWechat) {
+    contacts.push({
+      name: finalContactName || "机房对接人",
+      phone: finalPhone,
+      wechat: finalWechat,
+      preferredChannel: finalPhone ? "电话" : "微信"
+    });
+  }
+  const regionRaw = String(overrides.region ?? lead.regionHint ?? "").trim();
+  const regionObj = typeof overrides.region === "object" && overrides.region
+    ? overrides.region
+    : normalizeRegionRecord(regionRaw || "");
+  const machines = overrides.rentableMachines !== undefined
+    ? (Number(overrides.rentableMachines) || null)
+    : (Number(lead.machineCount) || null);
+  const cardsPerMachine = Number(overrides.cardsPerMachine) || 8;
+  const totalCards = overrides.rentableCards !== undefined
+    ? (Number(overrides.rentableCards) || null)
+    : (Number(lead.totalCards) || (machines ? machines * cardsPerMachine : null));
+  const quoteAmount = overrides.quoteAmount !== undefined
+    ? (Number(overrides.quoteAmount) || null)
+    : (Number(lead.quoteAmount) || null);
+  const quoteUnit = String(overrides.quoteUnit || lead.quoteUnit || "元/台/月").trim();
+  const priceMode = String(overrides.priceMode || lead.priceMode || "含税").trim();
+  const invoiceType = String(overrides.invoiceType || (priceMode === "含税" ? "专票" : "待补")).trim();
+  const todayStr = dateToday();
+  const quotes = quoteAmount ? [{
+    id: makeId("quote"),
+    amount: quoteAmount,
+    unit: quoteUnit,
+    priceMode,
+    taxRate: priceMode === "含税" ? 13 : null,
+    invoiceType,
+    sourceType: "人工确认",
+    validUntil: addDaysIso(todayStr, 7),
+    note: overrides.quoteNote || (priceMode === "未税" ? `鱼塘初报未税价，折含13%专票约 ¥${Math.round(quoteAmount * 1.13).toLocaleString("zh-CN")}` : "来自鱼塘上游寻源")
+  }] : [];
+
+  const resource = saveResource({
+    supplierName,
+    ownership: overrides.ownership || (lead.upstreamTier === "tier_a" ? "一手直签" : "渠道代维"),
+    sourceGroup: lead.sourceGroup || lead.platform || "找客鱼塘上游",
+    serviceType: overrides.serviceType || "GPU整机租赁",
+    modelText,
+    region: regionObj,
+    cardsPerMachine,
+    rentableMachines: machines,
+    rentableCards: totalCards,
+    stockConfirmMethod: "口头确认",
+    stock: {
+      qty: machines ? `${machines}台` : (totalCards ? `${totalCards}卡` : "待核实空机数"),
+      confirmedAt: todayStr,
+      validUntil: addDaysIso(todayStr, 7),
+      sourceType: "人工确认",
+      note: [
+        lead.upstreamTierLabel || "",
+        lead.canVisitDc ? "支持实地看机房" : "",
+        lead.note || lead.summary || ""
+      ].filter(Boolean).join(" · ").slice(0, 180)
+    },
+    quotes,
+    contacts,
+    listingStatus: "上架可用",
+    isDemo: Boolean(lead.isDemo)
+  });
+
+  lead.status = "converted";
+  lead.convertedResourceId = resource.id;
+  lead.convertedAt = todayStr;
+  lead.nextFollowAt = "";
+  lead.updatedAt = now();
+  persist();
+  return resource;
+}
+
+export function convertFishpondLeadToIntermediary(leadId, overrides = {}) {
+  const lead = (state.fishpondLeads || []).find((l) => l.id === leadId);
+  if (!lead) throw new Error("找不到该上游渠道线索。");
+  if (lead.convertedIntermediaryId && !overrides.forceNew) {
+    const existing = state.intermediaries.find((i) => i.id === lead.convertedIntermediaryId);
+    if (existing) return existing;
+  }
+  const name = String(overrides.name || lead.nickname || lead.contactName || "上游合作同行").trim();
+  const contact = String(overrides.contact || lead.contactName || lead.nickname || "").trim();
+  const phone = String(overrides.phone ?? lead.phone ?? "").trim();
+  const wechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
+  const specialtyTags = String(overrides.specialtyTags || [lead.modelText, lead.regionHint].filter(Boolean).join(" / ")).trim();
+  const peer = saveIntermediary({
+    name,
+    type: overrides.type || (/(?:公司|中心|智算|科技|数据|算力|网络)/.test(name) ? "公司" : "个人"),
+    channelRole: overrides.channelRole || "上游找货同行",
+    contact,
+    phone,
+    wechat,
+    specialtyTags,
+    sourceGroup: lead.sourceGroup || lead.platform || "找客鱼塘上游",
+    notes: String(overrides.notes || [lead.upstreamTierLabel, lead.note || lead.summary || lead.rawText].filter(Boolean).join("：")).slice(0, 200),
+    isDemo: Boolean(lead.isDemo)
+  });
+  lead.status = "converted";
+  lead.convertedIntermediaryId = peer.id;
+  lead.convertedAt = dateToday();
+  lead.nextFollowAt = "";
+  lead.updatedAt = now();
+  persist();
+  return peer;
+}
+
 export function saveXhsPublishLog(entry = {}) {
   if (!Array.isArray(state.fishpondXhsLogs)) state.fishpondXhsLogs = [];
   const record = {
@@ -3222,6 +3391,8 @@ export const platformData = {
   deleteFishpondLead,
   purgeDirtyFishpondLeads,
   convertFishpondLeadToDemand,
+  convertFishpondLeadToResource,
+  convertFishpondLeadToIntermediary,
   saveXhsPublishLog,
   deleteXhsPublishLog
 };

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "算力整合平台 · 一键找客与答疑助手",
-  "version": "2.0.0",
-  "description": "在小红书、知乎、贴吧原网页评论旁提供0切窗脱敏答疑浮标、同行一键拉黑，以及常看热帖夹一键慢速拟人巡检。",
+  "name": "算力整合平台 · 上下游双向寻源助手",
+  "version": "2.1.0",
+  "description": "支持「找上游机房（默认）」与「找下游客户」双模式，覆盖小红书、知乎、贴吧、V2EX、NodeSeek、Hostloc、掘金、闲鱼、1688、脉脉、公众号等 12 个平台一键采集与原网页脱敏答疑。",
   "permissions": [
     "activeTab",
     "scripting",
@@ -23,7 +23,17 @@
       "matches": [
         "*://*.xiaohongshu.com/*",
         "*://*.zhihu.com/*",
-        "*://tieba.baidu.com/*"
+        "*://tieba.baidu.com/*",
+        "*://*.bilibili.com/*",
+        "*://*.douyin.com/*",
+        "*://*.v2ex.com/*",
+        "*://*.nodeseek.com/*",
+        "*://*.hostloc.com/*",
+        "*://*.juejin.cn/*",
+        "*://*.goofish.com/*",
+        "*://*.1688.com/*",
+        "*://*.maimai.cn/*",
+        "*://mp.weixin.qq.com/*"
       ],
       "css": ["content.css"],
       "js": ["content.js"],

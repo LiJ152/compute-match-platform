@@ -1,143 +1,185 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="modal-backdrop fp-clean-backdrop" @click.self="$emit('close')">
-      <section class="modal-card fp-social-modal" role="dialog" aria-modal="true" aria-label="社媒收客与浏览器插件">
-        <div class="card-h fp-sm-head">
+      <section class="modal-card fp-intake-modal" role="dialog" aria-modal="true" aria-label="收入上游机房与下游客户">
+        <div class="card-h fp-im-head">
           <div>
-            <b>社媒收客（小红书 / 知乎 / 贴吧 / B站）</b>
-            <div class="small muted" style="margin-top:2px">正常刷帖时用浏览器插件 1 秒收客，或把复制的评论区与公告贴进来自动挑买家</div>
-          </div>
-          <button class="drawer-close" type="button" aria-label="关闭" @click="$emit('close')">×</button>
-        </div>
-
-        <div class="fp-sm-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="mode === 'extension'"
-            :class="['fp-sm-tab', { active: mode === 'extension' }]"
-            @click="mode = 'extension'"
-          >浏览器 1 键收客插件（推荐）</button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="mode === 'paste'"
-            :class="['fp-sm-tab', { active: mode === 'paste' }]"
-            @click="mode = 'paste'"
-          >手工粘贴评论 / 公告筛人</button>
-        </div>
-
-        <!-- 模式 A：浏览器插件 3 步连接 -->
-        <div v-if="mode === 'extension'" class="fp-sm-body fp-sm-body-ext">
-          <div class="fp-ext-banner">
-            <strong>为什么用浏览器插件收小红书 / 知乎 / 贴吧？</strong>
-            <p class="small muted" style="margin:4px 0 0">
-              社区都有登录墙与风控，后台硬爬容易封号。装上「算力找客助手 v2.0」后，你在原网页刷帖时疑似问卡评论旁会自动挂极小「答疑」浮标，0 切窗按你的口吻生成防折叠短评（100% 人工 Ctrl+V 发送，零封号），还能一键后台慢速巡检你的「常看热帖收藏夹」。
-            </p>
-          </div>
-
-          <div class="fp-ext-steps">
-            <div class="fp-ext-step">
-              <span class="fp-ext-num">1</span>
-              <div>
-                <b>30 秒装入 Chrome / Edge（已装旧版点刷新即可升级）</b>
-                <p class="small muted">打开浏览器地址栏输入 <code>chrome://extensions</code>，开启右上角「开发者模式」，点「加载已解压的扩展程序」，选中项目里的 <code>browser-extension</code> 文件夹即可。</p>
-              </div>
-            </div>
-            <div class="fp-ext-step">
-              <span class="fp-ext-num">2</span>
-              <div>
-                <b>把专属连接码粘进插件</b>
-                <p class="small muted">点下方「一键复制专属连接码」，点开浏览器右上角插件图标，贴进连接设置里保存，以后就再也不用填了。</p>
-              </div>
-            </div>
-            <div class="fp-ext-step">
-              <span class="fp-ext-num">3</span>
-              <div>
-                <b>原网页就地答疑 + 常看热帖一键慢巡</b>
-                <p class="small muted">刷小红书/知乎/贴吧时点评论旁「答疑」即可复制脱敏短评并自动记入鱼塘约 2 天回访（角落「✕ 标为同行」直通拉黑库）；也能点插件「一键慢巡常看热帖夹」，每次只开 1 个临时页、拟人停顿 6~10 秒（单次上限 8 篇），巡完自动关页写回。</p>
-              </div>
+            <b>{{ activeRole === 'upstream' ? '收上游机房 / 算力中心资源' : '收下游找卡客户' }}</b>
+            <div class="small muted" style="margin-top:2px">
+              {{ activeRole === 'upstream'
+                ? '左侧 1 键直达 12 个平台找机房放盘或评论区源头报价，右侧直接粘贴文字/微信群自动分级'
+                : '左侧用浏览器插件或直达社区找卡热帖，右侧粘贴评论区、招采公告或微信群自动洗客' }}
             </div>
           </div>
-
-          <div class="fp-pair-box">
-            <div class="fp-pair-row">
-              <div>
-                <div class="small muted">当前平台网址</div>
-                <b class="num">{{ serverOrigin }}</b>
-              </div>
-              <div>
-                <div class="small muted">专属收客密钥</div>
-                <b class="num">{{ clipTokenMasked || '连接后台后自动生成' }}</b>
-              </div>
+          <div class="fp-im-head-right">
+            <div class="fp-im-role-seg" role="tablist" aria-label="收录方向">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="activeRole === 'upstream'"
+                :class="['fp-im-role-btn', { active: activeRole === 'upstream' }]"
+                @click="setRole('upstream')"
+              >收上游机房</button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="activeRole === 'downstream'"
+                :class="['fp-im-role-btn', { active: activeRole === 'downstream' }]"
+                @click="setRole('downstream')"
+              >收下游客户</button>
             </div>
-            <div class="fp-pair-actions">
-              <button type="button" class="btn btn-pri" :disabled="!clipToken" @click="copyPairCode">
-                一键复制专属连接码
-              </button>
-              <button type="button" class="btn btn-sm" :disabled="!clipToken" @click="$emit('copy-text', clipToken, '已复制专属收客密钥')">
-                仅复制密钥
-              </button>
-              <button type="button" class="btn btn-sm" @click="$emit('rotate-token')">
-                重置密钥
-              </button>
-            </div>
-          </div>
-
-          <div class="fp-direct-row">
-            <span class="small muted">顺手去刷找卡热帖：</span>
-            <a
-              v-for="link in communityLinks"
-              :key="link.id"
-              :href="link.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="fp-comm-pill"
-            >{{ link.label }} ↗</a>
+            <button class="drawer-close" type="button" aria-label="关闭" @click="$emit('close')">×</button>
           </div>
         </div>
 
-        <!-- 模式 B：手工粘贴评论/招采文本 -->
-        <div v-else class="fp-sm-body fp-sm-body-paste">
-          <div class="fp-sample-strip">
-            <span class="small muted">想先试试效果？填入演示文本（不计入真实周战绩）：</span>
-            <button type="button" class="chip-btn" @click="$emit('fill-sample', 'comment')">小红书评论样例</button>
-            <button type="button" class="chip-btn" @click="$emit('fill-sample', 'tender')">高校招采公告样例</button>
+        <div class="fp-im-grid">
+          <!-- 左栏：1 键直达 12 个找源平台 + 浏览器插件 v2.1 配对 -->
+          <div class="fp-im-left">
+            <div class="fp-im-sec-title">
+              <span>① 选卡型 · 1 键直达平台找帖</span>
+              <span class="small muted">{{ activeRole === 'upstream' ? '覆盖 12 大机房/社区/白名单来源' : '社媒寻租直达' }}</span>
+            </div>
+
+            <div class="fp-im-kw-row">
+              <input
+                v-model="searchKeyword"
+                class="input fp-im-kw-input"
+                placeholder="输入卡型或城市，如 H200 / 庆阳 / 4090"
+              />
+              <div class="fp-im-chips">
+                <button
+                  v-for="chip in quickModels"
+                  :key="chip"
+                  type="button"
+                  :class="['chip-btn', { 'chip-active': searchKeyword === chip }]"
+                  @click="searchKeyword = searchKeyword === chip ? '' : chip"
+                >{{ chip }}</button>
+              </div>
+            </div>
+
+            <div v-if="activeRole === 'upstream'" class="fp-im-groups">
+              <div v-for="grp in upstreamGroups" :key="grp.id" class="fp-im-group">
+                <div class="fp-im-group-label">{{ grp.label }}</div>
+                <div class="fp-im-links">
+                  <a
+                    v-for="link in grp.links"
+                    :key="link.id"
+                    :href="link.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="fp-comm-pill"
+                  >{{ link.label }} ↗</a>
+                </div>
+              </div>
+            </div>
+            <div v-else class="fp-im-groups">
+              <div class="fp-im-group">
+                <div class="fp-im-group-label">社媒找卡热帖直达</div>
+                <div class="fp-im-links">
+                  <a
+                    v-for="link in communityLinks"
+                    :key="link.id"
+                    :href="link.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="fp-comm-pill"
+                  >{{ link.label }} ↗</a>
+                </div>
+              </div>
+            </div>
+
+            <!-- 浏览器插件 v2.1 紧凑配对卡 -->
+            <div class="fp-pair-box">
+              <div class="fp-pair-top">
+                <div>
+                  <strong>浏览器插件 v2.1（刷帖 1 键收）</strong>
+                  <div class="small muted">刷小红书 / 知乎 / V2EX / NodeSeek / 贴吧时点「+ 收为上游」直达鱼塘</div>
+                </div>
+                <span :class="['tag', clipToken ? 'teal' : 'gray']">{{ clipToken ? '密钥已就绪' : '待连接' }}</span>
+              </div>
+              <div class="fp-pair-actions">
+                <button type="button" class="btn btn-sm btn-pri" :disabled="!clipToken" @click="copyPairCode">
+                  复制插件连接码
+                </button>
+                <button type="button" class="btn btn-sm" @click="$emit('rotate-token')">重置密钥</button>
+              </div>
+              <details class="fp-ext-help">
+                <summary class="small muted">首次安装 / 升级插件指引（30 秒）</summary>
+                <div class="small muted fp-ext-help-body">
+                  1. 浏览器地址栏打开 <code>chrome://extensions</code> 并开启「开发者模式」；<br />
+                  2. 点「加载已解压的扩展程序」选中项目里的 <code>browser-extension</code> 文件夹（已装旧版点刷新即升级 v2.1）；<br />
+                  3. 点开插件右上角图标，把上方复制的「连接码」粘进连接设置即可。
+                </div>
+              </details>
+            </div>
           </div>
 
-          <textarea
-            :value="rawText"
-            class="textarea fp-sm-textarea"
-            rows="9"
-            placeholder="把网页上复制的整段评论区或招标公告直接粘贴到这里……&#10;&#10;系统会自动帮你：&#10;1. 剔除“蹲一个 / 666 / 博主自回”等水贴&#10;2. 同人二次用 AI 识别自动合并补全，绝不生重卡&#10;3. 提取机型、台数、预算和联系电话，直接进入左侧跟进台"
-            @input="$emit('update:rawText', $event.target.value)"
-          ></textarea>
+          <!-- 右栏：粘贴帖子/评论/微信群聊 .txt 直接解析分级 -->
+          <div class="fp-im-right">
+            <div class="fp-im-sec-title">
+              <span>② 粘贴放盘帖 / 评论区 / 微信群聊天</span>
+              <label class="btn btn-sm fp-file-btn">
+                导入群聊 .txt
+                <input type="file" accept=".txt,text/plain" multiple hidden @change="onTxtFilesSelected" />
+              </label>
+            </div>
 
-          <div class="fp-sm-actions">
-            <button type="button" class="btn btn-pri" :disabled="aiLoading" @click="$emit('parse-local')">
-              立即筛出找卡买家
-            </button>
-            <button type="button" class="btn" :disabled="aiLoading" @click="$emit('parse-ai')">
-              {{ aiLoading ? '正在用 AI 深度识别…' : '用 AI 深度识别' }}
-            </button>
-            <button v-if="rawText" type="button" class="link-button small" @click="$emit('clear-paste')">清空</button>
-          </div>
+            <div class="fp-sample-strip">
+              <span class="small muted">快捷体验样例：</span>
+              <template v-if="activeRole === 'upstream'">
+                <button type="button" class="chip-btn" @click="$emit('fill-sample', 'upstream')">填入上游放盘 + 评论区样例</button>
+              </template>
+              <template v-else>
+                <button type="button" class="chip-btn" @click="$emit('fill-sample', 'comment')">小红书评论样例</button>
+                <button type="button" class="chip-btn" @click="$emit('fill-sample', 'tender')">高校招采样例</button>
+              </template>
+            </div>
 
-          <div v-if="lastParseSummary" class="fp-parse-res small">
-            <span>{{ lastParseSummary }}</span>
-            <button
-              v-if="filteredNoise.length"
-              type="button"
-              class="link-button small"
-              @click="showNoise = !showNoise"
-            >{{ showNoise ? '收起剔除记录' : `查看被剔除的水贴 (${filteredNoise.length})` }}</button>
-          </div>
+            <textarea
+              :value="rawText"
+              class="textarea fp-sm-textarea"
+              rows="11"
+              :placeholder="activeRole === 'upstream'
+                ? '把小红书/知乎/V2EX/NodeSeek 放盘帖、找卡帖评论区，或微信算力群聊天记录直接粘贴到这里……\n\n系统会自动帮你：\n1. 踢掉单卡二手游戏卡、大厂公有云与无参数空壳广告\n2. 自动区分 🟢疑似一手实盘 / 🔵核心渠道 / ⚪三大运营商（默认折叠）\n3. 遇到「未税价」自动折算 13% 专票含税底价提醒'
+                : '把网页上复制的整段评论区、招标公告或微信算力群记录粘贴到这里……\n\n系统会自动剔除水贴与卖卡同行，提取卡型、台数、预算和联系方式送入下游客户列表'"
+              @input="$emit('update:rawText', $event.target.value)"
+            ></textarea>
 
-          <div v-if="showNoise && filteredNoise.length" class="fp-noise-list small">
-            <div v-for="(n, idx) in filteredNoise" :key="idx" class="fp-noise-item">
-              <span class="tag gray">{{ n.reason }}</span>
-              <b>{{ n.nickname }}</b>
-              <span class="muted">{{ n.text }}</span>
+            <div class="fp-sm-actions">
+              <button
+                v-if="activeRole === 'upstream'"
+                type="button"
+                class="btn btn-pri"
+                :disabled="!rawText.trim()"
+                @click="$emit('parse-upstream')"
+              >立即提取上游机房</button>
+              <template v-else>
+                <button type="button" class="btn btn-pri" :disabled="aiLoading || !rawText.trim()" @click="$emit('parse-local')">
+                  立即筛出找卡买家
+                </button>
+                <button type="button" class="btn" :disabled="aiLoading || !rawText.trim()" @click="$emit('parse-ai')">
+                  {{ aiLoading ? 'AI 识别中…' : '用 AI 深度识别' }}
+                </button>
+              </template>
+              <button v-if="rawText" type="button" class="link-button small" @click="$emit('clear-paste')">清空</button>
+            </div>
+
+            <div v-if="lastParseSummary" class="fp-parse-res small">
+              <span>{{ lastParseSummary }}</span>
+              <button
+                v-if="filteredNoise.length"
+                type="button"
+                class="link-button small"
+                @click="showNoise = !showNoise"
+              >{{ showNoise ? '收起剔除记录' : `查看已过滤 (${filteredNoise.length})` }}</button>
+            </div>
+
+            <div v-if="showNoise && filteredNoise.length" class="fp-noise-list small">
+              <div v-for="(n, idx) in filteredNoise" :key="idx" class="fp-noise-item">
+                <span class="tag gray">{{ n.reason }}</span>
+                <b>{{ n.nickname }}</b>
+                <span class="muted">{{ n.text }}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -148,11 +190,12 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { buildCommunityDirectLinks } from '../data.js'
+import { buildCommunityDirectLinks, buildUpstreamPlatformLinks } from '../data.js'
+import { decodeChatFileBuffer } from '../chatparse.js'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
-  initialMode: { type: String, default: 'extension' },
+  role: { type: String, default: 'upstream' },
   clipToken: { type: String, default: '' },
   clipTokenMasked: { type: String, default: '' },
   rawText: { type: String, default: '' },
@@ -163,26 +206,60 @@ const props = defineProps({
 
 const emit = defineEmits([
   'close',
+  'update:role',
   'copy-text',
   'rotate-token',
   'update:rawText',
   'fill-sample',
+  'parse-upstream',
   'parse-local',
   'parse-ai',
-  'clear-paste'
+  'clear-paste',
+  'notify'
 ])
 
-const mode = ref(props.initialMode || 'extension')
+const activeRole = ref(props.role === 'downstream' ? 'downstream' : 'upstream')
+const searchKeyword = ref('')
 const showNoise = ref(false)
+const quickModels = ['H200', 'H100', 'H800', '4090', '昇腾 910B']
 const serverOrigin = computed(() => (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5180'))
-const communityLinks = computed(() => buildCommunityDirectLinks(''))
+const upstreamGroups = computed(() => buildUpstreamPlatformLinks(searchKeyword.value))
+const communityLinks = computed(() => buildCommunityDirectLinks(searchKeyword.value))
 
 watch(() => props.open, (val) => {
   if (val) {
-    mode.value = props.initialMode || 'extension'
+    activeRole.value = props.role === 'downstream' ? 'downstream' : 'upstream'
     showNoise.value = false
   }
 })
+
+watch(() => props.role, (val) => {
+  if (val === 'upstream' || val === 'downstream') activeRole.value = val
+})
+
+function setRole(next) {
+  activeRole.value = next
+  emit('update:role', next)
+}
+
+async function onTxtFilesSelected(event) {
+  const files = Array.from(event?.target?.files || [])
+  if (!files.length) return
+  const parts = []
+  for (const f of files.slice(0, 6)) {
+    try {
+      const buf = await f.arrayBuffer()
+      const decoded = decodeChatFileBuffer(new Uint8Array(buf))
+      if (decoded?.text) parts.push(decoded.text)
+    } catch {}
+  }
+  if (parts.length) {
+    const merged = [props.rawText, ...parts].filter(Boolean).join('\n\n')
+    emit('update:rawText', merged)
+    emit('notify', `已防乱码读入 ${parts.length} 份聊天记录，点下方按钮即可提取`)
+  }
+  if (event?.target) event.target.value = ''
+}
 
 function onKeydown(e) {
   if (props.open && e.key === 'Escape') emit('close')
@@ -194,7 +271,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 function copyPairCode() {
   if (!props.clipToken) return
   const code = `${serverOrigin.value}|${props.clipToken}`
-  emit('copy-text', code, '已复制专属连接码，打开浏览器右上角「算力找客助手」粘贴保存即可')
+  emit('copy-text', code, '已复制插件连接码，打开浏览器右上角「算力寻源助手」粘贴保存即可')
 }
 </script>
 
@@ -203,104 +280,140 @@ function copyPairCode() {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-.fp-social-modal {
-  width: min(680px, calc(100vw - 32px));
-  height: min(560px, calc(100vh - 48px));
-  min-height: min(560px, calc(100vh - 48px));
-  max-height: min(560px, calc(100vh - 48px));
+.fp-intake-modal {
+  width: min(920px, calc(100vw - 32px));
+  max-height: min(680px, calc(100vh - 40px));
   box-sizing: border-box;
   overflow: hidden;
-  transform: none;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 12px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 14px;
 }
-.fp-sm-head {
-  padding: 0 0 10px;
+.fp-im-head {
+  padding: 0 0 12px;
   margin: 0;
   background: transparent;
+  align-items: center;
+  gap: 12px;
 }
-.fp-sm-tabs {
+.fp-im-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.fp-im-role-seg {
   display: inline-flex;
-  padding: 4px;
-  border-radius: 10px;
+  padding: 3px;
+  border-radius: 9px;
   background: #E8EFF4;
-  gap: 4px;
-  width: fit-content;
+  gap: 3px;
 }
-.fp-sm-tab {
+.fp-im-role-btn {
   border: 0;
   background: transparent;
-  padding: 7px 14px;
-  border-radius: 7px;
-  font-size: 0.88rem;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 0.84rem;
   font-weight: 500;
   color: var(--ink-2);
   cursor: pointer;
+  white-space: nowrap;
 }
-.fp-sm-tab.active {
+.fp-im-role-btn.active {
   background: #FFFFFF;
   color: var(--brand-ink);
   font-weight: 700;
-  box-shadow: 0 1px 4px rgba(15, 36, 46, 0.10);
+  box-shadow: 0 1px 4px rgba(15, 36, 46, 0.12);
 }
-.fp-sm-body {
+.fp-im-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 18px;
   min-height: 0;
-  height: 100%;
   overflow-y: auto;
   padding-right: 2px;
+}
+.fp-im-left, .fp-im-right {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
-.fp-ext-banner {
-  padding: 12px 14px;
+.fp-im-sec-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--brand-ink);
+}
+.fp-im-kw-row {
+  display: grid;
+  gap: 7px;
+}
+.fp-im-kw-input {
+  min-height: 36px;
+}
+.fp-im-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fp-im-groups {
+  display: grid;
+  gap: 9px;
+}
+.fp-im-group {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #F8FBFD;
+  border: 1px solid #DFEAF0;
+  display: grid;
+  gap: 6px;
+}
+.fp-im-group-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.fp-im-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fp-comm-pill {
+  font-size: 0.81rem;
+  font-weight: 600;
+  color: var(--brand-ink);
+  background: #FFFFFF;
+  border: 1px solid #CFE0EA;
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.fp-comm-pill:hover {
+  border-color: var(--brand);
+  background: #E7F4F8;
+}
+.fp-pair-box {
+  margin-top: auto;
+  padding: 10px 12px;
   border-radius: 10px;
   background: #F1F8FB;
   border: 1px solid #CCE0EC;
-}
-.fp-ext-steps {
   display: grid;
   gap: 8px;
 }
-.fp-ext-step {
+.fp-pair-top {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #FFFFFF;
-  border: 1px solid #DCE6EE;
-}
-.fp-ext-step p {
-  margin: 3px 0 0;
-  line-height: 1.5;
-}
-.fp-ext-num {
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--brand);
-  color: #FFFFFF;
-  font-size: 0.82rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.fp-pair-box {
-  padding: 12px 14px;
-  border-radius: 11px;
-  background: #F8FAFC;
-  border: 1px solid #D5E2EC;
-  display: grid;
-  gap: 10px;
-}
-.fp-pair-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
 }
 .fp-pair-actions {
   display: flex;
@@ -308,44 +421,32 @@ function copyPairCode() {
   gap: 8px;
   flex-wrap: wrap;
 }
-.fp-direct-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px dashed #DCE6EF;
+.fp-ext-help summary {
+  cursor: pointer;
+  user-select: none;
 }
-.fp-comm-pill {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--brand-ink);
-  background: #EEF6FA;
-  border: 1px solid #CFE0EA;
-  padding: 4px 10px;
-  border-radius: 999px;
-  text-decoration: none;
+.fp-ext-help-body {
+  margin-top: 6px;
+  line-height: 1.55;
 }
-.fp-comm-pill:hover {
-  border-color: var(--brand);
-  background: #E2F1F7;
+.fp-file-btn {
+  cursor: pointer;
 }
 .fp-sample-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
-  padding: 9px 12px;
-  border-radius: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
   background: #F4F8FB;
   border: 1px solid #E1EAF1;
 }
 .fp-sm-textarea {
-  flex: 1 1 180px;
-  min-height: 150px;
-  resize: none;
-  line-height: 1.65;
+  flex: 1 1 200px;
+  min-height: 210px;
+  resize: vertical;
+  line-height: 1.6;
 }
 .fp-sm-actions {
   display: flex;
@@ -358,40 +459,32 @@ function copyPairCode() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 12px;
-  border-radius: 9px;
-  background: #EFF7FA;
-  border: 1px solid #D2E6EE;
-  color: var(--brand-ink);
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #EFF8F5;
+  border: 1px solid #C6E6DA;
+  color: #135A46;
 }
 .fp-noise-list {
-  max-height: 130px;
-  overflow-y: auto;
   display: grid;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 5px;
+  max-height: 110px;
+  overflow-y: auto;
+  padding: 7px 9px;
   border-radius: 8px;
-  background: #FAFBFB;
-  border: 1px dashed #D8E1E6;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
 }
 .fp-noise-item {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
-.chip-btn {
-  padding: 5px 11px;
-  border-radius: 8px;
-  border: 1px solid #D4E0EA;
-  background: #FFFFFF;
-  color: var(--ink-2);
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-.chip-btn:hover {
-  border-color: var(--brand);
-  color: var(--brand-ink);
+@media (max-width: 820px) {
+  .fp-im-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

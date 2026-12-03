@@ -19,6 +19,15 @@
         <span id="siteBadge" class="ext-badge">检测中</span>
       </header>
 
+      <section class="ext-mode-bar" role="tablist" aria-label="采集方向切换">
+        <button id="modeUpstreamBtn" type="button" class="ext-mode-btn active" data-mode="upstream">
+          找上游机房
+        </button>
+        <button id="modeDownstreamBtn" type="button" class="ext-mode-btn" data-mode="downstream">
+          找下游客户
+        </button>
+      </section>
+
       <section class="ext-page-card">
         <div class="ext-page-label">当前正在浏览</div>
         <div id="pageTitle" class="ext-page-title">读取当前标签页…</div>
@@ -26,9 +35,9 @@
 
       <section class="ext-action-card">
         <button id="clipBtn" type="button" class="ext-btn-primary">
-          一键抓取本页找卡买家
+          一键抓取本页上游机房 / 渠道
         </button>
-        <p class="ext-tip">仅读当前页可见评论，绝不自动点赞/发评，零账号风控</p>
+        <p id="clipModeTip" class="ext-tip">默认捞取机房放盘帖与评论区源头报价，自动踢单卡/空壳广告</p>
       </section>
 
       <section id="resultBox" class="ext-result hidden" role="status"></section>

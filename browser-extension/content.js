@@ -8,10 +8,12 @@
   const SELLER_PEER_RE = /(?:自家机房|一手资源|机房直出|欢迎同行|同业合作|返佣|找我租|私我报价|有现货可出|全网最低价|需要联系我|随时可看机|我们机房|算力直供|源头机房|出租各种卡)/i;
   const SELLER_NICK_RE = /(?:算力租赁|智算中心|机房直供|IDC机房|GPU出租|显卡出租|服务器租售|算力云|算力渠道|一手资源|算力销售|算力顾问|机柜托管)/i;
   const DIY_GAMER_RE = /(?:自己装机|组装电脑|打游戏|黑神话|吃鸡|显卡天梯|买一张|单卡玩|笔记本电脑|二手显卡卖|装机配置单|学生党.*按小时|毕设.*按小时)/i;
+  const UPSTREAM_OFFER_RE = /(?:自有|自持|自家机房|机房直出|机房直租|一手资源|智算中心|算力中心|算力池|IDC|包柜|空机|整机出租|可看机房|支持考察|包月|清仓|余卡|可排期|裸金属)/i;
   const MODEL_RE = /(H200|H100|H800|H20|B200|A100|A800|A30|L40S?|L20|(?:RTX\s*)?(?:5090|4090D?|3090)|910B\d?|昇腾\s*910B)/i;
 
   let inlineEnabled = true;
   let configured = false;
+  let clipMode = "upstream";
   let blockedSet = new Set();
   let activePopover = null;
   let scanTimer = null;
@@ -21,7 +23,23 @@
     if (/xiaohongshu\.com/i.test(h)) return "小红书";
     if (/zhihu\.com/i.test(h)) return "知乎";
     if (/tieba\.baidu\.com/i.test(h)) return "百度贴吧";
+    if (/v2ex\.com/i.test(h)) return "V2EX";
+    if (/nodeseek\.com/i.test(h)) return "NodeSeek";
+    if (/hostloc\.com/i.test(h)) return "Hostloc";
+    if (/juejin\.cn/i.test(h)) return "稀土掘金";
+    if (/bilibili\.com/i.test(h)) return "B站";
+    if (/douyin\.com/i.test(h)) return "抖音";
     return "社媒";
+  }
+
+  function isSuspectedUpstreamComment({ nickname, text }) {
+    const cleanText = String(text || "").replace(/\s+/g, " ").trim();
+    const cleanNick = String(nickname || "").replace(/\s+/g, " ").trim();
+    if (!cleanText || cleanText.length < 6) return false;
+    if (cleanNick && blockedSet.has(cleanNick.toLowerCase())) return false;
+    if (NOISE_RE.test(cleanText)) return false;
+    if (DIY_GAMER_RE.test(cleanText)) return false;
+    return SELLER_NICK_RE.test(cleanNick) || SELLER_PEER_RE.test(cleanText) || (UPSTREAM_OFFER_RE.test(cleanText) && (MODEL_RE.test(cleanText) || /机房|算力|整机|机柜|包月/.test(cleanText)));
   }
 
   function isSuspectedBuyerComment({ nickname, text, isAuthor }) {
@@ -330,20 +348,50 @@
     await loadDraft("");
   }
 
-  function attachButtonToComment(containerEl, mountTargetEl, info) {
+  function attachButtonToComment(containerEl, mountTargetEl, info, mode = "downstream") {
     if (!containerEl || !mountTargetEl || containerEl.dataset.slFpBound === "1") return;
     containerEl.dataset.slFpBound = "1";
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "sl-fp-inline-btn";
-    btn.textContent = "答疑";
-    btn.title = "按老板口吻生成脱敏防折叠短评（人工 Ctrl+V 发送，零封号）";
     btn.dataset.slNick = info.nickname;
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openQuickReplyPopover(btn, info);
-    });
+    if (mode === "upstream") {
+      btn.textContent = "+ 收为上游";
+      btn.title = "一键收入算力整合平台「找上游机房」线索池，自动分级与折算含税价";
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.textContent = "收录中…";
+        const res = await sendBgMessage({
+          type: "EXT_CLIP_SINGLE_UPSTREAM",
+          payload: {
+            platform: info.platform,
+            postTitle: info.postTitle,
+            url: location.href,
+            nickname: info.nickname,
+            text: info.text,
+            isAuthor: Boolean(info.isAuthor)
+          }
+        });
+        if (res?.ok && (res.data?.totalExtracted > 0 || res.data?.addedCount > 0)) {
+          btn.textContent = "✓ 已收上游";
+          btn.classList.add("is-done");
+        } else {
+          btn.disabled = false;
+          btn.textContent = res?.ok ? "已过滤" : "重试收录";
+        }
+      });
+    } else {
+      btn.textContent = "答疑";
+      btn.title = "按老板口吻生成脱敏防折叠短评（人工 Ctrl+V 发送，零封号）";
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openQuickReplyPopover(btn, info);
+      });
+    }
     mountTargetEl.appendChild(btn);
   }
 
@@ -351,6 +399,8 @@
     if (!inlineEnabled || !configured) return;
     const platform = detectCurrentPlatform();
     const postTitle = (document.title || "").trim();
+    const isUp = clipMode !== "downstream";
+    const matchComment = (payload) => (isUp ? isSuspectedUpstreamComment(payload) : isSuspectedBuyerComment(payload));
 
     if (platform === "小红书") {
       document.querySelectorAll(".comment-item, [class*='comment-item']").forEach((el) => {
@@ -364,12 +414,12 @@
             if (/作者/.test(t.textContent || "")) isAuthor = true;
           });
         }
-        const nickname = String(nickEl?.textContent || "").trim() || "小红书买家";
+        const nickname = String(nickEl?.textContent || "").trim() || (isUp ? "小红书机房" : "小红书买家");
         const text = String(textEl?.textContent || "").replace(/\s+/g, " ").trim();
-        if (!isSuspectedBuyerComment({ nickname, text, isAuthor })) return;
+        if (!matchComment({ nickname, text, isAuthor })) return;
         const modelHint = ((`${text} ${postTitle}`).match(MODEL_RE) || [])[1] || "";
         const mount = authorZone || nickEl?.parentElement || textEl?.parentElement;
-        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint });
+        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint, isAuthor }, isUp ? "upstream" : "downstream");
       });
     } else if (platform === "知乎") {
       document.querySelectorAll(".CommentItemV2, [class*='CommentContent'], .List-item").forEach((el) => {
@@ -378,12 +428,12 @@
         const textEl = el.querySelector(".RichText, .CommentContent, p");
         const authorTag = el.querySelector("[class*='AuthorTag'], .Tag");
         const isAuthor = Boolean(authorTag && /作者/.test(authorTag.textContent || ""));
-        const nickname = String(nickEl?.textContent || "").trim() || "知乎买家";
+        const nickname = String(nickEl?.textContent || "").trim() || (isUp ? "知乎机房" : "知乎买家");
         const text = String(textEl?.textContent || "").replace(/\s+/g, " ").trim();
-        if (!isSuspectedBuyerComment({ nickname, text, isAuthor })) return;
+        if (!matchComment({ nickname, text, isAuthor })) return;
         const modelHint = ((`${text} ${postTitle}`).match(MODEL_RE) || [])[1] || "";
         const mount = nickEl?.parentElement || textEl?.parentElement;
-        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint });
+        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint, isAuthor }, isUp ? "upstream" : "downstream");
       });
     } else if (platform === "百度贴吧") {
       document.querySelectorAll(".l_post, .lzl_single_post").forEach((el) => {
@@ -392,12 +442,28 @@
         const nickEl = el.querySelector(isSub ? "a.j_user_card" : ".p_author_name, .d_name a");
         const textEl = el.querySelector(isSub ? ".lzl_content_main" : ".d_post_content, .j_d_post_content");
         const isAuthor = !isSub && Boolean(el.querySelector(".louzhubiaoshi_wrap, .louzhubiaoshi"));
-        const nickname = String(nickEl?.textContent || "").trim() || "贴吧买家";
+        const nickname = String(nickEl?.textContent || "").trim() || (isUp ? "贴吧机房" : "贴吧买家");
         const text = String(textEl?.textContent || "").replace(/\s+/g, " ").trim();
-        if (!isSuspectedBuyerComment({ nickname, text, isAuthor })) return;
+        if (!matchComment({ nickname, text, isAuthor })) return;
         const modelHint = ((`${text} ${postTitle}`).match(MODEL_RE) || [])[1] || "";
         const mount = nickEl?.parentElement || textEl?.parentElement;
-        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint });
+        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint, isAuthor }, isUp ? "upstream" : "downstream");
+      });
+    } else if (isUp && (platform === "V2EX" || platform === "NodeSeek" || platform === "Hostloc" || platform === "稀土掘金")) {
+      const sel = platform === "V2EX" ? "[id^='r_']"
+        : platform === "NodeSeek" ? ".content-item, .post-item"
+          : platform === "Hostloc" ? "[id^='post_']"
+            : ".comment-item, .sub-comment-item";
+      document.querySelectorAll(sel).forEach((el) => {
+        if (el.dataset.slFpBound === "1") return;
+        const nickEl = el.querySelector("strong a.dark, .author-name, .authi a, .user-box .name, .username");
+        const textEl = el.querySelector(".reply_content, .post-content, .t_f, .content, .comment-content");
+        const nickname = String(nickEl?.textContent || "").trim() || `${platform}机房`;
+        const text = String(textEl?.textContent || "").replace(/\s+/g, " ").trim();
+        if (!isSuspectedUpstreamComment({ nickname, text })) return;
+        const modelHint = ((`${text} ${postTitle}`).match(MODEL_RE) || [])[1] || "";
+        const mount = nickEl?.parentElement || textEl?.parentElement;
+        attachButtonToComment(el, mount, { platform, postTitle, nickname, text, modelHint, isAuthor: false }, "upstream");
       });
     }
   }
@@ -421,15 +487,18 @@
     if (e.key === "Escape") closeActivePopover();
   });
 
-  // 监听 popup 开关实时切换
+  // 监听 popup 开关与上下游模式实时切换
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.suanli_clipper_cfg) return;
     const next = changes.suanli_clipper_cfg.newValue || {};
+    const prevMode = clipMode;
     configured = Boolean(next.serverUrl && next.clipToken);
     inlineEnabled = next.inlineReplyEnabled !== false;
-    if (!inlineEnabled || !configured) {
+    clipMode = next.clipMode === "downstream" ? "downstream" : "upstream";
+    if (!inlineEnabled || !configured || prevMode !== clipMode) {
       removeAllInlineButtons();
-    } else {
+    }
+    if (inlineEnabled && configured) {
       scheduleScan();
     }
   });
@@ -439,6 +508,7 @@
     if (!res?.ok) return;
     configured = Boolean(res.configured);
     inlineEnabled = res.inlineReplyEnabled !== false;
+    clipMode = res.clipMode === "downstream" ? "downstream" : "upstream";
     blockedSet = new Set(
       (Array.isArray(res.blockedNicknames) ? res.blockedNicknames : [])
         .map((n) => String(n || "").trim().toLowerCase())

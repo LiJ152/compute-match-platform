@@ -13,7 +13,10 @@ import {
   validateBusinessEmail,
   buildCargoToBuyerStrategy,
   waterfallEnrichCompanyContact,
-  mergeCrossChannelLeads
+  mergeCrossChannelLeads,
+  classifyServerUpstreamCandidate,
+  splitVoucherSupplyTableCompanies,
+  runUpstreamDiscoverySweep
 } from "./outbound-research.mjs";
 import {
   MAILBOX_PROVIDER_PRESETS,
@@ -38,6 +41,9 @@ export {
   buildCargoToBuyerStrategy,
   waterfallEnrichCompanyContact,
   mergeCrossChannelLeads,
+  classifyServerUpstreamCandidate,
+  splitVoucherSupplyTableCompanies,
+  runUpstreamDiscoverySweep,
   MAILBOX_PROVIDER_PRESETS,
   isWithinWorkdayWindow,
   buildMimePlainMessage,
@@ -816,6 +822,9 @@ export function shouldPurgeInvalidLead(item = {}, { today = new Date().toISOStri
   if (blockedUrls && blockedUrls.size > 0 && item.sourceUrl && blockedUrls.has(norm(item.sourceUrl))) {
     return true;
   }
+  if (item.leadRole === "upstream") {
+    return false;
+  }
   if (item.origin === "extension" || item.sourceKind === "comment" || item.sourceKind === "group_warm") {
     return false;
   }
@@ -1017,6 +1026,170 @@ export function parseClippedSocialPayload({ platform = "", title = "", url = "",
       }));
     }
   }
+
+  return {
+    platform: cleanPlatform,
+    title: cleanTitle,
+    url: cleanUrl,
+    leads,
+    filteredNoiseCount
+  };
+}
+
+/**
+ * 上游机房寻源专用社媒/论坛采集解析器（12 平台通用）：
+ * 既抓发帖放盘的机房帖主，也抓找卡帖评论区里冒泡的「一手算力中心 / 包柜运营方 / 核心渠道」
+ */
+export function parseClippedUpstreamPayload({ platform = "", title = "", url = "", comments = [], rawText = "", blockedNames = null, today = new Date().toISOString().slice(0, 10) } = {}) {
+  const cleanUrl = String(url || "").trim();
+  const cleanPlatform = String(platform || "").trim()
+    || (/xiaohongshu\.com|xhslink\.com/i.test(cleanUrl) ? "小红书"
+      : /zhihu\.com/i.test(cleanUrl) ? "知乎"
+        : /tieba\.baidu\.com/i.test(cleanUrl) ? "百度贴吧"
+          : /bilibili\.com/i.test(cleanUrl) ? "B站"
+            : /douyin\.com/i.test(cleanUrl) ? "抖音"
+              : /v2ex\.com/i.test(cleanUrl) ? "V2EX"
+                : /nodeseek\.com/i.test(cleanUrl) ? "NodeSeek"
+                  : /hostloc\.com/i.test(cleanUrl) ? "Hostloc"
+                    : /juejin\.cn/i.test(cleanUrl) ? "稀土掘金"
+                      : /goofish\.com|2\.taobao\.com/i.test(cleanUrl) ? "闲鱼"
+                        : /1688\.com/i.test(cleanUrl) ? "1688"
+                          : /maimai\.cn/i.test(cleanUrl) ? "脉脉"
+                            : /mp\.weixin\.qq\.com/i.test(cleanUrl) ? "微信公众号"
+                              : "社媒插件");
+  const cleanTitle = sanitizeForbiddenText(String(title || "").trim()).slice(0, 110);
+  const titleModel = (cleanTitle.match(CLIP_MODEL_RE) || [])[1] || "";
+
+  const candidates = [];
+  if (Array.isArray(comments) && comments.length > 0) {
+    for (const c of comments) {
+      if (!c || typeof c !== "object") continue;
+      const text = sanitizeForbiddenText(String(c.text || c.content || "").trim());
+      if (!text || text.length < 4) continue;
+      candidates.push({
+        nickname: sanitizeForbiddenText(String(c.nickname || c.author || `${cleanPlatform}机房`).trim()).slice(0, 48) || `${cleanPlatform}机房`,
+        text,
+        time: String(c.time || "").trim().slice(0, 32),
+        bio: sanitizeForbiddenText(String(c.bio || "").trim()).slice(0, 80),
+        isPostLevel: Boolean(c.isAuthor)
+      });
+    }
+  } else if (typeof rawText === "string" && rawText.trim()) {
+    const blocks = rawText.trim().split(/\r?\n\s*\r?\n/);
+    for (const blk of blocks) {
+      const lines = blk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) continue;
+      if (lines.length === 1) {
+        candidates.push({ nickname: `${cleanPlatform}机房`, text: sanitizeForbiddenText(lines[0]), time: "", bio: "", isPostLevel: false });
+      } else {
+        const nick = lines[0].replace(/[:：]$/, "").trim();
+        candidates.push({
+          nickname: nick.slice(0, 48) || `${cleanPlatform}机房`,
+          text: sanitizeForbiddenText(lines.slice(1).join(" ")),
+          time: "",
+          bio: "",
+          isPostLevel: /作者|博主|楼主/.test(nick)
+        });
+      }
+    }
+  }
+
+  // 主帖本身如果是机房放盘帖，也作为一条候选评估（不丢帖主）
+  const bodySnippet = sanitizeForbiddenText(String(rawText || "").trim()).slice(0, 500);
+  if (cleanTitle || bodySnippet) {
+    const postAlreadyIn = candidates.some((c) => c.isPostLevel);
+    if (!postAlreadyIn) {
+      candidates.unshift({
+        nickname: `${cleanPlatform}放盘帖主`,
+        text: `${cleanTitle}${bodySnippet && !bodySnippet.includes(cleanTitle) ? `：${bodySnippet}` : ""}`.slice(0, 360),
+        time: "主帖正文",
+        bio: "",
+        isPostLevel: true
+      });
+    }
+  }
+
+  let filteredNoiseCount = 0;
+  const leads = [];
+  const seen = new Set();
+  const PURE_BUYER_ONLY_RE = /(?:^|[\s，,。.！!？?])(?:求租|急租|想租|求推荐|请问哪家|蹲一个|同蹲|帮顶|有靠谱推荐吗|求靠谱)/;
+
+  for (const item of candidates) {
+    if (CLIP_NOISE_RE.test(item.text)) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    if (PURE_BUYER_ONLY_RE.test(item.text) && !/(?:自有|自持|自家|直出|直租|可租|出租|放盘|有空机|有现货|报价\d|元\/台|万\/台)/.test(item.text)) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    const combinedText = `${item.bio ? `${item.bio} ` : ""}${item.text}`;
+    const graded = classifyServerUpstreamCandidate({
+      nickname: item.nickname,
+      postTitle: cleanTitle,
+      rawText: combinedText,
+      modelText: titleModel
+    }, { blockedNames });
+    if (!graded.accepted) {
+      filteredNoiseCount += 1;
+      continue;
+    }
+    const dedupKey = `${item.nickname.toLowerCase()}|${item.text.slice(0, 28).toLowerCase()}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    const phone = (combinedText.match(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/) || [])[1] || "";
+    const email = (combinedText.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/) || [])[1] || "";
+    const wxM = combinedText.match(/(?:微信|vx|wx)[号：:\s]*([A-Za-z][A-Za-z0-9_-]{4,24})/i);
+    const wechat = wxM ? wxM[1] : "";
+
+    leads.push({
+      leadRole: "upstream",
+      sourceKind: "comment",
+      leadSubKind: "social_upstream",
+      platform: cleanPlatform,
+      nickname: item.nickname,
+      postTitle: cleanTitle || `${cleanPlatform}机房放盘`,
+      sourceUrl: cleanUrl,
+      upstreamTier: graded.upstreamTier,
+      upstreamTierLabel: graded.upstreamTierLabel,
+      isCarrier: graded.isCarrier,
+      regionHint: graded.regionHint,
+      canVisitDc: graded.canVisitDc,
+      modelText: graded.modelText,
+      machineCount: graded.machineCount,
+      totalCards: graded.totalCards,
+      quoteAmount: graded.quoteAmount,
+      quoteUnit: graded.quoteUnit,
+      priceMode: graded.priceMode,
+      taxIncludedEst: graded.taxIncludedEst,
+      phone,
+      wechat,
+      email,
+      bio: item.bio,
+      metaTime: item.time || "刚通过插件采集",
+      publishedAt: today,
+      needLevel: graded.needLevel,
+      reasonWhyReal: item.isPostLevel
+        ? `${cleanPlatform}原帖放盘 · ${graded.upstreamTierLabel}`
+        : `${cleanPlatform}评论区机房/渠道冒泡 · ${graded.upstreamTierLabel}`,
+      whyNowHook: [
+        graded.upstreamTierLabel,
+        graded.regionHint ? `${graded.regionHint}机房` : "",
+        graded.machineCount ? `${graded.machineCount}台可排期` : "",
+        graded.quoteAmount ? `初报 ¥${graded.quoteAmount.toLocaleString("zh-CN")}${graded.quoteUnit}` : ""
+      ].filter(Boolean).join(" · "),
+      signalChannels: [cleanPlatform],
+      reachabilityLevel: (phone || wechat || email) ? "direct_contact" : "named_entity",
+      reachabilityLabel: (phone || wechat) ? "留有直联方式" : "可循原帖核验底价",
+      rawText: item.text.slice(0, 260),
+      summary: item.text.slice(0, 140)
+    });
+    if (leads.length >= 25) break;
+  }
+
+  const tierRank = { tier_a: 3, tier_b: 2, tier_c_carrier: 1 };
+  leads.sort((a, b) => (tierRank[b.upstreamTier] || 0) - (tierRank[a.upstreamTier] || 0));
 
   return {
     platform: cleanPlatform,
@@ -3224,6 +3397,25 @@ export function createPlatformServer(options = {}) {
           await new Promise((r) => setTimeout(r, 900));
         }
       }
+      // 同步顺手跑一轮上游 3 路公开寻源（算力券白名单 + 硬核 IDC 论坛 + 智算中心招商）
+      try {
+        const upRes = await runUpstreamDiscoverySweep({
+          keyword: prev.keyword,
+          marketCfg: readMarketState(),
+          aiCfg: readAiConfig(),
+          runUnifiedWebSearch,
+          fetchSafeHtml,
+          extractHtmlTablePreservingText,
+          callDeepSeek,
+          blockedNames: getFeedbackBlockSets().blockedNames,
+          today: beijingDate()
+        });
+        totalScanned += Number(upRes.scannedCount) || 0;
+        totalFiltered += Number(upRes.filteredCount) || 0;
+        if (Array.isArray(upRes.leads)) {
+          collected.push(...upRes.leads.slice(0, 15));
+        }
+      } catch {}
       const { saved, addedCount } = await withPatrolWriteLock(() => {
         const merged = mergeIntoPatrolInbox(collected, { origin: "auto_patrol" });
         const finalState = saveAutoPatrolState({
@@ -4187,34 +4379,56 @@ export function createPlatformServer(options = {}) {
         }
         const body = await readJsonBody(req, 2 * 1024 * 1024).catch(() => ({}));
         const feedbackBlocks = getFeedbackBlockSets();
-        const parsed = parseClippedSocialPayload({
-          platform: body.platform,
-          title: body.title,
-          url: body.url,
-          comments: body.comments,
-          rawText: body.rawText,
-          blockedNames: feedbackBlocks.blockedNames,
-          today: beijingDate()
-        });
+        const clipMode = String(body.mode || "downstream").trim().toLowerCase() === "upstream" ? "upstream" : "downstream";
+        const parsed = clipMode === "upstream"
+          ? parseClippedUpstreamPayload({
+            platform: body.platform,
+            title: body.title,
+            url: body.url,
+            comments: body.comments,
+            rawText: body.rawText,
+            blockedNames: feedbackBlocks.blockedNames,
+            today: beijingDate()
+          })
+          : parseClippedSocialPayload({
+            platform: body.platform,
+            title: body.title,
+            url: body.url,
+            comments: body.comments,
+            rawText: body.rawText,
+            blockedNames: feedbackBlocks.blockedNames,
+            today: beijingDate()
+          });
 
-        // 若已配置 DeepSeek，过一道社媒评论 AI 语义去伪（踢隐蔽同行双簧小号、探价贩子、DIY 单卡装机党、过期老评）
+        // 若已配置 DeepSeek，过一道社媒评论 AI 语义去伪（按上游机房 / 下游买家双模式分别过滤）
         let finalLeads = parsed.leads;
         let extraNoiseCount = 0;
         let aiFiltered = false;
         const aiCfg = readAiConfig();
         if (aiCfg.apiKey && finalLeads.length > 0) {
           try {
-            const sys = [
-              "你是算力居间撮合平台的社媒评论区去伪专家。我们只服务真正有 GPU/算力租用需求的 B 端企业/团队/高校买家。",
-              "请逐条判断候选评论是否为真实买方，以下 4 类一票否决（不要放进 kept）：",
-              "1. 同行卖卡马甲/双簧小号（例如假装问价实则引流、声称自己有卡/机房资源、互捧托儿）；",
-              "2. 个人游戏/学生单卡 DIY 装机党、买二手显卡或几块钱按小时租单卡玩游戏；",
-              "3. 纯闲聊、抬杠、吃瓜吐槽、无实际租用卡算力意图；",
-              "4. 明显超过 7 天的过期老评或已结束需求。",
-              "对真实买家保留，优先给尚未被博主回复（hostReplied=false）且需求清晰的买家标记 needLevel=high。",
-              '严格返回 JSON：{ "kept": [ { "idx": 原序号数字, "modelText": "卡型或算力类型", "needLevel": "high 或 normal", "reasonWhyReal": "≤40字大白话说明为何是真买家及破冰切入点" } ] }',
-              "严禁编造联系方式，严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
-            ].join("\n");
+            const sys = clipMode === "upstream"
+              ? [
+                "你是算力居间撮合平台的上游机房甄别专家。我们需要筛选真正手握 GPU/国产算力整机资源的民营算力运营方、地方智算中心或靠谱核心渠道。",
+                "请逐条判断候选帖主/评论，以下 3 类一票否决（不要放进 kept）：",
+                "1. 个人二手单卡卖家、网吧退机矿卡、游戏 DIY 装机；",
+                "2. 大厂公有云官方自营推广；",
+                "3. 纯空壳中介垃圾广告（无城市、无台数、无报价、只会喊全型号最低价私我）。",
+                "对真实机房/核心渠道保留，标记 upstreamTier（tier_a=疑似一手自持机房，tier_b=核心渠道待验手数，tier_c_carrier=三大运营商）。",
+                '严格返回 JSON：{ "kept": [ { "idx": 原序号数字, "modelText": "卡型或算力类型", "upstreamTier": "tier_a 或 tier_b 或 tier_c_carrier", "reasonWhyReal": "≤40字大白话说明为何值得核验底价" } ] }',
+                "严禁编造联系方式，严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
+              ].join("\n")
+              : [
+                "你是算力居间撮合平台的社媒评论区去伪专家。我们只服务真正有 GPU/算力租用需求的 B 端企业/团队/高校买家。",
+                "请逐条判断候选评论是否为真实买方，以下 4 类一票否决（不要放进 kept）：",
+                "1. 同行卖卡马甲/双簧小号（例如假装问价实则引流、声称自己有卡/机房资源、互捧托儿）；",
+                "2. 个人游戏/学生单卡 DIY 装机党、买二手显卡或几块钱按小时租单卡玩游戏；",
+                "3. 纯闲聊、抬杠、吃瓜吐槽、无实际租用卡算力意图；",
+                "4. 明显超过 7 天的过期老评或已结束需求。",
+                "对真实买家保留，优先给尚未被博主回复（hostReplied=false）且需求清晰的买家标记 needLevel=high。",
+                '严格返回 JSON：{ "kept": [ { "idx": 原序号数字, "modelText": "卡型或算力类型", "needLevel": "high 或 normal", "reasonWhyReal": "≤40字大白话说明为何是真买家及破冰切入点" } ] }',
+                "严禁编造联系方式，严禁出现“锁货、锁库存、锁量、锁定、保证现货”等违禁词。"
+              ].join("\n");
             const compactComments = finalLeads.map((l, idx) => ({
               idx,
               nickname: l.nickname,
@@ -4253,7 +4467,16 @@ export function createPlatformServer(options = {}) {
                   return {
                     ...lead,
                     modelText: sanitizeForbiddenText(hit.modelText || lead.modelText).slice(0, 40) || lead.modelText,
-                    needLevel: hit.needLevel === "high" ? "high" : lead.needLevel,
+                    ...(clipMode === "upstream" && hit.upstreamTier
+                      ? {
+                        upstreamTier: hit.upstreamTier,
+                        isCarrier: hit.upstreamTier === "tier_c_carrier",
+                        upstreamTierLabel: hit.upstreamTier === "tier_c_carrier"
+                          ? "运营商机房"
+                          : (hit.upstreamTier === "tier_a" ? "疑似一手实盘" : "核心渠道·待验手数"),
+                        needLevel: hit.upstreamTier === "tier_a" ? "high" : "normal"
+                      }
+                      : { needLevel: hit.needLevel === "high" ? "high" : lead.needLevel }),
                     reasonWhyReal: sanitizeForbiddenText(hit.reasonWhyReal || lead.reasonWhyReal).slice(0, 90)
                   };
                 })
@@ -4269,6 +4492,7 @@ export function createPlatformServer(options = {}) {
         const { addedCount, addedItems } = await withPatrolWriteLock(() => mergeIntoPatrolInbox(finalLeads, { origin: "extension" }));
         return sendJson(res, 200, {
           ok: true,
+          mode: clipMode,
           platform: parsed.platform,
           aiFiltered,
           totalExtracted: finalLeads.length,
@@ -5135,6 +5359,37 @@ export function createPlatformServer(options = {}) {
           lastNewCount: saved.lastNewCount,
           inbox: saved.inbox
         });
+      }
+
+      if (pathname === "/api/fishpond/upstream/discover" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        try {
+          const feedbackBlocks = getFeedbackBlockSets();
+          const sweep = await runUpstreamDiscoverySweep({
+            keyword: String(body.keyword || "").trim(),
+            marketCfg: readMarketState(),
+            aiCfg: readAiConfig(),
+            runUnifiedWebSearch,
+            fetchSafeHtml,
+            extractHtmlTablePreservingText,
+            callDeepSeek,
+            blockedNames: feedbackBlocks.blockedNames,
+            today: beijingDate()
+          });
+          const { saved, addedCount } = await withPatrolWriteLock(() => mergeIntoPatrolInbox(sweep.leads, { origin: "upstream_patrol" }));
+          return sendJson(res, 200, {
+            ok: true,
+            scannedCount: sweep.scannedCount,
+            filteredCount: sweep.filteredCount,
+            addedCount,
+            leads: sweep.leads,
+            inbox: saved.inbox
+          });
+        } catch (err) {
+          return sendJson(res, 502, { error: err?.message || "上游巡源失败，请稍后重试" });
+        }
       }
 
       if (pathname === "/api/fishpond/autopatrol/run" && req.method === "POST") {

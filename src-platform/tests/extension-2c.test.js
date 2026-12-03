@@ -277,6 +277,13 @@ test("2C-3: 浏览器插件 MV3 清单、JS 语法校验与零违禁词红线", 
   assert.ok(matches.some((m) => m.includes("xiaohongshu.com")));
   assert.ok(matches.some((m) => m.includes("zhihu.com")));
   assert.ok(matches.some((m) => m.includes("tieba.baidu.com")));
+  assert.ok(matches.some((m) => m.includes("v2ex.com")));
+  assert.ok(matches.some((m) => m.includes("nodeseek.com")));
+  assert.ok(matches.some((m) => m.includes("hostloc.com")));
+  assert.ok(matches.some((m) => m.includes("juejin.cn")));
+  assert.ok(matches.some((m) => m.includes("goofish.com")));
+  assert.ok(matches.some((m) => m.includes("1688.com")));
+  assert.ok(matches.some((m) => m.includes("maimai.cn")));
 
   // 全部扩展 JS 语法零错误
   for (const jsFile of ["background.js", "content.js", "popup.js"]) {
@@ -292,5 +299,44 @@ test("2C-3: 浏览器插件 MV3 清单、JS 语法校验与零违禁词红线", 
   for (const name of ["manifest.json", "background.js", "content.js", "content.css", "popup.html", "popup.css", "popup.js", "README.md"]) {
     const raw = fs.readFileSync(path.join(EXT_DIR, name), "utf8");
     assert.doesNotMatch(raw, FORBIDDEN_RE, `插件文件 ${name} 不得包含违禁词`);
+  }
+});
+
+test("2C-4: 浏览器插件 v2.1 上游双模式采集接口（mode=upstream）过滤单卡空壳并直达上游池", async () => {
+  const ctx = await startTempServer();
+  try {
+    const clipRes = await fetch(`${ctx.baseUrl}/api/fishpond/clip`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ctx.clipToken}`
+      },
+      body: JSON.stringify({
+        mode: "upstream",
+        platform: "V2EX",
+        title: "庆阳自持机房 H200 整机出租",
+        url: "https://www.v2ex.com/t/1099999",
+        comments: [
+          {
+            nickname: "庆阳智算中心直营",
+            text: "自持庆阳机房 8 台 H200 八卡整机可随时实地看机房，含13%专票 6.8万/台/月",
+            isAuthor: true
+          },
+          {
+            nickname: "闲置游戏卡卖家",
+            text: "个人单卡 4090 二手显卡出一张"
+          }
+        ]
+      })
+    });
+    assert.equal(clipRes.status, 200);
+    const data = await clipRes.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.mode, "upstream");
+    assert.equal(data.totalExtracted, 1);
+    assert.equal(data.leads[0].leadRole, "upstream");
+    assert.equal(data.leads[0].upstreamTier, "tier_a");
+  } finally {
+    await ctx.close();
   }
 });
