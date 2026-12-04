@@ -173,6 +173,7 @@
                   <span v-if="lead.priceMode === '未税'" class="tag amber">未税价</span>
                   <span v-else-if="lead.priceMode === '含税'" class="tag teal">含税</span>
                   <span v-if="lead.canVisitDc" class="tag blue">可看机/验机</span>
+                  <span v-if="leadStaleDays(lead) > 14" class="tag amber">{{ leadStaleDays(lead) }} 天未核</span>
                   <span v-if="lead.phone || lead.wechat" class="tag teal">有直联</span>
                   <span v-if="lead.isDemo" class="tag gray">样例</span>
                 </div>
@@ -270,6 +271,7 @@
                   <span :class="['tag', upstreamTierBadge(activeLead).color]">{{ upstreamTierBadge(activeLead).label }}</span>
                   <span class="tag gray">{{ activeLead.platform || '社媒' }}</span>
                   <span v-if="activeLead.canVisitDc" class="tag blue">支持看机/验机</span>
+                  <span v-if="leadStaleDays(activeLead) > 14" class="tag amber">{{ leadStaleDays(activeLead) }} 天未核</span>
                   <span v-if="activeLead.isDemo" class="tag gray">样例体验</span>
                 </div>
                 <h2 class="fp-detail-name">{{ activeLead.nickname }}</h2>
@@ -1335,6 +1337,11 @@
               </label>
             </div>
 
+            <label class="fp-confirm-check">
+              <input v-model="convertResourceForm.manuallyConfirmed" type="checkbox" />
+              <span>已通过电话 / 微信 / QQ 实际确认现货与报价（未勾时入库标为公开来源待核，不自动起算 7 天有效期）</span>
+            </label>
+
             <div class="modal-actions" style="margin-top:6px">
               <button type="button" class="btn" @click="convertModalLead = null">取消</button>
               <button type="submit" class="btn btn-pri">{{ duplicateDemands.length ? '仍然新建独立需求' : '确认新建正式需求' }}</button>
@@ -1379,6 +1386,7 @@
               <label class="field">
                 <span>货源层级</span>
                 <select v-model="convertResourceForm.ownership" class="select">
+                  <option value="待确认">待确认（公开来源暂定）</option>
                   <option value="一手直签">一手直签（自持/包柜）</option>
                   <option value="渠道代维">核心渠道 / 代理</option>
                 </select>
@@ -1400,6 +1408,7 @@
               <label class="field">
                 <span>税费口径</span>
                 <select v-model="convertResourceForm.priceMode" class="select">
+                  <option value="待确认">待确认</option>
                   <option value="含税">含税（13% 专票）</option>
                   <option value="未税">未税（裸价）</option>
                 </select>
@@ -1419,6 +1428,11 @@
                 <input v-model="convertResourceForm.wechat" class="input" placeholder="微信号" />
               </label>
             </div>
+
+            <label class="fp-confirm-check">
+              <input v-model="convertResourceForm.manuallyConfirmed" type="checkbox" />
+              <span>已通过电话 / 微信 / QQ 实际确认现货与报价（未勾时入库标为公开来源待核，不自动起算 7 天有效期）</span>
+            </label>
 
             <div class="modal-actions" style="margin-top:6px">
               <button type="button" class="btn" @click="convertResourceModalLead = null">取消</button>
@@ -1760,6 +1774,7 @@ import {
   checkXhsRepeat,
   resolveChineseRelativeDate,
   parseUpstreamSocialInput,
+  computeLeadStaleDays,
   scoreUpstreamLeadPriority,
   buildUpstreamOutreachTexts,
   buildUpstreamEnterpriseLinks,
@@ -2174,7 +2189,7 @@ async function runUpstreamDiscoverNow() {
     const res = await fetch('/api/fishpond/upstream/discover', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ keyword: queueSearch.value.trim() })
+      body: JSON.stringify({})
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
@@ -2764,6 +2779,9 @@ const upstreamFreshLeads = computed(() =>
     .filter(l => l._effectiveStatus === 'fresh')
     .sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value }) - scoreUpstreamLeadPriority(a, { today: todayStr.value }))
 )
+function leadStaleDays(lead) {
+  return computeLeadStaleDays(lead, { today: todayStr.value })
+}
 const upstreamFreshVisibleCount = computed(() => upstreamFreshLeads.value.filter(l => !l.isCarrier && l.upstreamTier !== 'tier_c_carrier').length)
 const upstreamCarrierCount = computed(() => upstreamAllLeads.value.filter(l => l._effectiveStatus === 'fresh' && (l.isCarrier || l.upstreamTier === 'tier_c_carrier')).length)
 
@@ -3162,10 +3180,14 @@ function executeUndo() {
   if (!undoBanner.value) return
   const { leadId, prevSnapshot, prevStatus, prevTab } = undoBanner.value
   if (prevSnapshot) {
-    props.api.updateFishpondLeadStatus(leadId, prevSnapshot.status, {
+    const patch = {
       contactedAt: prevSnapshot.contactedAt,
       nextFollowAt: prevSnapshot.nextFollowAt
-    })
+    }
+    if (Object.prototype.hasOwnProperty.call(prevSnapshot, 'lastVerifiedAt')) {
+      patch.lastVerifiedAt = prevSnapshot.lastVerifiedAt
+    }
+    props.api.updateFishpondLeadStatus(leadId, prevSnapshot.status, patch)
   } else {
     props.api.updateFishpondLeadStatus(leadId, prevStatus || 'fresh')
   }
@@ -3183,13 +3205,14 @@ const convertResourceForm = ref({
   modelText: '',
   rentableMachines: '',
   region: '',
-  ownership: '一手直签',
+  ownership: '待确认',
   quoteAmount: '',
   quoteUnit: '元/台/月',
-  priceMode: '含税',
+  priceMode: '待确认',
   contactName: '',
   phone: '',
-  wechat: ''
+  wechat: '',
+  manuallyConfirmed: false
 })
 
 function openConvertResourceModal(lead) {
@@ -3204,13 +3227,14 @@ function openConvertResourceModal(lead) {
     modelText: lead.modelText || '',
     rentableMachines: lead.machineCount ?? '',
     region: lead.regionHint || '',
-    ownership: lead.handTier === '一手' ? '一手直签' : (lead.upstreamTier === 'tier_a' ? '一手直签' : '渠道代维'),
+    ownership: (lead.handTier === '二手' || lead.handTier === '三手') ? '渠道代维' : '待确认',
     quoteAmount: lead.quoteAmount ?? '',
     quoteUnit: validUnit,
-    priceMode: lead.priceMode === '未税' ? '未税' : '含税',
+    priceMode: lead.priceMode === '未税' ? '未税' : (lead.priceMode === '含税' ? '含税' : '待确认'),
     contactName: lead.contactName || lead.nickname || '',
     phone: lead.phone || '',
-    wechat: lead.wechat || ''
+    wechat: lead.wechat || '',
+    manuallyConfirmed: false
   }
 }
 
@@ -3218,8 +3242,11 @@ function confirmCreateResource() {
   if (!convertResourceModalLead.value) return
   try {
     const srcLead = convertResourceModalLead.value
+    const isConfirmed = Boolean(convertResourceForm.value.manuallyConfirmed)
     const resource = props.api.convertFishpondLeadToResource(srcLead.id, {
       ...convertResourceForm.value,
+      evidenceBasis: isConfirmed ? '人工已确认' : '公开来源待核',
+      manuallyConfirmed: isConfirmed,
       forceNew: true
     })
     recordPositiveFeedbackSilently(srcLead)
@@ -5438,6 +5465,23 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.fp-confirm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #F4F9FC;
+  border: 1px solid #D7E6F0;
+  font-size: 0.84rem;
+  color: var(--ink-1);
+  line-height: 1.45;
+  cursor: pointer;
+}
+.fp-confirm-check input {
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 .fp-xhs-back-bar {
   display: flex;

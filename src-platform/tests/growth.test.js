@@ -43,6 +43,7 @@ import {
   buildUpstreamPlatformLinks,
   classifyUpstreamCandidate,
   parseUpstreamSocialInput,
+  computeLeadStaleDays,
   scoreUpstreamLeadPriority,
   buildUpstreamOutreachTexts,
   detectUpstreamSpecConflicts,
@@ -1835,7 +1836,8 @@ test("26. 上游机房寻源重构：12平台矩阵 + 严进排雷分级 + 运�
     supplierName: "庆阳一手智算机房",
     rentableMachines: 8,
     quoteAmount: 68000,
-    priceMode: "含税"
+    priceMode: "含税",
+    evidenceBasis: "人工已确认"
   });
   assert.ok(resCreated.id);
   assert.equal(resCreated.supplierName, "庆阳一手智算机房");
@@ -2106,8 +2108,8 @@ test("29. 四大底层逻辑全打通：跨单位折算+行情带、鱼塘转货
   assert.equal(mergedLead.quoteAmount, 70000);
   assert.ok(Array.isArray(mergedLead.priceHistory) && mergedLead.priceHistory.length >= 2);
 
-  // 转入正式货源库必须完整传承未税、含电/IB/运维、手数、参保人数与全包说明
-  const formalRes = convertFishpondLeadToResource(mergedLead.id);
+  // 转入正式货源库必须完整传承未税、含电/IB/运维、手数、参保人数与全包说明（人工确认后才按一手直签入库）
+  const formalRes = convertFishpondLeadToResource(mergedLead.id, { evidenceBasis: "人工已确认" });
   assert.equal(formalRes.ownership, "一手直签");
   assert.equal(formalRes.feeInclusions.electricityIncluded, false);
   assert.equal(formalRes.feeInclusions.ibIncluded, true);
@@ -2233,4 +2235,149 @@ test("30. 真实业务实测 8 大短板回归锁死：nvidia-smi防误抓微信
   const allUrls = groups.flatMap((g) => g.links.map((x) => x.url));
   assert.ok(!allUrls.some((u) => u.includes("s.1688.com/selloffer/offer_search.htm")), "不应再使用 GBK 乱码 1688 链接");
   assert.ok(!allUrls.some((u) => u.includes("www.so.com/s?")), "不应再使用易阻断的 so.com 链接");
+});
+
+test("31. 鱼塘底层第一批修复（F1-1~F1-5）：公开来源待核转库、强弱一手信号拆分、巡源解耦、改字段排雷重算、未核验新鲜度与归并不刷新", () => {
+  reseedDemoState();
+  resetDemo();
+
+  // F1-1: 公开来源待核（默认）转正式货源库，不得自动获得确认日期、7天有效期、专票、一手直签
+  const savedPublic = saveFishpondLeads([{
+    leadRole: "upstream",
+    upstreamTier: "tier_a",
+    upstreamTierLabel: "疑似一手实盘",
+    handTier: "一手",
+    platform: "小红书",
+    nickname: "庆阳公开源机房",
+    regionHint: "庆阳",
+    modelText: "H200 141G 8卡整机",
+    machineCount: 8,
+    quoteAmount: 68000,
+    quoteUnit: "元/台/月",
+    priceMode: "含税",
+    phone: "13800001122",
+    isDemo: false
+  }]);
+  const unconfirmedRes = convertFishpondLeadToResource(savedPublic[0].id);
+  assert.equal(unconfirmedRes.stockConfirmMethod, "待确认");
+  assert.equal(unconfirmedRes.stock.confirmedAt, "");
+  assert.equal(unconfirmedRes.stock.validUntil, "");
+  assert.equal(unconfirmedRes.stock.sourceType, "公开来源（待核验）");
+  assert.equal(unconfirmedRes.quotes[0].sourceType, "公开来源（待核验）");
+  assert.equal(unconfirmedRes.quotes[0].validUntil, "");
+  assert.equal(unconfirmedRes.quotes[0].invoiceType, "待补");
+  assert.equal(unconfirmedRes.ownership, "待确认", "未勾选人工确认不得因 tier_a 自动写入一手直签");
+  assert.equal(savedPublic[0].lastVerifiedAt, "", "未勾选人工确认不得刷新核验时间");
+
+  // F1-1: 人工勾选已确认后，才按确认日起算 7 天有效期并刷新 lastVerifiedAt
+  const confirmedRes = convertFishpondLeadToResource(savedPublic[0].id, {
+    evidenceBasis: "人工已确认",
+    confirmedAt: "2026-12-04",
+    forceNew: true
+  });
+  assert.equal(confirmedRes.stockConfirmMethod, "口头确认");
+  assert.equal(confirmedRes.stock.confirmedAt, "2026-12-04");
+  assert.equal(confirmedRes.stock.validUntil, "2026-12-11");
+  assert.equal(confirmedRes.quotes[0].sourceType, "人工确认");
+  assert.equal(confirmedRes.quotes[0].validUntil, "2026-12-11");
+  assert.equal(confirmedRes.quotes[0].invoiceType, "专票");
+  assert.equal(confirmedRes.ownership, "一手直签");
+  assert.ok(savedPublic[0].lastVerifiedAt, "人工确认转库应写入核验时间");
+
+  // F1-2: 只有「智算中心 / 13%专票」等弱信号、无自持/看机证据时，不得直入第一档疑似一手实盘
+  const weakOnly = classifyUpstreamCandidate({
+    nickname: "庆阳某算力节点",
+    rawText: "智算中心 13%专票 H200 8台 庆阳 65000元/台/月"
+  });
+  assert.equal(weakOnly.accepted, true);
+  assert.equal(weakOnly.upstreamTier, "tier_b", "仅含弱信号不得直入 tier_a 第一档");
+
+  const strongReal = classifyUpstreamCandidate({
+    nickname: "庆阳某自持节点",
+    rawText: "自有机房 13%专票 H200 8台 庆阳 65000元/台/月 可实地看机房"
+  });
+  assert.equal(strongReal.accepted, true);
+  assert.equal(strongReal.upstreamTier, "tier_a", "强一手信号+四要素齐备可入 tier_a");
+
+  // F1-3: 「巡新盘」与左列搜索彻底解耦，POST 请求体不携带 queueSearch
+  const fishpondVuePath = path.resolve(process.cwd(), "src-platform/views/GrowthFishpondView.vue");
+  const fishpondVueSrc = fs.readFileSync(fishpondVuePath, "utf8");
+  const discoverFnMatch = fishpondVueSrc.match(/async function runUpstreamDiscoverNow\(\)[\s\S]{0,600}/);
+  assert.ok(discoverFnMatch, "应能定位 runUpstreamDiscoverNow");
+  assert.ok(!discoverFnMatch[0].includes("queueSearch"), "全量巡新盘请求体不得携带左列搜索词 queueSearch");
+
+  // F1-4: 人工改字段（卡型/报价）后，排雷结果立即重算（新红灯立刻亮、修正后旧红灯立刻消）
+  const [riskLead] = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "小红书",
+    nickname: "排雷重测机房",
+    regionHint: "庆阳",
+    modelText: "H200 141G 8卡",
+    machineCount: 4,
+    quoteAmount: 68000,
+    quoteUnit: "元/台/月",
+    priceMode: "含税",
+    rawText: "庆阳 H200 141G 8卡 4台 68000",
+    phone: "13900001122",
+    isDemo: false
+  }]);
+  assert.equal(riskLead.riskLevel, "none");
+  updateFishpondLeadFields(riskLead.id, { modelText: "H200 80G 8卡" });
+  assert.equal(riskLead.riskLevel, "red", "改成 H200 80G 矛盾卡型后应立即亮红灯");
+  assert.ok(riskLead.specConflicts.length >= 1);
+  updateFishpondLeadFields(riskLead.id, { modelText: "H200 141G 8卡" });
+  assert.equal(riskLead.riskLevel, "none", "修正回正确卡型后旧红灯应立即消除");
+  assert.equal(riskLead.specConflicts.length, 0);
+
+  updateFishpondLeadFields(riskLead.id, {
+    modelText: "RTX 4090 8卡",
+    quoteAmount: 5000,
+    priceMode: "含税",
+    allInFlags: { tax: true, power: true, ib: true, ops: true }
+  });
+  assert.ok(riskLead.riskFlags.some((f) => f.includes("异常低价排雷")), "改成异常低价后应立即触发低价排雷");
+  updateFishpondLeadFields(riskLead.id, { quoteAmount: 21000 });
+  assert.ok(!riskLead.riskFlags.some((f) => f.includes("异常低价排雷")), "恢复合理报价后低价排雷应立即消除");
+
+  // F1-5: 自动巡源归并不能刷新 lastVerifiedAt；超 14 天未核验降权，人工联系/备注后恢复新鲜
+  const [staleLead] = saveFishpondLeads([{
+    leadRole: "upstream",
+    upstreamTier: "tier_a",
+    platform: "工信部IDC新牌",
+    nickname: "新疆天山算力有限公司",
+    winnerCompany: "新疆天山算力有限公司",
+    regionHint: "乌鲁木齐",
+    modelText: "H200 8卡",
+    quoteAmount: 76000,
+    quoteUnit: "元/台/月",
+    priceMode: "含税",
+    phone: "13811112222",
+    lastVerifiedAt: "2026-11-10",
+    createdAt: "2026-11-10T08:00:00.000Z",
+    isDemo: false
+  }]);
+  // 模拟跨平台自动巡源归并 + 降价
+  saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "微信群聊",
+    nickname: "新疆天山算力-李工",
+    regionHint: "乌鲁木齐",
+    modelText: "H200 8卡",
+    quoteAmount: 72000,
+    quoteUnit: "元/台/月",
+    priceMode: "含税",
+    phone: "13811112222",
+    isDemo: false
+  }]);
+  assert.equal(staleLead.lastVerifiedAt, "2026-11-10", "自动巡源归并与降价更新绝不能刷新 lastVerifiedAt");
+  assert.equal(computeLeadStaleDays(staleLead, { today: "2026-12-04" }), 24);
+  const freshCopy = { ...staleLead, lastVerifiedAt: "2026-12-03" };
+  assert.ok(
+    scoreUpstreamLeadPriority(freshCopy, { today: "2026-12-04" }) > scoreUpstreamLeadPriority(staleLead, { today: "2026-12-04" }),
+    "超过 14 天未核验应明显降权"
+  );
+  addFishpondLeadNote(staleLead.id, { text: "已致电确认在架现货" });
+  assert.ok(staleLead.lastVerifiedAt > "2026-11-10", "保存人工核验备注后应刷新 lastVerifiedAt");
+
+  resetDemo();
 });

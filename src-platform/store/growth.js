@@ -2416,7 +2416,9 @@ const UPSTREAM_PUBLIC_CLOUD_OFFICIAL_RE = /(?:阿里云官方|阿里云官网|�
 const UPSTREAM_DIY_GAMING_RE = /(?:单张二手|个人自用出|自己装机|组装电脑|游戏主机|打游戏|黑神话|吃鸡|显卡天梯|买一张|单卡玩|笔记本电脑|拆机单卡|矿卡散卖|网吧淘汰|自用卡出|个人单卡|单卡.{0,8}二手|二手游戏卡)/i;
 const UPSTREAM_EMPTY_SHELL_RE = /(?:全系(?:列)?(?:显卡|GPU|算力)?都有|全型号.{0,6}(?:都有|齐全|最低价|现货)|要什么有什么|全网最低价|无限供应|海量现货私|全型号现货私|找我拿底价|加我发报价表)/i;
 const UPSTREAM_NODE_CITY_RE = /(宁夏|中卫|克拉玛依|乌鲁木齐|昌吉|哈密|乌兰察布|庆阳|芜湖|雅安|廊坊|临港|张北|和林格尔|贵安|韶关|深圳|广州|北京|上海|杭州|成都|合肥|武汉|南京|苏州|天津|青岛|西安|重庆|郑州|宁波|无锡|济南|大连|厦门|长沙|福州|佛山|东莞|昆明|太原|呼和浩特|银川|兰州|新疆|内蒙古|贵州|青海|四川|湖北|浙江|江苏|广东|河北|山东|香港)/;
-const UPSTREAM_FIRSTHAND_SIGNAL_RE = /(?:自有机房|自有智算|自持机房|自持智算|自家机房|自建机房|自建智算|一手直签|一手实盘|机房直出|机房直租|机房直供|直签机房|实地看机房|支持看机房|可看机房|欢迎看机|远程测卡|远程测试|免费试机|支持试机|包柜|整柜|裸金属整机|智算中心|算力中心|算力运营|T3\+?|Tier\s*3|13%\s*专票|可开专票|双路电源|IB\s*互联|RoCE|NVLink|HGX|nvidia-smi)/i;
+export const UPSTREAM_FIRSTHAND_STRONG_RE = /(?:自有机房|自有智算|自持机房|自持智算|自持|自家机房|自建机房|自建智算|自建|一手直签|一手实盘|机房直出|机房直租|机房直供|直签机房|实地看机房|实地看机|支持看机房|可看机房|欢迎看机|视频看机|视频验机|远程测卡|远程测试|免费试机|支持试机|可试机|nvidia-smi|[A-Z]?\d{1,3}号(?:机柜|机房|栋)|机柜号)/i;
+export const UPSTREAM_FIRSTHAND_WEAK_RE = /(?:智算中心|算力中心|算力运营|T3\+?|Tier\s*3|13%\s*专票|可开专票|双路电源|IB\s*互联|RoCE|NVLink|HGX|包柜|整柜|裸金属(?:整机)?)/i;
+const UPSTREAM_FIRSTHAND_SIGNAL_RE = UPSTREAM_FIRSTHAND_STRONG_RE;
 const UPSTREAM_SUPPLY_SIGNAL_RE = /(?:出租|直租|放盘|有空机|空机|可租|可出|算力中心|智算中心|机房直出|机房直租|一手资源|源头机房|包柜|机柜托管|服务器租赁|GPU\s*租赁|整机出租|可看机房|支持试机|远程测卡|欢迎同行|渠道合作|招代理|算力服务商|算力供给方|独服|裸金属|清仓|机柜到期|余量)/i;
 const UPSTREAM_PURE_BUYER_RE = /^(?:求租|急找|急租|求推荐|请问|求助|找卡|寻租|想租|有没有靠谱)/;
 const UPSTREAM_CLEARANCE_RE = /(?:清仓|机柜到期|月底甩|季底甩|急租回血|退租急出|降价急出|出售算力设备|甩卖|余量急出|回血特价)/i;
@@ -2508,18 +2510,24 @@ export function detectUpstreamSpecConflicts(text = "") {
 
 export function evaluateUpstreamRiskSignals(text = "", opts = {}) {
   const raw = String(text || "");
-  const specAudit = runUpstreamSpecAudit(raw);
+  const specSource = opts.specText !== undefined ? String(opts.specText || "") : raw;
+  const specAudit = runUpstreamSpecAudit(specSource);
   const redFlags = [...specAudit.redFlags];
   const yellowFlags = [...specAudit.yellowFlags];
   for (const r of UPSTREAM_RED_RISK_RE) {
     if (r.re.test(raw)) redFlags.push(r.label);
   }
+  const explicitSpot = opts.deliveryType === "现货";
+  const explicitFutures = opts.deliveryType === "远期期货";
   for (const y of UPSTREAM_YELLOW_RISK_RE) {
+    if (explicitSpot && y.re === UPSTREAM_FUTURES_RE) continue;
     if (y.re.test(raw)) yellowFlags.push(y.label);
   }
-  const hasMonthlyDelivery = /(?:[一二三四五六七八九十\d]+个?月(?:后)?交付|下月交付|远期交付)/.test(raw);
-  const deliveryType = (UPSTREAM_FUTURES_RE.test(raw) || hasMonthlyDelivery) ? "远期期货" : "现货";
-  if (hasMonthlyDelivery && !yellowFlags.some((f) => f.includes("远期"))) {
+  const hasMonthlyDelivery = !explicitSpot && /(?:[一二三四五六七八九十\d]+个?月(?:后)?交付|下月交付|远期交付)/.test(raw);
+  const deliveryType = explicitSpot
+    ? "现货"
+    : ((explicitFutures || UPSTREAM_FUTURES_RE.test(raw) || hasMonthlyDelivery) ? "远期期货" : "现货");
+  if ((hasMonthlyDelivery || explicitFutures) && !yellowFlags.some((f) => f.includes("远期") || f.includes("期货"))) {
     yellowFlags.push("黄灯：远期交付周期，务必核实具体上架日期并约定逾期违约金");
   }
   if (opts.insuredCount && (opts.claimedCards || opts.claimedMachines)) {
@@ -2707,8 +2715,8 @@ export function classifyUpstreamCandidate(item = {}, { blockedNames = null } = {
   if (!isWhitelist && !isCarrier && UPSTREAM_EMPTY_SHELL_RE.test(combined) && !regionHint && !machineCount && !quoteAmount) {
     return { accepted: false, rejected: true, rejectReason: "无节点/无台数/无价格空手套引流" };
   }
-  // 无任何卡型、无地区、无价格、无供应信号的纯水贴也拦截
-  if (!isWhitelist && !isCarrier && !hasModel && !regionHint && !quoteAmount && !UPSTREAM_FIRSTHAND_SIGNAL_RE.test(combined)) {
+  // 无任何卡型、无地区、无价格、无强一手信号的纯水贴也拦截
+  if (!isWhitelist && !isCarrier && !hasModel && !regionHint && !quoteAmount && !UPSTREAM_FIRSTHAND_STRONG_RE.test(combined)) {
     return { accepted: false, rejected: true, rejectReason: "缺少具体机房或整机租赁信息" };
   }
 
@@ -2745,10 +2753,10 @@ export function classifyUpstreamCandidate(item = {}, { blockedNames = null } = {
   }
 
   const isExplicitChannel = /(?:渠道|代理|返佣|转介|居间)/.test(`${nick} ${combined}`)
-    && !/(?:自有|自持|自家机房|自建机房|一手直签|机房直出|机房直租|智算中心|算力中心)/.test(`${nick} ${combined}`);
-  // 四要素收严：城市 + 台数 + 报价 + 可看机/自持一手信号齐备，且非红灯、非期货，才直入第一档
+    && !/(?:自有机房|自有|自持|自家机房|自建机房|一手直签|机房直出|机房直租)/.test(`${nick} ${combined}`);
+  // 四要素收严：城市 + 台数 + 报价 + 强一手/可看机信号齐备，且非红灯、非期货，才直入第一档（弱信号仅作排序加分，不能证明一手）
   const fourElementsReady = Boolean(regionHint) && Boolean(machineCount) && Boolean(quoteAmount)
-    && (canVisitDc || UPSTREAM_FIRSTHAND_SIGNAL_RE.test(combined));
+    && (canVisitDc || UPSTREAM_FIRSTHAND_STRONG_RE.test(combined));
 
   if ((isWhitelist || (!isExplicitChannel && fourElementsReady)) && risk.riskLevel !== "red" && risk.deliveryType !== "远期期货") {
     const tierLabel = isNewLicense
@@ -3008,7 +3016,8 @@ export function parseUpstreamSocialInput(rawText = "", {
 
     const models = extractModelsFromText(cleanBody);
     const hasSupplySignal = UPSTREAM_SUPPLY_SIGNAL_RE.test(cleanBody)
-      || UPSTREAM_FIRSTHAND_SIGNAL_RE.test(cleanBody)
+      || UPSTREAM_FIRSTHAND_STRONG_RE.test(cleanBody)
+      || UPSTREAM_FIRSTHAND_WEAK_RE.test(cleanBody)
       || /(?:算力|智算|机房|IDC|算云|主机)/i.test(nick);
     if (!hasSupplySignal && !models.length) {
       filteredNoise.push({ nickname: nick, text: cleanBody.slice(0, 60), reason: "无明显机房放盘信号" });
@@ -3100,6 +3109,15 @@ export function parseUpstreamSocialInput(rawText = "", {
   };
 }
 
+export function computeLeadStaleDays(lead = {}, { today = dateToday() } = {}) {
+  const todayMs = isoToMs(today);
+  if (!Number.isFinite(todayMs)) return 0;
+  const refRaw = lead?.lastVerifiedAt || lead?.createdAt || lead?.capturedDate || lead?.updatedAt || "";
+  const refMs = isoToMs(refRaw);
+  if (!Number.isFinite(refMs)) return 0;
+  return Math.max(0, Math.floor((todayMs - refMs) / DAY_MS));
+}
+
 export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday() } = {}) {
   let score = 0;
   if (lead.nextFollowAt && lead.nextFollowAt <= today && lead.status !== "converted" && lead.status !== "archived") {
@@ -3124,6 +3142,13 @@ export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday() } = {
   if (lead.quoteAmount > 0 || lead.budget > 0) score += 60;
   if (lead.canVisitDc) score += 45;
   if (lead.regionHint) score += 35;
+  if (UPSTREAM_FIRSTHAND_WEAK_RE.test(`${lead.nickname || ""} ${lead.rawText || ""} ${lead.summary || ""}`)) {
+    score += 15;
+  }
+  const staleDays = computeLeadStaleDays(lead, { today });
+  if (staleDays > 14) {
+    score -= Math.min(140, 80 + (staleDays - 14) * 3);
+  }
   score -= Math.min(60, (Number(lead.daysAgo) || 0) * 8);
   return score;
 }

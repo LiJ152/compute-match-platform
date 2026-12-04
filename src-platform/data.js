@@ -100,6 +100,7 @@ import {
   extractUpstreamQuoteInfo,
   classifyUpstreamCandidate,
   parseUpstreamSocialInput,
+  computeLeadStaleDays,
   scoreUpstreamLeadPriority,
   buildUpstreamOutreachTexts,
   detectUpstreamSpecConflicts,
@@ -150,7 +151,7 @@ export {
   evaluateBatchResourcePriceTruth, buildPeerMatchmakingText,
   fishpondLeadChannel, buildFishpondWeeklyStats, getDueFishpondFollowups, addDaysIso, checkXhsRepeat,
   buildUpstreamPlatformLinks, extractUpstreamQuoteInfo, classifyUpstreamCandidate,
-  parseUpstreamSocialInput, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts,
+  parseUpstreamSocialInput, computeLeadStaleDays, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts,
   detectUpstreamSpecConflicts, evaluateUpstreamRiskSignals, buildUpstreamEnterpriseLinks,
   computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands,
   UPSTREAM_KB_META, UPSTREAM_ALLIN_BENCHMARKS, BROKERAGE_ANTI_PITFALL_PLAYBOOK,
@@ -2880,6 +2881,7 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
       note: String(raw.note || "").trim(),
       nextFollowAt: String(raw.nextFollowAt || "").trim(),
       contactedAt: String(raw.contactedAt || "").trim(),
+      lastVerifiedAt: String(raw.lastVerifiedAt || "").trim(),
       convertedAt: String(raw.convertedAt || "").trim(),
       followLogs: Array.isArray(raw.followLogs) ? clone(raw.followLogs) : [],
       convertedDemandId: String(raw.convertedDemandId || ""),
@@ -3119,7 +3121,11 @@ export function updateFishpondLeadStatus(id, status, patch = {}) {
   const lead = (state.fishpondLeads || []).find((l) => l.id === id);
   if (!lead) return null;
   if (status) lead.status = status;
-  if (status === "contacted" && !lead.contactedAt) lead.contactedAt = dateToday();
+  if (status === "contacted") {
+    const todayStr = dateToday();
+    if (!lead.contactedAt) lead.contactedAt = todayStr;
+    lead.lastVerifiedAt = todayStr;
+  }
   if (patch && typeof patch === "object") {
     Object.assign(lead, patch);
   }
@@ -3182,6 +3188,24 @@ export function updateFishpondLeadFields(id, patch = {}) {
     lead.taxIncludedEst = lead.priceMode === "未税" && Number(lead.quoteAmount) > 0
       ? Math.round(Number(lead.quoteAmount) * 1.13)
       : null;
+    const rawComposite = [lead.rawText, lead.summary, lead.note, lead.corpCheckNote].filter(Boolean).join(" ");
+    const hasEditedModel = Boolean(lead.modelText && lead.modelText !== "待沟通卡型" && lead.modelText !== "待确认");
+    const recalculated = evaluateUpstreamRiskSignals(rawComposite, {
+      specText: hasEditedModel ? lead.modelText : rawComposite,
+      insuredCount: lead.insuredCount,
+      claimedCards: lead.claimedCards || lead.totalCards,
+      claimedMachines: lead.machineCount,
+      quoteAmount: lead.quoteAmount,
+      quoteUnit: lead.quoteUnit || "元/台/月",
+      priceMode: lead.priceMode || "",
+      allInFlags: lead.allInFlags || {},
+      modelText: lead.modelText || "",
+      regionHint: lead.regionHint || "",
+      deliveryType: lead.deliveryType || undefined
+    });
+    lead.riskLevel = recalculated.riskLevel;
+    lead.riskFlags = recalculated.riskFlags;
+    lead.specConflicts = recalculated.specConflicts;
   }
   lead.updatedAt = now();
   persist();
@@ -3206,6 +3230,7 @@ export function addFishpondLeadNote(id, { text = "", nextFollowAt } = {}) {
       createdAt: now()
     });
     if (lead.followLogs.length > 30) lead.followLogs.length = 30;
+    lead.lastVerifiedAt = todayStr;
   }
   if (hasNext) {
     const cleanDate = String(nextFollowAt || "").trim();
@@ -3225,6 +3250,7 @@ export function markFishpondLeadContacted(id, { followInDays = 2, today = dateTo
   const prevSnapshot = {
     status: lead.status || "fresh",
     contactedAt: lead.contactedAt || "",
+    lastVerifiedAt: lead.lastVerifiedAt || "",
     nextFollowAt: lead.nextFollowAt || ""
   };
   if (lead.status !== "converted") {
@@ -3233,6 +3259,7 @@ export function markFishpondLeadContacted(id, { followInDays = 2, today = dateTo
   if (!lead.contactedAt) {
     lead.contactedAt = today;
   }
+  lead.lastVerifiedAt = today;
   if (!lead.nextFollowAt && Number(followInDays) > 0) {
     lead.nextFollowAt = addDaysIso(today, followInDays);
   }
@@ -3402,13 +3429,16 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
   const totalCards = overrides.rentableCards !== undefined
     ? (Number(overrides.rentableCards) || null)
     : (Number(lead.totalCards) || (machines ? machines * cardsPerMachine : null));
+  const isWrittenConfirmed = overrides.evidenceBasis === "书面材料" || overrides.stockConfirmMethod === "书面材料";
+  const isManuallyConfirmed = Boolean(overrides.manuallyConfirmed) || overrides.evidenceBasis === "人工已确认" || isWrittenConfirmed;
   const quoteAmount = overrides.quoteAmount !== undefined
     ? (Number(overrides.quoteAmount) || null)
     : (Number(lead.quoteAmount) || null);
   const quoteUnit = String(overrides.quoteUnit || lead.quoteUnit || "元/台/月").trim();
-  const priceMode = String(overrides.priceMode || lead.priceMode || "含税").trim();
+  const rawPriceMode = overrides.priceMode !== undefined ? overrides.priceMode : lead.priceMode;
+  const priceMode = String(rawPriceMode || (isManuallyConfirmed ? "含税" : "待确认")).trim();
   const taxIncluded = priceMode === "含税";
-  const invoiceType = String(overrides.invoiceType || (taxIncluded ? "专票" : "待补")).trim();
+  const invoiceType = String(overrides.invoiceType || (isManuallyConfirmed ? (taxIncluded ? "专票" : "待补") : "待补")).trim();
   const feeInclusions = overrides.feeInclusions && typeof overrides.feeInclusions === "object"
     ? { ...overrides.feeInclusions }
     : {
@@ -3433,15 +3463,19 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
       cardsPerMachine
     })
     : { valid: false };
-  const ownershipDefault = lead.handTier === "一手"
-    ? "一手直签"
-    : (lead.handTier === "二手" || lead.handTier === "三手"
-      ? "渠道代维"
-      : (lead.upstreamTier === "tier_a" ? "一手直签" : "渠道代维"));
+  // 证据等级分流：公开来源待核默认不得凭 tier_a 自动写入「一手直签」
+  const ownershipDefault = isManuallyConfirmed
+    ? (lead.handTier === "一手" ? "一手直签" : (lead.handTier === "二手" || lead.handTier === "三手" ? "渠道代维" : "待确认"))
+    : (lead.handTier === "二手" || lead.handTier === "三手" ? "渠道代维" : "待确认");
   const todayStr = dateToday();
+  const stockConfirmMethod = isWrittenConfirmed ? "书面材料" : (isManuallyConfirmed ? "口头确认" : "待确认");
+  const confirmedAt = isManuallyConfirmed ? String(overrides.confirmedAt || todayStr) : "";
+  const validUntil = isManuallyConfirmed ? String(overrides.validUntil || addDaysIso(confirmedAt, 7)) : "";
+  const stockSourceType = isWrittenConfirmed ? "书面证明" : (isManuallyConfirmed ? "人工确认" : "公开来源（待核验）");
+  const quoteSourceType = isWrittenConfirmed ? "书面证明" : (isManuallyConfirmed ? "人工确认" : "公开来源（待核验）");
   const autoQuoteNote = allInPreview.valid && (allInPreview.additions.length > 0 || allInPreview.unitConverted)
     ? `鱼塘原报 ${quoteAmount}${quoteUnit}（${priceMode}），折全包同口径约 ¥${allInPreview.allInMonthly.toLocaleString("zh-CN")}/台/月`
-    : "来自鱼塘上游寻源";
+    : (isManuallyConfirmed ? "来自鱼塘上游寻源（已核实）" : "来自鱼塘公开来源（待核验）");
   const quotes = quoteAmount ? [{
     id: makeId("quote"),
     amount: quoteAmount,
@@ -3450,8 +3484,8 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
     taxIncluded,
     taxRate: taxIncluded ? 13 : 0,
     invoiceType,
-    sourceType: "人工确认",
-    validUntil: addDaysIso(todayStr, 7),
+    sourceType: quoteSourceType,
+    validUntil,
     note: overrides.quoteNote || autoQuoteNote
   }] : [];
 
@@ -3472,12 +3506,12 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
     cardsPerMachine,
     rentableMachines: machines,
     rentableCards: totalCards,
-    stockConfirmMethod: "口头确认",
+    stockConfirmMethod,
     stock: {
       qty: machines ? `${machines}台` : (totalCards ? `${totalCards}卡` : "待核实空机数"),
-      confirmedAt: todayStr,
-      validUntil: addDaysIso(todayStr, 7),
-      sourceType: "人工确认",
+      confirmedAt,
+      validUntil,
+      sourceType: stockSourceType,
       note: [
         lead.upstreamTierLabel || "",
         lead.deliveryType === "远期期货" ? "远期期货" : "",
@@ -3495,6 +3529,7 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
   lead.status = "converted";
   lead.convertedResourceId = resource.id;
   lead.convertedAt = todayStr;
+  if (isManuallyConfirmed) lead.lastVerifiedAt = todayStr;
   lead.nextFollowAt = "";
   lead.updatedAt = now();
   persist();
