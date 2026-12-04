@@ -55,6 +55,8 @@ import {
   computeUpstreamDemandGaps,
   computeInternalUpstreamPriceBand,
   matchUpstreamLeadToActiveDemands,
+  buildFishpondCuratedReason,
+  selectTodayCuratedLeads,
   UPSTREAM_KB_META,
   UPSTREAM_SPEC_RULES,
   BROKERAGE_ANTI_PITFALL_PLAYBOOK,
@@ -2571,4 +2573,80 @@ test("32. 鱼塘底层第二三批升级（F2-1~F2-4 + F3-1~F3-5）：联系方�
   assert.ok((fishpondVueSrc.match(/fp-detail-foot is-sticky-upstream/g) || []).length >= 2, "上下游详情底部都应具备吸底样式");
 
   resetDemo();
+});
+
+test("33. 鱼塘精简终版：主队列「今日精选」默认最多 10 条、需求匹配置顶、单句人话推荐理由（无分数黑盒）", () => {
+  const demands = [
+    {
+      id: "d_xj_h200",
+      customerName: "乌鲁木齐AI视觉",
+      modelText: "H200 八卡整机",
+      machineCount: 8,
+      region: { city: "乌鲁木齐" },
+      status: "需求确认中",
+      isDemo: false
+    }
+  ];
+
+  // 构造 13 条上游线索：1 条无联系方式（应被排除出精选）+ 12 条可联系（应仅精选前 10 条，且新疆匹配需求带电话排第一）
+  const pool = [
+    {
+      id: "no_contact_1",
+      leadRole: "upstream",
+      nickname: "无联系方式机房",
+      regionHint: "乌鲁木齐",
+      modelText: "H200 8卡",
+      machineCount: 8,
+      status: "fresh"
+    },
+    {
+      id: "best_xj_fit",
+      leadRole: "upstream",
+      upstreamTier: "tier_a",
+      nickname: "乌鲁木齐自持智算",
+      regionHint: "乌鲁木齐",
+      modelText: "H200 141G 8卡",
+      machineCount: 8,
+      quoteAmount: 72000,
+      phone: "13800991122",
+      canVisitDc: true,
+      lastVerifiedAt: "2026-12-01",
+      status: "fresh"
+    }
+  ];
+  for (let i = 1; i <= 11; i++) {
+    pool.push({
+      id: `other_${i}`,
+      leadRole: "upstream",
+      upstreamTier: "tier_b",
+      nickname: `华东机房${i}`,
+      regionHint: "杭州",
+      modelText: "RTX 4090 8卡",
+      machineCount: 4,
+      wechat: `wx_dc_${i}`,
+      lastVerifiedAt: "2026-12-02",
+      status: "fresh"
+    });
+  }
+
+  const curatedRes = selectTodayCuratedLeads(pool, {
+    limit: 10,
+    today: "2026-12-04",
+    activeDemandCities: ["乌鲁木齐"],
+    demands,
+    hideDemo: false
+  });
+  assert.equal(curatedRes.curated.length, 10, "默认今日精选最多 10 条");
+  assert.equal(curatedRes.totalCount, 12, "应排除四无联系方式线索并保留全部 12 条可联系线索");
+  assert.equal(curatedRes.hiddenCount, 2, "超出 10 条的 2 条应收纳到查看全部而不删除");
+  assert.equal(curatedRes.curated[0].id, "best_xj_fit", "新疆主场+需求匹配+有电话+近期已核应排第 1");
+  assert.ok(curatedRes.curated.every((l) => hasAnyContact(l)), "今日精选每条都必须至少有 1 种联系方式");
+
+  // 单句人话推荐理由（清晰无分数黑盒）
+  const reason = buildFishpondCuratedReason(pool[1], { demands, today: "2026-12-04" });
+  assert.match(reason, /乌鲁木齐/);
+  assert.match(reason, /H200 8台匹配/);
+  assert.match(reason, /有电话/);
+  assert.match(reason, /3天前已核/);
+  assert.ok(!/分|score/i.test(reason), "人话推荐理由不得展示复杂分数");
 });

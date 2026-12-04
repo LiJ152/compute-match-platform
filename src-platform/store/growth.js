@@ -3195,7 +3195,9 @@ export const UPSTREAM_PRIORITY_WEIGHTS = {
   weakFirsthand: 15,
   xinjiangHome: 80,
   sameDemandCity: 40,
-  sameCityVisitBonus: 60
+  sameCityVisitBonus: 60,
+  demandExactMatch: 180,
+  demandModelMatch: 95
 };
 
 function normMatchCity(raw = "") {
@@ -3204,11 +3206,16 @@ function normMatchCity(raw = "") {
     .trim();
 }
 
-export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday(), activeDemandCities = [] } = {}) {
+export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday(), activeDemandCities = [], matchedDemands = null } = {}) {
   const W = UPSTREAM_PRIORITY_WEIGHTS;
   let score = 0;
   if (lead.nextFollowAt && lead.nextFollowAt <= today && lead.status !== "converted" && lead.status !== "archived") {
     score += W.dueFollowup;
+  }
+  // 与当前活跃需求的卡型/台数/地域/交付时间匹配度优先置顶
+  if (Array.isArray(matchedDemands) && matchedDemands.length > 0) {
+    const hasCleanFit = matchedDemands.some((m) => !m.qtyMismatch && !m.regionMismatch && !m.dateConflict);
+    score += hasCleanFit ? W.demandExactMatch : W.demandModelMatch;
   }
   // 运营商折叠仅作展示收纳，不再额外扣分降级
   if (lead.upstreamTier === "tier_a") {
@@ -3465,4 +3472,100 @@ export function matchUpstreamLeadToActiveDemands(lead = {}, demands = [], { hide
     .sort((a, b) => a._rank - b._rank)
     .slice(0, 4)
     .map(({ _rank, ...item }) => item);
+}
+
+/**
+ * 鱼塘「今日精选」单句人话推荐理由（纯规则生成，不展示复杂分数、不做黑盒排名）
+ */
+export function buildFishpondCuratedReason(lead = {}, { demands = [], matchedDemands = null, inventoryMatch = null, today = dateToday(), hideDemo = false } = {}) {
+  if (!lead || typeof lead !== "object") return "";
+  const parts = [];
+  const fam = extractCanonicalModelFamily(lead.modelText || lead.rawText || "");
+  const isUpstream = lead.leadRole === "upstream";
+
+  if (isUpstream) {
+    if (lead.regionHint) parts.push(String(lead.regionHint).trim());
+    const hits = Array.isArray(matchedDemands)
+      ? matchedDemands
+      : matchUpstreamLeadToActiveDemands(lead, demands, { hideDemo });
+    if (hits.length > 0) {
+      const top = hits[0];
+      const qtyTxt = top.machineCount ? ` ${top.machineCount}台` : "";
+      const fitTxt = top.qtyMismatch ? "台数待对" : (top.regionMismatch ? "异地可谈" : "匹配");
+      parts.push(`${fam || "同型号"}${qtyTxt}${fitTxt}`);
+    } else if (fam || (lead.modelText && !/待沟通|待确认/.test(lead.modelText))) {
+      const modelLabel = fam || String(lead.modelText).trim().slice(0, 10);
+      parts.push(`${modelLabel}${lead.machineCount ? ` ${lead.machineCount}台` : ""}`);
+    }
+  } else {
+    if (inventoryMatch?.matched) {
+      parts.push(inventoryMatch.badge || "库里有可配");
+    } else if (fam || (lead.modelText && !/待沟通|待确认/.test(lead.modelText))) {
+      const modelLabel = fam || String(lead.modelText).trim().slice(0, 10);
+      parts.push(`${modelLabel}${lead.machineCount ? ` ${lead.machineCount}台` : ""}`);
+    }
+  }
+
+  // 联系方式标签
+  if (String(lead.phone || "").trim()) parts.push("有电话");
+  else if (String(lead.email || "").trim()) parts.push("有邮箱");
+  else if (String(lead.wechat || "").trim()) parts.push("仅微信");
+  else if (String(lead.qq || "").trim()) parts.push("仅QQ");
+  else parts.push("待补联系方式");
+
+  // 核验时效 / 一手可看机证据
+  const verifiedIso = String(lead.lastVerifiedAt || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(verifiedIso)) {
+    const vDays = computeLeadStaleDays({ lastVerifiedAt: verifiedIso }, { today });
+    parts.push(vDays <= 0 ? "今日已核" : `${vDays}天前已核`);
+  } else {
+    const stale = computeLeadStaleDays(lead, { today });
+    if (stale > 14) {
+      parts.push(`${stale}天未核`);
+    } else if (isUpstream && lead.canVisitDc) {
+      parts.push("可看机/试机");
+    } else if (isUpstream && lead.upstreamTier === "tier_a") {
+      parts.push(lead.upstreamTierLabel || "疑似一手");
+    } else if (!isUpstream && lead.daysLeft != null && Number(lead.daysLeft) >= 0 && Number(lead.daysLeft) <= 5) {
+      parts.push(`剩${lead.daysLeft}天截止`);
+    } else if (!isUpstream && lead.needLevel === "high") {
+      parts.push("高意向");
+    }
+  }
+
+  return parts.filter(Boolean).slice(0, 4).join("｜");
+}
+
+/**
+ * 鱼塘主队列「今日精选」：默认只输出最多 limit（10）条最值得处理的有效线索，不删除其余线索
+ */
+export function selectTodayCuratedLeads(leads = [], { limit = 10, today = dateToday(), activeDemandCities = [], demands = [], resources = [], deals = [], hideDemo = false } = {}) {
+  const maxItems = Math.max(1, Number(limit) || 10);
+  const eligible = (Array.isArray(leads) ? leads : []).filter((l) => {
+    if (!l || (hideDemo && l.isDemo)) return false;
+    if (l.status === "converted" || l.status === "archived") return false;
+    return contactTier(l) >= 1;
+  });
+
+  const scored = eligible.map((lead) => {
+    const isUpstream = lead.leadRole === "upstream";
+    if (isUpstream) {
+      const matched = matchUpstreamLeadToActiveDemands(lead, demands, { hideDemo });
+      const score = scoreUpstreamLeadPriority(lead, { today, activeDemandCities, matchedDemands: matched });
+      return { lead, score };
+    }
+    const invMatch = matchFishpondLeadToInventory(lead, resources, deals, { today, hideDemo });
+    const score = scoreFishpondLeadPriority(lead, { today, inventoryMatched: invMatch.matched });
+    return { lead, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+  const allOrdered = scored.map((s) => s.lead);
+  const curated = allOrdered.slice(0, maxItems);
+  return {
+    curated,
+    allOrdered,
+    totalCount: allOrdered.length,
+    hiddenCount: Math.max(0, allOrdered.length - curated.length)
+  };
 }

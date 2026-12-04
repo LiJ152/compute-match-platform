@@ -155,6 +155,23 @@
               >清空</button>
               <span v-else class="fp-kbd-tip small muted" title="按键盘 ↑ / ↓ 极速切换上下条">↑↓</span>
             </div>
+            <div v-if="leadStatusTab === 'fresh' && !queueSearch.trim() && filteredQueueLeads.length" class="fp-curated-bar small">
+              <span class="fp-curated-label">
+                {{ showAllQueueLeads ? `全部可联系线索（共 ${filteredQueueLeads.length} 条）` : `今日精选（最多 10 条${filteredQueueLeads.length > 10 ? ` · 共 ${filteredQueueLeads.length} 条` : ''}）` }}
+              </span>
+              <button
+                v-if="!showAllQueueLeads && curatedHiddenCount > 0"
+                type="button"
+                class="link-button small"
+                @click="showAllQueueLeads = true"
+              >查看全部 ({{ filteredQueueLeads.length }})</button>
+              <button
+                v-else-if="showAllQueueLeads && filteredQueueLeads.length > 10"
+                type="button"
+                class="link-button small"
+                @click="showAllQueueLeads = false"
+              >只看精选 10 条</button>
+            </div>
           </div>
 
           <div v-if="displayedLeads.length" ref="leadListRef" class="fp-queue-list">
@@ -201,6 +218,9 @@
                   <span v-if="lead.isDemo" class="tag gray">样例</span>
                 </div>
 
+                <div v-if="getLeadCuratedReason(lead)" class="fp-q-reason small">{{ getLeadCuratedReason(lead) }}</div>
+                <div v-if="leadMasterHint(lead)" class="fp-q-master-hint small">{{ leadMasterHint(lead) }}</div>
+
                 <p class="fp-q-preview">{{ lead.summary || lead.rawText }}</p>
               </template>
 
@@ -246,9 +266,18 @@
                   </span>
                 </div>
 
+                <div v-if="getLeadCuratedReason(lead)" class="fp-q-reason small">{{ getLeadCuratedReason(lead) }}</div>
+                <div v-if="leadMasterHint(lead)" class="fp-q-master-hint small">{{ leadMasterHint(lead) }}</div>
+
                 <p class="fp-q-preview">{{ lead.whyNowHook || lead.rawText || lead.summary }}</p>
               </template>
             </article>
+
+            <!-- 今日精选超 10 条时底部提供展开全部按钮 -->
+            <div v-if="!showAllQueueLeads && curatedHiddenCount > 0" class="fp-carrier-fold-bar">
+              <span class="small muted">今日精选仅展示前 10 条，其余 {{ curatedHiddenCount }} 条未主动打扰</span>
+              <button type="button" class="link-button small" @click="showAllQueueLeads = true">查看全部 ({{ filteredQueueLeads.length }})</button>
+            </div>
 
             <!-- 上游模式：三大运营商默认折叠条（展示收纳，非资质否定） -->
             <div v-if="activeTrack === 'upstream' && foldedCarrierCount > 0" class="fp-carrier-fold-bar">
@@ -1885,6 +1914,7 @@ import {
   computeUpstreamDemandGaps,
   computeInternalUpstreamPriceBand,
   matchUpstreamLeadToActiveDemands,
+  buildFishpondCuratedReason,
   BROKERAGE_ANTI_PITFALL_PLAYBOOK,
   UPSTREAM_VERIFY_TRIO,
   checkCorpScaleMismatch,
@@ -1916,6 +1946,7 @@ const activeTrack = ref('upstream') // 默认首屏直达「找上游机房」�
 const showMoreMenu = ref(false)
 const moreMenuRef = ref(null)
 const queueSearch = ref('')
+const showAllQueueLeads = ref(false)
 const showCarriers = ref(false)
 const upstreamDiscoverRunning = ref(false)
 const radarKeyword = ref('')
@@ -1946,6 +1977,7 @@ function switchTrack(track) {
   activeTrack.value = nextTrack
   leadStatusTab.value = lastStatusTabByTrack.value[nextTrack] || 'fresh'
   showEditLead.value = false
+  showAllQueueLeads.value = false
   outreachVariant.value = 0
   queueSearch.value = ''
   nextTick(() => {
@@ -2954,11 +2986,54 @@ function leadContactTier(lead) {
   return contactTier(lead)
 }
 
+function getLeadCuratedReason(lead) {
+  if (!lead) return ''
+  const hideDemo = Boolean(props.state.settings?.hideDemo)
+  if (lead.leadRole === 'upstream') {
+    return buildFishpondCuratedReason(lead, {
+      demands: props.state.demands || [],
+      today: todayStr.value,
+      hideDemo
+    })
+  }
+  return buildFishpondCuratedReason(lead, {
+    inventoryMatch: getLeadInventoryMatch(lead),
+    today: todayStr.value,
+    hideDemo
+  })
+}
+
+function leadMasterHint(lead) {
+  if (!lead) return ''
+  const bits = []
+  if (lead.matchedLibraryName) {
+    bits.push(`已有主档：${lead.matchedLibraryName}`)
+  }
+  const lastDate = lead.contactedAt || lead.followLogs?.[0]?.date || ''
+  const lastNote = String(lead.note || lead.followLogs?.[0]?.text || '').trim()
+  if (lastDate || lastNote) {
+    const datePart = lastDate ? String(lastDate).slice(5, 10) : ''
+    const notePart = lastNote ? lastNote.slice(0, 26) : ''
+    bits.push(`上次联系：${[datePart, notePart].filter(Boolean).join(' · ')}`)
+  }
+  return bits.join(' ｜ ')
+}
+
+function scoreUpstreamForQueue(lead) {
+  const matched = matchUpstreamLeadToActiveDemands(lead, props.state.demands || [], {
+    hideDemo: Boolean(props.state.settings?.hideDemo)
+  })
+  return scoreUpstreamLeadPriority(lead, {
+    today: todayStr.value,
+    activeDemandCities: activeDemandCities.value,
+    matchedDemands: matched
+  })
+}
+
 const upstreamFreshLeads = computed(() =>
   upstreamAllLeads.value
     .filter(l => l._effectiveStatus === 'fresh' && contactTier(l) >= 1)
-    .sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value, activeDemandCities: activeDemandCities.value })
-      - scoreUpstreamLeadPriority(a, { today: todayStr.value, activeDemandCities: activeDemandCities.value }))
+    .sort((a, b) => scoreUpstreamForQueue(b) - scoreUpstreamForQueue(a))
 )
 function leadStaleDays(lead) {
   return computeLeadStaleDays(lead, { today: todayStr.value })
@@ -3018,7 +3093,7 @@ const foldedCarrierCount = computed(() => {
   return statusScopedBaseLeads.value.filter((l) => l.isCarrier || l.upstreamTier === 'tier_c_carrier').length
 })
 
-const displayedLeads = computed(() => {
+const filteredQueueLeads = computed(() => {
   let list = statusScopedBaseLeads.value
   if (activeTrack.value === 'upstream') {
     if (!showCarriers.value) {
@@ -3038,6 +3113,18 @@ const displayedLeads = computed(() => {
   }
   return list
 })
+
+const isCuratedCapActive = computed(() =>
+  leadStatusTab.value === 'fresh' && !queueSearch.value.trim() && !showAllQueueLeads.value
+)
+
+const displayedLeads = computed(() =>
+  isCuratedCapActive.value ? filteredQueueLeads.value.slice(0, 10) : filteredQueueLeads.value
+)
+
+const curatedHiddenCount = computed(() =>
+  Math.max(0, filteredQueueLeads.value.length - displayedLeads.value.length)
+)
 
 const activeLead = computed(() =>
   displayedLeads.value.find(l => l.id === activeLeadId.value)
@@ -3309,6 +3396,7 @@ function focusLeadById(rawId) {
   leadStatusTab.value = (found._effectiveStatus !== 'converted' && found._effectiveStatus !== 'archived' && contactTier(found) === 0)
     ? 'no_contact'
     : (found._effectiveStatus || 'fresh')
+  showAllQueueLeads.value = true
   selectLead(found)
   nextTick(() => {
     const el = leadListRef.value?.querySelector?.(`[data-lead-id="${targetId}"]`)
@@ -5715,6 +5803,36 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.fp-curated-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: #F4F9F8;
+  border: 1px solid #D7E8E4;
+}
+.fp-curated-label {
+  font-weight: 600;
+  color: #165B54;
+}
+.fp-q-reason {
+  color: #165B54;
+  background: #F2FAF7;
+  border: 1px solid #D4EBE4;
+  border-radius: 6px;
+  padding: 3px 7px;
+  line-height: 1.4;
+}
+.fp-q-master-hint {
+  color: #6B5322;
+  background: #FFFBF0;
+  border: 1px solid #ECD8A8;
+  border-radius: 6px;
+  padding: 2px 7px;
+  line-height: 1.4;
 }
 .fp-top-gap-strip {
   display: flex;

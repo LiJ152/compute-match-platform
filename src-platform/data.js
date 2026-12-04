@@ -112,6 +112,8 @@ import {
   computeUpstreamDemandGaps,
   computeInternalUpstreamPriceBand,
   matchUpstreamLeadToActiveDemands,
+  buildFishpondCuratedReason,
+  selectTodayCuratedLeads,
   UPSTREAM_KB_META,
   UPSTREAM_ALLIN_BENCHMARKS,
   BROKERAGE_ANTI_PITFALL_PLAYBOOK,
@@ -156,7 +158,7 @@ export {
   buildUpstreamPlatformLinks, extractUpstreamQuoteInfo, classifyUpstreamCandidate,
   parseUpstreamSocialInput, computeLeadStaleDays, scoreUpstreamLeadPriority, buildUpstreamOutreachTexts,
   detectUpstreamSpecConflicts, evaluateUpstreamRiskSignals, buildUpstreamEnterpriseLinks,
-  computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands,
+  computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands, buildFishpondCuratedReason, selectTodayCuratedLeads,
   UPSTREAM_KB_META, UPSTREAM_ALLIN_BENCHMARKS, BROKERAGE_ANTI_PITFALL_PLAYBOOK,
   UPSTREAM_VERIFY_TRIO, runUpstreamSpecAudit, checkCorpScaleMismatch,
   normalizeQuoteToMonthlyMachine, calculateUpstreamAllInMonthly, evaluateResourceAllInMonthly, normalizeUpstreamEntityKey
