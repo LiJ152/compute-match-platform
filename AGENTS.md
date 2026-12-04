@@ -21,6 +21,9 @@
 - **双对话严格分工（防文件打架）**：固定采用「产品总监（纯策划）」与「技术总监（唯一开发上线）」分工——策划类对话仅做只读调研、业务方案与独立样图，**严禁修改项目业务代码、提交 Git 或部署上线**，且出方案前须先读最新 `HANDOFF.md`；凡改代码、跑测试、推 Git、部署阿里云统一由唯一主开发对话执行，杜绝多对话并发改文件冲突。
 - **技术总监专属核心记忆档案（换电脑冷启动）**：`.agent-memory/tech-director/TECH_DIRECTOR_CORE.md`（同目录附全局沟通偏好备份 `GLOBAL_PREFERENCES.md`）及 Google Drive「算力撮合台-协作中转」文件夹中的同名镜像 `技术总监AI专属核心记忆档案.md`（File ID: `1dKoO70gy_yv76qVMUwEIbv7lvQa4edHw`）**仅限技术总监主开发对话维护与更新**，其他对话只读勿改；新电脑或新开开发对话优先读取该档案即可瞬间恢复全套业务偏好、架构地图、踩坑经验与线上基线；重大里程碑或上线后同步更新 Git 与云盘原位镜像，严禁写入任何真实公网 IP、管理员密码、私钥路径或 API 密钥。
 - **严禁擅自调用 swarm**：未经用户当次明确输入 `/swarm` 或明确要求使用 swarm，严禁擅自启动或调用 swarm（多智能体蜂群），一律单兵直接处理。
+- **严禁擅自跨窗口沟通**：除非用户在当次消息中明确要求联系或同步给其他对话窗口，否则严禁主动跨窗口发消息。
+- **能自己验证绝不推给用户 & 只请示大方针**：本地可用隔离沙箱、脚本或内置浏览器跑通的测试、填表验收与排雷全部主动自测修透并清场；只请示业务大方向、重大取舍与红线边界，琐碎文案与交互细节自主按最优实践把关定稿。
+- **「上传到 git / 同步记忆」换电脑无缝口令**：用户说「同步到 git / 推」时自动完成「刷新断点与习惯档案 → 脱敏扫描 → 推送活跃分支」；新电脑说「同步记忆 / 现在到哪一步了 / 接着做」时优先读 `HANDOFF.md` 顶部断点、`TECH_DIRECTOR_CORE.md` 与 `GLOBAL_PREFERENCES.md`，立刻大白话报出精确接续点。
 
 ## 3. Vue 3 + Vite 防踩坑与审美铁律
 - **最小 Diff**：只改与当前任务直接相关的代码，绝不顺手格式化或重构无关代码块；禁止擅自删除原有注释、兼容处理与空值兜底。
@@ -41,7 +44,7 @@
 ## 5. 验收、提交与备用通道
 - **真实构建命令**：`npx vite build --config vite.platform.config.js`（**绝不使用 `package.json` 中的 `npm run build`**，那是旧移动端构建命令）。
 - **全量回归与真机视觉自检**：
-  - 命令行必跑：在 `src-platform/tests/` 下显式列出并跑通全部测试文件（当前基线 `19 个文件 / 179/179`）+ `npx vite build --config vite.platform.config.js` + `git diff 550d0e6 -- src/ index.html vite.config.js` 为空。
+  - 命令行必跑：在 `src-platform/tests/` 下显式列出并跑通全部测试文件（当前基线 `19 个文件 / 183/183`）+ `npx vite build --config vite.platform.config.js` + `git diff 550d0e6 -- src/ index.html vite.config.js` 为空。
   - **UI 必做真机截图自检**：凡涉及页面布局、样式、字号或新视图的改动，向用户汇报前**必须主动调用内置浏览器打开本地预览逐页截图并肉眼自检**（排查横向溢出滚动条、小字省略截断、标题单字折行、按钮拥挤），修完瑕疵复验通过后再交付。
   - **真实业务实战验收与清场红线**：用户要求“模拟/实战测试”时，必须优先走真实业务路径（真实巡源抓取、真实外部公告/网页原文粘贴与完整端到端流程），**严禁只用自己编造的规整假文本应付验收**；演示样例禁止出现逼真手机号或微信号，且每次本地测试结束后必须把测试记录与反馈残留清理归零，绝不污染用户真实数据。
 - **规范提交**：每批独立 commit 并推送 `origin/master`（**默认仅推 Git，暂不自动同步阿里云，待用户明确确认上线时再执行 `.\deploy\deploy.ps1`**）。
@@ -58,4 +61,5 @@
 - PowerShell 5.1 不支持 `&&`，串联命令统一使用 `; if ($LASTEXITCODE -eq 0) { ... }`。
 - `node --test` 在 Windows PowerShell 下不展开通配符，须显式列出 `src-platform/tests/*.test.js` 的具体文件名。
 - 通过 SSH 向 Linux 传入多行 bash 脚本时，先经 `tr -d '\r' | bash -s` 剥离 CRLF。
+- 若工作区默认打开在空目录（如 `D:\工作区\撮合平台`），真实 Git 仓库位于项目根目录（本机为 `D:\工作区\算力中心\撮合测试版`）；本地预览密码档案与阿里云线上密码档案相互独立、部署互不覆盖。
 - 本机 Git 凭据管理器存在多个 GitHub 账号，非交互推送本仓库时须显式指定账号与防卡死超时：`$env:GIT_TERMINAL_PROMPT="0"; $env:GCM_INTERACTIVE="never"; git -c credential.https://github.com.username=LiJ152 -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 push origin master`。
