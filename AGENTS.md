@@ -41,8 +41,9 @@
 ## 5. 验收、提交与备用通道
 - **真实构建命令**：`npx vite build --config vite.platform.config.js`（**绝不使用 `package.json` 中的 `npm run build`**，那是旧移动端构建命令）。
 - **全量回归与真机视觉自检**：
-  - 命令行必跑：在 `src-platform/tests/` 下显式列出并跑通全部测试文件（当前基线 `16 个文件 / 147/147`）+ `npx vite build --config vite.platform.config.js` + `git diff 550d0e6 -- src/ index.html vite.config.js` 为空。
+  - 命令行必跑：在 `src-platform/tests/` 下显式列出并跑通全部测试文件（当前基线 `19 个文件 / 179/179`）+ `npx vite build --config vite.platform.config.js` + `git diff 550d0e6 -- src/ index.html vite.config.js` 为空。
   - **UI 必做真机截图自检**：凡涉及页面布局、样式、字号或新视图的改动，向用户汇报前**必须主动调用内置浏览器打开本地预览逐页截图并肉眼自检**（排查横向溢出滚动条、小字省略截断、标题单字折行、按钮拥挤），修完瑕疵复验通过后再交付。
+  - **真实业务实战验收与清场红线**：用户要求“模拟/实战测试”时，必须优先走真实业务路径（真实巡源抓取、真实外部公告/网页原文粘贴与完整端到端流程），**严禁只用自己编造的规整假文本应付验收**；演示样例禁止出现逼真手机号或微信号，且每次本地测试结束后必须把测试记录与反馈残留清理归零，绝不污染用户真实数据。
 - **规范提交**：每批独立 commit 并推送 `origin/master`（**默认仅推 Git，暂不自动同步阿里云，待用户明确确认上线时再执行 `.\deploy\deploy.ps1`**）。
 - **Google Drive 仅作备用通道**：日常简短沟通与交付回执继续在聊天中直接收发，不走 Google Drive；仅在「仓库改私有后需要 Gemini 审代码/查 diff」或「长方案、大段报错日志、业务报价表/数据备份不方便复制」时，通过 Google Drive 的「算力撮合台-协作中转」文件夹中转。严禁将服务器密码、SSH 私钥、`.env` 或 `.env.deploy` 放进 Google Drive。
 - **标准交付回执**：每批推送完成后固定按以下结构汇报，**全程使用大白话，禁止堆砌代码变量名或晦涩技术术语**：
