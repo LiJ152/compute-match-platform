@@ -268,3 +268,30 @@ test("19. buildFinancialCsv 输出带 BOM 的财务对账表并包含黄金算�
   assert.match(csv, /4439\.7/);
   data.reseedDemoState();
 });
+
+test("20. 续期依据门槛：口头确认不洗白暂不可用、书面材料/退租回流可恢复可租、累计 renewCount 并写变更流水", () => {
+  data.reseedDemoState();
+  const res = data.saveResource({
+    supplierName: "续期门槛测试机房",
+    modelText: "H200 8卡",
+    rentableMachines: 4,
+    cardsPerMachine: 8,
+    stock: { qty: 4, status: "暂不可用", sourceType: "人工确认", validUntil: "2026-12-30" },
+    quotes: [{ amount: 72000, unit: "元/台/月", validUntil: "2026-11-01", status: "已过期" }]
+  });
+  // 非法 basis 抛错
+  assert.throws(() => data.renewResourceValidity(res.id, 7, { basis: "随便写" }));
+
+  // 口头确认：顺延日期、renewCount=1、但绝不把「暂不可用」洗白成「可租」
+  const rOral = data.renewResourceValidity(res.id, 7, { basis: "口头确认" });
+  assert.equal(rOral.stockStatus, "暂不可用", "口头确认绝不允许把暂不可用翻回可租");
+  assert.equal(rOral.renewCount, 1);
+  assert.equal(rOral.stockConfirmMethod, "口头确认");
+
+  // 书面材料：允许恢复为「可租」，renewCount=2，fieldHistory 留痕
+  const rWritten = data.renewResourceValidity(res.id, 7, { basis: "书面材料" });
+  assert.equal(rWritten.stockStatus, "可租", "拿到书面确认才允许恢复可租");
+  assert.equal(rWritten.renewCount, 2);
+  assert.ok(data.state.fieldHistory.some((h) => h.entityId === res.id && h.field === "renew" && h.newValue?.basis === "书面材料"));
+  data.reseedDemoState();
+});

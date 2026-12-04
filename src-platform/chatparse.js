@@ -304,8 +304,9 @@ function extractContacts(raw, options = {}) {
   }
   const phoneMatch = String(raw || "").match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})(?!\d)/);
   const phone = phoneMatch ? phoneMatch[1].replace(/[\s-]+/g, "") : "";
-  const wxMatch = String(raw || "").match(/(?:vx|wx|wechat|微信号|微信)\s*[:：]?\s*([a-zA-Z0-9_-]{4,32})/i);
-  const wechat = wxMatch ? wxMatch[1].trim() : "";
+  const wxMatch = String(raw || "").match(/(?:(?<![a-zA-Z0-9])(?:vx|wx|wechat)|微信号|微信)\s*[:：]?\s*([a-zA-Z0-9_-]{4,32})/i);
+  const rawWx = wxMatch ? wxMatch[1].trim() : "";
+  const wechat = /^(?:idia-smi|nvidia|smi|vram|nvlink|cuda|roce|http|https|www\.)/i.test(rawWx) ? "" : rawWx;
   const contacts = (speaker || phone || wechat)
     ? [{ name: speaker || "联系人", phone, wechat, preferredChannel: "微信" }]
     : [];
@@ -782,8 +783,9 @@ function extractExtraContactFields(text, fallbackQq = "") {
   const raw = String(text || "");
   const phoneMatch = raw.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})(?!\d)/);
   const phone = phoneMatch ? phoneMatch[1].replace(/[\s-]+/g, "") : "";
-  const wxMatch = raw.match(/(?:vx|wx|wechat|微信号|微信|V|v)\s*[:：]?\s*([a-zA-Z][a-zA-Z0-9_-]{3,31}|[a-zA-Z0-9_-]{5,32})/i);
+  const wxMatch = raw.match(/(?:(?<![a-zA-Z0-9])(?:vx|wx|wechat|v号|v信|加v)|微信号|微信)\s*[:：]?\s*([a-zA-Z][a-zA-Z0-9_-]{3,31}|[a-zA-Z0-9_-]{5,32})/i);
   let wechat = wxMatch ? wxMatch[1].trim() : "";
+  if (/^(?:idia-smi|nvidia|smi|vram|nvlink|cuda|roce|http|https|www\.)/i.test(wechat)) wechat = "";
   if (/^(?:同号|手机同号|电话同号|同步)$/i.test(wechat)) wechat = phone;
   if (!wechat && /微信同号|vx同号|wx同号|微电同号/i.test(raw) && phone) wechat = phone;
   const qqMatch = raw.match(/(?:qq|QQ|企鹅)\s*[:：]?\s*(\d{5,12})/);

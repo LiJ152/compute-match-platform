@@ -790,7 +790,38 @@
     @close="showCustomerQuote = false"
     @notify="$emit('notify', $event)"
     @dispatched="onQuoteDispatched"
+    @goto-registration="showCustomerQuote = false; activeTab = 'poc'"
   />
+  <div v-if="stageGuardModal" class="modal-backdrop" @click.self="stageGuardModal = null">
+    <section class="modal-card" style="width:min(460px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="确认切换商机阶段">
+      <h2 style="margin:0 0 8px;font-size:16px">
+        {{ stageGuardModal.mode === 'back' ? '确认回退商机阶段' : '确认跨级推进商机阶段' }}
+      </h2>
+      <p class="small muted" style="margin:0 0 12px;line-height:1.55">
+        <template v-if="stageGuardModal.mode === 'back'">
+          将从「<b>{{ stages[stageGuardModal.fromIndex] }}</b>」回退到「<b>{{ stages[stageGuardModal.targetIndex] }}</b>」，请写一句简短回退原因方便日后追溯：
+        </template>
+        <template v-else>
+          将从「<b>{{ stages[stageGuardModal.fromIndex] }}</b>」直接跨级切到「<b>{{ stages[stageGuardModal.targetIndex] }}</b>」，中间跳过的报价/试机/报备节点会保持留空（切换后 15 秒内可一键撤销）。
+        </template>
+      </p>
+      <label v-if="stageGuardModal.mode === 'back'" class="field" style="margin-bottom:12px">
+        <span>回退原因 *</span>
+        <input
+          v-model="stageGuardModal.reason"
+          class="input"
+          placeholder="如：客户临时调整卡型，需重新报价"
+          @keydown.enter.prevent="confirmStageGuardJump"
+        />
+      </label>
+      <div class="modal-actions">
+        <button class="btn" type="button" @click="stageGuardModal = null">取消</button>
+        <button class="btn btn-pri" type="button" @click="confirmStageGuardJump">
+          {{ stageGuardModal.mode === 'back' ? '确认回退并留痕' : '确认切换阶段' }}
+        </button>
+      </div>
+    </section>
+  </div>
 </template>
 
 <script setup>
@@ -1305,6 +1336,14 @@ function undoLastAutoSave() {
   const snap = lastUndo.value
   if (!snap || !deal.value || snap.dealId !== deal.value.id) return
   try {
+    if (snap.kind === 'stage') {
+      props.api.updateDealStage(snap.dealId, snap.stage)
+      activeTab.value = tabForStage(snap.stage)
+      lastUndo.value = null
+      saveIndicator.value = '已撤销刚才的阶段切换'
+      emit('notify', `已撤回至「${stages[snap.stage]}」阶段`)
+      return
+    }
     props.api.saveDeal({
       ...deal.value,
       contract: restoreObject(deal.value.contract, snap.contract),
@@ -1829,15 +1868,57 @@ function onQuoteDispatched(payload) {
   } catch (e) { emit('notify', e.message || '同步对客报价失败') }
 }
 
-function jumpToStage(targetIndex) {
-  if (!deal.value || deal.value.status === '已关闭') return
-  activeTab.value = tabForStage(targetIndex)
-  if (targetIndex === 6 || targetIndex === 7) showContractDetails.value = true
-  if (Number(deal.value.stage) === targetIndex) return
+const stageGuardModal = ref(null)
+
+function applyStageJump(targetIndex, { backReason = '' } = {}) {
+  const prevStage = Number(deal.value.stage) || 0
   try {
     props.api.updateDealStage(deal.value.id, targetIndex)
+    if (backReason) {
+      props.api.addFollowUp('deal', deal.value.id, {
+        channel: '系统',
+        content: `阶段回退（${stages[prevStage]} → ${stages[targetIndex]}）：${backReason}`,
+        origin: '阶段回退'
+      })
+    }
+    activeTab.value = tabForStage(targetIndex)
+    if (targetIndex === 6 || targetIndex === 7) showContractDetails.value = true
+    lastUndo.value = { kind: 'stage', dealId: deal.value.id, stage: prevStage }
+    markSaved(`已切换至「${stages[targetIndex]}」`, { canUndo: true })
     emit('notify', `已切换到「${stages[targetIndex]}」阶段并留痕`)
   } catch (error) { emit('notify', error.message) }
+}
+
+function jumpToStage(targetIndex) {
+  if (!deal.value || deal.value.status === '已关闭') return
+  const current = Number(deal.value.stage) || 0
+  if (current === targetIndex) {
+    activeTab.value = tabForStage(targetIndex)
+    if (targetIndex === 6 || targetIndex === 7) showContractDetails.value = true
+    return
+  }
+  if (targetIndex < current) {
+    stageGuardModal.value = { mode: 'back', fromIndex: current, targetIndex, reason: '' }
+    return
+  }
+  if (targetIndex - current >= 2) {
+    stageGuardModal.value = { mode: 'forward', fromIndex: current, targetIndex, reason: '' }
+    return
+  }
+  applyStageJump(targetIndex)
+}
+
+function confirmStageGuardJump() {
+  const modal = stageGuardModal.value
+  if (!modal) return
+  if (modal.mode === 'back' && !String(modal.reason || '').trim()) {
+    emit('notify', '请填写一句简短的回退原因再确认')
+    return
+  }
+  const target = modal.targetIndex
+  const reason = String(modal.reason || '').trim()
+  stageGuardModal.value = null
+  applyStageJump(target, { backReason: reason })
 }
 function advanceStage() {
   if (Number(deal.value.stage) >= 8) return emit('notify', '当前已到服务费结算阶段')

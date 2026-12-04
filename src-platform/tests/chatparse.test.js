@@ -251,3 +251,17 @@ test("群聊细节修复：屏蔽合作市误判、识别内蒙简称、保留�
   assert.equal(r4.items[0].resource.rentableMachines, 2);
   assert.equal(r4.items[0].needsRoleConfirm, true);
 });
+
+test("回归：微信群聊里出现 nvidia-smi / NVLink / VRAM 绝不误提取为微信号", () => {
+  const txt = `老王 14:20
+庆阳自有机房出 4 台 H100 80G 八卡整机，含 NVLink 和 1.5T 内存，支持远程看 nvidia-smi，月租 7.2 万含税包电
+老李 14:22
+求租 2 台 4090 24G VRAM 整机，预算 3 万/月，请联系 vx: li_buyer_2026`;
+  const res = analyzeGroupChat(txt);
+  const wang = res.items.find((it) => it.speaker === "老王");
+  const li = res.items.find((it) => it.speaker === "老李");
+  assert.ok(wang, "应识别老王的放盘");
+  assert.equal(wang.resource?.contacts?.[0]?.wechat || "", "", "nvidia-smi / NVLink 绝不能被误提取为微信号");
+  assert.ok(li, "应识别老李的需求");
+  assert.equal(li.demand?.contacts?.[0]?.wechat, "li_buyer_2026", "真实 vx 微信号应正常提取");
+});

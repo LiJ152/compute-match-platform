@@ -2020,13 +2020,20 @@ export function createPlatformServer(options = {}) {
       reason: it.reason,
       reasonLabel: FISHPOND_FEEDBACK_REASON_MAP[it.reason] || it.reasonLabel || ""
     }));
-    const recentPositives = positiveItems.slice(0, 8).map((it) => ({
+    const mapPositive = (it) => ({
       buyerName: String(it.buyerName || it.nickname || "").slice(0, 40),
       title: String(it.title || "").slice(0, 80),
       platform: String(it.platform || "").slice(0, 30),
-      modelText: String(it.modelText || "").slice(0, 30)
-    }));
-    return { blockedNames, blockedUrls, recentExamples, recentPositives };
+      modelText: String(it.modelText || "").slice(0, 30),
+      reason: it.reason || "converted_demand"
+    });
+    // 严格隔离下游买方正例与上游机房正例，防止上游机房反过来污染下游找真买家 AI 提示词
+    const buyerPositives = positiveItems.filter((it) => it.reason !== "converted_resource");
+    const upstreamPositives = positiveItems.filter((it) => it.reason === "converted_resource");
+    const recentPositives = buyerPositives.slice(0, 8).map(mapPositive);
+    const recentPositiveBuyers = recentPositives;
+    const recentPositiveUpstreams = upstreamPositives.slice(0, 8).map(mapPositive);
+    return { blockedNames, blockedUrls, recentExamples, recentPositives, recentPositiveBuyers, recentPositiveUpstreams };
   }
 
   function readOutboundCampaigns() {

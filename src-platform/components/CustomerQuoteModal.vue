@@ -9,6 +9,23 @@
         <button class="drawer-close" type="button" aria-label="关闭" title="关闭 (Esc)" @click="$emit('close')">×</button>
       </div>
 
+      <div v-if="deal?.id" :class="['banner', dealRegistrationInfo.registered ? 'teal' : 'amber']" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div>
+          <template v-if="dealRegistrationInfo.registered">
+            <b>✓ 防跳单已报备</b>：已向「{{ dealRegistrationInfo.reportedTo || '上游机房' }}」登记报备<template v-if="dealRegistrationInfo.firstRecommendedAt">（{{ dealRegistrationInfo.firstRecommendedAt }}）</template><template v-if="dealRegistrationInfo.protectionDays"> · 保护期 {{ dealRegistrationInfo.protectionDays }} 天</template>
+          </template>
+          <template v-else>
+            <b>防跳单提醒</b>：本单尚未登记上游报备，发报价前建议先书面报备客户保护期（不阻断当前发图）
+          </template>
+        </div>
+        <button
+          v-if="!dealRegistrationInfo.registered"
+          type="button"
+          class="btn btn-sm"
+          @click="$emit('goto-registration')"
+        >去登记报备 →</button>
+      </div>
+
       <div v-if="recentQuotes.length" class="banner blue" style="margin-bottom:12px">
         <div>
           <b>防串价提醒</b>：曾向「{{ form.customerName }}」发出过 {{ recentQuotes.length }} 次报价，最近一次为
@@ -111,7 +128,16 @@ const props = defineProps({
   initialPriceMode: { type: String, default: '含税' },
   initialValidUntil: { type: String, default: '' }
 })
-const emit = defineEmits(['close', 'notify', 'dispatched'])
+const emit = defineEmits(['close', 'notify', 'dispatched', 'goto-registration'])
+
+const dealRegistrationInfo = computed(() => {
+  const reg = props.deal?.registration || {}
+  const firstRecommendedAt = String(reg.firstRecommendedAt || '').trim()
+  const reportedTo = String(reg.reportedTo || '').trim()
+  const protectionDays = Number(reg.protectionDays ?? props.deal?.fee?.protectionDays ?? 0) || 0
+  const registered = Boolean(firstRecommendedAt || reportedTo)
+  return { registered, firstRecommendedAt, reportedTo, protectionDays }
+})
 
 const form = reactive({
   customerName: props.demand?.customerName || '',

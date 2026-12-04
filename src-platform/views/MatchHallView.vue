@@ -122,6 +122,12 @@
               <div v-if="item.hardReasons.length" class="small text-red" style="margin-top:4px">
                 已排除：{{ item.hardReasons.join('、') }}
               </div>
+              <div v-if="item.specAudit?.allFlags?.length" class="small" :class="item.specAudit.redFlags.length ? 'text-red' : 'text-amber'" style="margin-top:4px">
+                {{ item.specAudit.redFlags.length ? '⚠ 配置排雷红灯：' : '⚠ 配置核验提醒：' }}{{ item.specAudit.allFlags[0] }}
+              </div>
+              <div v-else-if="item.matchSummary && !item.hardReasons.length" class="small muted" style="margin-top:4px">
+                排序依据：{{ item.matchSummary }}
+              </div>
               <div class="dim-chips" style="margin-top:6px">
                 <span v-for="d in keyDimensions(item.dimensions)" :key="d.dimension" class="dim-chip" :class="d.conclusion === '符合' ? 'ok' : d.conclusion === '不符合' ? 'bad' : 'warn'">
                   {{ d.dimension }}：{{ d.conclusion }}
@@ -231,6 +237,7 @@
             <label class="checkline"><input v-model="hard.quantity" type="checkbox" />数量</label>
             <label class="checkline"><input v-model="hard.region" type="checkbox" />地域</label>
             <label class="checkline"><input v-model="hard.invoice" type="checkbox" />发票</label>
+            <label class="checkline"><input v-model="hard.verifiedFirstHand" type="checkbox" />仅一手/已核验</label>
             <label class="checkline"><input v-model="widened" type="checkbox" />含已排除 ({{ excludedResources.length }})</label>
           </div>
 
@@ -269,6 +276,12 @@
               </div>
               <div v-if="item.hardReasons.length" class="small text-red" style="margin-top:4px">
                 已排除：{{ item.hardReasons.join('、') }}
+              </div>
+              <div v-if="item.specAudit?.allFlags?.length" class="small" :class="item.specAudit.redFlags.length ? 'text-red' : 'text-amber'" style="margin-top:4px">
+                {{ item.specAudit.redFlags.length ? '⚠ 配置排雷红灯：' : '⚠ 配置核验提醒：' }}{{ item.specAudit.allFlags[0] }}
+              </div>
+              <div v-else-if="item.matchSummary && !item.hardReasons.length" class="small muted" style="margin-top:4px">
+                排序依据：{{ item.matchSummary }}
               </div>
               <div class="dim-chips" style="margin-top:6px">
                 <span v-for="d in keyDimensions(item.dimensions)" :key="d.dimension" class="dim-chip" :class="d.conclusion === '符合' ? 'ok' : d.conclusion === '不符合' ? 'bad' : 'warn'">
@@ -324,6 +337,12 @@
       @close="quoteTarget = null; quoteDemandTarget = null"
       @notify="$emit('notify', $event)"
     />
+    <RenewConfirmModal
+      :open="Boolean(renewTarget)"
+      :resource="renewTarget"
+      @close="renewTarget = null"
+      @confirm="confirmRenew7Days"
+    />
     <div v-if="showCompareModal" class="modal-backdrop" @click.self="showCompareModal = false">
       <section class="modal-card" style="width:min(680px,calc(100% - 32px));max-height:90vh;overflow:auto" role="dialog" aria-modal="true" aria-label="多节点横向对比发客文案">
         <div class="card-h" style="padding:0 0 12px;border-bottom:1px dashed var(--line)">
@@ -357,11 +376,12 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { computeSpreadHint, formatRegionDisplay } from '../data.js'
+import { computeSpreadHint, computeResourceSpreadMetric, evaluateResourceAllInMonthly, formatRegionDisplay } from '../data.js'
 import DemandDetailDrawer from '../components/DemandDetailDrawer.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import PageHeader from '../components/PageHeader.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
+import RenewConfirmModal from '../components/RenewConfirmModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true }, selectedId: { type: String, default: '' } })
 const emit = defineEmits(['navigate', 'notify', 'record', 'open-profile'])
@@ -373,8 +393,8 @@ const demandMinBudget = ref(''), demandMaxBudget = ref(''), demandSort = ref('de
 const resQuick = ref('all'), resQuery = ref(''), resCategory = ref('')
 const resMinPrice = ref(''), resMaxPrice = ref(''), resSort = ref('default')
 const widened = ref(false)
-const hard = reactive({ model: true, quantity: true, region: true, invoice: true })
-const drawerDemandId = ref(''), drawerResourceId = ref(''), quoteTarget = ref(null), quoteDemandTarget = ref(null)
+const hard = reactive({ model: true, quantity: true, region: true, invoice: true, verifiedFirstHand: false })
+const drawerDemandId = ref(''), drawerResourceId = ref(''), quoteTarget = ref(null), quoteDemandTarget = ref(null), renewTarget = ref(null)
 const drawerDemand = computed(() => drawerDemandId.value ? (props.state.demands.find(d => d.id === drawerDemandId.value) || null) : null)
 const drawerResource = computed(() => drawerResourceId.value ? (props.state.resources.find(r => r.id === drawerResourceId.value) || null) : null)
 const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
@@ -483,13 +503,10 @@ const filteredResourcesOnly = computed(() => {
   })
   function normalizedMonthlyUnitPrice(r) {
     const q = currentQuote(r)
+    const ev = evaluateResourceAllInMonthly(r, q)
+    if (ev.valid) return ev.allInMonthly
     const amt = Number(q?.amount)
-    if (!Number.isFinite(amt) || amt <= 0) return null
-    const unit = String(q?.unit || '').replace(/\s+/g, '')
-    const cpm = Math.max(1, Number(r?.cardsPerMachine) || 8)
-    if (unit.includes('卡/小时')) return amt * 720 * cpm
-    if (unit.includes('卡/月')) return amt * cpm
-    return amt
+    return Number.isFinite(amt) && amt > 0 ? amt : null
   }
   if (resSort.value === 'price_asc') return [...list].sort((a, b) => (normalizedMonthlyUnitPrice(a) ?? Infinity) - (normalizedMonthlyUnitPrice(b) ?? Infinity))
   if (resSort.value === 'price_desc') return [...list].sort((a, b) => (normalizedMonthlyUnitPrice(b) ?? -1) - (normalizedMonthlyUnitPrice(a) ?? -1))
@@ -497,23 +514,8 @@ const filteredResourcesOnly = computed(() => {
 })
 
 function resourceSpreadRank(demandItem, resource) {
-  const quotes = [...(resource?.quotes || [])].reverse()
-  const q = quotes.find(item => !item.supersededAt && item.status !== '已被新版本取代' && Number(item.amount) > 0)
-  if (!q) return { hasQuote: 0, hasSpread: 0, spread: -Infinity, amount: Infinity }
-  const amount = Number(q.amount)
-  if (!demandItem?.budget) return { hasQuote: 1, hasSpread: 0, spread: -Infinity, amount }
-  const unitNorm = String(q.unit || '').replace(/\s+/g, '')
-  const isMachineMonth = unitNorm.includes('台/月')
-  const isCardMonth = unitNorm.includes('卡/月')
-  if (!isMachineMonth && !isCardMonth) return { hasQuote: 1, hasSpread: 0, spread: -Infinity, amount }
-  const machines = Number(demandItem.machineCount) || (Number(demandItem.totalCards) && resource.cardsPerMachine ? Math.ceil(Number(demandItem.totalCards) / Number(resource.cardsPerMachine)) : 1)
-  const cards = Number(demandItem.totalCards) || (Number(demandItem.machineCount) && resource.cardsPerMachine ? Number(demandItem.machineCount) * Number(resource.cardsPerMachine) : 1)
-  const scale = isMachineMonth ? Math.max(1, machines) : Math.max(1, cards)
-  const period = demandItem.budgetPeriod || '月'
-  const diff = period === '总额'
-    ? Number(demandItem.budget) - amount * scale * Math.max(1, Number(demandItem.rentMonths) || 1)
-    : Number(demandItem.budget) - (period.startsWith('单') ? amount : amount * scale)
-  return { hasQuote: 1, hasSpread: 1, spread: diff, amount }
+  const m = computeResourceSpreadMetric(demandItem, resource)
+  return { hasQuote: m.hasQuote, hasSpread: m.hasSpread, spread: m.spread, amount: m.allInMonthly }
 }
 
 // 右半屏（匹配模式）：自动按匹配度重排，同档内按预估毛利/价差降序（无报价排最后）
@@ -647,7 +649,16 @@ function createDealReverse(item) {
 }
 
 // 快捷操作与工具函数
-function renew7Days(r) { try { props.api.renewResourceValidity(r.id, 7); emit('notify', `已顺延「${r.supplierName}」有效期 7 天`) } catch (e) { emit('notify', e.message) } }
+function renew7Days(r) { renewTarget.value = r }
+function confirmRenew7Days(basis) {
+  if (!renewTarget.value) return
+  const r = renewTarget.value
+  try {
+    props.api.renewResourceValidity(r.id, 7, { basis })
+    renewTarget.value = null
+    emit('notify', `已按「${basis}」将「${r.supplierName}」有效期顺延 7 天`)
+  } catch (e) { emit('notify', e.message || '续期失败') }
+}
 function needsRenewQuick(r) {
   const q = currentQuote(r)
   if (!q) return false

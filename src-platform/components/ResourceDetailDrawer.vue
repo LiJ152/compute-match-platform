@@ -186,6 +186,12 @@
       @close="showCustomerQuote = false"
       @notify="$emit('notify', $event)"
     />
+    <RenewConfirmModal
+      :open="showRenewConfirm"
+      :resource="resource"
+      @close="showRenewConfirm = false"
+      @confirm="confirmRenew7Days"
+    />
   </div>
 </template>
 
@@ -194,6 +200,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { formatFieldLabel, formatFieldValue, getResourceMissingFields, formatRegionDisplay } from '../data.js'
 import CustomerQuoteModal from './CustomerQuoteModal.vue'
 import ScreenshotEvidencePanel from './ScreenshotEvidencePanel.vue'
+import RenewConfirmModal from './RenewConfirmModal.vue'
 
 const props = defineProps({
   resource: { type: Object, required: true },
@@ -203,6 +210,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'edit', 'deleted', 'notify', 'open-profile'])
 const showCustomerQuote = ref(false)
+const showRenewConfirm = ref(false)
 const confirmDelete = ref(false)
 const latestQuote = computed(() => [...(props.resource.quotes || [])].reverse().find(q => !q.supersededAt && q.status !== '已被新版本取代'))
 const missingFields = computed(() => getResourceMissingFields(props.resource))
@@ -220,9 +228,13 @@ async function copyVal(val, label) {
 }
 
 function renew7Days() {
+  showRenewConfirm.value = true
+}
+function confirmRenew7Days(basis) {
   try {
-    props.api.renewResourceValidity(props.resource.id, 7)
-    emit('notify', '已将报价与库存有效期顺延 7 天')
+    props.api.renewResourceValidity(props.resource.id, 7, { basis })
+    showRenewConfirm.value = false
+    emit('notify', `已按「${basis}」将报价与库存有效期顺延 7 天`)
   } catch (e) { emit('notify', e.message) }
 }
 function toggleListing() {

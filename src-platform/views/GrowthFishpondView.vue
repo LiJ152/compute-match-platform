@@ -669,8 +669,8 @@
               </div>
             </details>
 
-            <!-- ③ 聊实后明确 3 路分流操作栏 -->
-            <div class="fp-detail-foot">
+            <!-- ③ 聊实后明确 3 路分流操作栏（柔和吸底，长页随时一键决策） -->
+            <div class="fp-detail-foot is-sticky-upstream">
               <div class="fp-upstream-route-btns">
                 <button
                   v-if="activeLead.status !== 'converted'"
@@ -704,6 +704,12 @@
                   class="link-button small"
                   @click="markLeadStatus(activeLead, 'fresh', `已将「${activeLead.nickname}」放回待核验`)"
                 >放回待核验</button>
+                <button
+                  type="button"
+                  class="link-button small"
+                  title="仅删除此条线索，不加入黑名单"
+                  @click="removeLeadQuick(activeLead)"
+                >删除</button>
               </div>
             </div>
           </section>
@@ -3997,6 +4003,17 @@ onUnmounted(() => {
   flex-wrap: wrap;
   padding-top: 8px;
   border-top: 1px dashed #DCE6EF;
+}
+.fp-detail-foot.is-sticky-upstream {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  margin: 4px -18px -18px;
+  padding: 12px 18px;
+  background: #FFFFFF;
+  border-top: 1px solid #DCE6EF;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.05);
 }
 .fp-detail-empty {
   padding: 48px 24px;

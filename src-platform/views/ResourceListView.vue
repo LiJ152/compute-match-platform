@@ -231,6 +231,7 @@
               <span v-if="state.role === 'boss'" class="num">{{ currentQuote(resource)?.amount ? money(currentQuote(resource).amount) + ' ' + currentQuote(resource).unit : '待报价' }}</span>
               <span v-else class="small muted">底价已隐藏（演示模式）</span>
               <span v-if="isQuoteExpired(resource)" class="tag red" style="margin-left:4px">需重新核价</span>
+              <span v-if="Number(resource.renewCount) >= 2" class="tag amber" style="margin-left:4px">已续 {{ resource.renewCount }} 次</span>
               <span class="row-sub">{{ currentQuote(resource)?.validUntil ? '有效至 ' + currentQuote(resource).validUntil : '有效期待补' }}</span>
             </td>
             <td class="status-cell"><span :class="['tag', stockClass(resource.stockStatus)]">{{ resource.stockStatus || '待确认' }}</span></td>
@@ -283,6 +284,13 @@
       @notify="$emit('notify', $event)"
     />
 
+    <RenewConfirmModal
+      :open="Boolean(renewTarget)"
+      :resource="renewTarget"
+      @close="renewTarget = null"
+      @confirm="confirmRenew7Days"
+    />
+
     <Teleport to="body">
       <div v-if="openMenuResource" class="row-more-menu" :style="menuStyle" @click.stop>
         <button class="menu-item" type="button" @click="goXhsForResource(openMenuResource); closeRowMenu()">生成小红书宣传图 →</button>
@@ -314,6 +322,7 @@ import PageHeader from '../components/PageHeader.vue'
 import ResourceDetailDrawer from '../components/ResourceDetailDrawer.vue'
 import CustomerQuoteModal from '../components/CustomerQuoteModal.vue'
 import ComparePosterModal from '../components/ComparePosterModal.vue'
+import RenewConfirmModal from '../components/RenewConfirmModal.vue'
 import DatePicker from '../components/DatePicker.vue'
 import ModelSpecPicker from '../components/ModelSpecPicker.vue'
 import { buildResourcesCsv, triggerCsvDownload } from '../store/export-csv.js'
@@ -340,7 +349,7 @@ function goSearchBuyerForResource(res) {
   router.push({ path: '/fishpond', query: kw ? { kw } : {} })
 }
 const MODEL_CHIPS = ['H200 SXM 8卡', 'H100 SXM 8卡', 'H800 SXM 8卡', 'A100 80G 8卡', 'RTX 4090 8卡', '昇腾 910B 64G']
-const showForm = ref(false), editingId = ref(''), detailResource = ref(null), quoteTarget = ref(null)
+const showForm = ref(false), editingId = ref(''), detailResource = ref(null), quoteTarget = ref(null), renewTarget = ref(null)
 const query = ref(''), categoryFilter = ref(''), stockFilter = ref(''), verifiedFilter = ref(''), quickView = ref('all')
 const showCatalogEditor = ref(false), catalogJson = ref('')
 const contactInput = reactive({ name: '', phone: '', wechat: '' })
@@ -552,30 +561,53 @@ function toggleSelectAllFiltered() {
   }
 }
 
+function isWrittenVerifiedResource(r) {
+  return Boolean(r && (r.stockConfirmMethod === '书面材料' || r.stock?.sourceType === '书面证明' || r.verifiedStatus === '已书面核验'))
+}
+
 function batchRenewExpiringSoon() {
   const targets = expiringSoonResources.value
   if (!targets.length) return
   let okCount = 0
+  let skippedCount = 0
   targets.forEach(r => {
+    if (!isWrittenVerifiedResource(r)) {
+      skippedCount += 1
+      return
+    }
     try {
-      props.api.renewResourceValidity(r.id, 7)
+      props.api.renewResourceValidity(r.id, 7, { basis: '书面材料' })
       okCount += 1
-    } catch {}
+    } catch {
+      skippedCount += 1
+    }
   })
-  emit('notify', `已批量将 ${okCount} 批临期/过期货源有效期顺延 7 天`)
+  emit('notify', skippedCount > 0
+    ? `已批量续期 ${okCount} 批（已书面确认），跳过 ${skippedCount} 批（未书面确认，需逐条核实）`
+    : `已批量将 ${okCount} 批临期/过期货源有效期顺延 7 天`)
 }
 
 function batchRenewSelected() {
   if (!selectedIds.value.length) return
   let okCount = 0
+  let skippedCount = 0
   selectedIds.value.forEach(id => {
+    const r = props.state.resources.find(item => item.id === id)
+    if (!isWrittenVerifiedResource(r)) {
+      skippedCount += 1
+      return
+    }
     try {
-      props.api.renewResourceValidity(id, 7)
+      props.api.renewResourceValidity(id, 7, { basis: '书面材料' })
       okCount += 1
-    } catch {}
+    } catch {
+      skippedCount += 1
+    }
   })
   selectedIds.value = []
-  emit('notify', `已批量将所选 ${okCount} 批货源有效期顺延 7 天`)
+  emit('notify', skippedCount > 0
+    ? `所选货源成功续期 ${okCount} 批，跳过 ${skippedCount} 批（未书面确认，需逐条核实）`
+    : `已批量将所选 ${okCount} 批货源有效期顺延 7 天`)
 }
 
 function openNodeComparePoster() {
@@ -596,9 +628,15 @@ function exportResourcesCsv() {
 }
 
 function renew7Days(resource) {
+  renewTarget.value = resource
+}
+function confirmRenew7Days(basis) {
+  if (!renewTarget.value) return
+  const resource = renewTarget.value
   try {
-    props.api.renewResourceValidity(resource.id, 7)
-    emit('notify', `已将「${resource.supplierName}」的有效期顺延 7 天`)
+    props.api.renewResourceValidity(resource.id, 7, { basis })
+    renewTarget.value = null
+    emit('notify', `已按「${basis}」将「${resource.supplierName}」有效期顺延 7 天`)
   } catch (error) {
     emit('notify', error.message || '续期失败')
   }

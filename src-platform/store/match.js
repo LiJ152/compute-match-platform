@@ -1,7 +1,123 @@
 import { normalizeRegionName } from "../regions.js";
-import { evaluateResourceAllInMonthly } from "./upstream-kb.js";
+import { evaluateResourceAllInMonthly, runUpstreamSpecAudit } from "./upstream-kb.js";
 
-export function evaluateMatch(demandItem, resource, hard = { model: true, quantity: true, region: true, invoice: true }, role = "me") {
+const MATCH_FAMILY_PATTERNS = [
+  ["GB200", /(?<![A-Za-z0-9])GB200(?![A-Za-z0-9])/i],
+  ["B300", /(?<![A-Za-z0-9])B300(?![A-Za-z0-9])/i],
+  ["B200", /(?<![A-Za-z0-9])B200(?![A-Za-z0-9])/i],
+  ["H200", /(?<![A-Za-z0-9])H200(?![A-Za-z0-9])/i],
+  ["H100", /(?<![A-Za-z0-9])H100(?![A-Za-z0-9])/i],
+  ["H800", /(?<![A-Za-z0-9])H800(?![A-Za-z0-9])/i],
+  ["H20", /(?<![A-Za-z0-9])H20(?![A-Za-z0-9])/i],
+  ["A100", /(?<![A-Za-z0-9])A100(?![A-Za-z0-9])/i],
+  ["A800", /(?<![A-Za-z0-9])A800(?![A-Za-z0-9])/i],
+  ["A30", /(?<![A-Za-z0-9])A30(?![A-Za-z0-9])/i],
+  ["A10", /(?<![A-Za-z0-9])A10(?![A-Za-z0-9])/i],
+  ["L40S", /(?<![A-Za-z0-9])L40S(?![A-Za-z0-9])/i],
+  ["L40", /(?<![A-Za-z0-9])L40(?![A-Za-z0-9])/i],
+  ["L20", /(?<![A-Za-z0-9])L20(?![A-Za-z0-9])/i],
+  ["L4", /(?<![A-Za-z0-9])L4(?![A-Za-z0-9])/i],
+  ["5090D", /(?<![A-Za-z0-9])(?:RTX\s*)?5090D(?![A-Za-z0-9])/i],
+  ["5090", /(?<![A-Za-z0-9])(?:RTX\s*)?5090(?![A-Za-z0-9])/i],
+  ["4090D", /(?<![A-Za-z0-9])(?:RTX\s*)?4090D(?![A-Za-z0-9])/i],
+  ["4090", /(?<![A-Za-z0-9])(?:RTX\s*)?4090(?![A-Za-z0-9])/i],
+  ["3090", /(?<![A-Za-z0-9])(?:RTX\s*)?3090(?![A-Za-z0-9])/i],
+  ["910C", /(?<![A-Za-z0-9])910C(?![A-Za-z0-9])/i],
+  ["910B", /(?<![A-Za-z0-9])910B[1-4]?(?![A-Za-z0-9])|Atlas\s*800T\s*A2/i],
+  ["910A", /(?<![A-Za-z0-9])910A(?![A-Za-z0-9])/i],
+  ["310P", /(?<![A-Za-z0-9])310P(?![A-Za-z0-9])|Atlas\s*800I\s*A2/i],
+  ["MI325X", /(?<![A-Za-z0-9])MI325X?(?![A-Za-z0-9])/i],
+  ["MI300X", /(?<![A-Za-z0-9])MI300X?(?![A-Za-z0-9])/i]
+];
+
+function extractMatchModelFamily(text = "") {
+  const raw = String(text || "");
+  if (!raw.trim()) return "";
+  for (const [family, re] of MATCH_FAMILY_PATTERNS) {
+    if (re.test(raw)) return family;
+  }
+  return "";
+}
+
+function extractFormFactor(text = "") {
+  const s = String(text || "");
+  const isSxm = /\b(?:SXM\d?|HGX|OAM)\b/i.test(s);
+  const isPcie = /\b(?:PCIe|NVL)\b/i.test(s);
+  if (isSxm && !isPcie) return "SXM/HGX";
+  if (isPcie && !isSxm) return "PCIe/NVL";
+  return "";
+}
+
+function extractVramGb(text = "") {
+  const m = String(text || "").match(/(?<![A-Za-z0-9])(24|32|40|48|64|80|94|96|141|192|288)\s*G(?:B)?(?![A-Za-z0-9])/i);
+  return m ? `${m[1]}G` : "";
+}
+
+function escapeRegExp(s = "") {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function tokenWordMatches(haystack = "", token = "") {
+  if (!token) return false;
+  const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(token)}(?![a-z0-9])`, "i");
+  return re.test(haystack);
+}
+
+export function computeResourceSpreadMetric(demandItem, resource) {
+  if (!resource) return { hasQuote: 0, hasSpread: 0, spread: -Infinity, allInMonthly: Infinity, baseMonthly: Infinity, unitConverted: false, hasAllInAdjustment: false, basisNote: "" };
+  const quotes = [...(resource.quotes || [])].reverse();
+  const q = quotes.find((item) => !item.supersededAt && item.status !== "已被新版本取代" && Number(item.amount) > 0);
+  if (!q) return { hasQuote: 0, hasSpread: 0, spread: -Infinity, allInMonthly: Infinity, baseMonthly: Infinity, unitConverted: false, hasAllInAdjustment: false, basisNote: "" };
+  const allInEval = evaluateResourceAllInMonthly(resource, q);
+  if (!allInEval.valid) {
+    return { hasQuote: 1, hasSpread: 0, spread: -Infinity, allInMonthly: Number(q.amount) || Infinity, baseMonthly: Number(q.amount) || Infinity, unitConverted: false, hasAllInAdjustment: false, basisNote: "" };
+  }
+  const basisNote = allInEval.hasAllInAdjustment
+    ? "按含税全包同口径折算"
+    : (allInEval.unitConverted ? "按跨单位折算整机月价" : "按客户预算粗算");
+  if (!demandItem?.budget || !(Number(demandItem.budget) > 0)) {
+    return {
+      hasQuote: 1,
+      hasSpread: 0,
+      spread: -Infinity,
+      allInMonthly: allInEval.allInMonthly,
+      baseMonthly: allInEval.baseMonthly,
+      unitConverted: allInEval.unitConverted,
+      hasAllInAdjustment: allInEval.hasAllInAdjustment,
+      basisNote
+    };
+  }
+  const cpm = Math.max(1, Number(resource.cardsPerMachine) || 8);
+  const isCardBilled = allInEval.unitKind === "card_month" || allInEval.unitKind === "card_hour";
+  const scale = Number(demandItem.machineCount) > 0
+    ? Number(demandItem.machineCount)
+    : (Number(demandItem.totalCards) > 0
+      ? (isCardBilled ? Number(demandItem.totalCards) / cpm : Math.ceil(Number(demandItem.totalCards) / cpm))
+      : 1);
+  const perMachineMonthly = allInEval.allInMonthly;
+  const period = demandItem.budgetPeriod || "月";
+  let diff = 0;
+  if (period === "总额" || period === "总价") {
+    const months = Math.max(1, Number(demandItem.rentMonths) || 1);
+    diff = Number(demandItem.budget) - perMachineMonthly * scale * months;
+  } else {
+    const upMonthly = period.startsWith("单") ? perMachineMonthly : perMachineMonthly * scale;
+    diff = Number(demandItem.budget) - upMonthly;
+  }
+  return {
+    hasQuote: 1,
+    hasSpread: 1,
+    spread: Math.round(diff),
+    allInMonthly: perMachineMonthly,
+    baseMonthly: allInEval.baseMonthly,
+    unitConverted: allInEval.unitConverted,
+    hasAllInAdjustment: allInEval.hasAllInAdjustment,
+    basisNote,
+    period
+  };
+}
+
+export function evaluateMatch(demandItem, resource, hard = { model: true, quantity: true, region: true, invoice: true, verifiedFirstHand: false }, role = "me") {
   const hardReasons = [];
   const dimensionsResult = [];
   const diffReasons = [];
@@ -23,15 +139,57 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
     || norm(resource.brand).includes(norm(demandBrandName));
   const exactMatches = Boolean(demandItem.model) && (demandItem.model === resource.model || (demandItem.modelSubstitutable || []).includes(resource.model));
   const specText = demandItem.modelText || (demandItem.model === "其他" ? demandItem.customModel : "") || "";
+  const demandModelScope = [demandItem.model, specText, demandItem.customModel].filter(Boolean).join(" ");
   const resourceSpecText = [resource.modelText, resourceModel, resource.customModel, resource.machineBrand, resource.machineBrandCustom, resource.vram].filter(Boolean).join(" ");
-  const tokens = norm(specText).match(/[a-z0-9]+/g) || [];
-  const textMatches = Boolean(specText) && (norm(resourceSpecText).includes(norm(specText)) || (Boolean(norm(resourceModel)) && norm(specText).includes(norm(resourceModel))) || (tokens.length > 0 && tokens.every((t) => norm(resourceSpecText).includes(t))));
+
+  const demFamily = extractMatchModelFamily(demandModelScope);
+  const resFamily = extractMatchModelFamily(resourceSpecText);
+  const subFamilies = (demandItem.modelSubstitutable || []).map((m) => extractMatchModelFamily(m)).filter(Boolean);
   const hasSpec = Boolean(demandItem.model || specText);
-  const modelMatches = brandMatches && (!hasSpec || exactMatches || textMatches);
+
+  let modelMatches = false;
+  let modelVariantWarning = "";
+  if (!hasSpec) {
+    modelMatches = brandMatches;
+  } else if (exactMatches) {
+    modelMatches = brandMatches;
+  } else if (demFamily && resFamily) {
+    modelMatches = brandMatches && (demFamily === resFamily || subFamilies.includes(resFamily));
+    if (modelMatches) {
+      const demForm = extractFormFactor(demandModelScope);
+      const resForm = extractFormFactor(`${resourceSpecText} ${resource.notes || ""}`);
+      if (demForm && resForm && demForm !== resForm) {
+        modelVariantWarning = `形态差异：需求要求 ${demForm}，货源为 ${resForm}`;
+      } else {
+        const demVram = extractVramGb(demandModelScope);
+        const resVram = extractVramGb(resourceSpecText);
+        if (demVram && resVram && demVram !== resVram) {
+          modelVariantWarning = `显存差异：需求 ${demVram}，货源 ${resVram}`;
+        }
+      }
+    }
+  } else if (demFamily && !resFamily) {
+    modelMatches = false;
+  } else {
+    // 非主流自定义型号：改用词边界匹配，彻底杜绝子串误命中
+    const tokens = String(specText || demandItem.model || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+    const wordHit = tokens.length > 0 && tokens.every((t) => tokenWordMatches(resourceSpecText, t));
+    const exactStrHit = Boolean(norm(specText)) && (norm(resourceSpecText) === norm(specText) || (Boolean(norm(resourceModel)) && norm(resourceModel) === norm(specText)));
+    modelMatches = brandMatches && (wordHit || exactStrHit);
+  }
+
   if (!modelMatches && hard.model) hardReasons.push(!brandMatches ? "品牌不匹配" : "型号不匹配");
   const demandLabel = [demandBrandName, specText || demandItem.model].filter(Boolean).join(" ");
   const resourceLabel = [resource.modelText || resourceModel || "待补", resource.machineBrand].filter(Boolean).join(" · ");
-  add("型号", !hasSpec && !demandBrandName ? "待补资料" : modelMatches ? "符合" : "不符合", !hasSpec && !demandBrandName ? "需求品牌/型号待补" : modelMatches ? resourceLabel : "需求 " + demandLabel + "，资源 " + resourceLabel);
+  const modelConclusion = !hasSpec && !demandBrandName
+    ? "待补资料"
+    : (!modelMatches ? "不符合" : (modelVariantWarning ? "部分符合" : "符合"));
+  const modelNote = !hasSpec && !demandBrandName
+    ? "需求品牌/型号待补"
+    : (!modelMatches
+      ? "需求 " + demandLabel + "，资源 " + resourceLabel
+      : (modelVariantWarning ? `${resourceLabel}（${modelVariantWarning}）` : resourceLabel));
+  add("型号", modelConclusion, modelNote);
 
   // 数量单位双向折算：非机柜场景优先统一折算为总卡数对比
   const isCabinet = /机柜/.test(demandItem.serviceType || "") || /机柜/.test(resource.serviceType || "");
@@ -205,9 +363,48 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   const proof = resource.verifiedStatus || "待核验";
   add("证据", proof === "已书面核验" ? "符合" : "待补", proof + " · 库存与报价凭据分别确认");
 
+  if (hard.verifiedFirstHand) {
+    const isFirstHand = resource.sourceTier === "一手直签" || resource.ownership === "一手直签";
+    if (!isFirstHand && proof !== "已书面核验") {
+      hardReasons.push("非一手直签且未书面核验");
+    }
+  }
+
   if (demandItem.networkNeed === "需多机高速互联（IB / RoCE）" && (resource.clusterNetwork === "普通以太网（单机独立）" || resource.clusterNetwork === "不支持多机互联")) {
     add("组网", "不符合", `需求需多机 IB/RoCE 互联，资源为「${resource.clusterNetwork}」`);
   }
+
+  // 复用鱼塘 16 条硬件配置自洽排雷规则，撮合大厅同步亮灯防踩假配置
+  const specScope = [
+    resource.modelText,
+    resource.model,
+    resource.customModel,
+    resource.vram,
+    resource.clusterNetwork,
+    resource.notes,
+    resource.machineSpec?.cpu,
+    resource.machineSpec?.memory,
+    resource.machineSpec?.network,
+    resource.machineSpec?.notes
+  ].filter(Boolean).join(" ");
+  const liveAudit = runUpstreamSpecAudit(specScope);
+  const persistedRisks = Array.isArray(resource.upstreamRiskFlags) ? resource.upstreamRiskFlags : [];
+  const redFlags = [...new Set([...liveAudit.redFlags, ...(resource.upstreamRiskLevel === "red" ? persistedRisks : [])])];
+  const yellowFlags = [...new Set([...liveAudit.yellowFlags, ...(resource.upstreamRiskLevel === "yellow" ? persistedRisks : [])])];
+  const specAudit = { redFlags, yellowFlags, allFlags: [...new Set([...redFlags, ...yellowFlags])] };
+
+  const spreadMetric = computeResourceSpreadMetric(demandItem, resource);
+  const summaryBits = [];
+  if (modelConclusion === "符合") summaryBits.push("型号齐");
+  if (!regionRejected && resourceRegion) summaryBits.push("地域吻合");
+  if (spreadMetric.hasSpread && role === "boss") {
+    summaryBits.push(spreadMetric.spread >= 0
+      ? `${spreadMetric.hasAllInAdjustment ? "全包" : ""}差价 +¥${Math.round(spreadMetric.spread).toLocaleString("zh-CN")}`
+      : `超预算 ¥${Math.round(Math.abs(spreadMetric.spread)).toLocaleString("zh-CN")}`);
+  }
+  if (proof === "已书面核验") summaryBits.push("已书面核验");
+  else if (resource.sourceTier === "一手直签" || resource.ownership === "一手直签") summaryBits.push("一手直签");
+  const matchSummary = summaryBits.join(" · ");
 
   let conclusion = hardReasons.length
     ? "不符合"
@@ -219,41 +416,30 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
           ? "部分符合"
           : "符合";
   if (hardReasons.length) conclusion = "不符合";
-  return { demand: demandItem, resource, hardReasons, dimensions: dimensionsResult, diffReasons, conclusion };
+  return {
+    demand: demandItem,
+    resource,
+    hardReasons,
+    dimensions: dimensionsResult,
+    diffReasons,
+    conclusion,
+    specAudit,
+    spreadMetric,
+    matchSummary
+  };
 }
 
 export function computeSpreadHint(demandItem, resource) {
-  if (!demandItem?.budget || !resource) return "";
-  const quotes = [...(resource.quotes || [])].reverse();
-  const q = quotes.find((item) => !item.supersededAt && item.status !== "已被新版本取代");
-  if (!q?.amount) return "";
-  const allInEval = evaluateResourceAllInMonthly(resource, q);
-  if (!allInEval.valid) return "";
-  const cpm = Math.max(1, Number(resource.cardsPerMachine) || 8);
-  const isCardBilled = allInEval.unitKind === "card_month" || allInEval.unitKind === "card_hour";
-  const scale = Number(demandItem.machineCount) > 0
-    ? Number(demandItem.machineCount)
-    : (Number(demandItem.totalCards) > 0
-      ? (isCardBilled ? Number(demandItem.totalCards) / cpm : Math.ceil(Number(demandItem.totalCards) / cpm))
-      : 1);
-  const perMachineMonthly = allInEval.allInMonthly;
-  const period = demandItem.budgetPeriod || "月";
-  const basisNote = allInEval.hasAllInAdjustment
-    ? "按含税全包同口径折算"
-    : (allInEval.unitConverted ? "按跨单位折算整机月价" : "按客户预算粗算");
-
-  if (period === "总额" || period === "总价") {
-    const months = Math.max(1, Number(demandItem.rentMonths) || 1);
-    const upTotal = perMachineMonthly * scale * months;
-    const diff = Number(demandItem.budget) - upTotal;
-    if (diff > 0) return `参考总毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（${basisNote}）`;
-    if (diff < 0) return `超出客户总额预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}（${basisNote}）`;
+  const m = computeResourceSpreadMetric(demandItem, resource);
+  if (!m.hasSpread) return "";
+  const diff = m.spread;
+  if (m.period === "总额" || m.period === "总价") {
+    if (diff > 0) return `参考总毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（${m.basisNote}）`;
+    if (diff < 0) return `超出客户总额预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}（${m.basisNote}）`;
     return "";
   }
-  const upMonthly = period.startsWith("单") ? perMachineMonthly : perMachineMonthly * scale;
-  const diff = Number(demandItem.budget) - upMonthly;
-  const label = period.startsWith("单") ? "单价" : "月";
-  if (diff > 0) return `参考${label}毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（${basisNote}）`;
-  if (diff < 0) return `超出客户${label}预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}（${basisNote}）`;
+  const label = String(m.period || "月").startsWith("单") ? "单价" : "月";
+  if (diff > 0) return `参考${label}毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（${m.basisNote}）`;
+  if (diff < 0) return `超出客户${label}预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}（${m.basisNote}）`;
   return "";
 }

@@ -24,7 +24,7 @@ import {
   renameSubstitutes,
   upgradeCatalog
 } from "./store/catalog.js";
-import { evaluateMatch, computeSpreadHint } from "./store/match.js";
+import { evaluateMatch, computeSpreadHint, computeResourceSpreadMetric } from "./store/match.js";
 import {
   formatLocalDate,
   dateToday,
@@ -127,7 +127,7 @@ export {
   SERVICE_TYPES, DEMAND_SOURCES, INTERMEDIARY_FEE_STATUSES, QUOTE_UNITS, FEE_UNITS,
   PAYMENT_METHODS, DELIVERY_MODES, CLUSTER_NETWORK_TYPES, DEMAND_NETWORK_NEEDS,
   DEMAND_PAYMENT_PREFS, DEFAULT_QUICK_PHRASES,
-  evaluateMatch, computeSpreadHint,
+  evaluateMatch, computeSpreadHint, computeResourceSpreadMetric,
   formatLocalDate, dateToday, formatFieldValue,
   getResourceMissingFields, getDemandMissingFields,
   buildResourceFollowUpText, buildDemandFollowUpText, buildCustomerQuoteText,
@@ -2091,9 +2091,18 @@ export function deleteIntermediary(id) {
   return true;
 }
 
-export function renewResourceValidity(id, days = 7) {
+export function renewResourceValidity(id, days = 7, options = {}) {
   const resource = state.resources.find((r) => r.id === id);
   if (!resource) throw new Error("找不到该货源。");
+  const ALLOWED_BASIS = ["书面材料", "口头确认", "退租回流"];
+  const hasExplicitBasis = options && Object.prototype.hasOwnProperty.call(options, "basis");
+  const basis = hasExplicitBasis ? String(options.basis || "").trim() : "";
+  if (hasExplicitBasis && !ALLOWED_BASIS.includes(basis)) {
+    throw new Error("请选择有效的续期依据（书面材料 / 口头确认）。");
+  }
+  const effectiveBasis = basis || (resource.stock?.sourceType === "书面证明" ? "书面材料" : "口头确认");
+  const allowRecoverUnavailable = effectiveBasis === "书面材料" || effectiveBasis === "退租回流";
+
   const todayStr = dateToday();
   const addDays = (baseStr, offset) => {
     const base = baseStr && baseStr > todayStr ? new Date(baseStr + "T00:00:00") : new Date(todayStr + "T00:00:00");
@@ -2101,14 +2110,22 @@ export function renewResourceValidity(id, days = 7) {
     return base.toISOString().slice(0, 10);
   };
   const latestQuote = [...(resource.quotes || [])].reverse().find((q) => !q.supersededAt && q.status !== "已被新版本取代");
+  const oldQuoteValid = latestQuote?.validUntil || "";
   if (latestQuote) {
     latestQuote.validUntil = addDays(latestQuote.validUntil, days);
     latestQuote.status = quoteStatus(latestQuote);
   }
   resource.stock = resource.stock || {};
+  const oldStockValid = resource.stock.validUntil || "";
   resource.stock.validUntil = addDays(resource.stock.validUntil, days);
-  if (!resource.stock.confirmedAt) resource.stock.confirmedAt = todayStr;
-  if (resource.stock.status === "暂不可用" && Number(resource.rentableMachines ?? resource.stock.qty ?? 0) > 0) {
+  resource.stock.confirmedAt = todayStr;
+  if (effectiveBasis === "书面材料" || effectiveBasis === "退租回流") {
+    resource.stock.sourceType = "书面证明";
+  } else if (!resource.stock.sourceType) {
+    resource.stock.sourceType = "人工确认";
+  }
+  resource.stockConfirmMethod = effectiveBasis;
+  if (allowRecoverUnavailable && resource.stock.status === "暂不可用" && Number(resource.rentableMachines ?? resource.stock.qty ?? 0) > 0) {
     resource.stock.status = "";
   }
   resource.stock.status = stockStatus(resource.stock);
@@ -2116,6 +2133,23 @@ export function renewResourceValidity(id, days = 7) {
   resource.stockConfirmationStatus = stockConfirmationStatus(resource.stock);
   resource.quoteStatus = latestQuote?.status || resource.quoteStatus || "待报价";
   resource.verifiedStatus = resourceVerifyStatus(resource);
+  resource.renewCount = (Number(resource.renewCount) || 0) + 1;
+  resource.lastRenewBasis = effectiveBasis;
+  resource.lastRenewAt = todayStr;
+  const changeEntry = {
+    id: makeId("change"),
+    entityType: "resource",
+    entityId: resource.id,
+    field: "renew",
+    oldValue: { quoteValidUntil: oldQuoteValid, stockValidUntil: oldStockValid },
+    newValue: { quoteValidUntil: latestQuote?.validUntil || "", stockValidUntil: resource.stock.validUntil, basis: effectiveBasis, renewCount: resource.renewCount },
+    by: actor(),
+    at: now(),
+    isDemo: resource.isDemo
+  };
+  state.fieldHistory.unshift(changeEntry);
+  if (state.fieldHistory.length > 500) state.fieldHistory.length = 500;
+  resource.fieldChanges = [...(resource.fieldChanges || []), changeEntry].slice(-80);
   resource.updatedAt = now();
   persist();
   return resource;
@@ -3544,6 +3578,7 @@ export const platformData = {
   saveMatch,
   evaluateMatch,
   computeSpreadHint,
+  computeResourceSpreadMetric,
   attachResourceToDeal,
   saveIntentEvent,
   getResourceMissingFields,

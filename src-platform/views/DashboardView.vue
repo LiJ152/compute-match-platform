@@ -47,7 +47,7 @@
           <RollingNumber v-if="canSeeNetIncome" :value="netIncome" format="money2" />
           <template v-else>已隐藏</template>
         </div>
-        <div class="dash-kpi-sub">{{ canSeeNetIncome ? `共 ${activeDeals.length} 笔在谈商机税后净利合计` : '仅老板视角可见' }}</div>
+        <div class="dash-kpi-sub">{{ canSeeNetIncome ? `共 ${activeDeals.length} 笔在谈商机（按单笔 25% 所得税预估，以季度汇算为准）` : '仅老板视角可见' }}</div>
       </div>
     </div>
 
@@ -318,6 +318,12 @@
         </div>
       </section>
     </div>
+    <RenewConfirmModal
+      :open="Boolean(renewTarget)"
+      :resource="renewTarget"
+      @close="renewTarget = null"
+      @confirm="confirmRenew7Days"
+    />
   </section>
 </template>
 
@@ -328,6 +334,7 @@ import { buildCopilotCandidates, buildReplyDealContext, mergeAiBriefCards, toAiC
 import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RollingNumber from '../components/RollingNumber.vue'
+import RenewConfirmModal from '../components/RenewConfirmModal.vue'
 
 const props = defineProps({ state: { type: Object, required: true }, api: { type: Object, required: true } })
 const emit = defineEmits(['navigate', 'record', 'notify', 'open-settings'])
@@ -767,10 +774,19 @@ function snoozeFishpondFollow(leadId) {
   }
 }
 
+const renewTarget = ref(null)
 function renew7Days(resourceId) {
+  const found = props.state.resources.find(r => r.id === resourceId)
+  if (!found) return
+  renewTarget.value = found
+}
+function confirmRenew7Days(basis) {
+  if (!renewTarget.value) return
+  const r = renewTarget.value
   try {
-    props.api.renewResourceValidity(resourceId, 7)
-    emit('notify', '已将该货源报价与库存有效期顺延 7 天')
+    props.api.renewResourceValidity(r.id, 7, { basis })
+    renewTarget.value = null
+    emit('notify', `已按「${basis}」将该货源报价与库存有效期顺延 7 天`)
   } catch (e) { emit('notify', e.message) }
 }
 function markDashboardFeeNodePaid(item) {

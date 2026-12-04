@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeSpreadHint, evaluateMatch, formatRegionDisplay, normalizeRegionRecord, REGION_STATS, REGION_TREE, searchRegions } from "../data.js";
+import { computeSpreadHint, computeResourceSpreadMetric, evaluateMatch, formatRegionDisplay, normalizeRegionRecord, REGION_STATS, REGION_TREE, searchRegions } from "../data.js";
 
 const demand = { customerName: "测试客户", customerBrand: "技嘉", modelText: "4090 八卡整机", serviceType: "服务器租赁" };
 
@@ -215,4 +215,61 @@ test("底层打通：全包同口径撮合拆穿未税不含电假低价 + 卡/�
   };
   const spread4Cards = computeSpreadHint(halfCardDemand, cardMonthResource);
   assert.match(spread4Cards, /2,000/); // 8000 - 1500*4 = 2000
+});
+
+test("整合方案模块1：杜绝 H20 串 H200 / 4090 串 4090D、SXM/PCIe 形态区分、16条排雷复用、仅一手核验开关与全包排序一致性", () => {
+  // 1) H20 绝不命中 H200，4090 绝不误等同 4090D，910B 绝不误等同 910C
+  const h20Demand = { customerName: "推理客户", modelText: "H20 八卡整机", machineCount: 2 };
+  const h200Res = { supplierName: "H200机房", modelText: "H200 141G 8卡整机", cardsPerMachine: 8, rentableMachines: 4 };
+  const r1 = evaluateMatch(h20Demand, h200Res);
+  assert.ok(r1.hardReasons.includes("型号不匹配"), "H20 需求绝不能匹配 H200 货源");
+  assert.equal(r1.dimensions.find((d) => d.dimension === "型号").conclusion, "不符合");
+
+  const r4090 = evaluateMatch(
+    { customerName: "游戏渲染", modelText: "RTX 4090 8卡整机" },
+    { supplierName: "4090D机房", modelText: "RTX 4090D 8卡整机", cardsPerMachine: 8, rentableMachines: 2 }
+  );
+  assert.ok(r4090.hardReasons.includes("型号不匹配"), "4090 不应误配 4090D");
+
+  // 2) SXM/HGX 需求配 PCIe 货源 -> 型号降级为「部分符合」并标注形态差异
+  const sxmDemand = { customerName: "重训练客户", modelText: "H100 SXM 8卡整机" };
+  const pcieRes = { supplierName: "PCIe机房", modelText: "H100 PCIe 8卡整机", cardsPerMachine: 8, rentableMachines: 4 };
+  const rForm = evaluateMatch(sxmDemand, pcieRes);
+  assert.ok(!rForm.hardReasons.includes("型号不匹配"));
+  assert.equal(rForm.dimensions.find((d) => d.dimension === "型号").conclusion, "部分符合");
+  assert.match(rForm.dimensions.find((d) => d.dimension === "型号").note, /形态差异/);
+
+  // 3) 复用 16 条硬件配置排雷规则：H200 误写 80G 在撮合大厅同样亮红灯
+  const badSpecMatch = evaluateMatch(
+    { customerName: "训练客户", modelText: "H200 8卡" },
+    { supplierName: "三手抄错机房", modelText: "H200 80G 8卡整机", cardsPerMachine: 8, rentableMachines: 2 }
+  );
+  assert.ok(badSpecMatch.specAudit.redFlags.length >= 1, "假配置货源在撮合大厅也必须亮配置排雷红灯");
+
+  // 4) hard.verifiedFirstHand 开关：开启后排除「同行转介 + 待核验」，保留「一手直签」与「已书面核验」
+  const peerUnverified = { supplierName: "三手转介", sourceTier: "同行转介", verifiedStatus: "待核验", modelText: "H200 8卡", cardsPerMachine: 8, rentableMachines: 2 };
+  const firstHand = { supplierName: "自持机房", sourceTier: "一手直签", verifiedStatus: "待核验", modelText: "H200 8卡", cardsPerMachine: 8, rentableMachines: 2 };
+  const writtenPeer = { supplierName: "书面核验渠道", sourceTier: "同行转介", verifiedStatus: "已书面核验", modelText: "H200 8卡", cardsPerMachine: 8, rentableMachines: 2 };
+  const baseDem = { customerName: "直签客户", modelText: "H200 8卡", machineCount: 1 };
+  assert.ok(evaluateMatch(baseDem, peerUnverified, { model: true, quantity: true, region: true, invoice: true, verifiedFirstHand: true }).hardReasons.includes("非一手直签且未书面核验"));
+  assert.equal(evaluateMatch(baseDem, firstHand, { model: true, quantity: true, region: true, invoice: true, verifiedFirstHand: true }).hardReasons.length, 0);
+  assert.equal(evaluateMatch(baseDem, writtenPeer, { model: true, quantity: true, region: true, invoice: true, verifiedFirstHand: true }).hardReasons.length, 0);
+
+  // 5) 全包排序真值：75,000 全包货源的 spread（+5,000）高于 65,000 未税不含电假低价（全包实为 81,450，spread = -1,450）
+  const dem80k = { customerName: "预算8万", modelText: "H100 8卡", machineCount: 1, budget: 80000, budgetPeriod: "月" };
+  const fakeLow = {
+    supplierName: "新疆假低价", modelText: "H100 80G 8卡", region: "新疆", cardsPerMachine: 8,
+    feeInclusions: { electricityIncluded: false, ibIncluded: false, opsIncluded: false },
+    quotes: [{ amount: 65000, unit: "元/台/月", priceMode: "未税", taxIncluded: false, status: "有效" }]
+  };
+  const realAllIn = {
+    supplierName: "新疆真全包", modelText: "H100 80G 8卡", region: "新疆", cardsPerMachine: 8,
+    feeInclusions: { electricityIncluded: true, ibIncluded: true, opsIncluded: true },
+    quotes: [{ amount: 75000, unit: "元/台/月", priceMode: "含税", taxIncluded: true, status: "有效" }]
+  };
+  const mFake = computeResourceSpreadMetric(dem80k, fakeLow);
+  const mReal = computeResourceSpreadMetric(dem80k, realAllIn);
+  assert.ok(mReal.spread > mFake.spread, "撮合排序必须让真全包低价排在未税不含电假低价前面");
+  assert.equal(mReal.spread, 5000);
+  assert.equal(mFake.spread, -1450);
 });

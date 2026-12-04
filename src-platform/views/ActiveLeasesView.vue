@@ -47,7 +47,7 @@
         </div>
         <div class="lease-kpi-sub">
           <template v-if="state.role === 'boss'">
-            {{ totalPendingFee > 0 ? `另有待收分期服务费 ${money0(totalPendingFee)}` : '当前分期服务费已收齐' }}
+            {{ totalPendingFee > 0 ? `另有待收分期服务费 ${money0(totalPendingFee)}` : '当前分期服务费已收齐' }} · 按单笔 25% 所得税预估
           </template>
           <template v-else>对外演示已自动隐藏底价、差价与服务费金额</template>
         </div>
@@ -889,7 +889,7 @@ function confirmRetire() {
       r.stock = r.stock || {}
       r.stock.qty = (Number(r.stock.qty) || 0) + row.machines
       props.api.saveResource(r)
-      props.api.renewResourceValidity(r.id, 7)
+      props.api.renewResourceValidity(r.id, 7, { basis: '退租回流' })
     }
     const msg = retireReturnToPool.value && row.resource
       ? `已退租归档，并将 ${row.machines} 台空出机器加回「${row.supplierName}」货源池`
