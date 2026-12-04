@@ -6,7 +6,9 @@ import {
   runUpstreamSpecAudit,
   checkCorpScaleMismatch,
   UPSTREAM_ALLIN_BENCHMARKS,
+  normalizeQuoteToMonthlyMachine,
   calculateUpstreamAllInMonthly,
+  evaluateResourceAllInMonthly,
   UPSTREAM_HUB_DIRECTORY_LINKS,
   BROKERAGE_ANTI_PITFALL_PLAYBOOK,
   UPSTREAM_VERIFY_TRIO
@@ -18,7 +20,9 @@ export {
   runUpstreamSpecAudit,
   checkCorpScaleMismatch,
   UPSTREAM_ALLIN_BENCHMARKS,
+  normalizeQuoteToMonthlyMachine,
   calculateUpstreamAllInMonthly,
+  evaluateResourceAllInMonthly,
   UPSTREAM_HUB_DIRECTORY_LINKS,
   BROKERAGE_ANTI_PITFALL_PLAYBOOK,
   UPSTREAM_VERIFY_TRIO
@@ -448,6 +452,20 @@ export function buildFishpondLeadIdentity(item = {}, fallbackPostId = "") {
   return `raw:${platform}|${postId}|${raw48}`;
 }
 
+export function normalizeUpstreamEntityKey(name = "") {
+  let s = String(name || "")
+    .replace(/^【演示样例】/, "")
+    .trim();
+  const dashIdx = s.search(/[-—·|｜]/);
+  if (dashIdx >= 4) {
+    s = s.slice(0, dashIdx).trim();
+  }
+  return s
+    .toLowerCase()
+    .replace(/[（()）\s·\-_—]/g, "")
+    .replace(/(?:有限责任公司|股份有限公司|有限公司)$/i, "");
+}
+
 export function isSameFishpondBuyer(existing = {}, incoming = {}, fallbackPostId = "") {
   if (!existing || !incoming) return false;
   const roleA = existing.leadRole === "upstream" ? "upstream" : "downstream";
@@ -477,6 +495,15 @@ export function isSameFishpondBuyer(existing = {}, incoming = {}, fallbackPostId
   const mailB = String(incoming.email || "").trim().toLowerCase();
   if (mailA.includes("@") && mailB.includes("@") && mailA === mailB) return true;
 
+  // 上游跨平台主体归并（如小红书/微信群/白名单中出现的同一家机房主体）
+  if (roleA === "upstream") {
+    const entA = normalizeUpstreamEntityKey(existing.winnerCompany || existing.nickname || existing.contactName);
+    const entB = normalizeUpstreamEntityKey(incoming.winnerCompany || incoming.nickname || incoming.contactName);
+    if (entA && entB && entA.length >= 4 && !GENERIC_NICK_SET.has(entA) && entA === entB) {
+      return true;
+    }
+  }
+
   const nickA = normIdentityToken(existing.nickname || existing.contactName);
   const nickB = normIdentityToken(incoming.nickname || incoming.contactName);
   if (nickA && nickB && !GENERIC_NICK_SET.has(nickA) && nickA === nickB) {
@@ -489,6 +516,10 @@ export function isSameFishpondBuyer(existing = {}, incoming = {}, fallbackPostId
       const famA = extractCanonicalModelFamily(`${existing.modelText || ""} ${existing.summary || ""} ${existing.rawText || ""}`);
       const famB = extractCanonicalModelFamily(`${incoming.modelText || ""} ${incoming.summary || ""} ${incoming.rawText || ""}`);
       if (!famA || !famB || famA === famB) return true;
+    } else if (roleA === "upstream" && nickA.length >= 3) {
+      const regA = normIdentityToken(existing.regionHint);
+      const regB = normIdentityToken(incoming.regionHint);
+      if (regA && regB && (regA === regB || regA.includes(regB) || regB.includes(regA))) return true;
     }
   }
 
@@ -2415,11 +2446,11 @@ export const UPSTREAM_PLATFORM_GROUPS = [
     title: "硬核公开硬源 · 牌照 / 政采成交 / 金租公告（一手率最高）",
     hint: "全部公开无登录墙：新拿牌机房急出租、政采成交商即真上游、高杠杆金租盘急回血",
     items: [
-      { id: "miit_idc_new", platform: "工信部IDC新牌", label: "工信部 · IDC 新牌发放名单", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:dxzhgl.miit.gov.cn 互联网数据中心业务 许可证发放名单 ${kw || ""}`)}` },
-      { id: "stateioc_list", platform: "国家算力互联网", label: "国家算力互联网 · 注册服务商", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:stateioc.cn 算力服务商 OR 算力池 ${kw || "GPU"}`)}` },
-      { id: "ccgp_win_supply", platform: "政采成交上游", label: "政采 / 高校 · 算力成交中标商", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`(site:ccgp.gov.cn OR 高校采购) (算力服务 OR GPU算力) 成交公告 供应商 ${kw || "H200 4090"}`)}` },
-      { id: "carrier_partner_dc", platform: "运营商过审机房", label: "运营商 · 合作机房寻源入围名单", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`(site:b2b.10086.cn OR 电信阳光采购 OR 联通采购) 智算 IDC 合作机房 入围公示 ${kw || ""}`)}` },
-      { id: "cninfo_lease", platform: "上市/金租公告", label: "上市公司 / 金租 · 算力出租清仓", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`(site:cninfo.com.cn OR 巨潮资讯) 算力设备 (经营租赁 OR 出租 OR 出售) ${kw || "GPU"}`)}` }
+      { id: "miit_idc_new", platform: "工信部IDC新牌", label: "工信部 · IDC 新牌发放名单", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:dxzhgl.miit.gov.cn 互联网数据中心业务 许可证发放名单 ${kw || ""}`)}` },
+      { id: "stateioc_list", platform: "国家算力互联网", label: "国家算力互联网 · 注册服务商", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:stateioc.cn 算力服务商 OR 算力池 ${kw || "GPU"}`)}` },
+      { id: "ccgp_win_supply", platform: "政采成交上游", label: "政采 / 高校 · 算力成交中标商", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`(site:ccgp.gov.cn OR 高校采购) (算力服务 OR GPU算力) 成交公告 供应商 ${kw || "H200 4090"}`)}` },
+      { id: "carrier_partner_dc", platform: "运营商过审机房", label: "运营商 · 合作机房寻源入围名单", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`(site:b2b.10086.cn OR 电信阳光采购 OR 联通采购) 智算 IDC 合作机房 入围公示 ${kw || ""}`)}` },
+      { id: "cninfo_lease", platform: "上市/金租公告", label: "上市公司 / 金租 · 算力出租清仓", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`(site:cninfo.com.cn OR 巨潮资讯) 算力设备 (经营租赁 OR 出租 OR 出售) ${kw || "GPU"}`)}` }
     ]
   },
   {
@@ -2440,9 +2471,9 @@ export const UPSTREAM_PLATFORM_GROUPS = [
     title: "硬核 IDC & 开发者垂直论坛",
     hint: "独立机房老板与独服运维聚集地，常直接发真实节点配置单与实盘价",
     items: [
-      { id: "v2ex_host", platform: "V2EX", label: "V2EX · GPU/独服放盘", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:v2ex.com ${kw || "GPU 算力"} 服务器 出租 机房`)}` },
-      { id: "nodeseek_host", platform: "NodeSeek", label: "NodeSeek · 独服机房盘", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:nodeseek.com ${kw || "GPU 算力"} 独服 服务器 机房`)}` },
-      { id: "hostloc_host", platform: "Hostloc", label: "Hostloc 全球主机 · 放盘", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:hostloc.com ${kw || "GPU 算力"} 服务器 出租 机柜`)}` },
+      { id: "v2ex_host", platform: "V2EX", label: "V2EX · GPU/独服放盘", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:v2ex.com ${kw || "GPU 算力"} 服务器 出租 机房`)}` },
+      { id: "nodeseek_host", platform: "NodeSeek", label: "NodeSeek · 独服机房盘", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:nodeseek.com ${kw || "GPU 算力"} 独服 服务器 机房`)}` },
+      { id: "hostloc_host", platform: "Hostloc", label: "Hostloc 全球主机 · 放盘", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:hostloc.com ${kw || "GPU 算力"} 服务器 出租 机柜`)}` },
       { id: "juejin_host", platform: "稀土掘金", label: "稀土掘金 · 算力机房", url: (kw) => `https://juejin.cn/search?query=${encodeURIComponent(`${kw || "GPU"} 算力租赁 机房 裸金属`)}` }
     ]
   },
@@ -2451,11 +2482,11 @@ export const UPSTREAM_PLATFORM_GROUPS = [
     title: "微信公众号 / B2B / 白名单 / 职场直连",
     hint: "地方智算中心开业招商、算力券供给方白名单、1688/闲鱼整机、脉脉直找算力 BD",
     items: [
-      { id: "voucher_supply", platform: "算力券白名单", label: "各省市 · 算力券供给方白名单", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`2026 算力券 供给方名单 OR 服务商名单 公示 ${kw || "智算中心"}`)}` },
+      { id: "voucher_supply", platform: "算力券白名单", label: "各省市 · 算力券供给方白名单", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`2026 算力券 供给方名单 OR 服务商名单 公示 ${kw || "智算中心"}`)}` },
       { id: "weixin_mp", platform: "微信公众号", label: "微信搜一搜 · 智算招商", url: (kw) => `https://weixin.sogou.com/weixin?type=2&query=${encodeURIComponent(`${kw || "H200 4090"} 智算中心 算力租赁 机房直租`)}` },
       { id: "xianyu_host", platform: "闲鱼", label: "闲鱼 · 机房整机租赁", url: (kw) => `https://www.goofish.com/search?q=${encodeURIComponent(`${kw || "H200 4090"} 八卡 算力服务器 机房租赁`)}` },
-      { id: "1688_host", platform: "1688", label: "1688 · 算力整机/机柜", url: (kw) => `https://s.1688.com/selloffer/offer_search.htm?keywords=${encodeURIComponent(`${kw || "GPU"} 算力服务器租赁 八卡整机`)}` },
-      { id: "maimai_host", platform: "脉脉", label: "脉脉 · 智算中心商务 BD", url: (kw) => `https://www.so.com/s?q=${encodeURIComponent(`site:maimai.cn ${kw || "算力"} 智算中心 商务 渠道 机房`)}` }
+      { id: "1688_host", platform: "1688", label: "1688 · 算力整机/机柜", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:1688.com ${kw || "GPU"} 算力服务器租赁 八卡整机`)}` },
+      { id: "maimai_host", platform: "脉脉", label: "脉脉 · 智算中心商务 BD", url: (kw) => `https://cn.bing.com/search?q=${encodeURIComponent(`site:maimai.cn ${kw || "算力"} 智算中心 商务 渠道 机房`)}` }
     ]
   },
   {
@@ -2535,7 +2566,7 @@ export function buildUpstreamEnterpriseLinks(entityName = "") {
   return [
     { id: "qcc", label: "企查查核参保", url: `https://www.qcc.com/web/search?key=${enc}` },
     { id: "tyc", label: "天眼查年报电话", url: `https://www.tianyancha.com/search?key=${enc}` },
-    { id: "miit", label: "工信部查IDC牌照", url: `https://www.so.com/s?q=${encodeURIComponent(`site:dxzhgl.miit.gov.cn "${clean}"`)}` },
+    { id: "miit", label: "工信部查IDC牌照", url: `https://cn.bing.com/search?q=${encodeURIComponent(`site:dxzhgl.miit.gov.cn "${clean}"`)}` },
     { id: "zdw", label: "中登网查金租抵押", url: "https://www.zhongdengwang.org.cn/" }
   ];
 }
@@ -2560,13 +2591,13 @@ export function buildUpstreamPlatformLinks(keyword = "") {
 
 export function extractUpstreamQuoteInfo(text = "") {
   const raw = String(text || "");
-  if (!raw.trim()) return { quoteAmount: null, quoteUnit: "元 / 台 / 月", priceMode: "待确认", taxIncludedEst: null };
+  if (!raw.trim()) return { quoteAmount: null, quoteUnit: "元/台/月", priceMode: "待确认", taxIncludedEst: null };
   const isUntaxed = /(?:未税|不含税|裸价|税前|不开票)/.test(raw);
   const isTaxed = !isUntaxed && /(?:含税|含\s*13%|含\s*6%|带专票|开专票)/.test(raw);
   const priceMode = isUntaxed ? "未税" : (isTaxed ? "含税" : "待确认");
 
   let quoteAmount = null;
-  let quoteUnit = "元 / 台 / 月";
+  let quoteUnit = "元/台/月";
   const wanUnitM = raw.match(/(\d+(?:\.\d+)?)\s*[万wW]\s*(?:\/\s*(?:台|机|节点))?(?:\s*\/\s*月|每?月|包月)/)
     || raw.match(/(?:月租|包月|整机|底价|报价)[^0-9]{0,6}[￥¥]?\s*(\d+(?:\.\d+)?)\s*[万wW]/);
   const yuanMonthM = raw.match(/[￥¥]?\s*(\d{4,6})\s*元?\s*(?:\/\s*(?:台|机))?\s*(?:\/\s*月|每月|包月)/);
@@ -2583,13 +2614,13 @@ export function extractUpstreamQuoteInfo(text = "") {
     const v = Math.round(Number(cardMonthM[1]));
     if (Number.isFinite(v) && v >= 300 && v <= 200_000) {
       quoteAmount = v;
-      quoteUnit = "元 / 卡 / 月";
+      quoteUnit = "元/卡/月";
     }
   } else if (cardHourM) {
     const v = Number(cardHourM[1]);
     if (Number.isFinite(v) && v >= 0.5 && v <= 500) {
       quoteAmount = v;
-      quoteUnit = "元 / 卡 / 小时";
+      quoteUnit = "元/卡/时";
     }
   }
   const taxIncludedEst = (priceMode === "未税" && quoteAmount > 0)
@@ -2749,6 +2780,17 @@ export function classifyUpstreamCandidate(item = {}, { blockedNames = null } = {
   };
 }
 
+const SAFE_UPSTREAM_WECHAT_RE = /(?:微\s*信|(?<![A-Za-z0-9])(?:vx|wx|v号|v信|加v))[号：:\s]*([A-Za-z][A-Za-z0-9_-]{4,24})/i;
+const INVALID_WECHAT_TOKEN_RE = /^(?:idia-smi|nvidia|smi|vram|nvlink|http|https|mailto|www\.|cuda|roce)/i;
+
+function extractSafeUpstreamWechat(text = "") {
+  const m = String(text || "").match(SAFE_UPSTREAM_WECHAT_RE);
+  if (!m || !m[1]) return "";
+  const token = m[1].trim();
+  if (INVALID_WECHAT_TOKEN_RE.test(token)) return "";
+  return token;
+}
+
 export function parseUpstreamSocialInput(rawText = "", {
   platform = "小红书",
   postTitle = "社媒/群聊上游放盘",
@@ -2759,6 +2801,189 @@ export function parseUpstreamSocialInput(rawText = "", {
   const raw = String(rawText || "").trim();
   if (!raw) {
     return { leads: [], filteredNoise: [], stats: { totalBlocks: 0, keptCount: 0, noiseCount: 0 } };
+  }
+
+  // 模式 A：结构化政采成交公告 / 中标公告（避免被按换行切成碎片误杀）
+  const isAwardAnnouncement = /(?:成交公告|中标公告|结果公告|中标（成交）信息|中标\(成交\)信息)/.test(raw)
+    && /(?:供应商名称|成交供应商|中标供应商|中标单位|中选单位)/.test(raw);
+  if (isAwardAnnouncement) {
+    const cleanFull = sanitizePublicCopy(raw, { includePublic: false }).text.trim();
+    const supplierMatches = [...cleanFull.matchAll(/(?:供应商名称|成交供应商|中标供应商|中标单位|中选单位)[^：\n:]{0,6}[:：]\s*([^\n，,；;。]{3,42})/g)];
+    const projectM = cleanFull.match(/(?:项目名称)[^：\n:]{0,4}[:：]\s*([^\n]{4,60})/) || cleanFull.match(/^([^\n]{6,60}(?:成交公告|中标公告|结果公告))/);
+    const addrM = cleanFull.match(/(?:供应商地址|中标供应商地址|地址)[^：\n:]{0,4}[:：]\s*([^\n]{4,60})/);
+    const amountM = cleanFull.match(/(?:成交金额|中标金额|总成交金额)[^0-9￥¥]{0,8}[￥¥]?\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s*(万元|万|元)/);
+    const models = extractModelsFromText(cleanFull);
+    const phoneM = cleanFull.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}-\d{7,8})(?!\d)/);
+    const leads = [];
+    const filteredNoise = [];
+    const seenSup = new Set();
+
+    for (const sm of supplierMatches) {
+      const supName = compactCjkSpaces(sm[1] || "").replace(/[（(]盖章[）)]/g, "").trim();
+      if (!supName || supName.length < 4 || seenSup.has(supName)) continue;
+      seenSup.add(supName);
+      const regionSrc = `${addrM ? addrM[1] : ""} ${supName} ${cleanFull}`;
+      const cityM = regionSrc.match(UPSTREAM_NODE_CITY_RE);
+      const draft = {
+        leadRole: "upstream",
+        sourceKind: "web_lead",
+        leadSubKind: "ccgp_win_supply",
+        platform: "政采成交上游",
+        postTitle: projectM ? compactCjkSpaces(projectM[1]).slice(0, 90) : "政采/高校算力成交公告",
+        sourceUrl,
+        nickname: supName,
+        winnerCompany: supName,
+        contactName: supName,
+        phone: phoneM ? phoneM[1].replace(/\s+/g, "") : "",
+        wechat: extractSafeUpstreamWechat(cleanFull),
+        email: (cleanFull.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "",
+        modelText: models.length ? models.join(" / ") : "GPU算力整机",
+        regionHint: cityM ? cityM[1] : "",
+        daysAgo: 0,
+        metaTime: "刚导入成交公告",
+        rawText: cleanFull.slice(0, 320),
+        summary: [
+          `中标供应方：${supName}`,
+          projectM ? `项目：${compactCjkSpaces(projectM[1]).slice(0, 40)}` : "",
+          amountM ? `成交额：${amountM[1]}${amountM[2]}` : "",
+          addrM ? `地址：${compactCjkSpaces(addrM[1]).slice(0, 36)}` : ""
+        ].filter(Boolean).join(" · "),
+        status: "fresh",
+        capturedDate: today,
+        isDemo: false
+      };
+      const verdict = classifyUpstreamCandidate(draft, { blockedNames });
+      if (verdict.rejected) {
+        filteredNoise.push({ nickname: supName, text: draft.summary.slice(0, 60), reason: verdict.rejectReason });
+        continue;
+      }
+      leads.push({
+        ...draft,
+        upstreamTier: verdict.upstreamTier,
+        upstreamTierLabel: verdict.upstreamTierLabel,
+        isCarrier: verdict.isCarrier,
+        isNewLicense: verdict.isNewLicense,
+        isCarrierPartnerDc: verdict.isCarrierPartnerDc,
+        isClearance: verdict.isClearance,
+        handTier: verdict.handTier || "一手",
+        deliveryType: verdict.deliveryType || "现货",
+        allInFlags: verdict.allInFlags || { tax: true, power: false, ib: false, ops: false },
+        riskLevel: verdict.riskLevel || "none",
+        riskFlags: verdict.riskFlags || [],
+        specConflicts: verdict.specConflicts || [],
+        regionHint: verdict.regionHint,
+        machineCount: verdict.machineCount || null,
+        canVisitDc: verdict.canVisitDc,
+        quoteAmount: verdict.quoteAmount,
+        quoteUnit: verdict.quoteUnit,
+        priceMode: verdict.priceMode === "待确认" ? "含税" : verdict.priceMode,
+        taxIncludedEst: verdict.taxIncludedEst,
+        needLevel: verdict.upstreamTier === "tier_a" ? "high" : "normal",
+        signalChannels: ["政采成交上游"],
+        reachabilityLevel: draft.phone ? "direct_contact" : "named_entity",
+        reachabilityLabel: draft.phone ? "公告附联系电话" : "合规中标商·可查企业年报",
+        reasonWhyReal: `${verdict.upstreamTierLabel} · 政采成交已验证交付与开票资质`
+      });
+    }
+    if (leads.length > 0 || filteredNoise.length > 0) {
+      return {
+        leads,
+        filteredNoise,
+        stats: {
+          totalBlocks: leads.length + filteredNoise.length,
+          keptCount: leads.length,
+          noiseCount: filteredNoise.length,
+          carrierCount: leads.filter((l) => l.isCarrier || l.upstreamTier === "tier_c_carrier").length
+        }
+      };
+    }
+  }
+
+  // 模式 B：多行官方企业名录 / 算力券供给方名单 / 工信部新牌清单粘贴
+  const isOfficialListPaste = /(?:许可证发放名单|算力券.*(?:供给方|服务商)|算力服务商名单|合作伙伴名单|入围公示|数据中心名录)/.test(raw)
+    && (raw.match(/(?:有限公司|有限责任公司|股份有限公司|智算中心|算力中心)/g) || []).length >= 2;
+  if (isOfficialListPaste) {
+    const cleanFull = sanitizePublicCopy(raw, { includePublic: false }).text.trim();
+    const lines = cleanFull.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 4);
+    const isNewLic = /许可证发放名单|IDC\s*新牌|互联网数据中心业务/.test(cleanFull);
+    const leads = [];
+    const filteredNoise = [];
+    const seenCo = new Set();
+    const pageCityM = cleanFull.match(UPSTREAM_NODE_CITY_RE);
+
+    for (const line of lines) {
+      const coMatches = [...line.matchAll(/([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:有限公司|有限责任公司|股份有限公司|智算中心|算力中心|超算中心))/g)];
+      for (const cm of coMatches) {
+        const co = compactCjkSpaces(cm[1]).replace(/^[\d一二三四五六七八九十、.\s：:|]+/, "").trim();
+        if (!co || seenCo.has(co)) continue;
+        seenCo.add(co);
+        const lineCityM = line.match(UPSTREAM_NODE_CITY_RE);
+        const phoneM = line.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}-\d{7,8})(?!\d)/);
+        const draft = {
+          leadRole: "upstream",
+          sourceKind: "web_lead",
+          leadSubKind: isNewLic ? "miit_idc_new" : "voucher_supply",
+          platform: isNewLic ? "工信部IDC新牌" : "算力券白名单",
+          postTitle: lines[0].slice(0, 80),
+          sourceUrl,
+          nickname: co,
+          winnerCompany: co,
+          contactName: co,
+          phone: phoneM ? phoneM[1].replace(/\s+/g, "") : "",
+          wechat: extractSafeUpstreamWechat(line),
+          email: (line.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "",
+          modelText: extractModelsFromText(line).join(" / ") || "GPU算力整机",
+          regionHint: (lineCityM ? lineCityM[1] : "") || (pageCityM ? pageCityM[1] : ""),
+          isNewLicense: isNewLic,
+          daysAgo: 0,
+          metaTime: "刚导入官方名录",
+          rawText: line.slice(0, 240),
+          summary: line.slice(0, 140),
+          status: "fresh",
+          capturedDate: today,
+          isDemo: false
+        };
+        const verdict = classifyUpstreamCandidate(draft, { blockedNames });
+        if (verdict.rejected) {
+          filteredNoise.push({ nickname: co, text: line.slice(0, 60), reason: verdict.rejectReason });
+          continue;
+        }
+        leads.push({
+          ...draft,
+          upstreamTier: verdict.upstreamTier,
+          upstreamTierLabel: verdict.upstreamTierLabel,
+          isCarrier: verdict.isCarrier,
+          isNewLicense: verdict.isNewLicense,
+          isCarrierPartnerDc: verdict.isCarrierPartnerDc,
+          isClearance: verdict.isClearance,
+          handTier: verdict.handTier || "一手",
+          deliveryType: verdict.deliveryType || "现货",
+          allInFlags: verdict.allInFlags || { tax: true, power: false, ib: false, ops: false },
+          riskLevel: verdict.riskLevel || "none",
+          riskFlags: verdict.riskFlags || [],
+          specConflicts: verdict.specConflicts || [],
+          regionHint: verdict.regionHint,
+          canVisitDc: verdict.canVisitDc,
+          needLevel: verdict.upstreamTier === "tier_a" ? "high" : "normal",
+          signalChannels: [draft.platform],
+          reachabilityLevel: draft.phone ? "direct_contact" : "named_entity",
+          reachabilityLabel: draft.phone ? "名单附直连电话" : "合规机房·可查企业年报",
+          reasonWhyReal: `${verdict.upstreamTierLabel} · 官方公开名录导入`
+        });
+      }
+    }
+    if (leads.length > 0) {
+      return {
+        leads,
+        filteredNoise,
+        stats: {
+          totalBlocks: leads.length + filteredNoise.length,
+          keptCount: leads.length,
+          noiseCount: filteredNoise.length,
+          carrierCount: leads.filter((l) => l.isCarrier || l.upstreamTier === "tier_c_carrier").length
+        }
+      };
+    }
   }
 
   const blocks = segmentCommentBlocks(raw);
@@ -2791,7 +3016,7 @@ export function parseUpstreamSocialInput(rawText = "", {
     }
 
     const phoneMatch = cleanBody.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}-\d{7,8})(?!\d)/);
-    const wxMatch = cleanBody.match(/(?:微信|vx|wx|V)[号：:\s]*([A-Za-z][A-Za-z0-9_-]{4,24})/i);
+    const wxId = extractSafeUpstreamWechat(cleanBody);
     const emailMatch = cleanBody.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     const daysAgo = parseDaysAgoFromMeta(blk.meta, today);
 
@@ -2805,7 +3030,7 @@ export function parseUpstreamSocialInput(rawText = "", {
       nickname: nick,
       contactName: nick,
       phone: phoneMatch ? phoneMatch[1].replace(/\s+/g, "") : "",
-      wechat: wxMatch ? wxMatch[1].trim() : "",
+      wechat: wxId,
       email: emailMatch ? emailMatch[0] : "",
       modelText: models.length ? models.join(" / ") : "GPU算力整机",
       daysAgo,
@@ -2889,6 +3114,8 @@ export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday() } = {
   }
   if (lead.isNewLicense) score += 80;
   if (lead.isClearance) score += 70;
+  if (Number(lead.priceDropInfo?.dropAmount) > 0) score += 90;
+  if (Array.isArray(lead.signalChannels) && lead.signalChannels.length >= 2) score += 40;
   if (lead.riskLevel === "red") score -= 260;
   else if (lead.riskLevel === "yellow") score -= 60;
   if (lead.phone) score += 160;
@@ -2999,13 +3226,16 @@ export function computeInternalUpstreamPriceBand(leads = [], resources = [], { m
   if (!targetFam) return { ready: false, sampleCount: 0, p25: null, p50: null, p75: null, unit: "元/台/月" };
 
   const samples = [];
-  const pushSample = (rawModel, amount, unit, priceMode) => {
+  const pushSample = (rawModel, amount, unit, priceMode, extra = {}) => {
     const fam = extractCanonicalModelFamily(rawModel || "");
     if (fam !== targetFam) return;
-    const num = Number(amount);
-    if (!Number.isFinite(num) || num < 3000 || num > 2_000_000) return;
-    if (unit && /时|小时|h|卡\/月/i.test(unit) && !/台/.test(unit)) return;
-    const allIn = priceMode === "未税" ? Math.round(num * 1.13) : Math.round(num);
+    const norm = normalizeQuoteToMonthlyMachine({
+      quoteAmount: amount,
+      quoteUnit: unit || "元/台/月",
+      cardsPerMachine: extra.cardsPerMachine || 8
+    });
+    if (!norm.valid || norm.baseMonthly < 3000 || norm.baseMonthly > 2_000_000) return;
+    const allIn = priceMode === "未税" ? Math.round(norm.baseMonthly * 1.13) : Math.round(norm.baseMonthly);
     samples.push(allIn);
   };
 
@@ -3016,7 +3246,7 @@ export function computeInternalUpstreamPriceBand(leads = [], resources = [], { m
   for (const r of Array.isArray(resources) ? resources : []) {
     if (!r || r.isDemo) continue;
     const q = (r.quotes || []).find((it) => Number(it.amount) > 0 && !it.supersededAt);
-    if (q) pushSample(r.modelText || r.model, q.amount, q.unit, q.priceMode);
+    if (q) pushSample(r.modelText || r.model, q.amount, q.unit, q.priceMode, { cardsPerMachine: r.cardsPerMachine });
   }
 
   if (samples.length < 3) {

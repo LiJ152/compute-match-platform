@@ -297,7 +297,101 @@ function resolveBenchmarkKey(modelText = "") {
 }
 
 /**
- * 裸价 / 半包价 → 真实全包月价（8卡整机/台/月）折算与异常报价排雷（仅内部使用）
+ * 跨计费单位归一化：把 元/台/月、元/卡/月、元/卡/小时、元/台/小时 统一折算为单台整机月价
+ */
+export function normalizeQuoteToMonthlyMachine({
+  quoteAmount = null,
+  quoteUnit = "元/台/月",
+  cardsPerMachine = 8,
+  hoursPerMonth = 720
+} = {}) {
+  const raw = Number(quoteAmount);
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return {
+      valid: false,
+      baseMonthly: null,
+      unitKind: "invalid",
+      unitConverted: false,
+      unitConversionNote: "",
+      cardsPerMachine: Math.max(1, Number(cardsPerMachine) || 8)
+    };
+  }
+  const cpm = Math.max(1, Number(cardsPerMachine) || 8);
+  const hours = Math.max(1, Number(hoursPerMonth) || 720);
+  const unitClean = String(quoteUnit || "元/台/月").replace(/\s+/g, "").toLowerCase();
+
+  // 元/卡/小时 或 元/卡/时 或 卡/h
+  if (/卡/.test(unitClean) && /(?:小时|时|h)/.test(unitClean)) {
+    const baseMonthly = Math.round(raw * cpm * hours);
+    return {
+      valid: true,
+      baseMonthly,
+      unitKind: "card_hour",
+      unitConverted: true,
+      unitConversionNote: `¥${raw}/卡/时 × ${cpm}卡 × ${hours}h = ¥${baseMonthly.toLocaleString("zh-CN")}/台/月`,
+      cardsPerMachine: cpm
+    };
+  }
+  // 元/台/小时 或 台/时
+  if (/台/.test(unitClean) && /(?:小时|时|h)/.test(unitClean)) {
+    const baseMonthly = Math.round(raw * hours);
+    return {
+      valid: true,
+      baseMonthly,
+      unitKind: "machine_hour",
+      unitConverted: true,
+      unitConversionNote: `¥${raw}/台/时 × ${hours}h = ¥${baseMonthly.toLocaleString("zh-CN")}/台/月`,
+      cardsPerMachine: cpm
+    };
+  }
+  // 元/卡/月（不含台）
+  if (/卡/.test(unitClean) && /月/.test(unitClean) && !/台/.test(unitClean)) {
+    const baseMonthly = Math.round(raw * cpm);
+    return {
+      valid: true,
+      baseMonthly,
+      unitKind: "card_month",
+      unitConverted: true,
+      unitConversionNote: `¥${raw.toLocaleString("zh-CN")}/卡/月 × ${cpm}卡 = ¥${baseMonthly.toLocaleString("zh-CN")}/台/月`,
+      cardsPerMachine: cpm
+    };
+  }
+  // 元/台/年 或 整机年租
+  if (/年/.test(unitClean) && !/月/.test(unitClean)) {
+    const baseMonthly = Math.round(raw / 12);
+    return {
+      valid: true,
+      baseMonthly,
+      unitKind: "machine_year",
+      unitConverted: true,
+      unitConversionNote: `¥${raw.toLocaleString("zh-CN")}/年 ÷ 12 = ¥${baseMonthly.toLocaleString("zh-CN")}/台/月`,
+      cardsPerMachine: cpm
+    };
+  }
+  // 无法识别的纯小时/机柜单位兜底拒绝
+  if (/(?:机柜|kw|度|p\/月)/i.test(unitClean)) {
+    return {
+      valid: false,
+      baseMonthly: null,
+      unitKind: "unsupported",
+      unitConverted: false,
+      unitConversionNote: "",
+      cardsPerMachine: cpm
+    };
+  }
+  // 默认按 元/台/月
+  return {
+    valid: true,
+    baseMonthly: Math.round(raw),
+    unitKind: "machine_month",
+    unitConverted: false,
+    unitConversionNote: "",
+    cardsPerMachine: cpm
+  };
+}
+
+/**
+ * 裸价 / 半包价 / 跨单位报价 → 真实全包月价（8卡整机/台/月）折算与异常报价排雷（仅内部使用）
  */
 export function calculateUpstreamAllInMonthly({
   quoteAmount = null,
@@ -306,27 +400,32 @@ export function calculateUpstreamAllInMonthly({
   allInFlags = {},
   modelText = "",
   regionHint = "",
-  deliveryType = "现货"
+  deliveryType = "现货",
+  cardsPerMachine = 8
 } = {}) {
-  const base = Number(quoteAmount);
+  const normUnit = normalizeQuoteToMonthlyMachine({ quoteAmount, quoteUnit, cardsPerMachine });
   const benchKey = resolveBenchmarkKey(modelText);
   const bench = benchKey ? UPSTREAM_ALLIN_BENCHMARKS[benchKey] : null;
   const isWest = WEST_REGION_RE.test(String(regionHint || ""));
   const regionZone = isWest ? "西部低电价节点" : "东部/常规节点";
 
-  if (!Number.isFinite(base) || base <= 0 || (/时|小时|h|卡\/月/i.test(String(quoteUnit || "")) && !/台/.test(String(quoteUnit || "")))) {
+  if (!normUnit.valid) {
     return {
       valid: false,
       benchKey,
       bench,
       regionZone,
+      baseMonthly: null,
       allInMonthly: null,
+      unitConverted: false,
+      unitConversionNote: "",
       additions: [],
       priceAlerts: [],
       queriedAt: UPSTREAM_KB_META.queriedAt
     };
   }
 
+  const base = normUnit.baseMonthly;
   const taxIncluded = Boolean(allInFlags?.tax || priceMode === "含税");
   const powerIncluded = Boolean(allInFlags?.power);
   const ibIncluded = Boolean(allInFlags?.ib);
@@ -383,10 +482,83 @@ export function calculateUpstreamAllInMonthly({
     regionZone,
     baseMonthly: Math.round(base),
     allInMonthly: Math.round(total),
+    unitKind: normUnit.unitKind,
+    unitConverted: normUnit.unitConverted,
+    unitConversionNote: normUnit.unitConversionNote,
     additions,
     priceAlerts,
     refRange: bench ? (isWest ? bench.westRange : bench.eastRange) : null,
     queriedAt: UPSTREAM_KB_META.queriedAt
+  };
+}
+
+/**
+ * 正式货源库 / 撮合大厅专用：按同口径将正式资源报价折算为单台全包月价
+ * 仅对明确标注为「未税」或 feeInclusions 明确为 false 的项补齐隐性成本，避免误伤未填写明细的旧数据
+ */
+export function evaluateResourceAllInMonthly(resource = {}, quote = null) {
+  if (!quote || !(Number(quote.amount) > 0)) {
+    return { valid: false, baseMonthly: null, allInMonthly: null, hasAllInAdjustment: false, unitConverted: false, unitConversionNote: "", additions: [] };
+  }
+  const cpm = Math.max(1, Number(resource?.cardsPerMachine) || 8);
+  const normUnit = normalizeQuoteToMonthlyMachine({
+    quoteAmount: quote.amount,
+    quoteUnit: quote.unit || "元/台/月",
+    cardsPerMachine: cpm
+  });
+  if (!normUnit.valid) {
+    return { valid: false, baseMonthly: null, allInMonthly: null, hasAllInAdjustment: false, unitConverted: false, unitConversionNote: "", additions: [] };
+  }
+
+  const regionText = typeof resource?.region === "string"
+    ? resource.region
+    : [resource?.region?.province, resource?.region?.city, resource?.region?.county, resource?.region?.customTag].filter(Boolean).join(" ");
+  const modelText = [resource?.modelText, resource?.model, resource?.customModel].filter(Boolean).join(" ");
+  const benchKey = resolveBenchmarkKey(modelText);
+  const bench = benchKey ? UPSTREAM_ALLIN_BENCHMARKS[benchKey] : null;
+  const isWest = WEST_REGION_RE.test(regionText);
+
+  const base = normUnit.baseMonthly;
+  let total = base;
+  const additions = [];
+
+  const isUntaxed = quote.priceMode === "未税" || quote.taxIncluded === false;
+  if (isUntaxed) {
+    const taxAdd = Math.round(base * 0.13);
+    total += taxAdd;
+    additions.push({ key: "tax", label: "补13%专票", amount: taxAdd });
+  }
+
+  const inc = resource?.feeInclusions;
+  if (inc && typeof inc === "object") {
+    const powerEst = bench ? (isWest ? bench.westPower : bench.eastPower) : (isWest ? 2200 : 4500);
+    if (inc.electricityIncluded === false && powerEst > 0) {
+      total += powerEst;
+      additions.push({ key: "power", label: `补${isWest ? "西部" : "东部"}电费`, amount: powerEst });
+    }
+    const ibEst = bench ? bench.ibMonthly : 0;
+    if (inc.ibIncluded === false && ibEst > 0) {
+      total += ibEst;
+      additions.push({ key: "ib", label: "补IB互联", amount: ibEst });
+    }
+    const opsEst = bench ? bench.opsMonthly : 800;
+    if (inc.opsIncluded === false && opsEst > 0) {
+      total += opsEst;
+      additions.push({ key: "ops", label: "补基础运维", amount: opsEst });
+    }
+  }
+
+  return {
+    valid: true,
+    benchKey,
+    regionZone: isWest ? "西部低电价节点" : "东部/常规节点",
+    baseMonthly: Math.round(base),
+    allInMonthly: Math.round(total),
+    hasAllInAdjustment: additions.length > 0,
+    unitKind: normUnit.unitKind,
+    unitConverted: normUnit.unitConverted,
+    unitConversionNote: normUnit.unitConversionNote,
+    additions
   };
 }
 
@@ -395,13 +567,13 @@ export const UPSTREAM_HUB_DIRECTORY_LINKS = [
   { id: "hub_sh", platform: "上海数据局", label: "上海 · 算力生态合作伙伴（38家）", url: "https://sdb.sh.gov.cn/gsgg/" },
   { id: "hub_zj", platform: "浙江发改委", label: "浙江/杭州 · 算力券供给方公示", url: "https://fzggw.zj.gov.cn/" },
   { id: "hub_bj", platform: "北京经信局", label: "北京 · 通用AI算力伙伴名单", url: "https://jxj.beijing.gov.cn/" },
-  { id: "hub_sz", platform: "深圳科创局", label: "深圳 · 训力券入库服务机构", url: "https://www.so.com/s?q=%E6%B7%B1%E5%9C%B3%20%E8%AE%AD%E5%8A%9B%E5%88%B8%20%E6%9C%8D%E5%8A%A1%E6%9C%BA%E6%9E%84%20%E5%85%A5%E5%BA%93" },
+  { id: "hub_sz", platform: "深圳科创局", label: "深圳 · 训力券入库服务机构", url: "https://cn.bing.com/search?q=%E6%B7%B1%E5%9C%B3%20%E8%AE%AD%E5%8A%9B%E5%88%B8%20%E6%9C%8D%E5%8A%A1%E6%9C%BA%E6%9E%84%20%E5%85%A5%E5%BA%93" },
   { id: "hub_qy", platform: "庆阳市政府", label: "甘肃庆阳 · 中国算谷落地企业", url: "https://www.zgqingyang.gov.cn/zt/zgsgzhqy/" },
   { id: "hub_zw", platform: "中卫市政府", label: "宁夏中卫 · 40家数据中心名录", url: "https://www.nxzw.gov.cn/" },
   { id: "hub_hlge", platform: "和林格尔新区", label: "内蒙古和林格尔 · 算力中心动态", url: "http://hlgena.huhhot.gov.cn/" },
   { id: "hub_ga", platform: "贵州大数据局", label: "贵州贵安 · 算力券3.0与智算运营方", url: "https://dsj.guizhou.gov.cn/" },
   { id: "hub_klmy", platform: "克拉玛依政府", label: "新疆克拉玛依 · 云计算产业园", url: "https://www.klmy.gov.cn/" },
-  { id: "hub_xj", platform: "乌鲁木齐经开区", label: "新疆乌鲁木齐/昌吉 · 智算项目动态", url: "https://www.so.com/s?q=%E4%B9%8C%E9%B2%81%E6%9C%A8%E9%BD%90%20%E6%98%8C%E5%90%89%20%E5%93%88%E5%AF%86%20%E6%99%BA%E7%AE%97%E4%B8%AD%E5%BF%83%20%E6%9C%BA%E6%88%BF" }
+  { id: "hub_xj", platform: "乌鲁木齐经开区", label: "新疆乌鲁木齐/昌吉 · 智算项目动态", url: "https://cn.bing.com/search?q=%E4%B9%8C%E9%B2%81%E6%9C%A8%E9%BD%90%20%E6%98%8C%E5%90%89%20%E5%93%88%E5%AF%86%20%E6%99%BA%E7%AE%97%E4%B8%AD%E5%BF%83%20%E6%9C%BA%E6%88%BF" }
 ];
 
 // ==================== 5. 纯居间防跳单 & 机房履约 5 大核验 + 必写防坑条款模板 ====================

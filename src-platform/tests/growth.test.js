@@ -89,7 +89,12 @@ import {
   parseClippedUpstreamPayload,
   splitVoucherSupplyTableCompanies,
   parseSoSearchHtml,
+  parseSogouSearchHtml,
   parseCcgpSearchHtml,
+  isUpstreamPatrolItemStale,
+  buildExistingLibraryKeySet,
+  isLeadInExistingLibrary,
+  runUpstreamDiscoverySweep,
   parseTenderDetailHtml,
   extractTenderDeadlineFromText,
   isStaleDiscoveryItem,
@@ -2029,4 +2034,203 @@ test("28. 实战干货四份黄金验收：3大黄金用例(8.5万H200远期溢�
   assert.equal(evaluateUpstreamRiskSignals("B200 288G 8卡整机").riskLevel, "red");
   assert.equal(evaluateUpstreamRiskSignals("H800 NVLink 900 GB/s").riskLevel, "red");
   assert.equal(evaluateUpstreamRiskSignals("拆机 SXM 单卡出").riskLevel, "red");
+});
+
+test("29. 四大底层逻辑全打通：跨单位折算+行情带、鱼塘转货源传承、跨平台去重降价追踪、90天保鲜与已有库去重", async () => {
+  // 1) 跨单位折算（卡/时 与 卡/月）进入全包折算器与内部行情带
+  const hrCalc = calculateUpstreamAllInMonthly({
+    quoteAmount: 11.5,
+    quoteUnit: "元/卡/小时",
+    priceMode: "含税",
+    allInFlags: { tax: true, power: true, ib: true, ops: true },
+    modelText: "H100 80G 8卡",
+    regionHint: "庆阳"
+  });
+  assert.equal(hrCalc.valid, true);
+  assert.equal(hrCalc.unitConverted, true);
+  assert.equal(hrCalc.baseMonthly, 66240); // 11.5 * 8 * 720
+  assert.equal(hrCalc.allInMonthly, 66240);
+
+  const mixedBand = computeInternalUpstreamPriceBand(
+    [
+      { leadRole: "upstream", modelText: "H100 8卡", quoteAmount: 78000, quoteUnit: "元/台/月", priceMode: "含税", isDemo: false },
+      { leadRole: "upstream", modelText: "H100 8卡", quoteAmount: 10000, quoteUnit: "元/卡/月", priceMode: "含税", isDemo: false },
+      { leadRole: "upstream", modelText: "H100 8卡", quoteAmount: 14, quoteUnit: "元/卡/小时", priceMode: "含税", isDemo: false }
+    ],
+    [],
+    { modelText: "H100" }
+  );
+  assert.equal(mixedBand.ready, true, "元/台/月、元/卡/月、元/卡/小时应共同参与内部行情带");
+  assert.equal(mixedBand.sampleCount, 3);
+
+  // 2) 跨平台同一家机房归并 + 降价追踪 + 优先级抬升 + 转入正式货源库完整传承全包字段
+  resetDemo();
+  const firstSaved = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "工信部IDC新牌",
+    nickname: "甘肃庆阳星云智算有限公司",
+    winnerCompany: "甘肃庆阳星云智算有限公司",
+    regionHint: "庆阳",
+    modelText: "H100 80G 8卡整机",
+    machineCount: 6,
+    quoteAmount: 76000,
+    quoteUnit: "元/台/月",
+    priceMode: "未税",
+    handTier: "一手",
+    deliveryType: "现货",
+    insuredCount: 95,
+    allInFlags: { tax: false, power: false, ib: true, ops: true },
+    isDemo: false
+  }]);
+  assert.equal(firstSaved.length, 1);
+
+  const secondSaved = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "微信群聊",
+    nickname: "甘肃庆阳星云智算-王经理",
+    regionHint: "庆阳",
+    modelText: "H100 80G 8卡整机",
+    phone: "13800001234",
+    quoteAmount: 70000,
+    quoteUnit: "元/台/月",
+    priceMode: "未税",
+    allInFlags: { tax: false, power: false, ib: true, ops: true },
+    isDemo: false
+  }]);
+  assert.equal(secondSaved.length, 0, "同一家机房跨平台应自动归并，不产生重复卡片");
+  assert.equal(secondSaved.mergedCount, 1);
+  const mergedLead = secondSaved.mergedLeads[0];
+  assert.ok(mergedLead.signalChannels.includes("工信部IDC新牌") && mergedLead.signalChannels.includes("微信群聊"));
+  assert.equal(mergedLead.phone, "13800001234");
+  assert.ok(mergedLead.priceDropInfo && mergedLead.priceDropInfo.dropAmount >= 6000, "明显降价应自动记录降价幅度和信号");
+  assert.equal(mergedLead.quoteAmount, 70000);
+  assert.ok(Array.isArray(mergedLead.priceHistory) && mergedLead.priceHistory.length >= 2);
+
+  // 转入正式货源库必须完整传承未税、含电/IB/运维、手数、参保人数与全包说明
+  const formalRes = convertFishpondLeadToResource(mergedLead.id);
+  assert.equal(formalRes.ownership, "一手直签");
+  assert.equal(formalRes.feeInclusions.electricityIncluded, false);
+  assert.equal(formalRes.feeInclusions.ibIncluded, true);
+  assert.equal(formalRes.feeInclusions.opsIncluded, true);
+  assert.equal(formalRes.insuredCount, 95);
+  assert.equal(formalRes.quotes[0].priceMode, "未税");
+  assert.equal(formalRes.quotes[0].taxIncluded, false);
+  assert.match(formalRes.quotes[0].note, /全包同口径/);
+
+  // 已有货源库再录同一家应标出 matchedLibraryName（且 skipExistingLibrary=true 直接跳过）
+  const dupSaved = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "小红书",
+    nickname: "庆阳某新号",
+    phone: "13800001234",
+    modelText: "H200",
+    isDemo: false
+  }], { skipExistingLibrary: true });
+  assert.equal(dupSaved.length, 0);
+
+  // 3) 搜狗搜索容灾解析 + 90 天保鲜拦截 + 已有库去重巡源
+  const sogouHtml = `<div class="vrwrap"><h3><a href="https://example.com/dc1">庆阳智算中心 H200 8卡整机直租 2026-11-28</a></h3><p>现货 8 台含税包电可看机房</p></div>`;
+  const parsedSogou = parseSogouSearchHtml(sogouHtml);
+  assert.equal(parsedSogou.length, 1);
+  assert.match(parsedSogou[0].title, /庆阳智算中心/);
+
+  assert.equal(isUpstreamPatrolItemStale("2024-06-01", "旧算力放盘", "2026-12-04", 90), true);
+  assert.equal(isUpstreamPatrolItemStale("120天前", "旧帖", "2026-12-04", 90), true);
+  assert.equal(isUpstreamPatrolItemStale("2026-11-20", "新放盘", "2026-12-04", 90), false);
+  assert.equal(isUpstreamPatrolItemStale("3天前", "刚发", "2026-12-04", 90), false);
+
+  const libKeys = buildExistingLibraryKeySet({
+    resources: [{ supplierName: "甘肃庆阳星云智算有限公司", isDemo: false, contacts: [{ phone: "13800001234" }] }]
+  });
+  assert.equal(isLeadInExistingLibrary({ winnerCompany: "甘肃庆阳星云智算有限公司" }, libKeys), true);
+  assert.equal(isLeadInExistingLibrary({ nickname: "新机房", phone: "13800001234" }, libKeys), true);
+  assert.equal(isLeadInExistingLibrary({ winnerCompany: "宁夏中卫新辉算力有限公司" }, libKeys), false);
+
+  const sweep = await runUpstreamDiscoverySweep({
+    keyword: "H200",
+    today: "2026-12-04",
+    existingLibraryKeys: libKeys,
+    runUnifiedWebSearch: async (q) => {
+      if (!q.includes("v2ex")) return { items: [] };
+      return {
+        items: [
+          { title: "2024年老帖 H200 8卡机房出租", snippet: "庆阳 4台 含税 7万/台/月", url: "https://v2ex.com/t/old1", pubDate: "2024-08-01" },
+          { title: "甘肃庆阳星云智算有限公司 H200 直租", snippet: "庆阳 6台 含税 7.2万/台/月 支持看机房", url: "https://v2ex.com/t/dup1", pubDate: "2026-12-01" },
+          { title: "宁夏中卫新辉算力有限公司 H200 8卡整机直租", snippet: "中卫 8台 含税 7.4万/台/月 可实地看机房", url: "https://v2ex.com/t/fresh1", pubDate: "2026-12-02" }
+        ]
+      };
+    }
+  });
+  assert.ok(sweep.staleFilteredCount >= 1, "超过 90 天的旧帖必须被保鲜规则过滤");
+  assert.ok(sweep.skippedExistingCount >= 1, "已在正式货源库的机房必须被自动跳过");
+  assert.equal(sweep.leads.length, 1);
+  assert.match(sweep.leads[0].nickname, /中卫新辉算力/);
+
+  resetDemo();
+});
+
+test("30. 真实业务实测 8 大短板回归锁死：nvidia-smi防误抓微信、政采成交公告原文直提、巡视组/新闻零误判、UTF-8 链接与单位对齐", async () => {
+  // 1) nvidia-smi 绝不能被误抓为微信号 idia-smi
+  const nvParse = parseUpstreamSocialInput(
+    "庆阳星云智算：庆阳机房现货 4 台 H100 80G 八卡整机，未税 12 元/卡/小时，支持远程测 nvidia-smi 看机房"
+  );
+  assert.equal(nvParse.leads.length, 1);
+  assert.equal(nvParse.leads[0].wechat, "", "nvidia-smi 绝不能被误提取为微信号");
+  assert.equal(nvParse.leads[0].quoteUnit, "元/卡/时", "报价单位应与转库下拉选项无空格严格对齐");
+
+  // 2) 原汁原味多行高校政采成交公告粘贴必须精准提取中标供应商（含民营直进第一档与运营商自动折叠）
+  const dlnuRaw = `大连民族大学高性能算力租用服务采购项目成交公告(XNJZ-F-2026-011)
+发布日期：2026-05-19
+一、项目编号：XNJZ-F-2026-011
+二、项目名称：大连民族大学高性能算力租用服务采购项目
+三、中标（成交）信息
+供应商名称：中电信数智科技有限公司大连分公司
+供应商地址：辽宁省大连市沙河口区数码路北段17.19号（1-5）`;
+  const dlnuParsed = parseUpstreamSocialInput(dlnuRaw);
+  assert.equal(dlnuParsed.leads.length, 1, "原汁原味多行政采成交公告不得被按行切碎误杀");
+  assert.equal(dlnuParsed.leads[0].nickname, "中电信数智科技有限公司大连分公司");
+  assert.equal(dlnuParsed.leads[0].regionHint, "大连");
+  assert.equal(dlnuParsed.leads[0].isCarrier, true, "中电信数智应自动识别为运营商并折叠");
+
+  const privateAwardRaw = `某大学大模型训推算力租赁服务成交公告
+二、项目名称：视觉大模型 H200 算力租赁项目
+三、中标（成交）信息
+供应商名称：甘肃庆阳星云智算科技有限公司
+供应商地址：甘肃省庆阳市西峰区东数西算产业园
+成交金额：156.00万元`;
+  const privParsed = parseUpstreamSocialInput(privateAwardRaw);
+  assert.equal(privParsed.leads.length, 1);
+  assert.equal(privParsed.leads[0].nickname, "甘肃庆阳星云智算科技有限公司");
+  assert.equal(privParsed.leads[0].upstreamTier, "tier_a");
+  assert.equal(privParsed.leads[0].isCarrier, false);
+
+  // 3) 工商银行巡视新闻与京报网新闻绝不能被误判为工信部新牌/白名单机房
+  const icbcRows = splitVoucherSupplyTableCompanies(
+    "中央第十巡视组巡视中国工商银行股份有限公司工作动员会召开",
+    { title: "中国工商银行中国网站", leadSubKind: "miit_idc_new", platform: "工信部IDC新牌" }
+  );
+  assert.equal(icbcRows.length, 0, "银行巡视新闻绝不能误入工信部 IDC 新牌池");
+
+  const sweepClean = await runUpstreamDiscoverySweep({
+    keyword: "H200",
+    today: "2026-12-04",
+    runUnifiedWebSearch: async (q) => {
+      if (q.includes("stateioc")) {
+        return { items: [{ title: "国家算力互联网服务平台跨域体系正式发布_京报网", snippet: "四川枢纽节点正式上线", url: "https://news.bjd.com.cn/1", pubDate: "2026-12-03" }] };
+      }
+      if (q.includes("ccgp.gov.cn")) {
+        return { items: [{ title: "某高校 算力 租用 采购 成交公告", snippet: "评审专家：李某、刘某", url: "https://edu.example.cn/award/1", pubDate: "2026-11-28" }] };
+      }
+      return { items: [] };
+    },
+    fetchSafeHtml: async () => "<html><body><p>供应商名称：成都极光智算科技有限公司</p><p>供应商地址：四川省成都市高新区</p></body></html>"
+  });
+  assert.ok(!sweepClean.leads.some((l) => /正式发布|京报网/.test(l.nickname + l.postTitle)), "纯新闻报道必须被拦截");
+  assert.ok(sweepClean.leads.some((l) => l.nickname === "成都极光智算科技有限公司"), "政采成交必须抓取详情页抽中真实中标机房");
+
+  // 4) 30 入口全部告别 GBK 乱码 1688 与失效 360 链接
+  const groups = buildUpstreamPlatformLinks("H200");
+  const allUrls = groups.flatMap((g) => g.links.map((x) => x.url));
+  assert.ok(!allUrls.some((u) => u.includes("s.1688.com/selloffer/offer_search.htm")), "不应再使用 GBK 乱码 1688 链接");
+  assert.ok(!allUrls.some((u) => u.includes("www.so.com/s?")), "不应再使用易阻断的 so.com 链接");
 });

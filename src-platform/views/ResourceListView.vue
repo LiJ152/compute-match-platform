@@ -205,7 +205,7 @@
         </div>
       </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:36px;text-align:center"><input type="checkbox" aria-label="全选当前列表货源" :checked="allFilteredSelected" @change="toggleSelectAllFiltered" /></th><th style="width:20%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:15%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:10%">核验状态</th><th style="width:228px;text-align:right">操作</th></tr></thead>
+        <thead><tr><th style="width:36px;text-align:center"><input type="checkbox" aria-label="全选当前列表货源" :checked="allFilteredSelected" @change="toggleSelectAllFiltered" /></th><th style="width:21%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:12%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:11%">核验状态</th><th style="width:156px;text-align:right">操作</th></tr></thead>
         <tbody>
           <tr v-for="(resource, rIdx) in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td style="text-align:center" @click.stop>
@@ -237,13 +237,6 @@
             <td class="status-cell"><span :class="['tag', verifiedClass(resource.verifiedStatus)]">{{ resource.verifiedStatus || '待核验' }}</span></td>
             <td class="actions-cell" @click.stop>
               <div class="row-ops">
-                <button
-                  v-if="(resource.rentableMachines || 0) > 0 && resource.listingStatus !== '下架'"
-                  class="act-pill act-ai-hunt"
-                  type="button"
-                  title="派 AI 按这批卡型自动定向找最匹配的民营买家"
-                  @click="goAiCampaignForResource(resource)"
-                >派 AI 找买家</button>
                 <button class="act-pill" type="button" @click="openQuoteFor(resource)">报价图</button>
                 <button class="act-link" type="button" @click="editResource(resource)">编辑</button>
                 <div class="row-more-wrap">

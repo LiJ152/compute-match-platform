@@ -157,3 +157,62 @@ test("回归：evaluateMatch 同时返回 demand 与 resource 对象，支持双
   assert.equal(res.demand.id, "dem_rev_1");
   assert.equal(res.resource.id, "res_rev_1");
 });
+
+test("底层打通：全包同口径撮合拆穿未税不含电假低价 + 卡/时与卡/月跨单位自动折算", () => {
+  // 1) 新疆 H100 未税 65,000 且不含电/IB/运维 -> 全包实为 81,450，面对 80,000 预算必须判超预算而非误报 15,000 毛利
+  const h100Demand = {
+    id: "dem_allin_1",
+    customerName: "大模型训练客户",
+    modelText: "H100 8卡整机",
+    machineCount: 1,
+    budget: 80000,
+    budgetPeriod: "月"
+  };
+  const h100BareResource = {
+    id: "res_allin_1",
+    supplierName: "新疆裸价机房",
+    modelText: "H100 80G 8卡整机",
+    region: { province: "新疆维吾尔自治区", city: "乌鲁木齐市" },
+    cardsPerMachine: 8,
+    rentableMachines: 4,
+    feeInclusions: { electricityIncluded: false, ibIncluded: false, opsIncluded: false },
+    quotes: [{ id: "q_bare", amount: 65000, unit: "元/台/月", priceMode: "未税", taxIncluded: false, status: "有效" }]
+  };
+  const evalRes = evaluateMatch(h100Demand, h100BareResource);
+  const priceDim = evalRes.dimensions.find((d) => d.dimension === "价格");
+  assert.equal(priceDim.conclusion, "部分符合");
+  assert.match(priceDim.note, /81,450/);
+  assert.match(priceDim.note, /按全包同口径已超预算/);
+
+  const spreadBare = computeSpreadHint(h100Demand, h100BareResource);
+  assert.match(spreadBare, /超出客户月预算约 ¥1,450/);
+  assert.match(spreadBare, /按含税全包同口径折算/);
+
+  // 2) 元/卡/小时（12 元/卡/时 × 8卡 × 720h = 69,120 元/台/月）自动折算并与 80,000 预算算出 10,880 毛利
+  const hourlyResource = {
+    id: "res_hour_1",
+    supplierName: "按时计费机房",
+    modelText: "H100 80G 8卡整机",
+    cardsPerMachine: 8,
+    rentableMachines: 4,
+    quotes: [{ id: "q_hr", amount: 12, unit: "元/卡/小时", priceMode: "含税", status: "有效" }]
+  };
+  const evalHr = evaluateMatch(h100Demand, hourlyResource);
+  assert.equal(evalHr.dimensions.find((d) => d.dimension === "价格").conclusion, "符合");
+  assert.match(evalHr.dimensions.find((d) => d.dimension === "价格").note, /69,120/);
+  const spreadHr = computeSpreadHint(h100Demand, hourlyResource);
+  assert.match(spreadHr, /10,880/);
+
+  // 3) 元/卡/月 精确兼容按 4 卡（半台）需求计费
+  const halfCardDemand = { id: "dem_4card", customerName: "推理团队", modelText: "4090", totalCards: 4, budget: 8000, budgetPeriod: "月" };
+  const cardMonthResource = {
+    id: "res_cm_1",
+    supplierName: "单卡月租机房",
+    modelText: "RTX 4090 8卡",
+    cardsPerMachine: 8,
+    rentableMachines: 2,
+    quotes: [{ id: "q_cm", amount: 1500, unit: "元/卡/月", priceMode: "含税", status: "有效" }]
+  };
+  const spread4Cards = computeSpreadHint(halfCardDemand, cardMonthResource);
+  assert.match(spread4Cards, /2,000/); // 8000 - 1500*4 = 2000
+});

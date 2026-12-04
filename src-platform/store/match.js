@@ -1,4 +1,5 @@
 import { normalizeRegionName } from "../regions.js";
+import { evaluateResourceAllInMonthly } from "./upstream-kb.js";
 
 export function evaluateMatch(demandItem, resource, hard = { model: true, quantity: true, region: true, invoice: true }, role = "me") {
   const hardReasons = [];
@@ -164,15 +165,29 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   let priceConclusion = "待补";
   let priceNote = "报价待补";
   if (quote?.amount != null) {
-    const qUnit = quote.unit || "";
-    const sameMonthlyBasis = /月/.test(qUnit) && (demandItem.budgetPeriod || "月") === "月";
-    if (budget && sameMonthlyBasis) {
+    const qUnit = quote.unit || "元/台/月";
+    const allInEval = evaluateResourceAllInMonthly(resource, quote);
+    const period = demandItem.budgetPeriod || "月";
+    const isMonthlyBudget = period === "月" || period.startsWith("单");
+    if (budget && allInEval.valid && isMonthlyBudget) {
+      const compareMonthly = allInEval.allInMonthly;
+      const within = compareMonthly <= budget;
+      priceConclusion = within ? "符合" : "部分符合";
+      const extraTags = [];
+      if (allInEval.unitConverted) extraTags.push(`折整机 ¥${allInEval.baseMonthly.toLocaleString("zh-CN")}/台/月`);
+      if (allInEval.hasAllInAdjustment) {
+        const addText = allInEval.additions.map((a) => a.label).join("+");
+        extraTags.push(`${addText}→全包 ¥${compareMonthly.toLocaleString("zh-CN")}/台/月`);
+      }
+      const normDetail = extraTags.length ? `（${extraTags.join("；")}）` : "";
+      priceNote = `${quote.amount} ${qUnit}${normDetail} · 客户预算 ${budget} 元/${period}${within ? "" : (allInEval.hasAllInAdjustment ? "（按全包同口径已超预算，谨防隐性加价）" : "（超预算，需议价）")}`;
+    } else if (budget && /月/.test(qUnit) && period === "月") {
       const within = Number(quote.amount) <= budget;
       priceConclusion = within ? "符合" : "部分符合";
       priceNote = `${quote.amount} ${qUnit} · 客户预算 ${budget} 元/月${within ? "" : "（超预算，需议价）"}`;
     } else {
       priceConclusion = "部分符合";
-      priceNote = `${quote.amount} ${qUnit} · ${budget ? "客户预算 " + budget + " 元/" + (demandItem.budgetPeriod || "月") + "，计费口径需人工核对" : "客户预算待补"}`;
+      priceNote = `${quote.amount} ${qUnit} · ${budget ? "客户预算 " + budget + " 元/" + period + "，计费口径需人工核对" : "客户预算待补"}`;
     }
   }
   add("价格", priceConclusion, priceNote);
@@ -212,26 +227,33 @@ export function computeSpreadHint(demandItem, resource) {
   const quotes = [...(resource.quotes || [])].reverse();
   const q = quotes.find((item) => !item.supersededAt && item.status !== "已被新版本取代");
   if (!q?.amount) return "";
-  const unitNorm = String(q.unit || "").replace(/\s+/g, "");
-  const isMachineMonth = unitNorm.includes("台/月");
-  const isCardMonth = unitNorm.includes("卡/月");
-  if (!isMachineMonth && !isCardMonth) return "";
-  const machines = Number(demandItem.machineCount) || (Number(demandItem.totalCards) && resource.cardsPerMachine ? Math.ceil(Number(demandItem.totalCards) / Number(resource.cardsPerMachine)) : 1);
-  const cards = Number(demandItem.totalCards) || (Number(demandItem.machineCount) && resource.cardsPerMachine ? Number(demandItem.machineCount) * Number(resource.cardsPerMachine) : 1);
-  const scale = isMachineMonth ? Math.max(1, machines) : Math.max(1, cards);
+  const allInEval = evaluateResourceAllInMonthly(resource, q);
+  if (!allInEval.valid) return "";
+  const cpm = Math.max(1, Number(resource.cardsPerMachine) || 8);
+  const isCardBilled = allInEval.unitKind === "card_month" || allInEval.unitKind === "card_hour";
+  const scale = Number(demandItem.machineCount) > 0
+    ? Number(demandItem.machineCount)
+    : (Number(demandItem.totalCards) > 0
+      ? (isCardBilled ? Number(demandItem.totalCards) / cpm : Math.ceil(Number(demandItem.totalCards) / cpm))
+      : 1);
+  const perMachineMonthly = allInEval.allInMonthly;
   const period = demandItem.budgetPeriod || "月";
-  if (period === "总额") {
+  const basisNote = allInEval.hasAllInAdjustment
+    ? "按含税全包同口径折算"
+    : (allInEval.unitConverted ? "按跨单位折算整机月价" : "按客户预算粗算");
+
+  if (period === "总额" || period === "总价") {
     const months = Math.max(1, Number(demandItem.rentMonths) || 1);
-    const upTotal = Number(q.amount) * scale * months;
+    const upTotal = perMachineMonthly * scale * months;
     const diff = Number(demandItem.budget) - upTotal;
-    if (diff > 0) return `参考总毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（按客户总额预算粗算）`;
-    if (diff < 0) return `超出客户总额预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}`;
+    if (diff > 0) return `参考总毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（${basisNote}）`;
+    if (diff < 0) return `超出客户总额预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}（${basisNote}）`;
     return "";
   }
-  const upMonthly = period.startsWith("单") ? Number(q.amount) : Number(q.amount) * scale;
+  const upMonthly = period.startsWith("单") ? perMachineMonthly : perMachineMonthly * scale;
   const diff = Number(demandItem.budget) - upMonthly;
   const label = period.startsWith("单") ? "单价" : "月";
-  if (diff > 0) return `参考${label}毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（按客户预算粗算）`;
-  if (diff < 0) return `超出客户${label}预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}`;
+  if (diff > 0) return `参考${label}毛利空间约 ¥${Math.round(diff).toLocaleString("zh-CN")}（${basisNote}）`;
+  if (diff < 0) return `超出客户${label}预算约 ¥${Math.round(Math.abs(diff)).toLocaleString("zh-CN")}（${basisNote}）`;
   return "";
 }

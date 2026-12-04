@@ -114,7 +114,10 @@ import {
   UPSTREAM_VERIFY_TRIO,
   runUpstreamSpecAudit,
   checkCorpScaleMismatch,
-  calculateUpstreamAllInMonthly
+  normalizeQuoteToMonthlyMachine,
+  calculateUpstreamAllInMonthly,
+  evaluateResourceAllInMonthly,
+  normalizeUpstreamEntityKey
 } from "./store/growth.js";
 
 export {
@@ -151,7 +154,8 @@ export {
   detectUpstreamSpecConflicts, evaluateUpstreamRiskSignals, buildUpstreamEnterpriseLinks,
   computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands,
   UPSTREAM_KB_META, UPSTREAM_ALLIN_BENCHMARKS, BROKERAGE_ANTI_PITFALL_PLAYBOOK,
-  UPSTREAM_VERIFY_TRIO, runUpstreamSpecAudit, checkCorpScaleMismatch, calculateUpstreamAllInMonthly
+  UPSTREAM_VERIFY_TRIO, runUpstreamSpecAudit, checkCorpScaleMismatch,
+  normalizeQuoteToMonthlyMachine, calculateUpstreamAllInMonthly, evaluateResourceAllInMonthly, normalizeUpstreamEntityKey
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -2752,11 +2756,12 @@ export function touchFishpondPostChecked(id) {
   return post;
 }
 
-export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
+export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary = false } = {}) {
   if (!Array.isArray(state.fishpondLeads)) state.fishpondLeads = [];
   const list = Array.isArray(leads) ? leads : [leads];
   const saved = [];
   const mergedLeads = [];
+  let skippedLibraryCount = 0;
   const time = now();
   const todayStr = dateToday();
 
@@ -2861,17 +2866,109 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
           existing.upstreamTierLabel = item.upstreamTierLabel;
         }
         if (item.isCarrier && !existing.upstreamTier) existing.isCarrier = true;
+        if (item.isNewLicense) existing.isNewLicense = true;
+        if (item.isCarrierPartnerDc) existing.isCarrierPartnerDc = true;
+        if (item.isClearance) existing.isClearance = true;
         if (!existing.regionHint && item.regionHint) existing.regionHint = item.regionHint;
         if (item.canVisitDc) existing.canVisitDc = true;
-        if (existing.quoteAmount == null && item.quoteAmount != null) {
-          existing.quoteAmount = item.quoteAmount;
-          existing.quoteUnit = item.quoteUnit;
-          existing.priceMode = item.priceMode;
-          existing.taxIncludedEst = item.taxIncludedEst;
+        if ((!existing.handTier || existing.handTier === "未知") && item.handTier && item.handTier !== "未知") {
+          existing.handTier = item.handTier;
+        }
+        if (item.deliveryType && item.deliveryType !== "现货") existing.deliveryType = item.deliveryType;
+        if (!existing.insuredCount && item.insuredCount) existing.insuredCount = item.insuredCount;
+        if (!existing.claimedCards && item.claimedCards) existing.claimedCards = item.claimedCards;
+        if (item.allInFlags && typeof item.allInFlags === "object") {
+          existing.allInFlags = {
+            tax: Boolean(existing.allInFlags?.tax || item.allInFlags.tax),
+            power: Boolean(existing.allInFlags?.power || item.allInFlags.power),
+            ib: Boolean(existing.allInFlags?.ib || item.allInFlags.ib),
+            ops: Boolean(existing.allInFlags?.ops || item.allInFlags.ops)
+          };
+        }
+        if (Array.isArray(item.riskFlags) && item.riskFlags.length) {
+          existing.riskFlags = [...new Set([...(Array.isArray(existing.riskFlags) ? existing.riskFlags : []), ...item.riskFlags])];
+        }
+        if (Array.isArray(item.specConflicts) && item.specConflicts.length) {
+          existing.specConflicts = [...new Set([...(Array.isArray(existing.specConflicts) ? existing.specConflicts : []), ...item.specConflicts])];
+        }
+        if (item.riskLevel === "red" || (!existing.riskLevel && item.riskLevel)) {
+          existing.riskLevel = item.riskLevel;
+        }
+
+        // 跨平台 / 多次报价变动追踪：同口径折算发现明显降价（≥500元/台/月）时自动更新报价并标降价信号
+        if (item.quoteAmount != null && Number(item.quoteAmount) > 0) {
+          const prevCalc = existing.quoteAmount > 0
+            ? calculateUpstreamAllInMonthly({
+              quoteAmount: existing.quoteAmount,
+              quoteUnit: existing.quoteUnit || "元/台/月",
+              priceMode: existing.priceMode || "",
+              allInFlags: existing.allInFlags || {},
+              modelText: existing.modelText || "",
+              regionHint: existing.regionHint || ""
+            })
+            : { valid: false };
+          const nextCalc = calculateUpstreamAllInMonthly({
+            quoteAmount: item.quoteAmount,
+            quoteUnit: item.quoteUnit || "元/台/月",
+            priceMode: item.priceMode || "",
+            allInFlags: item.allInFlags || existing.allInFlags || {},
+            modelText: item.modelText || existing.modelText || "",
+            regionHint: item.regionHint || existing.regionHint || ""
+          });
+          if (!Array.isArray(existing.priceHistory)) existing.priceHistory = [];
+          if (prevCalc.valid && existing.priceHistory.length === 0) {
+            existing.priceHistory.push({
+              date: existing.capturedDate || todayStr,
+              quoteAmount: existing.quoteAmount,
+              quoteUnit: existing.quoteUnit || "元/台/月",
+              allInMonthly: prevCalc.allInMonthly,
+              platform: existing.platform || ""
+            });
+          }
+          if (nextCalc.valid) {
+            const lastPt = existing.priceHistory[existing.priceHistory.length - 1];
+            if (!lastPt || lastPt.allInMonthly !== nextCalc.allInMonthly || lastPt.date !== todayStr) {
+              existing.priceHistory.push({
+                date: todayStr,
+                quoteAmount: item.quoteAmount,
+                quoteUnit: item.quoteUnit || "元/台/月",
+                allInMonthly: nextCalc.allInMonthly,
+                platform: item.platform || ""
+              });
+              if (existing.priceHistory.length > 6) existing.priceHistory = existing.priceHistory.slice(-6);
+            }
+          }
+          if (existing.quoteAmount == null) {
+            existing.quoteAmount = item.quoteAmount;
+            existing.quoteUnit = item.quoteUnit;
+            existing.priceMode = item.priceMode;
+            existing.taxIncludedEst = item.taxIncludedEst;
+          } else if (prevCalc.valid && nextCalc.valid && (prevCalc.allInMonthly - nextCalc.allInMonthly) >= 500) {
+            const dropAmount = prevCalc.allInMonthly - nextCalc.allInMonthly;
+            const dropPct = Math.round((dropAmount / prevCalc.allInMonthly) * 1000) / 10;
+            existing.priceDropInfo = {
+              prevAllIn: prevCalc.allInMonthly,
+              nextAllIn: nextCalc.allInMonthly,
+              dropAmount,
+              dropPct,
+              updatedAt: todayStr
+            };
+            existing.quoteAmount = item.quoteAmount;
+            existing.quoteUnit = item.quoteUnit;
+            existing.priceMode = item.priceMode;
+            existing.taxIncludedEst = item.taxIncludedEst;
+            existing.isClearance = true;
+            const dropHook = `较上次降价 ¥${dropAmount.toLocaleString("zh-CN")}/台/月（-${dropPct}%）`;
+            existing.whyNowHook = existing.whyNowHook
+              ? `${dropHook}；${existing.whyNowHook}`.slice(0, 120)
+              : dropHook;
+          }
         }
       }
       if (!existing.phone && item.phone) existing.phone = item.phone;
-      if (!existing.wechat && item.wechat) existing.wechat = item.wechat;
+      if ((!existing.wechat || /^(?:idia-smi|nvidia|smi|vram|nvlink)/i.test(existing.wechat)) && item.wechat && !/^(?:idia-smi|nvidia|smi|vram|nvlink)/i.test(item.wechat)) {
+        existing.wechat = item.wechat;
+      }
       if (!existing.email && item.email) existing.email = item.email;
       if (!existing.contactRole && item.contactRole) existing.contactRole = item.contactRole;
       if (!existing.contactSource && item.contactSource) existing.contactSource = item.contactSource;
@@ -2930,12 +3027,57 @@ export function saveFishpondLeads(leads = [], { postId = "" } = {}) {
       continue;
     }
 
+    // 核对是否已在正式货源库 / 同行库中存在（防重复录源）
+    if (item.leadRole === "upstream" && !item.isDemo) {
+      const phoneDig = String(item.phone || "").replace(/\D/g, "");
+      const wxNorm = String(item.wechat || "").trim().toLowerCase();
+      const entKey = normalizeUpstreamEntityKey(item.winnerCompany || item.nickname || item.contactName);
+      let matchedLib = null;
+      for (const r of (state.resources || [])) {
+        if (!r || r.isDemo) continue;
+        const rKey = normalizeUpstreamEntityKey(r.supplierName || "");
+        const hitEnt = entKey && entKey.length >= 4 && rKey && rKey === entKey;
+        const hitContact = (r.contacts || []).some((c) => {
+          const cp = String(c?.phone || "").replace(/\D/g, "");
+          const cw = String(c?.wechat || "").trim().toLowerCase();
+          return (phoneDig.length >= 7 && cp === phoneDig) || (wxNorm.length >= 3 && cw === wxNorm);
+        });
+        if (hitEnt || hitContact) {
+          matchedLib = { type: "resource", name: r.supplierName || "已有货源" };
+          break;
+        }
+      }
+      if (!matchedLib) {
+        for (const peer of (state.intermediaries || [])) {
+          if (!peer || peer.isDemo) continue;
+          const pKey = normalizeUpstreamEntityKey(peer.name || "");
+          const pp = String(peer.phone || "").replace(/\D/g, "");
+          const pw = String(peer.wechat || "").trim().toLowerCase();
+          if ((entKey && entKey.length >= 4 && pKey && pKey === entKey)
+            || (phoneDig.length >= 7 && pp === phoneDig)
+            || (wxNorm.length >= 3 && pw === wxNorm)) {
+            matchedLib = { type: "intermediary", name: peer.name || "已有同行" };
+            break;
+          }
+        }
+      }
+      if (matchedLib) {
+        if (skipExistingLibrary) {
+          skippedLibraryCount += 1;
+          continue;
+        }
+        item.matchedLibraryType = matchedLib.type;
+        item.matchedLibraryName = matchedLib.name;
+      }
+    }
+
     state.fishpondLeads.unshift(item);
     saved.push(item);
   }
   if (saved.length || mergedLeads.length) persist();
   Object.defineProperty(saved, "mergedCount", { value: mergedLeads.length, enumerable: false });
   Object.defineProperty(saved, "mergedLeads", { value: mergedLeads, enumerable: false });
+  Object.defineProperty(saved, "skippedLibraryCount", { value: skippedLibraryCount, enumerable: false });
   return saved;
 }
 
@@ -3231,23 +3373,64 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
     : (Number(lead.quoteAmount) || null);
   const quoteUnit = String(overrides.quoteUnit || lead.quoteUnit || "元/台/月").trim();
   const priceMode = String(overrides.priceMode || lead.priceMode || "含税").trim();
-  const invoiceType = String(overrides.invoiceType || (priceMode === "含税" ? "专票" : "待补")).trim();
+  const taxIncluded = priceMode === "含税";
+  const invoiceType = String(overrides.invoiceType || (taxIncluded ? "专票" : "待补")).trim();
+  const feeInclusions = overrides.feeInclusions && typeof overrides.feeInclusions === "object"
+    ? { ...overrides.feeInclusions }
+    : {
+      electricityIncluded: Boolean(lead.allInFlags?.power),
+      ibIncluded: Boolean(lead.allInFlags?.ib),
+      opsIncluded: Boolean(lead.allInFlags?.ops)
+    };
+  const allInPreview = quoteAmount
+    ? calculateUpstreamAllInMonthly({
+      quoteAmount,
+      quoteUnit,
+      priceMode,
+      allInFlags: {
+        tax: taxIncluded,
+        power: feeInclusions.electricityIncluded,
+        ib: feeInclusions.ibIncluded,
+        ops: feeInclusions.opsIncluded
+      },
+      modelText,
+      regionHint: regionRaw,
+      deliveryType: lead.deliveryType || "现货",
+      cardsPerMachine
+    })
+    : { valid: false };
+  const ownershipDefault = lead.handTier === "一手"
+    ? "一手直签"
+    : (lead.handTier === "二手" || lead.handTier === "三手"
+      ? "渠道代维"
+      : (lead.upstreamTier === "tier_a" ? "一手直签" : "渠道代维"));
   const todayStr = dateToday();
+  const autoQuoteNote = allInPreview.valid && (allInPreview.additions.length > 0 || allInPreview.unitConverted)
+    ? `鱼塘原报 ${quoteAmount}${quoteUnit}（${priceMode}），折全包同口径约 ¥${allInPreview.allInMonthly.toLocaleString("zh-CN")}/台/月`
+    : "来自鱼塘上游寻源";
   const quotes = quoteAmount ? [{
     id: makeId("quote"),
     amount: quoteAmount,
     unit: quoteUnit,
     priceMode,
-    taxRate: priceMode === "含税" ? 13 : null,
+    taxIncluded,
+    taxRate: taxIncluded ? 13 : 0,
     invoiceType,
     sourceType: "人工确认",
     validUntil: addDaysIso(todayStr, 7),
-    note: overrides.quoteNote || (priceMode === "未税" ? `鱼塘初报未税价，折含13%专票约 ¥${Math.round(quoteAmount * 1.13).toLocaleString("zh-CN")}` : "来自鱼塘上游寻源")
+    note: overrides.quoteNote || autoQuoteNote
   }] : [];
 
   const resource = saveResource({
     supplierName,
-    ownership: overrides.ownership || (lead.upstreamTier === "tier_a" ? "一手直签" : "渠道代维"),
+    ownership: overrides.ownership || ownershipDefault,
+    handTier: lead.handTier || "未知",
+    deliveryType: lead.deliveryType || "现货",
+    insuredCount: lead.insuredCount ?? null,
+    claimedCards: lead.claimedCards ?? null,
+    upstreamRiskLevel: lead.riskLevel || "none",
+    upstreamRiskFlags: Array.isArray(lead.riskFlags) ? [...lead.riskFlags] : [],
+    feeInclusions,
     sourceGroup: lead.sourceGroup || lead.platform || "找客鱼塘上游",
     serviceType: overrides.serviceType || "GPU整机租赁",
     modelText,
@@ -3263,7 +3446,9 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
       sourceType: "人工确认",
       note: [
         lead.upstreamTierLabel || "",
+        lead.deliveryType === "远期期货" ? "远期期货" : "",
         lead.canVisitDc ? "支持实地看机房" : "",
+        lead.insuredCount ? `参保${lead.insuredCount}人` : "",
         lead.note || lead.summary || ""
       ].filter(Boolean).join(" · ").slice(0, 180)
     },

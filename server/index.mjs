@@ -16,6 +16,9 @@ import {
   mergeCrossChannelLeads,
   classifyServerUpstreamCandidate,
   splitVoucherSupplyTableCompanies,
+  isUpstreamPatrolItemStale,
+  buildExistingLibraryKeySet,
+  isLeadInExistingLibrary,
   runUpstreamDiscoverySweep
 } from "./outbound-research.mjs";
 import {
@@ -43,6 +46,9 @@ export {
   mergeCrossChannelLeads,
   classifyServerUpstreamCandidate,
   splitVoucherSupplyTableCompanies,
+  isUpstreamPatrolItemStale,
+  buildExistingLibraryKeySet,
+  isLeadInExistingLibrary,
   runUpstreamDiscoverySweep,
   MAILBOX_PROVIDER_PRESETS,
   isWithinWorkdayWindow,
@@ -542,6 +548,33 @@ export function parseSoSearchHtml(html = "") {
       || (block.match(/<div\b[^>]*class="[^"]*\bres-rich\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i) || [])[1]
       || "";
     const snippet = stripHtmlAndCompact(descHtml, 240);
+    const dateMatch = `${title} ${snippet}`.match(/(20[12]\d[-/年.]\d{1,2}[-/月.]\d{1,2}|\d+\s*(?:分钟|小时|天)前)/);
+    const pubDate = dateMatch ? dateMatch[1].replace(/[年.]/g, "-").replace(/月/g, "-").replace(/日/g, "") : "";
+    if (!title || !url) continue;
+    if (isJunkOrSellerAd({ title, snippet, url })) continue;
+    out.push({
+      title,
+      snippet,
+      url,
+      pubDate,
+      text: [title, snippet, pubDate ? `(${pubDate})` : ""].filter(Boolean).join(" | ")
+    });
+  }
+  return out;
+}
+
+export function parseSogouSearchHtml(html = "") {
+  const out = [];
+  const blockRe = /<div\b[^>]*class="[^"]*\b(?:vrwrap|rb)\b[^"]*"[^>]*>([\s\S]*?)<\/div>\s*(?=<div\b[^>]*class="[^"]*\b(?:vrwrap|rb)\b|$)/gi;
+  let m;
+  while ((m = blockRe.exec(String(html || ""))) !== null && out.length < 12) {
+    const block = m[1];
+    const h3 = (block.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i) || [])[1] || "";
+    const aTag = (h3.match(/<a\b[^>]*>/i) || [])[0] || "";
+    const href = decodeHtmlEntities((aTag.match(/\bhref="([^"]+)"/i) || [])[1] || "").trim();
+    const url = /^https?:\/\//i.test(href) ? href : (href.startsWith("/link?") ? `https://www.sogou.com${href}` : "");
+    const title = stripHtmlAndCompact(h3, 120);
+    const snippet = stripHtmlAndCompact(block.replace(/<h3\b[^>]*>[\s\S]*?<\/h3>/i, " "), 240);
     const dateMatch = `${title} ${snippet}`.match(/(20[12]\d[-/年.]\d{1,2}[-/月.]\d{1,2}|\d+\s*(?:分钟|小时|天)前)/);
     const pubDate = dateMatch ? dateMatch[1].replace(/[年.]/g, "-").replace(/月/g, "-").replace(/日/g, "") : "";
     if (!title || !url) continue;
@@ -1762,44 +1795,85 @@ export function createPlatformServer(options = {}) {
       return { providerUsed: "bocha", items: out };
     }
 
-    // builtin 免密钥模式：优先走实测国内直连的 360 搜索，解析真实目标链接与摘要
+    // builtin 免密钥三引擎容灾链路：Bing 中国 RSS 优先（国内直连稳定支持 site:）→ 360 搜索 → 搜狗网页搜索，结果按 URL 去重补齐
+    const seenUrls = new Set();
+    const usedEngines = [];
+    const pushDeduped = (rows = [], engineName = "") => {
+      let added = 0;
+      for (const row of rows) {
+        if (!row?.title || !row?.url) continue;
+        const normUrl = String(row.url).replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
+        if (seenUrls.has(normUrl)) continue;
+        seenUrls.add(normUrl);
+        out.push(row);
+        added += 1;
+        if (out.length >= count) break;
+      }
+      if (added > 0 && engineName) usedEngines.push(engineName);
+    };
+
     try {
-      const soUrl = `https://www.so.com/s?q=${encodeURIComponent(query)}`;
-      const resp = await fetchWithTimeout(soUrl, {
+      const rssUrl = `https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
+      const resp = await fetchWithTimeout(rssUrl, {
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-          "Accept-Language": "zh-CN,zh;q=0.9"
+          "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
         }
-      }, 7000);
+      }, 6000);
       if (resp.ok) {
-        const html = await resp.text();
-        out.push(...parseSoSearchHtml(html).slice(0, count));
+        const xml = await resp.text();
+        const bingRows = parseBingRssItems(xml).map((item) => ({
+          title: item.title || item.text,
+          snippet: item.snippet || "",
+          url: item.link || "",
+          pubDate: item.pubDate || "",
+          text: item.text
+        }));
+        pushDeduped(bingRows, "bing");
       }
     } catch {
-      // 忽略单路异常，继续尝试兜底
+      // 忽略单路异常，继续尝试 360 搜索
     }
 
-    if (out.length === 0) {
+    if (out.length < Math.min(3, count)) {
       try {
-        const rssUrl = `https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
-        const resp = await fetchWithTimeout(rssUrl, {
+        const soUrl = `https://www.so.com/s?q=${encodeURIComponent(query)}`;
+        const resp = await fetchWithTimeout(soUrl, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9"
+          }
+        }, 5500);
+        if (resp.ok) {
+          const html = await resp.text();
+          pushDeduped(parseSoSearchHtml(html), "so");
+        }
+      } catch {
+        // 继续尝试搜狗网页容灾
+      }
+    }
+
+    if (out.length < Math.min(3, count)) {
+      try {
+        const sogouUrl = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
+        const resp = await fetchWithTimeout(sogouUrl, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9"
           }
         }, 6000);
         if (resp.ok) {
-          const xml = await resp.text();
-          for (const item of parseBingRssItems(xml).slice(0, count)) {
-            out.push({ title: item.title || item.text, snippet: item.snippet || "", url: item.link || "", pubDate: item.pubDate || "", text: item.text });
-          }
+          const html = await resp.text();
+          pushDeduped(parseSogouSearchHtml(html), "sogou");
         }
       } catch {
         // 兜底静默
       }
     }
-    return { providerUsed: "builtin", items: out };
+
+    return { providerUsed: usedEngines.length ? `builtin:${usedEngines.join("+")}` : "builtin", items: out.slice(0, count) };
   }
 
   async function fetchSafeHtml(url, timeoutMs = 6000) {
@@ -1893,7 +1967,8 @@ export function createPlatformServer(options = {}) {
     gov_heavy_bid: "这是政府发券 / 医院买断 / 空调维保，无居间空间",
     single_card_diy: "这是个人单卡 DIY / 玩游戏，不是企业包月客户",
     wrong_phone: "电话抓错（把甲方/代理电话当成了乙方电话）",
-    converted_demand: "已转为正式客户需求（高价值真买家正例）"
+    converted_demand: "已转为正式客户需求（高价值真买家正例）",
+    converted_resource: "已转为正式上游机房货源（高价值上游正例）"
   };
 
   function defaultFishpondFeedbackState() {
@@ -1924,7 +1999,7 @@ export function createPlatformServer(options = {}) {
     const negativeItems = [];
     const positiveItems = [];
     for (const it of items) {
-      const isPositive = it.direction === "positive" || it.reason === "converted_demand";
+      const isPositive = it.direction === "positive" || it.reason === "converted_demand" || it.reason === "converted_resource";
       if (isPositive) {
         positiveItems.push(it);
         continue;
@@ -3416,6 +3491,7 @@ export function createPlatformServer(options = {}) {
           extractHtmlTablePreservingText,
           callDeepSeek,
           blockedNames: getFeedbackBlockSets().blockedNames,
+          existingLibraryKeys: buildExistingLibraryKeySet(readStateSnapshotSafe() || {}),
           today: beijingDate()
         });
         totalScanned += Number(upRes.scannedCount) || 0;
@@ -4837,8 +4913,8 @@ export function createPlatformServer(options = {}) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const { items } = readFishpondFeedback();
-        const negativeItems = items.filter((it) => it.direction !== "positive" && it.reason !== "converted_demand");
-        const positiveItems = items.filter((it) => it.direction === "positive" || it.reason === "converted_demand");
+        const negativeItems = items.filter((it) => it.direction !== "positive" && it.reason !== "converted_demand" && it.reason !== "converted_resource");
+        const positiveItems = items.filter((it) => it.direction === "positive" || it.reason === "converted_demand" || it.reason === "converted_resource");
         const blockedCount = negativeItems.filter((it) => it.reason !== "wrong_phone").length;
         return sendJson(res, 200, {
           ok: true,
@@ -4854,8 +4930,9 @@ export function createPlatformServer(options = {}) {
         const session = getSession(req);
         if (!session) return sendJson(res, 401, { error: "未登录" });
         const body = await readJsonBody(req).catch(() => ({}));
-        const direction = body.direction === "positive" || body.reason === "converted_demand" ? "positive" : "negative";
-        const reason = direction === "positive" ? "converted_demand" : String(body.reason || "").trim();
+        const direction = body.direction === "positive" || body.reason === "converted_demand" || body.reason === "converted_resource" ? "positive" : "negative";
+        const rawReason = String(body.reason || "").trim();
+        const reason = direction === "positive" ? (rawReason === "converted_resource" ? "converted_resource" : "converted_demand") : rawReason;
         if (!FISHPOND_FEEDBACK_REASON_MAP[reason]) {
           return sendJson(res, 400, { error: "请选择有效的错单原因" });
         }
@@ -5384,6 +5461,7 @@ export function createPlatformServer(options = {}) {
             extractHtmlTablePreservingText,
             callDeepSeek,
             blockedNames: feedbackBlocks.blockedNames,
+            existingLibraryKeys: buildExistingLibraryKeySet(readStateSnapshotSafe() || {}),
             today: beijingDate()
           });
           const { saved, addedCount } = await withPatrolWriteLock(() => mergeIntoPatrolInbox(sweep.leads, { origin: "upstream_patrol" }));
@@ -5391,6 +5469,8 @@ export function createPlatformServer(options = {}) {
             ok: true,
             scannedCount: sweep.scannedCount,
             filteredCount: sweep.filteredCount,
+            staleFilteredCount: sweep.staleFilteredCount || 0,
+            skippedExistingCount: sweep.skippedExistingCount || 0,
             addedCount,
             leads: sweep.leads,
             inbox: saved.inbox

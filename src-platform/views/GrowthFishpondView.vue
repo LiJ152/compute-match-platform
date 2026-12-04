@@ -167,6 +167,9 @@
                   <span v-else-if="lead.riskLevel === 'yellow'" class="tag amber">黄灯预警</span>
                   <span v-if="lead.isClearance" class="tag red">清仓急出</span>
                   <span v-if="lead.deliveryType === '远期期货'" class="tag amber">远期期货</span>
+                  <span v-if="lead.priceDropInfo?.dropAmount > 0" class="tag teal">↓ 降价 ¥{{ lead.priceDropInfo.dropAmount.toLocaleString('zh-CN') }}</span>
+                  <span v-if="Array.isArray(lead.signalChannels) && lead.signalChannels.length >= 2" class="tag blue">多源命中</span>
+                  <span v-if="lead.matchedLibraryName" class="tag gray">库内已有</span>
                   <span v-if="lead.priceMode === '未税'" class="tag amber">未税价</span>
                   <span v-else-if="lead.priceMode === '含税'" class="tag teal">含税</span>
                   <span v-if="lead.canVisitDc" class="tag blue">可看机/验机</span>
@@ -308,6 +311,13 @@
                   class="btn btn-sm btn-pri"
                   @click="$emit('navigate', 'intermediaries')"
                 >去人脉同行查看 →</button>
+                <button
+                  v-if="activeLead.status === 'converted'"
+                  type="button"
+                  class="btn btn-sm"
+                  title="仅从鱼塘已入库列表移除本条线索，不影响正式货源库/需求库"
+                  @click="removeLeadQuick(activeLead)"
+                >删除记录</button>
               </div>
             </div>
 
@@ -379,17 +389,27 @@
                   行情参考 ¥{{ (activeUpstreamAllInCalc.refRange[0] / 10000).toFixed(1) }}~{{ (activeUpstreamAllInCalc.refRange[1] / 10000).toFixed(1) }}万（{{ activeUpstreamAllInCalc.queriedAt }}）
                 </span>
               </div>
-              <div v-if="activeUpstreamAllInCalc.additions.length" class="muted">
-                按当前未勾选口径补齐：{{ activeUpstreamAllInCalc.additions.map((a) => `+${a.label} ¥${a.amount.toLocaleString('zh-CN')}`).join(' · ') }}
+              <div v-if="activeUpstreamAllInCalc.unitConverted || activeUpstreamAllInCalc.additions.length" class="muted">
+                <template v-if="activeUpstreamAllInCalc.unitConverted">单位折算：{{ activeUpstreamAllInCalc.unitConversionNote }}<template v-if="activeUpstreamAllInCalc.additions.length">；</template></template>
+                <template v-if="activeUpstreamAllInCalc.additions.length">按当前未勾选口径补齐：{{ activeUpstreamAllInCalc.additions.map((a) => `+${a.label} ¥${a.amount.toLocaleString('zh-CN')}`).join(' · ') }}</template>
               </div>
               <div v-else class="muted">四项全包口径已齐全（13%专票 + 电费 + IB + 运维）</div>
             </div>
 
-            <!-- 清仓急出信号 + 上下游内部联动（匹配需求池客户 / 内部行情带） -->
+            <!-- 清仓急出 / 降价追踪 / 多渠道汇总 / 内部联动 -->
             <div
-              v-if="activeLead.isClearance || activeUpstreamMatchedDemands.length || (state.role === 'boss' && activeUpstreamPriceBand.ready)"
+              v-if="activeLead.isClearance || activeLead.priceDropInfo?.dropAmount > 0 || (Array.isArray(activeLead.signalChannels) && activeLead.signalChannels.length >= 2) || activeLead.matchedLibraryName || activeUpstreamMatchedDemands.length || (state.role === 'boss' && activeUpstreamPriceBand.ready)"
               class="fp-linkage-bar small"
             >
+              <span v-if="activeLead.priceDropInfo?.dropAmount > 0" class="tag teal">
+                ↓ 较上次降价 ¥{{ activeLead.priceDropInfo.dropAmount.toLocaleString('zh-CN') }}/台/月（-{{ activeLead.priceDropInfo.dropPct }}%）
+              </span>
+              <span v-if="Array.isArray(activeLead.signalChannels) && activeLead.signalChannels.length >= 2" class="tag blue">
+                多渠道命中：{{ activeLead.signalChannels.join(' / ') }}
+              </span>
+              <span v-if="activeLead.matchedLibraryName" class="tag gray">
+                库内已有：{{ activeLead.matchedLibraryName }}
+              </span>
               <span v-if="activeLead.isClearance" class="tag red">清仓 / 急租信号</span>
               <span v-if="state.role === 'boss' && activeUpstreamPriceBand.ready" class="tag teal">
                 内部行情参考（{{ activeUpstreamPriceBand.sampleCount }}条）：¥{{ activeUpstreamPriceBand.p25.toLocaleString('zh-CN') }} ~ ¥{{ activeUpstreamPriceBand.p75.toLocaleString('zh-CN') }}/台/月
@@ -2013,12 +2033,13 @@ async function ingestNewArrivalsDirectly(items = []) {
 
 function recordPositiveFeedbackSilently(lead) {
   if (!lead) return
+  const reason = lead.leadRole === 'upstream' ? 'converted_resource' : 'converted_demand'
   fetch('/api/fishpond/feedback', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       direction: 'positive',
-      reason: 'converted_demand',
+      reason,
       buyerName: lead.winnerCompany || lead.nickname || '',
       nickname: lead.nickname || '',
       title: lead.postTitle || lead.title || '',
@@ -2159,10 +2180,12 @@ async function runUpstreamDiscoverNow() {
     activeTab.value = 'cockpit'
     activeTrack.value = 'upstream'
     leadStatusTab.value = 'fresh'
-    if (resIn.added > 0 || incoming.length > 0) {
-      emit('notify', `上游巡源完成！收入 ${Math.max(resIn.added, Number(data.addedCount) || 0)} 家合规机房/论坛放盘（运营商已自动折叠备用）`)
+    if (resIn.added > 0) {
+      emit('notify', `上游巡源完成！已扫 ${data.scannedCount || 0} 条、拦截 ${data.filteredCount || 0} 条噪音，真实收入 ${resIn.added} 家上游机房${resIn.merged > 0 ? `（另有 ${resIn.merged} 家已归并更新）` : ''}`)
+    } else if (resIn.merged > 0) {
+      emit('notify', `上游巡源完成！已扫 ${data.scannedCount || 0} 条，${resIn.merged} 家已有上游记录已自动去重更新`)
     } else {
-      emit('notify', `巡源完成（已扫 ${data.scannedCount || 0} 条，暂未发现新机房放盘，建议点「+ 收机房 / 客户」直达社媒/论坛采集）`)
+      emit('notify', `巡源完成（已扫 ${data.scannedCount || 0} 条，过滤 ${data.filteredCount || 0} 条无效/过期/新闻，暂未发现新机房，建议点「+ 收机房 / 客户」直接查名录或贴放盘）`)
     }
   } catch {
     emit('notify', '无法连接本地上游巡源服务，请确认后台服务正常运行')
@@ -3166,15 +3189,19 @@ const convertResourceForm = ref({
 function openConvertResourceModal(lead) {
   if (!lead) return
   convertResourceModalLead.value = lead
+  const normUnit = String(lead.quoteUnit || '元/台/月')
+    .replace(/\s+/g, '')
+    .replace('元/卡/小时', '元/卡/时')
+  const validUnit = ['元/台/月', '元/卡/月', '元/卡/时'].includes(normUnit) ? normUnit : '元/台/月'
   convertResourceForm.value = {
     supplierName: lead.nickname || lead.contactName || '',
     modelText: lead.modelText || '',
     rentableMachines: lead.machineCount ?? '',
     region: lead.regionHint || '',
-    ownership: lead.upstreamTier === 'tier_a' ? '一手直签' : '渠道代维',
+    ownership: lead.handTier === '一手' ? '一手直签' : (lead.upstreamTier === 'tier_a' ? '一手直签' : '渠道代维'),
     quoteAmount: lead.quoteAmount ?? '',
-    quoteUnit: lead.quoteUnit || '元/台/月',
-    priceMode: lead.priceMode || '含税',
+    quoteUnit: validUnit,
+    priceMode: lead.priceMode === '未税' ? '未税' : '含税',
     contactName: lead.contactName || lead.nickname || '',
     phone: lead.phone || '',
     wechat: lead.wechat || ''
