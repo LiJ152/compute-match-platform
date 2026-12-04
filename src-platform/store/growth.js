@@ -1194,6 +1194,12 @@ export function scoreFishpondLeadPriority(lead = {}, { today = dateToday(), inve
  */
 export function matchFishpondLeadToInventory(lead = {}, resources = [], deals = [], { today = dateToday(), hideDemo = false } = {}) {
   if (!lead || typeof lead !== "object") return { matched: false, badge: "", bestResource: null, expiringSoon: false, availableMachines: 0 };
+  // 一次性硬件设备采购标（如高校买断联想/浪潮服务器、未提按月算力租用）绝不强行硬配高价月租机房，避免报价口径错配
+  const leadHay = `${lead.postTitle || ""} ${lead.summary || ""} ${lead.rawText || ""}`;
+  const isOneOffHardwareBuy = lead.leadSubKind === "bid_winner"
+    && /(?:服务器采购|设备采购|硬件采购|整机采购|联想|浪潮|超微)/.test(leadHay)
+    && !/(?:算力租赁|算力服务(?!器)|租用|包月|月租|卡时)/.test(leadHay);
+  if (isOneOffHardwareBuy) return { matched: false, badge: "", bestResource: null, expiringSoon: false, availableMachines: 0 };
   const leadFam = extractCanonicalModelFamily(lead.modelText || lead.rawText || "");
   if (!leadFam) return { matched: false, badge: "", bestResource: null, expiringSoon: false, availableMachines: 0 };
 

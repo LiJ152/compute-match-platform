@@ -13,6 +13,10 @@ import {
   buildDesensitizedNodeCompareSpec,
   buildRigBasketCompareSpec
 } from "../store/compare-canvas.js";
+import { evaluateMatch } from "../store/match.js";
+import { matchFishpondLeadToInventory } from "../store/growth.js";
+import { DEFAULT_SPEC_BENCHMARKS } from "../store/spec-kb.js";
+import { isValidUpstreamEntityName, classifyServerUpstreamCandidate } from "../../server/outbound-research.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const FORBIDDEN_RE = /(?:锁货|锁库存|锁量|锁定|保证现货)/;
@@ -138,4 +142,63 @@ test("P1-3: 新增弹窗组件源码零违禁词检查", () => {
     const cleaned = content.replace(/const FORBIDDEN[^;\n]+/g, "");
     assert.doesNotMatch(cleaned, FORBIDDEN_RE, `${rel} 不得包含业务违禁词`);
   }
+});
+
+test("实战复盘回归：跨省不再错判地域吻合、上游实名过滤防查询词回显、硬件采购标不硬套月租、910B2不再高于H200", () => {
+  // 1. 跨省匹配不得标“地域吻合”
+  const bjDemand = {
+    customerName: "北京测试客户",
+    modelText: "H200 8卡整机",
+    region: { province: "北京市", city: "北京市" },
+    machineCount: 2,
+    rentMonths: 6
+  };
+  const szResource = {
+    supplierName: "苏州机房",
+    modelText: "H200 8卡整机",
+    region: { province: "江苏省", city: "苏州市" },
+    cardsPerMachine: 8,
+    rentableMachines: 4,
+    stockStatus: "可租"
+  };
+  const cross = evaluateMatch(bjDemand, szResource);
+  const regDim = cross.dimensions.find((d) => d.dimension === "地域");
+  assert.equal(regDim.conclusion, "部分符合");
+  assert.doesNotMatch(cross.matchSummary, /地域吻合/);
+  assert.match(cross.matchSummary, /跨省·待确认/);
+
+  const bjResource = { ...szResource, region: { province: "北京市", city: "北京市" } };
+  const same = evaluateMatch(bjDemand, bjResource);
+  assert.equal(same.dimensions.find((d) => d.dimension === "地域").conclusion, "符合");
+  assert.match(same.matchSummary, /地域吻合/);
+
+  // 2. 上游实体名严防查询词回显与句子碎片，且政采正文含“大学/大数据局”不得连坐误杀合法民营成交商
+  assert.equal(isValidUpstreamEntityName("智算中心算力服务商入围名单公示有限公司"), false);
+  assert.equal(isValidUpstreamEntityName("在昌吉回族自治州搜索智算中心"), false);
+  assert.equal(isValidUpstreamEntityName("互联网数据中心业务智算中心"), false);
+  assert.equal(isValidUpstreamEntityName("北京并行科技股份有限公司"), true);
+  assert.equal(isValidUpstreamEntityName("深圳智芯云算科技有限公司"), true);
+
+  const graded = classifyServerUpstreamCandidate({
+    nickname: "北京并行科技股份有限公司",
+    postTitle: "某大学GPU算力服务成交公告",
+    rawText: "采购人：某某大学，招标代理：某某代理有限公司，成交供应商：北京并行科技股份有限公司",
+    leadSubKind: "ccgp_win_supply"
+  });
+  assert.equal(graded.accepted, true);
+
+  // 3. 一次性硬件设备采购标不强行硬配月租 H200
+  const hwLead = {
+    leadSubKind: "bid_winner",
+    postTitle: "南昌大学联想GPU算力服务器采购项目成交公告",
+    modelText: "H200",
+    summary: "一次性硬件设备采购 89 万元"
+  };
+  const inv = matchFishpondLeadToInventory(hwLead, [szResource], []);
+  assert.equal(inv.matched, false);
+
+  // 4. 装机库基准价：910B2 不得高于 H200 SXM 141G
+  const h200 = DEFAULT_SPEC_BENCHMARKS.find((b) => b.key === "h200_sxm_141g");
+  const a2 = DEFAULT_SPEC_BENCHMARKS.find((b) => b.key === "atlas_800t_a2");
+  assert.ok(a2.baseMonthly8Card < h200.baseMonthly8Card, "910B2 基准月租应低于 H200 SXM 141G");
 });

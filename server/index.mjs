@@ -565,16 +565,27 @@ export function parseSoSearchHtml(html = "") {
 
 export function parseSogouSearchHtml(html = "") {
   const out = [];
-  const blockRe = /<div\b[^>]*class="[^"]*\b(?:vrwrap|rb)\b[^"]*"[^>]*>([\s\S]*?)<\/div>\s*(?=<div\b[^>]*class="[^"]*\b(?:vrwrap|rb)\b|$)/gi;
-  let m;
-  while ((m = blockRe.exec(String(html || ""))) !== null && out.length < 12) {
-    const block = m[1];
+  const chunks = String(html || "").split(/<div\b[^>]*class="[^"]*\b(?:vrwrap|rb)\b[^"]*"[^>]*>/i).slice(1);
+  for (const rawBlock of chunks) {
+    if (out.length >= 12) break;
+    const block = rawBlock.slice(0, 4800);
     const h3 = (block.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i) || [])[1] || "";
+    if (!h3) continue;
     const aTag = (h3.match(/<a\b[^>]*>/i) || [])[0] || "";
+    const dataUrl = decodeHtmlEntities((aTag.match(/\bdata-url="([^"]+)"/i) || [])[1] || "").trim();
     const href = decodeHtmlEntities((aTag.match(/\bhref="([^"]+)"/i) || [])[1] || "").trim();
-    const url = /^https?:\/\//i.test(href) ? href : (href.startsWith("/link?") ? `https://www.sogou.com${href}` : "");
+    const url = /^https?:\/\//i.test(dataUrl)
+      ? dataUrl
+      : (/^https?:\/\//i.test(href) ? href : (href.startsWith("/link?") ? `https://www.sogou.com${href}` : ""));
     const title = stripHtmlAndCompact(h3, 120);
-    const snippet = stripHtmlAndCompact(block.replace(/<h3\b[^>]*>[\s\S]*?<\/h3>/i, " "), 240);
+    const snippet = stripHtmlAndCompact(
+      block
+        .replace(/<h3\b[^>]*>[\s\S]*?<\/h3>/i, " ")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/推荐您搜索[\s\S]*$/g, " "),
+      240
+    ).replace(/推荐您搜索.*$/g, "").trim();
     const dateMatch = `${title} ${snippet}`.match(/(20[12]\d[-/年.]\d{1,2}[-/月.]\d{1,2}|\d+\s*(?:分钟|小时|天)前)/);
     const pubDate = dateMatch ? dateMatch[1].replace(/[年.]/g, "-").replace(/月/g, "-").replace(/日/g, "") : "";
     if (!title || !url) continue;
@@ -1795,13 +1806,15 @@ export function createPlatformServer(options = {}) {
       return { providerUsed: "bocha", items: out };
     }
 
-    // builtin 免密钥三引擎容灾链路：Bing 中国 RSS 优先（国内直连稳定支持 site:）→ 360 搜索 → 搜狗网页搜索，结果按 URL 去重补齐
+    // builtin 免密钥三引擎容灾链路：搜狗网页优先（中文长词最稳）→ 360 搜索补齐 → Bing RSS 最后兜底（剔除单字词典污染）
+    const BING_DICT_JUNK_RE = /(?:汉语文字|汉语汉字|汉典|汉语国学|的意思与解释|的拼音|的笔顺|_百度百科$)/;
     const seenUrls = new Set();
     const usedEngines = [];
     const pushDeduped = (rows = [], engineName = "") => {
       let added = 0;
       for (const row of rows) {
         if (!row?.title || !row?.url) continue;
+        if (engineName === "bing" && BING_DICT_JUNK_RE.test(row.title)) continue;
         const normUrl = String(row.url).replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase();
         if (seenUrls.has(normUrl)) continue;
         seenUrls.add(normUrl);
@@ -1813,23 +1826,17 @@ export function createPlatformServer(options = {}) {
     };
 
     try {
-      const rssUrl = `https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
-      const resp = await fetchWithTimeout(rssUrl, {
+      const sogouUrl = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
+      const resp = await fetchWithTimeout(sogouUrl, {
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+          "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "zh-CN,zh;q=0.9"
         }
       }, 6000);
       if (resp.ok) {
-        const xml = await resp.text();
-        const bingRows = parseBingRssItems(xml).map((item) => ({
-          title: item.title || item.text,
-          snippet: item.snippet || "",
-          url: item.link || "",
-          pubDate: item.pubDate || "",
-          text: item.text
-        }));
-        pushDeduped(bingRows, "bing");
+        const html = await resp.text();
+        pushDeduped(parseSogouSearchHtml(html), "sogou");
       }
     } catch {
       // 忽略单路异常，继续尝试 360 搜索
@@ -1850,23 +1857,29 @@ export function createPlatformServer(options = {}) {
           pushDeduped(parseSoSearchHtml(html), "so");
         }
       } catch {
-        // 继续尝试搜狗网页容灾
+        // 继续尝试 Bing RSS 兜底
       }
     }
 
-    if (out.length < Math.min(3, count)) {
+    if (out.length < Math.min(2, count)) {
       try {
-        const sogouUrl = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
-        const resp = await fetchWithTimeout(sogouUrl, {
+        const rssUrl = `https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`;
+        const resp = await fetchWithTimeout(rssUrl, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "zh-CN,zh;q=0.9"
+            "Accept": "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
           }
-        }, 6000);
+        }, 5500);
         if (resp.ok) {
-          const html = await resp.text();
-          pushDeduped(parseSogouSearchHtml(html), "sogou");
+          const xml = await resp.text();
+          const bingRows = parseBingRssItems(xml).map((item) => ({
+            title: item.title || item.text,
+            snippet: item.snippet || "",
+            url: item.link || "",
+            pubDate: item.pubDate || "",
+            text: item.text
+          }));
+          pushDeduped(bingRows, "bing");
         }
       } catch {
         // 兜底静默
@@ -2780,8 +2793,16 @@ export function createPlatformServer(options = {}) {
             ? "ai_growth"
             : (cleanScene === "gov_tender" || row.isOfficialTender ? "gov_tender" : "enterprise_inquiry");
 
+      const extractedWinnerClean = cleanBuyerCandidate(d.winnerCompany);
+      if (cleanScene === "bid_winner") {
+        // 中标总包场景严禁把采购甲方高校/医院/机关错标成中标总包
+        if (!extractedWinnerClean || /(?:大学|学院|医院|政府|局|委|厅|办|研究院|研究所|中心)$/.test(extractedWinnerClean)) {
+          filteredJunkCount += 1;
+          continue;
+        }
+      }
       const unitName = cleanScene === "bid_winner"
-        ? (cleanBuyerCandidate(d.winnerCompany) || validHint || titleFallback || "中标集成商")
+        ? extractedWinnerClean
         : isVoucherScene
           ? (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "算力券公示单位")
           : (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "潜在用卡企业");
@@ -4161,10 +4182,11 @@ export function createPlatformServer(options = {}) {
                 "下面会给你这笔商机的真实账本（客户、机型台数、租期、当前对客报价、配置亮点，可能还有机房底价 upstreamFloorPrice）。",
                 "硬性规则：1) 回复里绝对不能出现机房底价数字、机房/供应商名称或任何能让客户绕开我们直接找机房的信息；",
                 "2) 如果对方压价，让利后的价格不得低于机房底价，优先用配置亮点、交付速度、试机支持、服务保障来守价，必要时可给有条件的小幅让步（如加长租期、预付）；",
-                "3) 价格只能引用账本里的对客报价，不要编造新数字。"
+                "3) 价格只能引用账本里的对客报价，不要编造新数字；",
+                "4) 若账本提供了客户联系人 contact，请直接使用该联系人称呼（例如“张老师”），未提供时统一称“您好”，禁止自行编造姓氏（如“王总”）。"
               ] : []),
-              "请生成 2 条不同风格的自然口语微信回复（不要像客服机器人，像真人老板发微信），严格返回 JSON：",
-              '{ "replies": [ { "style": "简短口语版", "text": "..." }, { "style": "专业稳重版", "text": "..." } ] }'
+              "请生成 3 条不同风格的自然口语微信回复（不要像客服机器人，像真人老板发微信），严格返回 JSON：",
+              '{ "replies": [ { "style": "简短口语版", "text": "..." }, { "style": "专业稳重版", "text": "..." }, { "style": "顺势推进版", "text": "..." } ] }'
             ].join("\n");
             const { deal: _omitDeal, ...restCtx } = context;
             const userMsg = [

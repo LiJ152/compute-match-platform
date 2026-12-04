@@ -3378,10 +3378,15 @@ export function convertFishpondLeadToDemand(leadId, overrides = {}) {
     const existing = state.demands.find((d) => d.id === lead.convertedDemandId);
     if (existing) return existing;
   }
-  const sourceLabel = lead.sourceKind === "tender"
+  const isPublicProcurement = lead.sourceKind === "tender"
+    || lead.sourceKind === "web_lead"
+    || lead.leadSubKind === "bid_winner"
+    || lead.leadSubKind === "gov_tender"
+    || /ccgp\.gov\.cn|招采|中标|公开采购|算力券/.test(`${lead.sourceUrl || ""} ${lead.platform || ""}`);
+  const sourceLabel = isPublicProcurement
     ? "公开采购"
     : (lead.sourceKind === "group_warm" ? "聊天文本" : "社媒鱼塘");
-  const finalContactName = String(overrides.contactName ?? lead.contactName ?? lead.nickname ?? "").trim();
+  const finalContactName = String(overrides.contactName ?? lead.contactName ?? "").trim();
   const finalPhone = String(overrides.phone ?? lead.phone ?? "").trim();
   const finalWechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
   const finalEmail = String(overrides.email ?? lead.email ?? "").trim();

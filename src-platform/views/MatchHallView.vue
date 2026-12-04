@@ -77,7 +77,7 @@
                 <div style="display:flex;align-items:center;gap:6px">
                   <span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span>
                   <span class="small" :style="selectedDemandId === item.id ? 'color:#1D6FD6;font-weight:600' : 'color:var(--ink-3)'">
-                    {{ selectedDemandId === item.id ? '正在右侧配货 →' : '点击配货' }}
+                    {{ selectedDemandId === item.id ? '配货中 ✓' : '点击配货' }}
                   </span>
                 </div>
                 <div class="actions">
@@ -371,6 +371,25 @@
         </div>
       </section>
     </div>
+
+    <!-- 未书面核验货源立项前二次风险确认 -->
+    <div v-if="unverifiedDealPrompt" class="modal-backdrop" @click.self="unverifiedDealPrompt = null">
+      <section class="modal-card" style="width:min(460px,calc(100% - 32px))" role="dialog" aria-modal="true" aria-label="未核验货源建单风险提醒">
+        <div class="card-h" style="padding:0 0 10px;margin-bottom:10px">
+          <b>货源尚未书面核验 · 确认建单？</b>
+          <button class="drawer-close" type="button" aria-label="关闭" @click="unverifiedDealPrompt = null">×</button>
+        </div>
+        <p style="margin:0 0 12px;line-height:1.6">
+          所选货源 <b>{{ unverifiedDealPrompt.resource?.supplierName || '该供应方' }}</b> 目前核验状态为
+          <span class="tag amber">{{ unverifiedDealPrompt.resource?.verifiedStatus || '待核验' }}</span>，
+          尚未落定书面库存与底价凭据。建议先向机房核验库存与最新底价，再正式推给客户。
+        </p>
+        <div class="modal-actions">
+          <button class="btn" type="button" @click="unverifiedDealPrompt = null">取消，先去核验</button>
+          <button class="btn btn-pri" type="button" @click="confirmCreateUnverifiedDeal">仍先立项建单占位</button>
+        </div>
+      </section>
+    </div>
   </section>
 </template>
 
@@ -399,6 +418,7 @@ const drawerDemand = computed(() => drawerDemandId.value ? (props.state.demands.
 const drawerResource = computed(() => drawerResourceId.value ? (props.state.resources.find(r => r.id === drawerResourceId.value) || null) : null)
 const hideDemo = computed(() => Boolean(props.state.settings?.hideDemo))
 const selectedCompareIds = ref([]), showCompareModal = ref(false), comparePrices = reactive({})
+const unverifiedDealPrompt = ref(null)
 
 watch(() => props.selectedId, (id) => {
   if (!id) return
@@ -628,7 +648,7 @@ function attachToExistingDealReverse(item) {
     emit('notify', `已将 ${selectedResource.value.supplierName} 并入商机单：${target.title}`)
   } catch (e) { emit('notify', e.message) }
 }
-function createDeal(item) {
+function executeCreateDeal(item) {
   try {
     const match = props.api.saveMatch({ demandId: selectedDemand.value.id, resourceId: item.resource.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(item.resource.isDemo || selectedDemand.value.isDemo) })
     const deal = props.api.createDealFromMatch(match.id, { title: selectedDemand.value.customerName + ' · ' + (selectedDemand.value.modelText || selectedDemand.value.model || '算力需求'), primaryResourceId: item.resource.id, candidateResourceIds: [item.resource.id], isDemo: Boolean(match.isDemo) })
@@ -637,7 +657,7 @@ function createDeal(item) {
     emit('navigate', 'deal-detail', deal.id)
   } catch (e) { emit('notify', e.message) }
 }
-function createDealReverse(item) {
+function executeCreateDealReverse(item) {
   if (!selectedResource.value) return
   try {
     const match = props.api.saveMatch({ demandId: item.demand.id, resourceId: selectedResource.value.id, hardFilterResult: '符合硬条件', dimensions: item.dimensions, conclusion: item.conclusion, diffReasons: item.diffReasons, missingFields: [], isDemo: Boolean(selectedResource.value.isDemo || item.demand.isDemo) })
@@ -646,6 +666,28 @@ function createDealReverse(item) {
     emit('notify', '已立项建单，正在跳转商机详情')
     emit('navigate', 'deal-detail', deal.id)
   } catch (e) { emit('notify', e.message) }
+}
+function createDeal(item) {
+  if (item?.resource && item.resource.verifiedStatus !== '已书面核验') {
+    unverifiedDealPrompt.value = { mode: 'forward', item, resource: item.resource }
+    return
+  }
+  executeCreateDeal(item)
+}
+function createDealReverse(item) {
+  if (!selectedResource.value) return
+  if (selectedResource.value.verifiedStatus !== '已书面核验') {
+    unverifiedDealPrompt.value = { mode: 'reverse', item, resource: selectedResource.value }
+    return
+  }
+  executeCreateDealReverse(item)
+}
+function confirmCreateUnverifiedDeal() {
+  const pending = unverifiedDealPrompt.value
+  unverifiedDealPrompt.value = null
+  if (!pending) return
+  if (pending.mode === 'reverse') executeCreateDealReverse(pending.item)
+  else executeCreateDeal(pending.item)
 }
 
 // 快捷操作与工具函数

@@ -1131,6 +1131,23 @@ const selectedBenchmark = computed(() => {
   return benchmarkList.value.find(b => b.key === form.modelKey) || benchmarkList.value[0] || null
 })
 
+// 切换芯片机型时自动联动合理的整机品牌，绝不出现“浪潮 · Atlas 800T A2”这类外行搭配
+watch(selectedBenchmark, (b) => {
+  if (!b) return
+  const isHuaweiNpu = b.brand === '华为昇腾' || /Atlas|910B/i.test(String(b.model || ''))
+  if (isHuaweiNpu) {
+    if (!['华为', '超聚变', '宝德', '湘江鲲鹏', '华鲲振宇', '神州鲲泰'].includes(form.serverBrand)) {
+      form.serverBrand = '华为'
+    }
+    return
+  }
+  if (b.brand === 'NVIDIA' || b.brand === 'AMD') {
+    if (form.serverBrand === '华为') {
+      form.serverBrand = '浪潮'
+    }
+  }
+}, { immediate: true })
+
 function selectModel(key) {
   activePresetId.value = ''
   form.modelKey = key
@@ -1759,7 +1776,7 @@ function openRigComparePoster() {
   if (!compareBasket.value.length) return
   const normalized = compareBasket.value.map((item) => ({
     modelLabel: item.title,
-    sceneName: item.config?.scenario || '推荐选型',
+    sceneName: `${item.config?.machineCount || 1}台 · ${item.config?.rentMonths || 3}个月`,
     scaleText: `${item.config?.machineCount || 1} 台 × ${item.result?.effectiveCardsPerMachine || 8} 卡`,
     vramText: `${Number(item.result?.totalVramGb || 0).toLocaleString('zh-CN')} GB 总显存`,
     networkText: item.config?.interconnect || item.config?.clusterNetwork || '高速互联',

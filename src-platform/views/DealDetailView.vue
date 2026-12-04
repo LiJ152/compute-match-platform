@@ -211,7 +211,7 @@
                     <select v-model="quoteForms[side.key].unit" class="select" aria-label="计价单位">
                       <option v-for="u in QUOTE_UNITS" :key="u">{{ u }}</option>
                     </select>
-                    <DatePicker v-model="quoteForms[side.key].validUntil" preset="validity" placeholder="报价有效期（可不填）" aria-label="报价有效期" />
+                    <DatePicker v-model="quoteForms[side.key].validUntil" preset="validity" placeholder="有效期（选填）" aria-label="报价有效期" />
                     <button class="btn btn-pri btn-sm" type="button" @click="addQuote(side.key)">保存</button>
                   </div>
                   <details class="fin-more" style="margin-top:6px">
@@ -2440,6 +2440,9 @@ onUnmounted(() => {
 .card-details > summary b::before { content: '▸ '; color: var(--ink-3); }
 .card-details[open] > summary b::before { content: '▾ '; }
 
+@media (max-width: 1220px) {
+  .quick-quote-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
   .quick-quote-row { grid-template-columns: 1fr 1fr; }
   .fin-node-row, .fin-node-row:has(input) { grid-template-columns: 1fr 1fr; }

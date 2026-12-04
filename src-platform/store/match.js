@@ -287,6 +287,13 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
     ? [resource.region]
     : [resource.region?.province, resource.region?.city, resource.region?.county, resource.region?.customTag, resource.region?.label]
   ).map(normalizeRegionName).filter(Boolean);
+  const demandRegionText = normalizedRegion(demandItem.region);
+  const demandRegionParts = (typeof demandItem.region === "string"
+    ? [demandItem.region]
+    : [demandItem.region?.province, demandItem.region?.city, demandItem.region?.county, demandItem.region?.customTag, demandItem.region?.label]
+  )
+    .map(normalizeRegionName)
+    .filter((p) => p && !/^(?:不限|全国|待补|待确认|均可|无要求)$/.test(p));
   const rules = demandItem.regionAcceptance?.rules || [];
   const attitudeRank = { 拒绝: 3, 有条件: 2, 接受: 1 };
   const matchedRules = rules.map((rule) => {
@@ -298,8 +305,37 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   matchedRules.sort((a, b) => (b.specificity - a.specificity) || (b.rank - a.rank));
   const matchingRule = matchedRules[0]?.rule;
   const regionRejected = Boolean(matchingRule?.attitude === "拒绝");
+  const regionOverlap = Boolean(
+    demandRegionParts.length
+    && resourceRegionParts.length
+    && demandRegionParts.some((dp) => resourceRegionParts.some((rp) => rp === dp || rp.includes(dp) || dp.includes(rp)))
+  );
+  const regionCrossProvince = Boolean(
+    !matchingRule
+    && demandRegionParts.length
+    && resourceRegionParts.length
+    && !regionOverlap
+  );
   if (regionRejected && hard.region) hardReasons.push("客户拒绝该地域");
-  add("地域", regionRejected ? "不符合" : matchingRule?.attitude === "有条件" ? "部分符合" : !resourceRegion ? "待补" : "符合", regionRejected ? (matchingRule.reason || matchingRule.quote || "客户规则为拒绝") : matchingRule?.attitude === "有条件" ? (matchingRule.reason || matchingRule.quote || "需满足地域条件") : resourceRegion || "地域待补");
+  const regionConclusion = regionRejected
+    ? "不符合"
+    : matchingRule?.attitude === "有条件"
+      ? "部分符合"
+      : !resourceRegion
+        ? "待补"
+        : regionCrossProvince
+          ? "部分符合"
+          : "符合";
+  const regionNote = regionRejected
+    ? (matchingRule.reason || matchingRule.quote || "客户规则为拒绝")
+    : matchingRule?.attitude === "有条件"
+      ? (matchingRule.reason || matchingRule.quote || "需满足地域条件")
+      : !resourceRegion
+        ? "地域待补"
+        : regionCrossProvince
+          ? `跨省待确认（客户意向：${demandRegionText}，机房：${resourceRegion}）`
+          : resourceRegion;
+  add("地域", regionConclusion, regionNote);
 
   const delivery = resource.availableFrom || resource.stock?.confirmedAt || "";
   const wantStart = demandItem.startDate || "";
@@ -396,7 +432,10 @@ export function evaluateMatch(demandItem, resource, hard = { model: true, quanti
   const spreadMetric = computeResourceSpreadMetric(demandItem, resource);
   const summaryBits = [];
   if (modelConclusion === "符合") summaryBits.push("型号齐");
-  if (!regionRejected && resourceRegion) summaryBits.push("地域吻合");
+  if (!regionRejected && resourceRegion) {
+    if (matchingRule?.attitude === "接受" || regionOverlap) summaryBits.push("地域吻合");
+    else if (regionCrossProvince) summaryBits.push("跨省·待确认");
+  }
   if (spreadMetric.hasSpread && role === "boss") {
     summaryBits.push(spreadMetric.spread >= 0
       ? `${spreadMetric.hasAllInAdjustment ? "全包" : ""}差价 +¥${Math.round(spreadMetric.spread).toLocaleString("zh-CN")}`

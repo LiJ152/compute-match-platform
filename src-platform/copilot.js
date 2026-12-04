@@ -418,6 +418,7 @@ export function buildReplyDealContext(state = {}, dealId = "", { role = "boss" }
   ].filter(Boolean);
   const ctx = {
     customer: deal.contract?.customerEntity || demand.customerName || "",
+    contact: String(demand.contact || "").trim(),
     model: specOf(demand, resource),
     machines: machinesOf(deal, demand) || null,
     rentMonths: Number(deal.contract?.leaseMonths || demand.rentMonths) || null,

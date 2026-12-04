@@ -5,7 +5,7 @@
       <p class="small muted" style="margin:6px 0 0">请稍候，正在连接工作台</p>
     </div>
   </div>
-  <LoginView v-else-if="page === 'login'" :cloud-mode="cloudMode" @enter="go('dashboard')" @authenticated="onAuthenticated" />
+  <LoginView v-else-if="page === 'login' || (cloudMode && !cloudAuthed)" :cloud-mode="cloudMode" @enter="onEnterAfterLogin" @authenticated="onAuthenticated" />
   <div v-else :class="['app-shell', 'app-layout', { 'rail-collapsed': sidebarCollapsed, 'rail-expanded': !sidebarCollapsed }]">
     <!-- ==================== 左侧固定深墨青导航栏 ==================== -->
     <aside class="side-rail" aria-label="主导航">
@@ -59,12 +59,12 @@
             </span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 位意向买家待联系` : '找客鱼塘'" @click="go('fishpond')">
+          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 条待跟进线索（上游机房 / 下游客户）` : '找客鱼塘'" @click="go('fishpond')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
               <span class="rail-label">找客鱼塘</span>
             </span>
-            <span v-if="freshFishpondLeadCount" class="rail-badge" :title="`${freshFishpondLeadCount} 位意向买家待联系`">{{ freshFishpondLeadCount }}</span>
+            <span v-if="freshFishpondLeadCount" class="rail-badge" :title="`${freshFishpondLeadCount} 条待跟进线索（上游机房 / 下游客户）`">{{ freshFishpondLeadCount }}</span>
           </button>
         </nav>
 
@@ -380,6 +380,7 @@ const router = useRouter()
 const authChecking = ref(true)
 const page = ref(String(route.meta?.page || 'dashboard'))
 const cloudMode = ref(false)
+const cloudAuthed = ref(false)
 const selectedId = ref(route.params?.id ? String(route.params.id) : '')
 const search = ref('')
 const showSearch = ref(false)
@@ -411,6 +412,14 @@ let toastTimer
 let revPollTimer
 
 watch(() => [route.meta?.page, route.params?.id], ([nextPage, nextId]) => {
+  if (cloudMode.value && !cloudAuthed.value && nextPage && nextPage !== 'login') {
+    if (route.fullPath && route.path !== '/login' && route.path !== '/') {
+      pendingRedirectPath.value = route.fullPath
+    }
+    page.value = 'login'
+    router.replace('/login').catch(() => {})
+    return
+  }
   if (nextPage) page.value = String(nextPage)
   selectedId.value = nextId ? String(nextId) : ''
 })
@@ -480,6 +489,10 @@ const freshFishpondLeadCount = computed(() => {
       const capMs = new Date(item.capturedDate + 'T00:00:00').getTime()
       if (Math.floor((todayMs - capMs) / 86_400_000) > 5) return false
     }
+    // 口径与鱼塘主屏一致：下游无任何联系方式的线索在「待补联系方式」子列，不计入主待办红点
+    const isUpstream = item.leadRole === 'upstream'
+    const hasDirectContact = Boolean(String(item.phone || item.contactPhone || item.wechat || item.email || item.qq || '').trim())
+    if (!isUpstream && !hasDirectContact) return false
     return true
   }).length
 })
@@ -771,15 +784,17 @@ async function loadCloudState(defaultPassword = false) {
   try {
     const res = await fetch('/api/state')
     if (res.status === 401) {
+      cloudAuthed.value = false
       setCloudSyncEnabled(false)
       go('login')
       return
     }
+    cloudAuthed.value = true
     if (!res.ok) {
       // 服务器读取出错时绝不上传本机数据，避免演示/旧数据覆盖云端真实数据
       cloudSyncStatus.value = 'error'
       notify('读取云端数据失败，未上传本机数据；请检查服务器后重试')
-      if (page.value === 'login') go('dashboard')
+      if (page.value === 'login') onEnterAfterLogin()
       return
     }
     const data = await res.json()
@@ -807,7 +822,7 @@ async function loadCloudState(defaultPassword = false) {
     } else {
       notify('云端数据格式异常，未上传本机数据')
     }
-    if (page.value === 'login') go('dashboard')
+    if (page.value === 'login') onEnterAfterLogin()
     if (defaultPassword) notify('当前正在使用默认密码，建议到「系统设置 → 账号与安全」修改密码')
   } catch {
     cloudSyncStatus.value = 'error'
@@ -857,12 +872,24 @@ watch(cloudSyncStatus, (status) => {
     showConflictModal.value = true
   }
 })
+const pendingRedirectPath = ref('')
+function onEnterAfterLogin() {
+  const target = pendingRedirectPath.value
+  pendingRedirectPath.value = ''
+  if (target && target !== '/login' && target !== '/') {
+    router.replace(target).catch(() => go('dashboard'))
+    return
+  }
+  go('dashboard')
+}
 async function onAuthenticated(info) {
   cloudMode.value = true
   await loadCloudState(Boolean(info?.defaultPassword))
 }
 async function onLogout() {
   try { await fetch('/api/auth/logout', { method: 'POST' }) } catch {}
+  cloudAuthed.value = false
+  pendingRedirectPath.value = ''
   clearLocalBusinessState()
   showGlobalSettings.value = false
   go('login')
@@ -874,7 +901,7 @@ function onUnloadSync() {
 function onVisibilityChange() {
   if (document.visibilityState === 'hidden') {
     flushCloudSyncKeepalive()
-  } else if (document.visibilityState === 'visible' && cloudMode.value && page.value !== 'login') {
+  } else if (document.visibilityState === 'visible' && cloudMode.value && cloudAuthed.value && page.value !== 'login') {
     syncAfterVisibilityReturn().then(() => pollCloudRev()).catch(() => {})
   }
 }
@@ -895,7 +922,7 @@ async function refreshFromCloud() {
   }
 }
 async function pollCloudRev() {
-  if (!cloudMode.value || document.visibilityState !== 'visible' || page.value === 'login') return
+  if (!cloudMode.value || !cloudAuthed.value || document.visibilityState !== 'visible' || page.value === 'login') return
   try {
     const res = await fetch('/api/state/rev')
     if (!res.ok) return
@@ -1087,6 +1114,9 @@ onMounted(async () => {
       if (me && typeof me.authenticated === 'boolean') {
         cloudMode.value = true
         if (!me.authenticated) {
+          if (route.fullPath && route.path !== '/login' && route.path !== '/') {
+            pendingRedirectPath.value = route.fullPath
+          }
           go('login')
         } else {
           await loadCloudState(Boolean(me.defaultPassword))

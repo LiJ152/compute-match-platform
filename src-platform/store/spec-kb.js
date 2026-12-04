@@ -666,7 +666,7 @@ export const DEFAULT_SPEC_BENCHMARKS = [
     chassisSpec: "4U 机架式 · 4+2 3000W 冗余电源",
     powerKw: 5.6,
     sceneHint: "国产信创算力旗舰训练主力（910B2 满血版 376T），HCCS 全互联，2 台起可支持 671B 量化或全参微调",
-    baseMonthly8Card: 78000,
+    baseMonthly8Card: 54000,
     networkDelta: { ib: 3600, roce: 1800, eth: 0 }
   },
   {

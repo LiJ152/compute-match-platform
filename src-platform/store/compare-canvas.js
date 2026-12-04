@@ -156,6 +156,13 @@ function wrapTextLines(ctx, text, maxWidth, maxLines = 3) {
     }
   }
   if (current) lines.push(current);
+  // 防止标点符号（如孤立句号/逗号）落在新行行首
+  for (let i = lines.length - 1; i > 0; i--) {
+    if (/^[。，、；：！？）】》.,;:!?)}\]]+$/.test(lines[i])) {
+      lines[i - 1] += lines[i];
+      lines.splice(i, 1);
+    }
+  }
   if (truncated && lines.length === maxLines) {
     const last = lines[maxLines - 1];
     lines[maxLines - 1] = last.length > 2 ? `${last.slice(0, -1)}…` : `${last}…`;

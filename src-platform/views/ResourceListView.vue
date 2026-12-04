@@ -205,7 +205,7 @@
         </div>
       </div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th style="width:36px;text-align:center"><input type="checkbox" aria-label="全选当前列表货源" :checked="allFilteredSelected" @change="toggleSelectAllFiltered" /></th><th style="width:21%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:12%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:11%">核验状态</th><th style="width:156px;text-align:right">操作</th></tr></thead>
+        <thead><tr><th style="width:36px;text-align:center"><input type="checkbox" aria-label="全选当前列表货源" :checked="allFilteredSelected" @change="toggleSelectAllFiltered" /></th><th style="width:20%">供应方 / 来源</th><th style="width:16%">卡型与规模</th><th style="width:11%">组网 / 交付</th><th style="width:16%">上游底价 / 有效期</th><th style="width:9%">库存状态</th><th style="width:10%">核验状态</th><th style="width:176px;text-align:right">操作</th></tr></thead>
         <tbody>
           <tr v-for="(resource, rIdx) in filtered" :key="resource.id" :class="{ demo: resource.isDemo }" :style="isQuoteExpired(resource) ? 'opacity:0.72;background:var(--surface-soft)' : ''" style="cursor:pointer" @click="detailResource = resource">
             <td style="text-align:center" @click.stop>
@@ -703,11 +703,11 @@ function verifiedClass(s) { return s === '已书面核验' ? 'teal' : s === '过
 .spec-details[open] summary { margin-bottom: 8px; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .row-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.actions-cell { white-space: nowrap; text-align: right; }
-.row-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: nowrap; }
+.actions-cell { white-space: nowrap; text-align: right; overflow: visible !important; }
+.row-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; flex-wrap: nowrap; }
 .act-pill {
-  padding: 4px 10px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
-  color: var(--ink); font-size: 0.8rem; font-weight: 500; white-space: nowrap;
+  padding: 4px 8px; border-radius: 6px; border: 1px solid #D3E0E5; background: #FFFFFF;
+  color: var(--ink); font-size: 0.78rem; font-weight: 500; white-space: nowrap;
   transition: border-color 0.14s, background 0.14s, color 0.14s;
 }
 .act-pill:hover { border-color: var(--brand); color: var(--brand); background: #F2F8FA; }

@@ -138,7 +138,7 @@
                 :disabled="activeTrack === 'upstream' ? upstreamDiscoverRunning : patrolRunning"
                 :title="activeTrack === 'upstream' ? '后台巡一批算力券白名单机房与 V2EX/NodeSeek/Hostloc 放盘' : '后台巡一轮 4 路民营真客'"
                 @click="activeTrack === 'upstream' ? runUpstreamDiscoverNow() : runAutoPatrolNow()"
-              >{{ (activeTrack === 'upstream' ? upstreamDiscoverRunning : patrolRunning) ? '巡源中…' : '巡新盘' }}</button>
+              >{{ activeTrack === 'upstream' ? (upstreamDiscoverRunning ? '巡盘中(约15s)…' : '巡新盘') : (patrolRunning ? '巡源中(约30s)…' : '巡新盘') }}</button>
             </div>
 
             <div class="fp-queue-search-row">
@@ -1168,7 +1168,7 @@
           </section>
 
           <section v-else class="card fp-detail-empty">
-            <strong>{{ activeTrack === 'upstream' ? '在左侧点选任意一家上游机房' : '在左侧点选任意一位下游买家' }}</strong>
+            <strong>{{ activeTrack === 'upstream' ? '点选任意一家上游机房' : '点选任意一位下游买家' }}</strong>
             <p class="small muted">
               {{ activeTrack === 'upstream'
                 ? '选中后这里会自动显示机房卡型、含税底价折算提醒、3 套核验一手与底价话术，以及一键转正式货源库/合作同行按钮。'
@@ -1454,8 +1454,8 @@
             </div>
 
             <label class="fp-confirm-check">
-              <input v-model="convertResourceForm.manuallyConfirmed" type="checkbox" />
-              <span>已通过电话 / 微信 / QQ 实际确认现货与报价（未勾时入库标为公开来源待核，不自动起算 7 天有效期）</span>
+              <input v-model="convertForm.manuallyConfirmed" type="checkbox" />
+              <span>已通过电话 / 微信 / 邮件核实客户真实求租意向与预算（未勾时入库标为公开来源待核）</span>
             </label>
 
             <div class="modal-actions" style="margin-top:6px">
@@ -3522,6 +3522,16 @@ const convertResourceForm = ref({
   manuallyConfirmed: false
 })
 
+function pickCleanPersonContact(lead = {}) {
+  const rawName = String(lead.contactName || '').trim()
+  const nick = String(lead.nickname || '').trim()
+  const looksLikeOrg = (s) => !s || s === nick || s.length > 8 || /(?:有限公司|股份有限公司|有限责任公司|集团|中心|研究院|研究所|大学|学院|医院|科技|算力|网络|实业|通信|信息)/.test(s)
+  if (rawName && !looksLikeOrg(rawName)) return rawName
+  const hay = `${lead.rawText || ''} ${lead.summary || ''}`
+  const m = hay.match(/(?:供应商联系人|中标联系人|项目联系人|联系人|对接人)[:：\s]*([\u4e00-\u9fa5]{2,4})(?![\u4e00-\u9fa5]*?(?:公司|中心|大学|科技))/)
+  return m && !looksLikeOrg(m[1]) ? m[1] : ''
+}
+
 function openConvertResourceModal(lead) {
   if (!lead) return
   convertResourceModalLead.value = lead
@@ -3538,7 +3548,7 @@ function openConvertResourceModal(lead) {
     quoteAmount: lead.quoteAmount ?? '',
     quoteUnit: validUnit,
     priceMode: lead.priceMode === '未税' ? '未税' : (lead.priceMode === '含税' ? '含税' : '待确认'),
-    contactName: lead.contactName || lead.nickname || '',
+    contactName: pickCleanPersonContact(lead),
     phone: lead.phone || '',
     wechat: lead.wechat || '',
     email: lead.email || '',
@@ -3606,7 +3616,8 @@ const convertForm = ref({
   phone: '',
   wechat: '',
   email: '',
-  qq: ''
+  qq: '',
+  manuallyConfirmed: false
 })
 
 function openConvertModal(lead) {
@@ -3620,11 +3631,12 @@ function openConvertModal(lead) {
     rentMonths: lead.rentMonths ?? '',
     budget: lead.budget ?? '',
     budgetPeriod: isProjectTotal ? '总价' : '月',
-    contactName: lead.contactName || lead.nickname || '',
+    contactName: pickCleanPersonContact(lead),
     phone: lead.phone || '',
     wechat: lead.wechat || '',
     email: lead.email || '',
-    qq: lead.qq || ''
+    qq: lead.qq || '',
+    manuallyConfirmed: false
   }
 }
 

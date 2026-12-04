@@ -172,7 +172,7 @@
             </td>
             <td>{{ quantity(item) }}<span class="row-sub">{{ item.rentMonths ? item.rentMonths + ' 个月' : '租期待补' }}</span></td>
             <td><span class="row-title" :title="regionLabel(item.region) || '不限 / 待补'">{{ shortRegion(item.region) || '不限 / 待补' }}</span><span class="row-sub">{{ item.invoiceRequirement || '不限' }}</span></td>
-            <td><span class="num">{{ item.budget ? money(item.budget) : '预算待补' }}</span><span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
+            <td><span class="num">{{ item.budget ? `${money(item.budget)}/${item.budgetPeriod || '月'}` : '预算待补' }}</span><span class="row-sub">{{ item.bidDeadline || '无截止' }}</span></td>
             <td class="status-cell"><span :class="['tag', statusClass(item.status)]">{{ item.status || '待核验' }}</span></td>
             <td class="actions-cell" @click.stop>
               <div class="row-ops">

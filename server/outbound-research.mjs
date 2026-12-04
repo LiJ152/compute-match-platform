@@ -728,6 +728,32 @@ export function extractServerUpstreamQuote(text = "") {
   return { quoteAmount, quoteUnit, priceMode, taxIncludedEst };
 }
 
+const INVALID_UPSTREAM_NAME_RE = /^(?:关于|在|如何|什么|为什么|解决|搜索|查询|传统|多个|即开即用|各类|全部|液冷|自建|建设|打造|推进|发展|赋能|构建|互联网数据中心(?:业务)?|智算中心|算力中心|超算中心|数据中心|云计算中心|人工智能|GPU|H\d+|A\d+)/i;
+const INVALID_UPSTREAM_PHRASE_RE = /(?:搜索|名单公示|入围名单|供给方名单|服务商名单|许可证发放|即开即用|解决了|传统自建|如何选|怎么选|多少钱|排行榜|一文看懂|百科)/;
+
+export function isValidUpstreamEntityName(raw = "") {
+  const name = compactCjkText(raw);
+  if (!name || name.length < 4 || name.length > 36) return false;
+  if (INVALID_UPSTREAM_NAME_RE.test(name)) return false;
+  if (INVALID_UPSTREAM_PHRASE_RE.test(name)) return false;
+  if (UPSTREAM_GOV_NOISE_RE.test(name) || UPSTREAM_PUBLIC_CLOUD_RE.test(name)) return false;
+  // 若以“数据中心/智算中心/算力中心/超算中心”结尾而非“有限公司”，前缀至少 2 个专名汉字且不能是泛词
+  if (!/(?:有限公司|股份有限公司|有限责任公司|集团|分公司)$/.test(name)) {
+    const prefix = name.replace(/(?:智算中心|算力中心|超算中心|数据中心|云计算中心)$/, "").trim();
+    if (prefix.length < 2 || /^(?:新型|绿色|大型|国家|全国|区域|城市|省级|市级|本地|国内|海外|高速|全液冷|风冷)$/.test(prefix)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function cleanExtractedCompanyName(raw = "") {
+  return compactCjkText(raw)
+    .replace(/^[\d一二三四五六七八九十、.\s：:|]+/, "")
+    .replace(/^.*?(?:公司推荐|服务商推荐|机房推荐|推荐|介绍|分享|关于)[:：\s]*/, "")
+    .trim();
+}
+
 export function classifyServerUpstreamCandidate(item = {}, { blockedNames = null } = {}) {
   const nickname = String(item.nickname || item.contactName || "").trim();
   const title = String(item.postTitle || item.title || "").trim();
@@ -742,13 +768,27 @@ export function classifyServerUpstreamCandidate(item = {}, { blockedNames = null
       return { accepted: false, rejectReason: "已拉黑账号" };
     }
   }
-  if (UPSTREAM_GOV_NOISE_RE.test(nickname) || (UPSTREAM_GOV_NOISE_RE.test(ownText) && !VOUCHER_SUPPLY_LIST_RE.test(full))) {
+  const isOfficialSupplyRoute = [
+    "voucher_supply",
+    "miit_idc_new",
+    "carrier_partner_dc",
+    "stateioc_supply",
+    "ccgp_win_supply",
+    "cninfo_lease"
+  ].includes(String(item.leadSubKind || ""));
+
+  // 严控主体本身不是政府/医院/代理；官方白名单与政采成交公告正文必然出现发榜机关/采购高校，绝不可连坐误杀合法民营机房
+  if (UPSTREAM_GOV_NOISE_RE.test(nickname)) {
+    return { accepted: false, rejectReason: "主体为政府机关/医院/招标代理，非可合作机房" };
+  }
+  if (!isOfficialSupplyRoute && UPSTREAM_GOV_NOISE_RE.test(ownText) && !VOUCHER_SUPPLY_LIST_RE.test(full) && !UPSTREAM_SUPPLY_SIGNAL_RE.test(ownText)) {
     return { accepted: false, rejectReason: "政府机关或媒体报道，非可合作机房" };
   }
   if (UPSTREAM_DIY_REJECT_RE.test(ownText)) {
     return { accepted: false, rejectReason: "个人二手单卡/组装机" };
   }
-  if (UPSTREAM_PUBLIC_CLOUD_RE.test(nickname) || (UPSTREAM_PUBLIC_CLOUD_RE.test(ownText) && !/智算中心|机房直出|包柜|自持/.test(ownText))) {
+  // 仅拦主体本身为公有云大厂，不因机房文案顺嘴写“比阿里云便宜”而误杀民营机房
+  if (UPSTREAM_PUBLIC_CLOUD_RE.test(nickname) || (!isOfficialSupplyRoute && UPSTREAM_PUBLIC_CLOUD_RE.test(title) && !/智算中心|机房直出|包柜|自持|机房直租|算力租赁/.test(ownText))) {
     return { accepted: false, rejectReason: "大厂公有云官方自营" };
   }
 
@@ -885,9 +925,8 @@ export function splitVoucherSupplyTableCompanies(tableExcerpt = "", {
       ...line.matchAll(/([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{3,28}?(?:智算中心|超算中心|算力中心|大数据中心|云计算中心))/g)
     ];
     for (const m of matches) {
-      const entityName = String(m[1] || "").replace(/^[\d一二三四五六七八九十、.\s：:|]+/, "").trim();
-      if (!entityName || entityName.length < 4 || entityName.length > 42) continue;
-      if (UPSTREAM_GOV_NOISE_RE.test(entityName) || UPSTREAM_PUBLIC_CLOUD_RE.test(entityName)) continue;
+      const entityName = String(m[1] || "").replace(/^[\d一二三四五六七八九十、.\s：:|]+/, "").replace(/^关于/, "").trim();
+      if (!isValidUpstreamEntityName(entityName)) continue;
       const key = normalizeCompanyKey(entityName);
       if (!key || seen.has(key)) continue;
 
@@ -1088,56 +1127,63 @@ export async function runUpstreamDiscoverySweep({
 
   const queries = [
     {
-      route: "miit_idc_new",
-      platform: "工信部IDC新牌",
-      q: `(site:dxzhgl.miit.gov.cn OR 工信部) 互联网数据中心业务 许可证发放名单 ${year}${kwSuffix}`,
-      freshness: "oneYear",
-      maxDays: Math.max(180, maxStaleDays),
-      tableList: true
-    },
-    {
       route: "voucher_supply",
       platform: "算力券白名单",
-      q: `${year} 算力券 供给方名单 OR 算力服务商名单 公示 智算中心${kwSuffix}`,
+      q: `算力券 供给方名单 算力服务商 公示 智算中心${kwSuffix}`,
       freshness: "oneYear",
-      maxDays: Math.max(180, maxStaleDays),
+      maxDays: Math.max(365, maxStaleDays),
       tableList: true
     },
     {
-      route: "carrier_partner_dc",
-      platform: "运营商过审机房",
-      q: `(site:b2b.10086.cn OR 电信阳光采购 OR 联通采购) 智算 IDC 合作机房 入围公示 ${year}${kwSuffix}`,
-      freshness: "oneYear",
-      maxDays: Math.max(180, maxStaleDays),
-      tableList: true
-    },
-    {
-      route: "stateioc_supply",
-      platform: "国家算力互联网",
-      q: `(site:stateioc.cn OR 国家算力互联网服务平台) 算力服务商 OR 算力池 GPU${kwSuffix}`,
+      route: "ccgp_win_supply",
+      platform: "政采成交上游",
+      q: `site:ccgp.gov.cn 算力服务 成交公告 成交供应商${kwSuffix}`,
       freshness: "oneYear",
       maxDays: Math.max(180, maxStaleDays)
     },
     {
       route: "ccgp_win_supply",
       platform: "政采成交上游",
-      q: `(site:ccgp.gov.cn OR 高校采购) (算力服务 OR GPU算力) 成交公告 成交供应商 ${year}${kwSuffix}`,
-      freshness: "oneMonth",
-      maxDays: maxStaleDays
+      q: `site:ccgp.gov.cn GPU算力 智算服务 成交公告 成交供应商${kwSuffix}`,
+      freshness: "oneYear",
+      maxDays: Math.max(180, maxStaleDays)
+    },
+    {
+      route: "idc_direct_rent",
+      platform: "机房公开直租",
+      q: `GPU服务器出租 机房直租 算力租赁 H200 H100 4090 包月${kwSuffix}`,
+      freshness: "oneYear",
+      maxDays: Math.max(180, maxStaleDays)
+    },
+    {
+      route: "miit_idc_new",
+      platform: "IDC持牌机房",
+      q: `智算中心 算力租赁 算力服务 科技有限公司${kwSuffix}`,
+      freshness: "oneYear",
+      maxDays: Math.max(365, maxStaleDays),
+      tableList: true
+    },
+    {
+      route: "carrier_partner_dc",
+      platform: "入围合作机房",
+      q: `智算中心 算力服务商 入围名单 公示 有限公司${kwSuffix}`,
+      freshness: "oneYear",
+      maxDays: Math.max(365, maxStaleDays),
+      tableList: true
     },
     {
       route: "cninfo_lease",
-      platform: "上市/金租公告",
-      q: `(site:cninfo.com.cn OR 巨潮资讯) 算力设备 (经营租赁 OR 出租 OR 出售) ${year}${kwSuffix}`,
-      freshness: "oneMonth",
-      maxDays: maxStaleDays
+      platform: "上市/金租算力",
+      q: `算力服务器 出租 经营租赁 智算中心 有限公司${kwSuffix}`,
+      freshness: "oneYear",
+      maxDays: Math.max(180, maxStaleDays)
     },
     {
       route: "idc_forum",
       platform: "IDC硬核论坛",
-      q: `(site:v2ex.com OR site:nodeseek.com OR site:hostloc.com OR site:juejin.cn OR site:mp.weixin.qq.com) (GPU服务器出租 OR 算力租赁 OR 机房直租 OR 算力清仓) (4090 OR H100 OR H200 OR 910B)${kwSuffix}`,
-      freshness: "oneMonth",
-      maxDays: maxStaleDays
+      q: `(site:v2ex.com OR site:nodeseek.com OR site:juejin.cn) GPU 算力 出租 4090 H100${kwSuffix}`,
+      freshness: "oneYear",
+      maxDays: Math.max(180, maxStaleDays)
     }
   ];
 
@@ -1206,10 +1252,9 @@ export async function runUpstreamDiscoverySweep({
             }
             rawLeads.push(row);
           }
-        } else {
-          filteredCount += 1;
+          continue;
         }
-        continue;
+        // 表格裂变未拆出多行时，不直接丢弃，允许回退到单条企业/机房提取流程继续识别
       }
 
       const detectedPlatform = /v2ex\.com/i.test(url) ? "V2EX"
@@ -1222,19 +1267,19 @@ export async function runUpstreamDiscoverySweep({
       let fullText = `${title}\n${snippet}`;
       let extractedWinner = "";
       const extractAwardSupplier = (txt) => {
-        const wm = String(txt || "").match(/(?:成交供应商|中标供应商|供应商名称|中选单位|中标单位|服务商名称)[^：\n:]{0,6}[:：]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:有限公司|有限责任公司|股份有限公司|分公司|智算中心|算力中心))/);
+        const wm = String(txt || "").match(/(?:成交供应商|中标供应商|中标（成交）供应商|中标\(成交\)供应商|供应商名称|中选单位|中标单位|第一中标候选人|服务商名称)[^：\n:]{0,10}[:：\s]\s*([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{4,36}?(?:有限公司|有限责任公司|股份有限公司|分公司|智算中心|算力中心))/);
         return wm ? compactCjkText(wm[1]) : "";
       };
       if (job.route === "ccgp_win_supply") {
         extractedWinner = extractAwardSupplier(fullText);
         if (!extractedWinner && url && typeof fetchSafeHtml === "function") {
           try {
-            const html = await fetchSafeHtml(url, 5000);
+            const html = await fetchSafeHtml(url, 5500);
             if (html) {
               const pageText = typeof extractHtmlTablePreservingText === "function"
                 ? extractHtmlTablePreservingText(html)
                 : html.replace(/<[^>]+>/g, "\n");
-              fullText = `${title}\n${compactCjkText(pageText.slice(0, 6000))}`;
+              fullText = `${title}\n${compactCjkText(pageText.slice(0, 7000))}`;
               extractedWinner = extractAwardSupplier(fullText);
             }
           } catch {}
@@ -1245,11 +1290,14 @@ export async function runUpstreamDiscoverySweep({
         }
       }
 
-      const coM = extractedWinner
-        ? [extractedWinner, extractedWinner]
-        : fullText.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,22}(?:智算中心|算力中心|超算中心|数据中心|人工智能有限公司|智能科技有限公司|科技有限公司|计算有限公司|网络科技有限公司|智算有限公司|算力有限公司|股份有限公司|有限责任公司|有限公司))/);
-      const companyCandidate = coM ? compactCjkText(coM[1]) : "";
-      if (companyCandidate && UPSTREAM_GOV_NOISE_RE.test(companyCandidate)) {
+      // 优先提取民营机房/算力公司名称（严格过滤政府/代理/查询词回显/残句）
+      const companyMatches = extractedWinner
+        ? (isValidUpstreamEntityName(cleanExtractedCompanyName(extractedWinner)) ? [cleanExtractedCompanyName(extractedWinner)] : [])
+        : [...fullText.matchAll(/([\u4e00-\u9fa5A-Za-z0-9]{2,22}(?:智算中心|算力中心|超算中心|数据中心|人工智能有限公司|智能科技有限公司|科技有限公司|计算有限公司|网络科技有限公司|智算有限公司|算力有限公司|股份有限公司|有限责任公司|有限公司))/g)]
+            .map((m) => cleanExtractedCompanyName(m[1]))
+            .filter((name) => isValidUpstreamEntityName(name));
+      const companyCandidate = companyMatches[0] || "";
+      if ((job.tableList || job.route === "cninfo_lease" || job.route === "ccgp_win_supply") && !companyCandidate) {
         filteredCount += 1;
         continue;
       }
