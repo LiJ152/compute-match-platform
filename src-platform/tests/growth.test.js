@@ -15,6 +15,9 @@ import {
   buildFishpondRadarLinks,
   buildCommunityDirectLinks,
   extractCanonicalModelFamily,
+  hasAnyContact,
+  contactTier,
+  extractSafeQq,
   buildFishpondLeadIdentity,
   isSameFishpondBuyer,
   parseFishpondInput,
@@ -473,6 +476,7 @@ test("9. 鱼塘帖子与潜客 CRUD、去重、转正式需求、备份恢复与
     postId: post.id,
     platform: "知乎",
     nickname: "北京模型团队赵工",
+    wechat: "bj_zhao_ai",
     modelText: "H100 8卡",
     machineCount: 2,
     rentMonths: 6,
@@ -2378,6 +2382,193 @@ test("31. 鱼塘底层第一批修复（F1-1~F1-5）：公开来源待核转库�
   );
   addFishpondLeadNote(staleLead.id, { text: "已致电确认在架现货" });
   assert.ok(staleLead.lastVerifiedAt > "2026-11-10", "保存人工核验备注后应刷新 lastVerifiedAt");
+
+  resetDemo();
+});
+
+test("32. 鱼塘底层第二三批升级（F2-1~F2-4 + F3-1~F3-5）：联系方式四选一与分层排序、QQ安全提取与透传、运营商不扣分、新疆主场与同城排序、台数地域提示与金租开关", () => {
+  reseedDemoState();
+  resetDemo();
+
+  // F2-1: hasAnyContact & contactTier 统一分层
+  assert.equal(hasAnyContact({}), false);
+  assert.equal(contactTier({}), 0);
+  assert.equal(contactTier({ phone: "13800138000" }), 2);
+  assert.equal(contactTier({ email: "bd@example.com" }), 2);
+  assert.equal(contactTier({ wechat: "dc_boss88" }), 1);
+  assert.equal(contactTier({ qq: "88776655" }), 1);
+  assert.equal(hasAnyContact({ qq: "88776655" }), true);
+
+  // F2-1: 电话/邮箱排序高于只有微信/QQ；且有微信/QQ仍保留主队列加分
+  const baseLead = {
+    leadRole: "upstream",
+    upstreamTier: "tier_b",
+    regionHint: "庆阳",
+    modelText: "H200 8卡",
+    quoteAmount: 68000,
+    lastVerifiedAt: "2026-12-04"
+  };
+  const scorePhone = scoreUpstreamLeadPriority({ ...baseLead, phone: "13800138000" }, { today: "2026-12-04" });
+  const scoreEmail = scoreUpstreamLeadPriority({ ...baseLead, email: "bd@idc.cn" }, { today: "2026-12-04" });
+  const scoreWechat = scoreUpstreamLeadPriority({ ...baseLead, wechat: "qy_dc01" }, { today: "2026-12-04" });
+  const scoreQq = scoreUpstreamLeadPriority({ ...baseLead, qq: "66778899" }, { today: "2026-12-04" });
+  assert.equal(scorePhone, scoreEmail, "电话与邮箱同属 tier 2 最高联系权重");
+  assert.equal(scoreWechat, scoreQq, "纯微信与纯 QQ 同属 tier 1 权重");
+  assert.ok(scoreEmail > scoreWechat, "邮箱应排在纯微信前面，修复旧版微信高于邮箱的倒挂");
+
+  // F2-1 + F2-2: 四者皆无阻断转正式货源/正式需求；任一存在允许转库且 QQ 独立透传不塞进微信
+  const [noContactUp] = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "小红书",
+    nickname: "无号机房测试",
+    regionHint: "乌鲁木齐",
+    modelText: "H200 8卡",
+    machineCount: 4,
+    quoteAmount: 72000,
+    isDemo: false
+  }]);
+  assert.throws(() => convertFishpondLeadToResource(noContactUp.id), /电话、邮箱、微信号或 QQ 号/);
+
+  const [noContactDown] = saveFishpondLeads([{
+    leadRole: "downstream",
+    platform: "知乎",
+    nickname: "无号客户测试",
+    modelText: "H200 8卡",
+    machineCount: 2,
+    isDemo: false
+  }]);
+  assert.throws(() => convertFishpondLeadToDemand(noContactDown.id), /电话、邮箱、微信号或 QQ 号/);
+
+  // 仅填 QQ 即可正常转库，且 QQ 落在独立字段 contacts[0].qq，不污染 wechat
+  const qqRes = convertFishpondLeadToResource(noContactUp.id, { qq: "33445566" });
+  assert.equal(qqRes.contacts[0].qq, "33445566");
+  assert.equal(qqRes.contacts[0].wechat, "");
+  assert.equal(qqRes.contacts[0].preferredChannel, "QQ");
+
+  const qqDemand = convertFishpondLeadToDemand(noContactDown.id, { qq: "77889900" });
+  assert.equal(qqDemand.contacts[0].qq, "77889900");
+  assert.equal(qqDemand.contacts[0].wechat, "");
+  assert.equal(qqDemand.contacts[0].preferredChannel, "QQ");
+
+  // 仅填 email / wechat / phone 任一均可正常转库
+  const [emailOnlyLead] = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "官网",
+    nickname: "邮箱机房测试",
+    email: "sales@xjdc.cn",
+    modelText: "H100 8卡",
+    isDemo: false
+  }]);
+  const emailRes = convertFishpondLeadToResource(emailOnlyLead.id);
+  assert.equal(emailRes.contacts[0].email, "sales@xjdc.cn");
+  assert.equal(emailRes.contacts[0].preferredChannel, "邮箱");
+
+  // F2-2: QQ 安全提取（识别个人 QQ，不把 QQ 群号或报价数字误判成 QQ）
+  assert.equal(extractSafeQq("机房直出 8 台 H200，联系 QQ：987654321"), "987654321");
+  assert.equal(extractSafeQq("欢迎加算力交流QQ群：665544332 讨论行情"), "");
+  assert.equal(extractSafeQq("月租 68000 元/台/月，现货 12 台"), "");
+  assert.equal(extractSafeQq("企鹅号 55667788，联系张工"), "55667788");
+
+  const parsedQq = parseUpstreamSocialInput(
+    "乌鲁木齐星算机房：自有机房 8 台 H200 八卡整机，乌鲁木齐节点可看机房，含税 72000 元/台/月，QQ 812345678",
+    { platform: "贴吧", today: "2026-12-04" }
+  );
+  assert.equal(parsedQq.leads.length, 1);
+  assert.equal(parsedQq.leads[0].qq, "812345678");
+  assert.equal(parsedQq.leads[0].wechat, "", "QQ 号绝不得塞进微信号字段");
+
+  // F2-4: 运营商不再额外扣 -400 分，同条件下按规则公平排序
+  const carrierSameSpec = {
+    leadRole: "upstream",
+    upstreamTier: "tier_c_carrier",
+    isCarrier: true,
+    regionHint: "乌鲁木齐",
+    quoteAmount: 72000,
+    phone: "0991-8881122",
+    canVisitDc: true,
+    lastVerifiedAt: "2026-12-04"
+  };
+  const normalTierB = {
+    ...carrierSameSpec,
+    upstreamTier: "tier_b",
+    isCarrier: false
+  };
+  assert.equal(
+    scoreUpstreamLeadPriority(carrierSameSpec, { today: "2026-12-04" }),
+    scoreUpstreamLeadPriority(normalTierB, { today: "2026-12-04" }),
+    "运营商折叠仅作展示收纳，不得再做额外扣分降级"
+  );
+
+  // F3-1: 新疆主场加分（+80）、全国其它地区不扣分（0）、在谈需求同城额外加分（+40）、同城+看机额外加分（+60）
+  const leadUrumqi = { ...baseLead, regionHint: "乌鲁木齐", phone: "13800001111" };
+  const leadHami = { ...baseLead, regionHint: "哈密", phone: "13800001111" };
+  const leadShanghai = { ...baseLead, regionHint: "上海", phone: "13800001111" };
+  const leadNoRegion = { ...baseLead, regionHint: "", phone: "13800001111" };
+
+  const sUrumqi = scoreUpstreamLeadPriority(leadUrumqi, { today: "2026-12-04", activeDemandCities: [] });
+  const sHami = scoreUpstreamLeadPriority(leadHami, { today: "2026-12-04", activeDemandCities: [] });
+  const sShanghaiNoDemand = scoreUpstreamLeadPriority(leadShanghai, { today: "2026-12-04", activeDemandCities: [] });
+  const sNoRegion = scoreUpstreamLeadPriority(leadNoRegion, { today: "2026-12-04", activeDemandCities: [] });
+  assert.equal(sUrumqi - sShanghaiNoDemand, 80, "新疆主场应比外地多 +80 分");
+  assert.equal(sHami, sUrumqi, "哈密/昌吉/克拉玛依/乌鲁木齐均享新疆主场加分");
+  assert.ok(sShanghaiNoDemand > sNoRegion, "全国其它地区只享正常有地区加分，绝不扣分");
+
+  const sShanghaiWithDemand = scoreUpstreamLeadPriority(leadShanghai, { today: "2026-12-04", activeDemandCities: ["上海市"] });
+  assert.equal(sShanghaiWithDemand - sShanghaiNoDemand, 40, "与在谈需求同城应额外 +40 分");
+
+  const sShanghaiVisitWithDemand = scoreUpstreamLeadPriority(
+    { ...leadShanghai, canVisitDc: true },
+    { today: "2026-12-04", activeDemandCities: ["上海"] }
+  );
+  const sShanghaiVisitNoDemand = scoreUpstreamLeadPriority(
+    { ...leadShanghai, canVisitDc: true },
+    { today: "2026-12-04", activeDemandCities: [] }
+  );
+  assert.equal(sShanghaiVisitWithDemand - sShanghaiVisitNoDemand, 100, "同城(+40)且可看机(+60)合计多 +100 分");
+
+  // F3-3: 上游反推下游需求带台数、地域与交付日提示，同城同规模排前面
+  const matched = matchUpstreamLeadToActiveDemands(
+    { modelText: "H200 八卡整机", machineCount: 4, regionHint: "乌鲁木齐", deliveryType: "远期期货", deliveryDate: "2026-12-25" },
+    [
+      { id: "d_far_big", customerName: "上海大厂", modelText: "H200 整机", machineCount: 16, region: { city: "上海" }, startDate: "2026-12-15", status: "需求确认中", isDemo: false },
+      { id: "d_local_fit", customerName: "新疆本地AI", modelText: "H200 整机", machineCount: 4, region: { city: "乌鲁木齐" }, status: "需求确认中", isDemo: false }
+    ],
+    { hideDemo: true }
+  );
+  assert.equal(matched.length, 2);
+  assert.equal(matched[0].id, "d_local_fit", "同城且台数匹配的需求应排第一");
+  assert.ok(matched[0].hints.includes("同城"));
+  assert.equal(matched[1].id, "d_far_big");
+  assert.equal(matched[1].qtyMismatch, true);
+  assert.equal(matched[1].regionMismatch, true);
+  assert.equal(matched[1].dateConflict, true);
+  assert.ok(matched[1].hints.includes("同型号·台数不符"));
+  assert.ok(matched[1].hints.includes("异地"));
+  assert.ok(matched[1].hints.includes("交付晚于需货日"));
+
+  // F3-4: 产权选择「融资租赁」立即亮黄灯，改回「自有」立即消除
+  const [leaseLead] = saveFishpondLeads([{
+    leadRole: "upstream",
+    platform: "社媒",
+    nickname: "金租开关测试机房",
+    regionHint: "昌吉",
+    modelText: "H200 141G 8卡",
+    phone: "13822223333",
+    isDemo: false
+  }]);
+  assert.equal(leaseLead.riskLevel, "none");
+  updateFishpondLeadFields(leaseLead.id, { assetOwnership: "融资租赁" });
+  assert.equal(leaseLead.riskLevel, "yellow");
+  assert.ok(leaseLead.riskFlags.some((f) => f.includes("金租机器") && f.includes("中登网")));
+  updateFishpondLeadFields(leaseLead.id, { assetOwnership: "自有" });
+  assert.equal(leaseLead.riskLevel, "none");
+  assert.ok(!leaseLead.riskFlags.some((f) => f.includes("金租机器")));
+
+  // F3-5: 定时巡源文案标清「北京时间 08:30 / 13:30」，且下游底部具备吸底类
+  const fishpondVuePath = path.resolve(process.cwd(), "src-platform/views/GrowthFishpondView.vue");
+  const fishpondVueSrc = fs.readFileSync(fishpondVuePath, "utf8");
+  assert.ok(fishpondVueSrc.includes("北京时间 08:30 / 13:30"), "定时巡源文案应明确标出北京时间");
+  assert.ok((fishpondVueSrc.match(/fp-detail-foot is-sticky-upstream/g) || []).length >= 2, "上下游详情底部都应具备吸底样式");
 
   resetDemo();
 });

@@ -3,7 +3,7 @@
     <PageHeader title="找客鱼塘" tabs-label="找客工作模式切换">
       <template #subtitle>
         <span class="fp-weekly-stat-line">
-          上游待核验 <b>{{ upstreamFreshVisibleCount }}</b> 家 · 下游待联系 <b>{{ downstreamFreshLeads.length }}</b> 位<template v-if="totalConvertedCount"> · 已入库 <b>{{ totalConvertedCount }}</b> 条</template><template v-if="upstreamCarrierCount"> · 已折叠运营商 <b>{{ upstreamCarrierCount }}</b> 家</template>
+          上游待核验 <b>{{ upstreamFreshVisibleCount }}</b> 家 · 下游待联系 <b>{{ downstreamFreshLeads.length }}</b> 位<template v-if="noContactLeads.length"> · 待补联系方式 <b>{{ noContactLeads.length }}</b> 条</template><template v-if="totalConvertedCount"> · 已入库 <b>{{ totalConvertedCount }}</b> 条</template><template v-if="upstreamCarrierCount"> · 已折叠运营商 <b>{{ upstreamCarrierCount }}</b> 家</template>
         </span>
       </template>
 
@@ -30,7 +30,7 @@
               <span class="small muted">4路民营源</span>
             </button>
             <label class="fp-more-item fp-more-toggle" @click.stop>
-              <span>每日定时自动巡源（08:30 / 13:30）</span>
+              <span>每日定时自动巡源（北京时间 08:30 / 13:30）</span>
               <input type="checkbox" :checked="patrolConfig.enabled" @change="toggleAutoPatrol($event.target.checked)" />
             </label>
             <div class="fp-more-sep"></div>
@@ -92,9 +92,27 @@
       <button type="button" class="link-button" @click="executeUndo">5 秒内撤销</button>
     </div>
 
+    <!-- 分流完成顺手跳转提示条（留在当前队列处理下一条，不强制跳走） -->
+    <div v-else-if="convertedJumpBanner" class="fp-undo-bar" role="status">
+      <span>{{ convertedJumpBanner.label }}</span>
+      <button type="button" class="link-button" @click="jumpToConvertedTab">{{ convertedJumpBanner.actionLabel }}</button>
+    </div>
+
     <!-- ==================== 页签 1：极简双轨跟进台（默认「找上游机房」，一键切换「找下游客户」） ==================== -->
     <div v-if="activeTab === 'cockpit'" class="fp-cockpit-wrap">
-      <!-- 干净的左右双栏：左列极简选人（3 状态 + 搜索），右列专心核验/跟进 -->
+      <!-- 上游模式：今日急缺直达条（最多 3 条，点一下直开找源弹窗并预填城市+型号） -->
+      <div v-if="activeTrack === 'upstream' && upstreamDemandGaps.length" class="fp-top-gap-strip small">
+        <span class="fp-top-gap-label">今日急缺：</span>
+        <button
+          v-for="gap in upstreamDemandGaps.slice(0, 3)"
+          :key="gap.id"
+          type="button"
+          class="chip-btn fp-top-gap-chip"
+          @click="openIntakeModalWithKeyword(gap.keyword)"
+        >{{ gap.label }} · 去找源 ↗</button>
+      </div>
+
+      <!-- 干净的左右双栏：左列极简选人（4 队列 + 搜索），右列专心核验/跟进 -->
       <div class="fp-cockpit-grid">
         <!-- 左列：队列 -->
         <section class="card fp-queue-card">
@@ -106,6 +124,9 @@
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'contacted' }]" @click="leadStatusTab = 'contacted'">
                   已联系 <span class="qv-count">{{ contactedLeads.length }}</span>
+                </button>
+                <button type="button" :class="['qv-pill', { active: leadStatusTab === 'no_contact' }]" @click="leadStatusTab = 'no_contact'">
+                  待补联系方式 <span class="qv-count">{{ noContactLeads.length }}</span>
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'converted' }]" @click="leadStatusTab = 'converted'">
                   {{ activeTrack === 'upstream' ? '已入库' : '已转需求' }} <span class="qv-count">{{ convertedLeads.length }}</span>
@@ -174,7 +195,9 @@
                   <span v-else-if="lead.priceMode === '含税'" class="tag teal">含税</span>
                   <span v-if="lead.canVisitDc" class="tag blue">可看机/验机</span>
                   <span v-if="leadStaleDays(lead) > 14" class="tag amber">{{ leadStaleDays(lead) }} 天未核</span>
-                  <span v-if="lead.phone || lead.wechat" class="tag teal">有直联</span>
+                  <span v-if="leadContactTier(lead) === 2" class="tag teal">电话/邮箱</span>
+                  <span v-else-if="leadContactTier(lead) === 1" class="tag blue">仅微信/QQ</span>
+                  <span v-else class="tag amber">待补联系方式</span>
                   <span v-if="lead.isDemo" class="tag gray">样例</span>
                 </div>
 
@@ -201,10 +224,14 @@
                   <span v-if="lead.budget" class="fp-q-budget">· ¥{{ Number(lead.budget).toLocaleString('zh-CN') }}</span>
                   <span v-if="lead.phone" class="fp-q-phone">· {{ lead.phone }}</span>
                   <span v-else-if="lead.email" class="fp-q-phone">· {{ lead.email }}</span>
+                  <span v-else-if="lead.wechat" class="fp-q-phone">· 微信 {{ lead.wechat }}</span>
+                  <span v-else-if="lead.qq" class="fp-q-phone">· QQ {{ lead.qq }}</span>
                 </div>
 
                 <div class="fp-q-tags">
                   <span v-if="getLeadInventoryMatch(lead).matched" class="tag teal fp-match-tag">{{ getLeadInventoryMatch(lead).badge }}</span>
+                  <span v-if="leadContactTier(lead) === 1" class="tag blue">仅微信/QQ</span>
+                  <span v-else-if="leadContactTier(lead) === 0" class="tag amber">待补联系方式</span>
                   <span v-if="lead.contactRole" class="tag blue">{{ lead.contactRole }}</span>
                   <span v-if="lead.isDemo" class="tag gray">样例体验</span>
                   <span v-if="lead.needLevel === 'high'" class="tag teal">高意向</span>
@@ -223,10 +250,10 @@
               </template>
             </article>
 
-            <!-- 上游模式：三大运营商默认折叠条 -->
+            <!-- 上游模式：三大运营商默认折叠条（展示收纳，非资质否定） -->
             <div v-if="activeTrack === 'upstream' && foldedCarrierCount > 0" class="fp-carrier-fold-bar">
               <span class="small muted">
-                {{ showCarriers ? `已展开 ${foldedCarrierCount} 家三大运营商机房` : `已默认折叠 ${foldedCarrierCount} 家三大运营商机房` }}
+                {{ showCarriers ? `运营商机房（一手，已展开 ${foldedCarrierCount} 家）` : `运营商机房（一手，已默认折叠 ${foldedCarrierCount} 家）` }}
               </span>
               <button type="button" class="link-button small" @click="showCarriers = !showCarriers">
                 {{ showCarriers ? '重新折叠' : '展开查看' }}
@@ -245,7 +272,7 @@
                 <button v-if="leadStatusTab === 'fresh'" type="button" class="link-button small" @click="runUpstreamDemoShowcase">载入上游放盘样例体验</button>
               </div>
               <div v-if="foldedCarrierCount > 0 && !showCarriers" class="fp-carrier-fold-bar" style="margin-top:8px;width:100%">
-                <span class="small muted">另有 {{ foldedCarrierCount }} 家三大运营商机房已默认折叠</span>
+                <span class="small muted">另有运营商机房（一手，已默认折叠 {{ foldedCarrierCount }} 家）</span>
                 <button type="button" class="link-button small" @click="showCarriers = true">展开查看</button>
               </div>
             </template>
@@ -359,6 +386,12 @@
                 @click="copyText(activeLead.email, `已复制邮箱 ${activeLead.email}`)"
               >邮箱：{{ activeLead.email }} 复制</button>
               <button
+                v-if="activeLead.qq"
+                type="button"
+                class="fp-contact-btn"
+                @click="copyText(activeLead.qq, `已复制 QQ 号 ${activeLead.qq}`)"
+              >QQ：{{ activeLead.qq }} 复制</button>
+              <button
                 type="button"
                 class="fp-contact-btn"
                 @click="copyNickname(activeLead)"
@@ -422,9 +455,11 @@
                   v-for="md in activeUpstreamMatchedDemands"
                   :key="md.id"
                   type="button"
-                  class="chip-btn"
+                  :class="['chip-btn', { 'fp-match-warn-chip': md.qtyMismatch || md.regionMismatch || md.dateConflict }]"
                   @click="$emit('navigate', 'demand-detail', md.id)"
-                >{{ md.customerName }}<template v-if="md.machineCount">（{{ md.machineCount }}台）</template> ↗</button>
+                >
+                  {{ md.customerName }}<template v-if="md.machineCount">（{{ md.machineCount }}台）</template><template v-if="md.hints && md.hints.length"> · {{ md.hints.join(' / ') }}</template> ↗
+                </button>
               </template>
             </div>
 
@@ -471,6 +506,16 @@
                 <option value="现货">现货可排期</option>
                 <option value="远期期货">远期期货</option>
               </select>
+              <select
+                class="select fp-mini-select"
+                :value="activeLead.assetOwnership || '待确认'"
+                aria-label="机器产权归属"
+                @change="updateUpstreamQuickField('assetOwnership', $event.target.value)"
+              >
+                <option value="待确认">产权：待确认</option>
+                <option value="自有">产权：自有</option>
+                <option value="融资租赁">产权：融资租赁</option>
+              </select>
             </div>
 
             <!-- 企业路径一键核验工商/牌照/中登网抵押 + 参保人数交叉防吹牛（0爬虫合规核验） -->
@@ -506,12 +551,14 @@
               </span>
             </div>
 
-            <!-- 缺电话/微信时：1 行快速补录 -->
-            <form v-if="!activeLead.phone && !activeLead.wechat" class="fp-quick-contact-bar" @submit.prevent="saveQuickContact">
-              <span class="small muted">补录联系方式：</span>
+            <!-- 缺电话/邮箱或四无联系方式时：1 行快速补录（补到任意 1 项自动回原队列） -->
+            <form v-if="leadContactTier(activeLead) < 2" class="fp-quick-contact-bar" @submit.prevent="saveQuickContact">
+              <span class="small muted">{{ leadContactTier(activeLead) === 0 ? '待补联系方式（补任一项回主队列）：' : '补录电话 / 邮箱 / QQ：' }}</span>
               <input v-model="quickPhoneDraft" class="input fp-quick-phone-input" placeholder="手机号 / 座机" />
+              <input v-model="quickEmailDraft" class="input fp-quick-phone-input" placeholder="邮箱" />
               <input v-model="quickWechatDraft" class="input fp-quick-phone-input" placeholder="微信号" />
-              <button type="submit" class="btn btn-sm btn-pri" :disabled="!quickPhoneDraft.trim() && !quickWechatDraft.trim()">保存</button>
+              <input v-model="quickQqDraft" class="input fp-quick-phone-input" placeholder="QQ 号" />
+              <button type="submit" class="btn btn-sm btn-pri" :disabled="!quickPhoneDraft.trim() && !quickEmailDraft.trim() && !quickWechatDraft.trim() && !quickQqDraft.trim()">保存</button>
             </form>
 
             <!-- 原帖 / 评论摘录 -->
@@ -565,6 +612,16 @@
                 <label class="field">
                   <span>微信号</span>
                   <input v-model="editLeadForm.wechat" class="input" placeholder="微信号" />
+                </label>
+              </div>
+              <div class="fp-form-row-2">
+                <label class="field">
+                  <span>联系邮箱</span>
+                  <input v-model="editLeadForm.email" class="input" placeholder="邮箱（选填）" />
+                </label>
+                <label class="field">
+                  <span>QQ 号</span>
+                  <input v-model="editLeadForm.qq" class="input" placeholder="QQ 号（选填）" />
                 </label>
               </div>
               <div class="fp-edit-actions">
@@ -799,6 +856,12 @@
                 @click="copyText(activeLead.email, `已复制邮箱 ${activeLead.email}`)"
               >邮箱：{{ activeLead.email }} 复制</button>
               <button
+                v-if="activeLead.qq"
+                type="button"
+                class="fp-contact-btn"
+                @click="copyText(activeLead.qq, `已复制 QQ 号 ${activeLead.qq}`)"
+              >QQ：{{ activeLead.qq }} 复制</button>
+              <button
                 v-if="activeLead.email"
                 type="button"
                 class="btn btn-sm btn-pri-soft"
@@ -838,6 +901,16 @@
                 <button type="submit" class="btn btn-sm btn-pri" :disabled="!quickPhoneDraft.trim()">保存电话</button>
               </form>
             </div>
+
+            <!-- 下游线索缺全部联系方式时：1 行快速补录（补到任一项自动回待联系/已联系） -->
+            <form v-if="leadContactTier(activeLead) === 0" class="fp-quick-contact-bar" @submit.prevent="saveQuickContact">
+              <span class="small muted">待补联系方式（补任一项回主队列）：</span>
+              <input v-model="quickPhoneDraft" class="input fp-quick-phone-input" placeholder="手机号 / 座机" />
+              <input v-model="quickEmailDraft" class="input fp-quick-phone-input" placeholder="邮箱" />
+              <input v-model="quickWechatDraft" class="input fp-quick-phone-input" placeholder="微信号" />
+              <input v-model="quickQqDraft" class="input fp-quick-phone-input" placeholder="QQ 号" />
+              <button type="submit" class="btn btn-sm btn-pri" :disabled="!quickPhoneDraft.trim() && !quickEmailDraft.trim() && !quickWechatDraft.trim() && !quickQqDraft.trim()">保存</button>
+            </form>
 
             <!-- 一句话 Why Now 今日破冰理由条 + 货源自动撮合/防跳单调货条 -->
             <div v-if="activeLead.whyNowHook" class="fp-why-now-bar small">
@@ -891,10 +964,11 @@
                   <input v-model="editLeadForm.phone" class="input" placeholder="手机号或座机" />
                 </label>
                 <label class="field">
-                  <span>微信号 / 邮箱</span>
+                  <span>微信号 / 邮箱 / QQ</span>
                   <div style="display:flex;gap:6px">
                     <input v-model="editLeadForm.wechat" class="input" placeholder="微信号" />
                     <input v-model="editLeadForm.email" class="input" placeholder="邮箱" />
+                    <input v-model="editLeadForm.qq" class="input" placeholder="QQ号" />
                   </div>
                 </label>
               </div>
@@ -1026,8 +1100,8 @@
               </div>
             </div>
 
-            <!-- 底部状态操作 -->
-            <div class="fp-detail-foot">
+            <!-- 底部状态操作（柔和吸底，长页随时一键决策） -->
+            <div class="fp-detail-foot is-sticky-upstream">
               <span class="small muted">复制任意话术后自动标为已联系并约 2 天后回访</span>
               <div class="fp-lead-state-btns">
                 <button
@@ -1336,6 +1410,19 @@
                 <input v-model="convertForm.wechat" class="input" placeholder="微信号" />
               </label>
             </div>
+            <div class="fp-form-row-2">
+              <label class="field">
+                <span>邮箱</span>
+                <input v-model="convertForm.email" class="input" placeholder="邮箱（选填）" />
+              </label>
+              <label class="field">
+                <span>QQ 号</span>
+                <input v-model="convertForm.qq" class="input" placeholder="QQ 号（选填）" />
+              </label>
+            </div>
+            <div v-if="!hasAnyContact(convertForm)" class="fp-tax-warn-bar small">
+              <b>提示：</b>转入正式需求前，电话、邮箱、微信号或 QQ 号至少需填写 1 项。
+            </div>
 
             <label class="fp-confirm-check">
               <input v-model="convertResourceForm.manuallyConfirmed" type="checkbox" />
@@ -1386,7 +1473,7 @@
               <label class="field">
                 <span>货源层级</span>
                 <select v-model="convertResourceForm.ownership" class="select">
-                  <option value="待确认">待确认（公开来源暂定）</option>
+                  <option value="待确认">待确认（公开来源）</option>
                   <option value="一手直签">一手直签（自持/包柜）</option>
                   <option value="渠道代维">核心渠道 / 代理</option>
                 </select>
@@ -1428,6 +1515,19 @@
                 <input v-model="convertResourceForm.wechat" class="input" placeholder="微信号" />
               </label>
             </div>
+            <div class="fp-form-row-2">
+              <label class="field">
+                <span>邮箱</span>
+                <input v-model="convertResourceForm.email" class="input" placeholder="邮箱（选填）" />
+              </label>
+              <label class="field">
+                <span>QQ 号</span>
+                <input v-model="convertResourceForm.qq" class="input" placeholder="QQ 号（选填）" />
+              </label>
+            </div>
+            <div v-if="!hasAnyContact(convertResourceForm)" class="fp-tax-warn-bar small">
+              <b>提示：</b>转入正式货源库前，电话、邮箱、微信号或 QQ 号至少需填写 1 项。
+            </div>
 
             <label class="fp-confirm-check">
               <input v-model="convertResourceForm.manuallyConfirmed" type="checkbox" />
@@ -1446,6 +1546,8 @@
     <FishpondSocialModal
       :open="showSocialModal"
       :role="intakeModalRole"
+      :initial-keyword="intakeModalKeyword"
+      :initial-tab="intakeModalTab"
       :clip-token="patrolConfig.clipToken"
       :clip-token-masked="patrolConfig.clipTokenMasked"
       :raw-text="rawPasteText"
@@ -1756,6 +1858,8 @@ import {
   OUTREACH_ANGLES,
   FISHPOND_FEEDBACK_REASONS,
   parseFishpondInput,
+  hasAnyContact,
+  contactTier,
   resolveLeadPlaybookMode,
   describeLeadIdentityBadge,
   scoreFishpondLeadPriority,
@@ -1830,15 +1934,25 @@ function handleDocClickForMore(e) {
   showMoreMenu.value = false
 }
 
+const lastSelectedByTrack = ref({ upstream: '', downstream: '' })
+const lastStatusTabByTrack = ref({ upstream: 'fresh', downstream: 'fresh' })
+
 function switchTrack(track) {
+  const prevTrack = activeTrack.value
+  lastSelectedByTrack.value[prevTrack] = activeLead.value?.id || activeLeadId.value || ''
+  lastStatusTabByTrack.value[prevTrack] = leadStatusTab.value
+  const nextTrack = track === 'downstream' ? 'downstream' : 'upstream'
   activeTab.value = 'cockpit'
-  activeTrack.value = track === 'downstream' ? 'downstream' : 'upstream'
-  leadStatusTab.value = 'fresh'
+  activeTrack.value = nextTrack
+  leadStatusTab.value = lastStatusTabByTrack.value[nextTrack] || 'fresh'
   showEditLead.value = false
   outreachVariant.value = 0
   queueSearch.value = ''
   nextTick(() => {
-    if (displayedLeads.value.length) selectLead(displayedLeads.value[0])
+    const savedId = lastSelectedByTrack.value[nextTrack]
+    const hit = savedId ? displayedLeads.value.find((l) => l.id === savedId) : null
+    if (hit) selectLead(hit)
+    else if (displayedLeads.value.length) selectLead(displayedLeads.value[0])
     else activeLeadId.value = ''
   })
 }
@@ -2142,7 +2256,9 @@ async function submitFeedbackReason(reasonId) {
       if (isPhoneOnly) {
         props.api.updateFishpondLeadFields?.(item.id, { phone: '', contactPhone: '', contactName: '' })
       } else {
+        const nextId = peekNextQueueLeadId(item.id)
         props.api.deleteFishpondLead?.(item.id)
+        if (nextId) activeLeadId.value = nextId
       }
     }
     feedbackModal.value = null
@@ -2173,8 +2289,19 @@ async function deleteFeedbackRecord(id) {
 // ==================== 统一「+ 收机房 / 客户」弹窗 ====================
 const showSocialModal = ref(false)
 const intakeModalRole = ref('upstream')
+const intakeModalKeyword = ref('')
+const intakeModalTab = ref('paste')
 function openIntakeModal(role = '') {
   intakeModalRole.value = role === 'downstream' || role === 'upstream' ? role : activeTrack.value
+  intakeModalKeyword.value = ''
+  intakeModalTab.value = 'paste'
+  showSocialModal.value = true
+  loadAutoPatrol()
+}
+function openIntakeModalWithKeyword(keyword = '') {
+  intakeModalRole.value = 'upstream'
+  intakeModalKeyword.value = String(keyword || '').trim()
+  intakeModalTab.value = 'platforms'
   showSocialModal.value = true
   loadAutoPatrol()
 }
@@ -2273,7 +2400,7 @@ async function toggleAutoPatrol(enabled) {
     const data = await res.json().catch(() => ({}))
     if (res.ok && data.ok) {
       patrolConfig.value.enabled = Boolean(data.enabled)
-      emit('notify', data.enabled ? '已开启每日定时自动巡客（08:30 / 13:30 自动扫新客）' : '已关闭定时自动巡客，仍可随时手动搜索')
+      emit('notify', data.enabled ? '已开启每日定时自动巡客（北京时间 08:30 / 13:30 自动扫新客）' : '已关闭定时自动巡客，仍可随时手动搜索')
     }
   } catch {
     emit('notify', '切换定时巡客开关失败')
@@ -2565,8 +2692,13 @@ function runUpstreamLocalParse() {
   const mergedCount = Number(saved.mergedCount) || 0
   activeTab.value = 'cockpit'
   activeTrack.value = 'upstream'
-  leadStatusTab.value = 'fresh'
-  const nonCarrierFirst = (saved.find((x) => !x.isCarrier) || saved.mergedLeads?.find((x) => !x.isCarrier) || saved[0] || saved.mergedLeads?.[0])
+  const nonCarrierFirst = (saved.find((x) => !x.isCarrier && contactTier(x) >= 1)
+    || saved.mergedLeads?.find((x) => !x.isCarrier && contactTier(x) >= 1)
+    || saved.find((x) => !x.isCarrier)
+    || saved.mergedLeads?.find((x) => !x.isCarrier)
+    || saved[0]
+    || saved.mergedLeads?.[0])
+  leadStatusTab.value = (nonCarrierFirst && contactTier(nonCarrierFirst) === 0) ? 'no_contact' : 'fresh'
   if (nonCarrierFirst) selectLead(nonCarrierFirst)
   lastParseSummary.value = `提取完成：收入 ${saved.length} 条上游机房${mergedCount ? `（补全已有 ${mergedCount} 条）` : ''} · 剔除 ${parsed.stats.noiseCount} 条单卡/空壳噪音${parsed.stats.carrierCount ? ` · 已默认折叠 ${parsed.stats.carrierCount} 家运营商` : ''}`
   emit('notify', `已收入 ${saved.length || mergedCount} 家上游机房线索，并自动踢掉 ${parsed.stats.noiseCount} 条单卡/空壳垃圾`)
@@ -2609,15 +2741,21 @@ function runLocalParse() {
   if (saved.length) {
     activeTab.value = 'cockpit'
     activeTrack.value = 'downstream'
-    leadStatusTab.value = saved[0].status === 'archived' ? 'archived' : 'fresh'
-    selectLead(saved[0])
+    const firstPick = saved.find((x) => x.status !== 'archived' && contactTier(x) >= 1) || saved[0]
+    leadStatusTab.value = firstPick.status === 'archived'
+      ? 'archived'
+      : (contactTier(firstPick) === 0 ? 'no_contact' : 'fresh')
+    selectLead(firstPick)
     showSocialModal.value = false
     emit('notify', `成功筛出 ${saved.length} 位意向买家，右侧已自动备好联系话术`)
   } else if (mergedCount && saved.mergedLeads?.[0]) {
     activeTab.value = 'cockpit'
     activeTrack.value = 'downstream'
-    leadStatusTab.value = saved.mergedLeads[0].status === 'archived' ? 'archived' : 'fresh'
-    selectLead(saved.mergedLeads[0])
+    const firstMerged = saved.mergedLeads[0]
+    leadStatusTab.value = firstMerged.status === 'archived'
+      ? 'archived'
+      : (contactTier(firstMerged) === 0 ? 'no_contact' : 'fresh')
+    selectLead(firstMerged)
     showSocialModal.value = false
     emit('notify', '同买家已在右侧名单中，已智能合并补全字段（不重复建卡）')
   } else {
@@ -2695,12 +2833,37 @@ const selectedResourceId = ref('')
 const outreachVariant = ref(0)
 const undoBanner = ref(null)
 let undoTimer = null
+const convertedJumpBanner = ref(null)
+let convertedJumpTimer = null
+
+function showConvertedJumpHint(label, actionLabel = '') {
+  clearTimeout(convertedJumpTimer)
+  convertedJumpBanner.value = {
+    label,
+    actionLabel: actionLabel || (activeTrack.value === 'upstream' ? '查看已入库 →' : '查看已转需求 →')
+  }
+  convertedJumpTimer = setTimeout(() => { convertedJumpBanner.value = null }, 6000)
+}
+
+function jumpToConvertedTab() {
+  leadStatusTab.value = 'converted'
+  convertedJumpBanner.value = null
+  clearTimeout(convertedJumpTimer)
+}
+
+function peekNextQueueLeadId(currentId) {
+  const list = displayedLeads.value
+  const idx = list.findIndex((l) => l.id === currentId)
+  if (idx < 0) return list[0]?.id || ''
+  return list[idx + 1]?.id || list[idx - 1]?.id || ''
+}
 
 const statusTabLabel = computed(() => {
   if (activeTrack.value === 'upstream') {
     return {
       fresh: '待核验',
       contacted: '已联系',
+      no_contact: '待补联系方式',
       converted: '已入库',
       archived: '已归档'
     }[leadStatusTab.value] || '待核验'
@@ -2708,6 +2871,7 @@ const statusTabLabel = computed(() => {
   return {
     fresh: '待联系',
     contacted: '已联系',
+    no_contact: '待补联系方式',
     converted: '已转正式需求',
     archived: '已归档'
   }[leadStatusTab.value] || '待联系'
@@ -2774,29 +2938,58 @@ function isTodayNewLead(lead) {
   return Boolean(lead.isNewArrival && lead.capturedDate === todayStr.value)
 }
 
+const activeDemandCities = computed(() => {
+  const hideDemo = Boolean(props.state.settings?.hideDemo)
+  const cities = []
+  for (const d of (props.state.demands || [])) {
+    if (!d || (hideDemo && d.isDemo)) continue
+    if (['已转撮合单', '无效·暂停', '已关闭'].includes(d.status || '')) continue
+    const city = typeof d.region === 'string' ? d.region : (d.region?.city || d.region?.province || '')
+    if (city && !/^(?:不限|全国)$/.test(String(city).trim())) cities.push(city)
+  }
+  return cities
+})
+
+function leadContactTier(lead) {
+  return contactTier(lead)
+}
+
 const upstreamFreshLeads = computed(() =>
   upstreamAllLeads.value
-    .filter(l => l._effectiveStatus === 'fresh')
-    .sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value }) - scoreUpstreamLeadPriority(a, { today: todayStr.value }))
+    .filter(l => l._effectiveStatus === 'fresh' && contactTier(l) >= 1)
+    .sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value, activeDemandCities: activeDemandCities.value })
+      - scoreUpstreamLeadPriority(a, { today: todayStr.value, activeDemandCities: activeDemandCities.value }))
 )
 function leadStaleDays(lead) {
   return computeLeadStaleDays(lead, { today: todayStr.value })
 }
 const upstreamFreshVisibleCount = computed(() => upstreamFreshLeads.value.filter(l => !l.isCarrier && l.upstreamTier !== 'tier_c_carrier').length)
-const upstreamCarrierCount = computed(() => upstreamAllLeads.value.filter(l => l._effectiveStatus === 'fresh' && (l.isCarrier || l.upstreamTier === 'tier_c_carrier')).length)
+const upstreamCarrierCount = computed(() => upstreamAllLeads.value.filter(l => l._effectiveStatus === 'fresh' && contactTier(l) >= 1 && (l.isCarrier || l.upstreamTier === 'tier_c_carrier')).length)
 
 const downstreamFreshLeads = computed(() =>
   downstreamAllLeads.value
-    .filter(l => l._effectiveStatus === 'fresh')
+    .filter(l => l._effectiveStatus === 'fresh' && contactTier(l) >= 1)
     .sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(b).matched })
       - scoreFishpondLeadPriority(a, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(a).matched }))
 )
 
 const freshLeads = computed(() => activeTrack.value === 'upstream' ? upstreamFreshLeads.value : downstreamFreshLeads.value)
 const contactedLeads = computed(() => {
-  const list = trackScopedLeads.value.filter(l => l._effectiveStatus === 'contacted')
+  const list = trackScopedLeads.value.filter(l => l._effectiveStatus === 'contacted' && contactTier(l) >= 1)
   if (activeTrack.value === 'upstream') {
-    return list.sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value }) - scoreUpstreamLeadPriority(a, { today: todayStr.value }))
+    return list.sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value, activeDemandCities: activeDemandCities.value })
+      - scoreUpstreamLeadPriority(a, { today: todayStr.value, activeDemandCities: activeDemandCities.value }))
+  }
+  return list.sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(b).matched })
+    - scoreFishpondLeadPriority(a, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(a).matched }))
+})
+const noContactLeads = computed(() => {
+  const list = trackScopedLeads.value.filter(l =>
+    l._effectiveStatus !== 'converted' && l._effectiveStatus !== 'archived' && contactTier(l) === 0
+  )
+  if (activeTrack.value === 'upstream') {
+    return list.sort((a, b) => scoreUpstreamLeadPriority(b, { today: todayStr.value, activeDemandCities: activeDemandCities.value })
+      - scoreUpstreamLeadPriority(a, { today: todayStr.value, activeDemandCities: activeDemandCities.value }))
   }
   return list.sort((a, b) => scoreFishpondLeadPriority(b, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(b).matched })
     - scoreFishpondLeadPriority(a, { today: todayStr.value, inventoryMatched: getLeadInventoryMatch(a).matched }))
@@ -2807,13 +3000,14 @@ const totalConvertedCount = computed(() => allVisibleLeads.value.filter(l => l._
 
 const todayNewCount = computed(() => freshLeads.value.filter((l) => isTodayNewLead(l)).length)
 const matchedInventoryLeadCount = computed(() => downstreamFreshLeads.value.filter((l) => getLeadInventoryMatch(l).matched).length)
-const directContactLeadCount = computed(() => freshLeads.value.filter((l) => Boolean(l.phone || l.email || l.wechat)).length)
+const directContactLeadCount = computed(() => freshLeads.value.filter((l) => hasAnyContact(l)).length)
 const channelPeerCount = computed(() => downstreamFreshLeads.value.filter((l) => l.leadSubKind === 'channel_peer').length)
 
 const channelFilter = ref('all')
 
 const statusScopedBaseLeads = computed(() => {
   if (leadStatusTab.value === 'contacted') return contactedLeads.value
+  if (leadStatusTab.value === 'no_contact') return noContactLeads.value
   if (leadStatusTab.value === 'converted') return convertedLeads.value
   if (leadStatusTab.value === 'archived') return archivedLeads.value
   return freshLeads.value
@@ -2838,7 +3032,7 @@ const displayedLeads = computed(() => {
   const kw = queueSearch.value.trim().toLowerCase()
   if (kw) {
     list = list.filter((l) => {
-      const hay = [l.nickname, l.modelText, l.regionHint, l.platform, l.summary, l.rawText, l.phone, l.wechat].join(' ').toLowerCase()
+      const hay = [l.nickname, l.modelText, l.regionHint, l.platform, l.summary, l.rawText, l.phone, l.wechat, l.email, l.qq].join(' ').toLowerCase()
       return hay.includes(kw)
     })
   }
@@ -2988,16 +3182,19 @@ const step1CopyLabel = computed(() => {
 })
 
 const quickPhoneDraft = ref('')
+const quickEmailDraft = ref('')
 const quickWechatDraft = ref('')
+const quickQqDraft = ref('')
 
 function saveQuickPhone() {
   if (!activeLead.value) return
   const clean = quickPhoneDraft.value.trim()
   if (!clean) return
   try {
+    const wasNoContact = contactTier(activeLead.value) === 0
     props.api.updateFishpondLeadFields(activeLead.value.id, { phone: clean })
     quickPhoneDraft.value = ''
-    emit('notify', `已保存电话 ${clean}，可直接点击复制拨打`)
+    emit('notify', wasNoContact ? `已保存电话 ${clean}，线索已自动回到原工作队列` : `已保存电话 ${clean}，可直接点击复制拨打`)
   } catch (err) {
     emit('notify', err?.message || '保存电话失败')
   }
@@ -3006,16 +3203,25 @@ function saveQuickPhone() {
 function saveQuickContact() {
   if (!activeLead.value) return
   const phone = quickPhoneDraft.value.trim()
+  const email = quickEmailDraft.value.trim()
   const wechat = quickWechatDraft.value.trim()
-  if (!phone && !wechat) return
+  const qq = quickQqDraft.value.trim()
+  if (!phone && !email && !wechat && !qq) return
   try {
+    const wasNoContact = contactTier(activeLead.value) === 0
+    const nextId = wasNoContact ? peekNextQueueLeadId(activeLead.value.id) : ''
     const patch = {}
     if (phone) patch.phone = phone
+    if (email) patch.email = email
     if (wechat) patch.wechat = wechat
+    if (qq) patch.qq = qq
     props.api.updateFishpondLeadFields(activeLead.value.id, patch)
     quickPhoneDraft.value = ''
+    quickEmailDraft.value = ''
     quickWechatDraft.value = ''
-    emit('notify', '联系方式已保存，可直接点击复制对接')
+    quickQqDraft.value = ''
+    if (wasNoContact && nextId) activeLeadId.value = nextId
+    emit('notify', wasNoContact ? '联系方式已补全，该线索已自动回到原状态队列' : '联系方式已保存，可直接点击复制对接')
   } catch (err) {
     emit('notify', err?.message || '保存联系方式失败')
   }
@@ -3035,7 +3241,8 @@ const editLeadForm = ref({
   priceMode: '',
   phone: '',
   wechat: '',
-  email: ''
+  email: '',
+  qq: ''
 })
 const noteDraft = ref({ text: '', nextFollowAt: '' })
 const followPresets = computed(() => [
@@ -3058,14 +3265,17 @@ function fillEditLeadForm(lead) {
     priceMode: lead.priceMode || '',
     phone: lead.phone || '',
     wechat: lead.wechat || '',
-    email: lead.email || ''
+    email: lead.email || '',
+    qq: lead.qq || ''
   }
 }
 
 watch(() => activeLead.value?.id, () => {
   const lead = activeLead.value
   quickPhoneDraft.value = ''
+  quickEmailDraft.value = ''
   quickWechatDraft.value = ''
+  quickQqDraft.value = ''
   noteDraft.value = {
     text: '',
     nextFollowAt: lead?.nextFollowAt || ''
@@ -3078,6 +3288,7 @@ watch(() => activeLead.value?.id, () => {
 function selectLead(lead) {
   if (!lead) return
   activeLeadId.value = lead.id
+  lastSelectedByTrack.value[activeTrack.value] = lead.id
   outreachVariant.value = 0
   const invMatch = getLeadInventoryMatch(lead)
   if (invMatch?.bestResource?.id) {
@@ -3095,7 +3306,9 @@ function focusLeadById(rawId) {
   activeTab.value = 'cockpit'
   activeTrack.value = found.leadRole === 'upstream' ? 'upstream' : 'downstream'
   if (found.isCarrier || found.upstreamTier === 'tier_c_carrier') showCarriers.value = true
-  leadStatusTab.value = found._effectiveStatus || 'fresh'
+  leadStatusTab.value = (found._effectiveStatus !== 'converted' && found._effectiveStatus !== 'archived' && contactTier(found) === 0)
+    ? 'no_contact'
+    : (found._effectiveStatus || 'fresh')
   selectLead(found)
   nextTick(() => {
     const el = leadListRef.value?.querySelector?.(`[data-lead-id="${targetId}"]`)
@@ -3116,7 +3329,9 @@ function submitEditLead() {
   try {
     props.api.updateFishpondLeadFields(activeLead.value.id, editLeadForm.value)
     showEditLead.value = false
-    emit('notify', '买家信息已更新，下方联系话术已同步刷新')
+    emit('notify', activeTrack.value === 'upstream'
+      ? '机房信息已更新，排雷预警与核验话术已同步刷新'
+      : '买家信息已更新，下方联系话术已同步刷新')
   } catch (err) {
     emit('notify', err?.message || '更新买家信息失败')
   }
@@ -3158,7 +3373,9 @@ function markLeadStatus(lead, nextStatus, label) {
 
 function removeLeadQuick(lead) {
   if (!lead?.id || typeof props.api.deleteFishpondLead !== 'function') return
+  const nextId = peekNextQueueLeadId(lead.id)
   props.api.deleteFishpondLead(lead.id)
+  if (nextId) activeLeadId.value = nextId
   emit('notify', `已删除「${lead.nickname}」`)
 }
 
@@ -3212,6 +3429,8 @@ const convertResourceForm = ref({
   contactName: '',
   phone: '',
   wechat: '',
+  email: '',
+  qq: '',
   manuallyConfirmed: false
 })
 
@@ -3234,6 +3453,8 @@ function openConvertResourceModal(lead) {
     contactName: lead.contactName || lead.nickname || '',
     phone: lead.phone || '',
     wechat: lead.wechat || '',
+    email: lead.email || '',
+    qq: lead.qq || '',
     manuallyConfirmed: false
   }
 }
@@ -3242,6 +3463,7 @@ function confirmCreateResource() {
   if (!convertResourceModalLead.value) return
   try {
     const srcLead = convertResourceModalLead.value
+    const nextId = peekNextQueueLeadId(srcLead.id)
     const isConfirmed = Boolean(convertResourceForm.value.manuallyConfirmed)
     const resource = props.api.convertFishpondLeadToResource(srcLead.id, {
       ...convertResourceForm.value,
@@ -3251,8 +3473,13 @@ function confirmCreateResource() {
     })
     recordPositiveFeedbackSilently(srcLead)
     convertResourceModalLead.value = null
-    leadStatusTab.value = 'converted'
-    emit('notify', `已转入正式货源库「${resource.supplierName}」，可在货源全表与撮合大厅直接配货`)
+    if (nextId) {
+      activeLeadId.value = nextId
+      lastSelectedByTrack.value[activeTrack.value] = nextId
+    }
+    const msg = `已转入正式货源库「${resource.supplierName}」${isConfirmed ? '' : '（公开来源待核）'}，已切到下一条继续处理`
+    showConvertedJumpHint(msg, '查看已入库 →')
+    emit('notify', msg)
   } catch (err) {
     emit('notify', err?.message || '转入正式货源库失败')
   }
@@ -3261,12 +3488,18 @@ function confirmCreateResource() {
 function saveLeadAsUpstreamPeer(lead) {
   if (!lead) return
   try {
+    const nextId = peekNextQueueLeadId(lead.id)
     const peer = props.api.convertFishpondLeadToIntermediary(lead.id, {
       channelRole: '上游找货同行'
     })
     recordPositiveFeedbackSilently(lead)
-    leadStatusTab.value = 'converted'
-    emit('notify', `已将「${peer.name}」存入人脉同行（上游找货同行），方便日后调货对缝`)
+    if (nextId) {
+      activeLeadId.value = nextId
+      lastSelectedByTrack.value[activeTrack.value] = nextId
+    }
+    const msg = `已将「${peer.name}」存入人脉同行，已切到下一条继续处理`
+    showConvertedJumpHint(msg, '查看已入库 →')
+    emit('notify', msg)
   } catch (err) {
     emit('notify', err?.message || '存入上游合作同行失败')
   }
@@ -3283,7 +3516,9 @@ const convertForm = ref({
   budgetPeriod: '月',
   contactName: '',
   phone: '',
-  wechat: ''
+  wechat: '',
+  email: '',
+  qq: ''
 })
 
 function openConvertModal(lead) {
@@ -3299,7 +3534,9 @@ function openConvertModal(lead) {
     budgetPeriod: isProjectTotal ? '总价' : '月',
     contactName: lead.contactName || lead.nickname || '',
     phone: lead.phone || '',
-    wechat: lead.wechat || ''
+    wechat: lead.wechat || '',
+    email: lead.email || '',
+    qq: lead.qq || ''
   }
 }
 
@@ -3323,11 +3560,17 @@ function mergeIntoExistingDemand(dup) {
   if (!convertModalLead.value || !dup?.id) return
   try {
     const srcLead = convertModalLead.value
+    const nextId = peekNextQueueLeadId(srcLead.id)
     const demand = props.api.linkFishpondLeadToDemand(srcLead.id, dup.id, convertForm.value)
     recordPositiveFeedbackSilently(srcLead)
     convertModalLead.value = null
-    leadStatusTab.value = 'converted'
-    emit('notify', `已把本次询价补到老需求「${demand.customerName}」，避免重复建单`)
+    if (nextId) {
+      activeLeadId.value = nextId
+      lastSelectedByTrack.value[activeTrack.value] = nextId
+    }
+    const msg = `已把本次询价补到老需求「${demand.customerName}」，已切到下一条继续处理`
+    showConvertedJumpHint(msg, '查看已转需求 →')
+    emit('notify', msg)
   } catch (err) {
     emit('notify', err?.message || '归并到老需求失败')
   }
@@ -3337,14 +3580,20 @@ function confirmCreateNewDemand() {
   if (!convertModalLead.value) return
   try {
     const srcLead = convertModalLead.value
+    const nextId = peekNextQueueLeadId(srcLead.id)
     const demand = props.api.convertFishpondLeadToDemand(srcLead.id, {
       ...convertForm.value,
       forceNew: true
     })
     recordPositiveFeedbackSilently(srcLead)
     convertModalLead.value = null
-    leadStatusTab.value = 'converted'
-    emit('notify', `已转入正式客户需求「${demand.customerName}」，可前往撮合大厅配货`)
+    if (nextId) {
+      activeLeadId.value = nextId
+      lastSelectedByTrack.value[activeTrack.value] = nextId
+    }
+    const msg = `已转入正式客户需求「${demand.customerName}」，已切到下一条继续处理`
+    showConvertedJumpHint(msg, '查看已转需求 →')
+    emit('notify', msg)
   } catch (err) {
     emit('notify', err?.message || '转入正式需求失败')
   }
@@ -3676,6 +3925,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearTimeout(undoTimer)
+  clearTimeout(convertedJumpTimer)
   clearInterval(patrolPollTimer)
   window.removeEventListener('keydown', handleQueueKeydown)
   document.removeEventListener('click', handleDocClickForMore)
@@ -5456,8 +5706,8 @@ onUnmounted(() => {
   border: 1px solid #DCE7EF;
 }
 .fp-quick-contact-bar .fp-quick-phone-input {
-  flex: 1 1 130px;
-  min-width: 120px;
+  flex: 1 1 100px;
+  min-width: 96px;
   min-height: 32px;
 }
 .fp-upstream-route-btns {
@@ -5465,6 +5715,31 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.fp-top-gap-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: #F4FAF8;
+  border: 1px solid #CFE6DF;
+}
+.fp-top-gap-label {
+  font-weight: 600;
+  color: #165B54;
+}
+.fp-top-gap-chip {
+  background: #FFFFFF;
+  border-color: #B8DDD2;
+  color: #14534D;
+}
+.fp-match-warn-chip {
+  border-color: #E7C88B;
+  background: #FFFBF0;
+  color: #7D4E0D;
 }
 .fp-confirm-check {
   display: flex;

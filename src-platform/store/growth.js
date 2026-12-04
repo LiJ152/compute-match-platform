@@ -429,6 +429,42 @@ function normIdentityUrl(v = "") {
 
 const GENERIC_NICK_SET = new Set(["", "潜客", "匿名", "匿名买方", "买方", "待确认", "未知", "客户", "采购单位"]);
 
+export function hasAnyContact(lead = {}) {
+  if (!lead || typeof lead !== "object") return false;
+  return Boolean(
+    String(lead.phone || "").trim()
+    || String(lead.email || "").trim()
+    || String(lead.wechat || "").trim()
+    || String(lead.qq || "").trim()
+  );
+}
+
+export function contactTier(lead = {}) {
+  if (!lead || typeof lead !== "object") return 0;
+  if (String(lead.phone || "").trim() || String(lead.email || "").trim()) return 2;
+  if (String(lead.wechat || "").trim() || String(lead.qq || "").trim()) return 1;
+  return 0;
+}
+
+const QQ_GROUP_CONTEXT_RE = /(?:QQ\s*群|企鹅群|交流群|算力群|群号)\s*[:：]?\s*[1-9]\d{4,11}/gi;
+const SAFE_QQ_RE = /(?:(?<![A-Za-z0-9])(?:QQ|企鹅))(?!\s*群)(?:号|联系|联系号|：|:|\s){1,4}([1-9]\d{4,9})(?![\d万亿元台卡kKwW])/i;
+
+export function extractSafeQq(text = "") {
+  const raw = String(text || "");
+  if (!raw) return "";
+  const scrubbed = raw.replace(QQ_GROUP_CONTEXT_RE, " ");
+  const m = scrubbed.match(SAFE_QQ_RE);
+  if (!m || !m[1]) return "";
+  const digits = m[1].trim();
+  if (digits.length < 5 || digits.length > 10) return "";
+  return digits;
+}
+
+function normIdentityQq(v = "") {
+  const digits = String(v || "").replace(/[^\d]/g, "");
+  return digits.length >= 5 && digits.length <= 10 ? digits : "";
+}
+
 export function buildFishpondLeadIdentity(item = {}, fallbackPostId = "") {
   const url = normIdentityUrl(item.sourceUrl);
   if (url) return `url:${url}`;
@@ -436,6 +472,8 @@ export function buildFishpondLeadIdentity(item = {}, fallbackPostId = "") {
   if (phone) return `phone:${phone}`;
   const wx = String(item.wechat || "").trim().toLowerCase();
   if (wx.length >= 3) return `wx:${wx}`;
+  const qq = normIdentityQq(item.qq);
+  if (qq) return `qq:${qq}`;
   const email = String(item.email || "").trim().toLowerCase();
   if (email.includes("@")) return `mail:${email}`;
 
@@ -490,6 +528,10 @@ export function isSameFishpondBuyer(existing = {}, incoming = {}, fallbackPostId
   const wxA = String(existing.wechat || "").trim().toLowerCase();
   const wxB = String(incoming.wechat || "").trim().toLowerCase();
   if (wxA.length >= 3 && wxB.length >= 3 && wxA === wxB) return true;
+
+  const qqA = normIdentityQq(existing.qq);
+  const qqB = normIdentityQq(incoming.qq);
+  if (qqA && qqB && qqA === qqB) return true;
 
   const mailA = String(existing.email || "").trim().toLowerCase();
   const mailB = String(incoming.email || "").trim().toLowerCase();
@@ -620,6 +662,7 @@ function parseTenderAnnouncement(rawText, { post = null, today = dateToday() } =
   const contactNameMatch = clean.match(/(?:联系人|项目联系人|经办人|老师)\s*[:：]?\s*([\u4e00-\u9fa5]{1,4}(?:老师|经理|工|先生|女士)?)/);
   const phoneMatch = clean.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}[-\s]?\d{7,8})(?!\d)/);
   const emailMatch = clean.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const qqId = extractSafeQq(clean);
 
   const lead = {
     sourceKind: "tender",
@@ -630,6 +673,7 @@ function parseTenderAnnouncement(rawText, { post = null, today = dateToday() } =
     contactName: contactNameMatch ? contactNameMatch[1].trim() : "",
     phone: phoneMatch ? phoneMatch[1].replace(/\s+/g, "") : "",
     email: emailMatch ? emailMatch[0] : "",
+    qq: qqId,
     modelText,
     machineCount: machinesMatch ? Number(machinesMatch[1]) : null,
     totalCards: cardsMatch ? Number(cardsMatch[1]) : null,
@@ -795,6 +839,9 @@ export function parseFishpondInput(rawText, { post = null, today = dateToday() }
     const monthsMatch = cleanBody.match(/(\d+)\s*个月/);
     const budget = parseMoneyToYuan(cleanBody);
     const phoneMatch = cleanBody.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})(?!\d)/);
+    const emailMatch = cleanBody.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const wxId = extractSafeUpstreamWechat(cleanBody);
+    const qqId = extractSafeQq(cleanBody);
 
     leads.push({
       sourceKind: "comment",
@@ -804,7 +851,9 @@ export function parseFishpondInput(rawText, { post = null, today = dateToday() }
       nickname: blk.nickname || "评论区访客",
       contactName: blk.nickname || "",
       phone: phoneMatch ? phoneMatch[1].replace(/[\s-]+/g, "") : "",
-      email: "",
+      wechat: wxId,
+      email: emailMatch ? emailMatch[0] : "",
+      qq: qqId,
       modelText: inheritedModel || "待沟通卡型",
       inheritedFromPost: !models.length && Boolean(post?.model),
       machineCount: machinesMatch ? Number(machinesMatch[1]) : null,
@@ -1128,8 +1177,9 @@ export function scoreFishpondLeadPriority(lead = {}, { today = dateToday(), inve
   if (lead.daysLeft != null && Number(lead.daysLeft) >= 0 && Number(lead.daysLeft) <= 3) {
     score += 350;
   }
-  if (lead.phone) score += 220;
-  else if (lead.wechat || lead.email) score += 140;
+  const cTier = contactTier(lead);
+  if (cTier === 2) score += 220;
+  else if (cTier === 1) score += 140;
   if (mode === "social_comment" && !lead.hostReplied) score += 180;
   if (Array.isArray(lead.signalChannels) && lead.signalChannels.length >= 2) score += 110;
   if (lead.isNewArrival && lead.capturedDate === today) score += 80;
@@ -2553,6 +2603,9 @@ export function evaluateUpstreamRiskSignals(text = "", opts = {}) {
       else yellowFlags.push(pa.text);
     }
   }
+  if (opts.assetOwnership === "融资租赁") {
+    yellowFlags.push("黄灯：金租机器，签约前先查中登网抵押与收回风险");
+  }
   const isClearance = UPSTREAM_CLEARANCE_RE.test(raw);
   const riskLevel = redFlags.length ? "red" : (yellowFlags.length ? "yellow" : "none");
   return {
@@ -2845,6 +2898,7 @@ export function parseUpstreamSocialInput(rawText = "", {
         phone: phoneM ? phoneM[1].replace(/\s+/g, "") : "",
         wechat: extractSafeUpstreamWechat(cleanFull),
         email: (cleanFull.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "",
+        qq: extractSafeQq(cleanFull),
         modelText: models.length ? models.join(" / ") : "GPU算力整机",
         regionHint: cityM ? cityM[1] : "",
         daysAgo: 0,
@@ -2940,6 +2994,7 @@ export function parseUpstreamSocialInput(rawText = "", {
           phone: phoneM ? phoneM[1].replace(/\s+/g, "") : "",
           wechat: extractSafeUpstreamWechat(line),
           email: (line.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/) || [])[0] || "",
+          qq: extractSafeQq(line),
           modelText: extractModelsFromText(line).join(" / ") || "GPU算力整机",
           regionHint: (lineCityM ? lineCityM[1] : "") || (pageCityM ? pageCityM[1] : ""),
           isNewLicense: isNewLic,
@@ -3027,6 +3082,7 @@ export function parseUpstreamSocialInput(rawText = "", {
     const phoneMatch = cleanBody.match(/(?<!\d)(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}-\d{7,8})(?!\d)/);
     const wxId = extractSafeUpstreamWechat(cleanBody);
     const emailMatch = cleanBody.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+    const qqId = extractSafeQq(cleanBody);
     const daysAgo = parseDaysAgoFromMeta(blk.meta, today);
 
     const draft = {
@@ -3041,6 +3097,7 @@ export function parseUpstreamSocialInput(rawText = "", {
       phone: phoneMatch ? phoneMatch[1].replace(/\s+/g, "") : "",
       wechat: wxId,
       email: emailMatch ? emailMatch[0] : "",
+      qq: qqId,
       modelText: models.length ? models.join(" / ") : "GPU算力整机",
       daysAgo,
       metaTime: blk.meta || "刚手动导入",
@@ -3090,8 +3147,8 @@ export function parseUpstreamSocialInput(rawText = "", {
       taxIncludedEst: verdict.taxIncludedEst,
       budget: verdict.quoteAmount || null,
       needLevel: verdict.upstreamTier === "tier_a" ? "high" : "normal",
-      reachabilityLevel: (draft.phone || draft.wechat || draft.email) ? "direct_contact" : "social_reply",
-      reachabilityLabel: draft.phone ? "有直拨电话" : (draft.wechat ? "有微信号" : (draft.email ? "有联系邮箱" : "原帖可私信")),
+      reachabilityLevel: hasAnyContact(draft) ? "direct_contact" : "social_reply",
+      reachabilityLabel: draft.phone ? "有直拨电话" : (draft.email ? "有联系邮箱" : (draft.wechat ? "有微信号" : (draft.qq ? "有 QQ 号" : "待补联系方式"))),
       reasonWhyReal: reasonParts.join(" · ")
     });
   }
@@ -3118,32 +3175,72 @@ export function computeLeadStaleDays(lead = {}, { today = dateToday() } = {}) {
   return Math.max(0, Math.floor((todayMs - refMs) / DAY_MS));
 }
 
-export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday() } = {}) {
+export const UPSTREAM_XINJIANG_RE = /(?:新疆|乌鲁木齐|昌吉|克拉玛依|哈密|伊犁|阿克苏|喀什|库尔勒|吐鲁番|石河子|博乐|阿勒泰|塔城)/;
+
+export const UPSTREAM_PRIORITY_WEIGHTS = {
+  dueFollowup: 500,
+  tierA: 300,
+  tierOther: 120,
+  newLicense: 80,
+  clearance: 70,
+  priceDrop: 90,
+  multiChannel: 40,
+  redRisk: -260,
+  yellowRisk: -60,
+  contactDirect: 160,
+  contactSocial: 100,
+  hasQuote: 60,
+  canVisitDc: 45,
+  hasRegion: 35,
+  weakFirsthand: 15,
+  xinjiangHome: 80,
+  sameDemandCity: 40,
+  sameCityVisitBonus: 60
+};
+
+function normMatchCity(raw = "") {
+  return String(raw || "")
+    .replace(/(?:省|市|自治区|维吾尔|回族|壮族)$/g, "")
+    .trim();
+}
+
+export function scoreUpstreamLeadPriority(lead = {}, { today = dateToday(), activeDemandCities = [] } = {}) {
+  const W = UPSTREAM_PRIORITY_WEIGHTS;
   let score = 0;
   if (lead.nextFollowAt && lead.nextFollowAt <= today && lead.status !== "converted" && lead.status !== "archived") {
-    score += 500;
+    score += W.dueFollowup;
   }
-  if (lead.isCarrier || lead.upstreamTier === "tier_c_carrier") {
-    score -= 400;
-  } else if (lead.upstreamTier === "tier_a") {
-    score += 300;
+  // 运营商折叠仅作展示收纳，不再额外扣分降级
+  if (lead.upstreamTier === "tier_a") {
+    score += W.tierA;
   } else {
-    score += 120;
+    score += W.tierOther;
   }
-  if (lead.isNewLicense) score += 80;
-  if (lead.isClearance) score += 70;
-  if (Number(lead.priceDropInfo?.dropAmount) > 0) score += 90;
-  if (Array.isArray(lead.signalChannels) && lead.signalChannels.length >= 2) score += 40;
-  if (lead.riskLevel === "red") score -= 260;
-  else if (lead.riskLevel === "yellow") score -= 60;
-  if (lead.phone) score += 160;
-  else if (lead.wechat) score += 130;
-  else if (lead.email) score += 90;
-  if (lead.quoteAmount > 0 || lead.budget > 0) score += 60;
-  if (lead.canVisitDc) score += 45;
-  if (lead.regionHint) score += 35;
+  if (lead.isNewLicense) score += W.newLicense;
+  if (lead.isClearance) score += W.clearance;
+  if (Number(lead.priceDropInfo?.dropAmount) > 0) score += W.priceDrop;
+  if (Array.isArray(lead.signalChannels) && lead.signalChannels.length >= 2) score += W.multiChannel;
+  if (lead.riskLevel === "red") score += W.redRisk;
+  else if (lead.riskLevel === "yellow") score += W.yellowRisk;
+  const cTier = contactTier(lead);
+  if (cTier === 2) score += W.contactDirect;
+  else if (cTier === 1) score += W.contactSocial;
+  if (lead.quoteAmount > 0 || lead.budget > 0) score += W.hasQuote;
+  if (lead.canVisitDc) score += W.canVisitDc;
+  const regionStr = String(lead.regionHint || "").trim();
+  if (regionStr) score += W.hasRegion;
+  const isXinjiang = UPSTREAM_XINJIANG_RE.test(regionStr);
+  if (isXinjiang) score += W.xinjiangHome;
+  const leadCity = normMatchCity(regionStr);
+  const demandCities = (Array.isArray(activeDemandCities) ? activeDemandCities : [])
+    .map(normMatchCity)
+    .filter(Boolean);
+  const isSameDemandCity = Boolean(leadCity)
+    && demandCities.some((dc) => leadCity.includes(dc) || dc.includes(leadCity));
+  if (isSameDemandCity) score += W.sameDemandCity;
+  if ((isSameDemandCity || isXinjiang) && lead.canVisitDc) score += W.sameCityVisitBonus;
   if (UPSTREAM_FIRSTHAND_WEAK_RE.test(`${lead.nickname || ""} ${lead.rawText || ""} ${lead.summary || ""}`)) {
-    score += 15;
+    score += W.weakFirsthand;
   }
   const staleDays = computeLeadStaleDays(lead, { today });
   if (staleDays > 14) {
@@ -3300,18 +3397,72 @@ export function computeInternalUpstreamPriceBand(leads = [], resources = [], { m
 export function matchUpstreamLeadToActiveDemands(lead = {}, demands = [], { hideDemo = false } = {}) {
   const targetFam = extractCanonicalModelFamily(lead?.modelText || "");
   if (!targetFam) return [];
+  const leadMachines = Number(lead?.machineCount) || (Number(lead?.totalCards) ? Math.ceil(Number(lead.totalCards) / 8) : null);
+  const leadCity = normMatchCity(lead?.regionHint || "");
+  const leadDeliveryDate = String(lead?.deliveryDate || "").slice(0, 10);
+  const isFutures = lead?.deliveryType === "远期期货";
+
   return (Array.isArray(demands) ? demands : [])
     .filter((d) => {
       if (!d || (hideDemo && d.isDemo)) return false;
       if (["已转撮合单", "无效·暂停", "已关闭"].includes(d.status || "")) return false;
       return extractCanonicalModelFamily(d.modelText || d.model || d.customerBrand || "") === targetFam;
     })
+    .map((d) => {
+      const demandMachines = Number(d.machineCount) || (Number(d.totalCards) ? Math.ceil(Number(d.totalCards) / 8) : null);
+      let qtyMismatch = false;
+      let qtyHint = "";
+      if (leadMachines && demandMachines) {
+        if (leadMachines < demandMachines || leadMachines > demandMachines * 4) {
+          qtyMismatch = true;
+          qtyHint = "同型号·台数不符";
+        }
+      }
+      const rawDemandCity = typeof d.region === "string"
+        ? d.region
+        : (d.region?.city || d.region?.province || "");
+      const demandCity = normMatchCity(rawDemandCity);
+      let regionMismatch = false;
+      let regionHint = "";
+      if (leadCity && demandCity && demandCity !== "不限" && demandCity !== "全国") {
+        const same = leadCity.includes(demandCity) || demandCity.includes(leadCity);
+        if (same) {
+          regionHint = "同城";
+        } else {
+          regionMismatch = true;
+          regionHint = "异地";
+        }
+      }
+      const startDate = String(d.startDate || "").slice(0, 10);
+      let dateConflict = false;
+      let dateHint = "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(leadDeliveryDate) && leadDeliveryDate > startDate) {
+          dateConflict = true;
+          dateHint = "交付晚于需货日";
+        } else if (isFutures) {
+          dateConflict = true;
+          dateHint = "远期期货·核交付日";
+        }
+      }
+      const hints = [qtyHint, regionHint, dateHint].filter(Boolean);
+      const rank = (regionMismatch ? 2 : 0) + (qtyMismatch ? 4 : 0) + (dateConflict ? 1 : 0);
+      return {
+        id: d.id,
+        customerName: d.customerName || "待核验客户",
+        modelText: d.modelText || d.model || targetFam,
+        machineCount: demandMachines,
+        budget: d.budget || null,
+        demandCity,
+        startDate,
+        qtyMismatch,
+        regionMismatch,
+        dateConflict,
+        hints,
+        _rank: rank
+      };
+    })
+    .sort((a, b) => a._rank - b._rank)
     .slice(0, 4)
-    .map((d) => ({
-      id: d.id,
-      customerName: d.customerName || "待核验客户",
-      modelText: d.modelText || d.model || targetFam,
-      machineCount: d.machineCount || null,
-      budget: d.budget || null
-    }));
+    .map(({ _rank, ...item }) => item);
 }

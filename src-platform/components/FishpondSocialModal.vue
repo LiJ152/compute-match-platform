@@ -319,7 +319,9 @@ const props = defineProps({
   aiLoading: { type: Boolean, default: false },
   lastParseSummary: { type: String, default: '' },
   filteredNoise: { type: Array, default: () => [] },
-  demandGaps: { type: Array, default: () => [] }
+  demandGaps: { type: Array, default: () => [] },
+  initialKeyword: { type: String, default: '' },
+  initialTab: { type: String, default: 'paste' }
 })
 
 const emit = defineEmits([
@@ -365,9 +367,14 @@ function shortGroupLabel(id) {
 watch(() => props.open, (val) => {
   if (val) {
     activeRole.value = props.role === 'downstream' ? 'downstream' : 'upstream'
-    modalTab.value = 'paste'
+    modalTab.value = props.initialTab === 'platforms' ? 'platforms' : 'paste'
+    if (props.initialKeyword) {
+      searchKeyword.value = props.initialKeyword
+    }
     showNoise.value = false
-    nextTick(() => textareaRef.value?.focus?.())
+    if (modalTab.value === 'paste') {
+      nextTick(() => textareaRef.value?.focus?.())
+    }
   }
 })
 

@@ -67,6 +67,9 @@ import {
   buildFishpondRadarLinks,
   buildCommunityDirectLinks,
   extractCanonicalModelFamily,
+  hasAnyContact,
+  contactTier,
+  extractSafeQq,
   buildFishpondLeadIdentity,
   isSameFishpondBuyer,
   parseFishpondInput,
@@ -141,7 +144,7 @@ export {
   UPSTREAM_OUTREACH_ANGLES, UPSTREAM_PLATFORM_GROUPS,
   scanCopyCompliance, sanitizePublicCopy,
   splitCopyHighlightSegments, buildFishpondRadarLinks, buildCommunityDirectLinks,
-  extractCanonicalModelFamily, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
+  extractCanonicalModelFamily, hasAnyContact, contactTier, extractSafeQq, buildFishpondLeadIdentity, isSameFishpondBuyer, parseFishpondInput,
   formatRangeLivePrice, resolveLeadPlaybookMode, buildEnterpriseLookupLinks, describeLeadIdentityBadge,
   isInvalidBrokerageTarget, isStaleOrMediaDirtyLead, scoreFishpondLeadPriority,
   matchFishpondLeadToInventory, buildAntiBypassSourcingText, analyzeWechatGroupForFishpond,
@@ -2812,6 +2815,7 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
       isCarrierPartnerDc: Boolean(raw.isCarrierPartnerDc),
       isClearance: Boolean(raw.isClearance),
       handTier: String(raw.handTier || "").trim(),
+      assetOwnership: String(raw.assetOwnership || "待确认").trim() || "待确认",
       deliveryType: String(raw.deliveryType || "").trim(),
       deliveryDate: String(raw.deliveryDate || "").trim(),
       allInFlags: raw.allInFlags && typeof raw.allInFlags === "object"
@@ -2849,6 +2853,7 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
       phone: String(raw.phone || "").trim(),
       wechat: String(raw.wechat || "").trim(),
       email: String(raw.email || "").trim(),
+      qq: String(raw.qq || "").trim(),
       whyNowHook: String(raw.whyNowHook || "").trim(),
       signalChannels: Array.isArray(raw.signalChannels) && raw.signalChannels.length
         ? [...new Set(raw.signalChannels.map((s) => String(s || "").trim()).filter(Boolean))]
@@ -2909,6 +2914,9 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
         if (item.canVisitDc) existing.canVisitDc = true;
         if ((!existing.handTier || existing.handTier === "未知") && item.handTier && item.handTier !== "未知") {
           existing.handTier = item.handTier;
+        }
+        if ((!existing.assetOwnership || existing.assetOwnership === "待确认") && item.assetOwnership && item.assetOwnership !== "待确认") {
+          existing.assetOwnership = item.assetOwnership;
         }
         if (item.deliveryType && item.deliveryType !== "现货") existing.deliveryType = item.deliveryType;
         if (!existing.insuredCount && item.insuredCount) existing.insuredCount = item.insuredCount;
@@ -3006,6 +3014,7 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
         existing.wechat = item.wechat;
       }
       if (!existing.email && item.email) existing.email = item.email;
+      if (!existing.qq && item.qq) existing.qq = item.qq;
       if (!existing.contactRole && item.contactRole) existing.contactRole = item.contactRole;
       if (!existing.contactSource && item.contactSource) existing.contactSource = item.contactSource;
       if (!existing.matchedResourceId && item.matchedResourceId) {
@@ -3067,6 +3076,7 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
     if (item.leadRole === "upstream" && !item.isDemo) {
       const phoneDig = String(item.phone || "").replace(/\D/g, "");
       const wxNorm = String(item.wechat || "").trim().toLowerCase();
+      const qqDig = String(item.qq || "").replace(/\D/g, "");
       const entKey = normalizeUpstreamEntityKey(item.winnerCompany || item.nickname || item.contactName);
       let matchedLib = null;
       for (const r of (state.resources || [])) {
@@ -3076,7 +3086,10 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
         const hitContact = (r.contacts || []).some((c) => {
           const cp = String(c?.phone || "").replace(/\D/g, "");
           const cw = String(c?.wechat || "").trim().toLowerCase();
-          return (phoneDig.length >= 7 && cp === phoneDig) || (wxNorm.length >= 3 && cw === wxNorm);
+          const cq = String(c?.qq || "").replace(/\D/g, "");
+          return (phoneDig.length >= 7 && cp === phoneDig)
+            || (wxNorm.length >= 3 && cw === wxNorm)
+            || (qqDig.length >= 5 && cq === qqDig);
         });
         if (hitEnt || hitContact) {
           matchedLib = { type: "resource", name: r.supplierName || "已有货源" };
@@ -3089,9 +3102,11 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
           const pKey = normalizeUpstreamEntityKey(peer.name || "");
           const pp = String(peer.phone || "").replace(/\D/g, "");
           const pw = String(peer.wechat || "").trim().toLowerCase();
+          const pq = String(peer.qq || "").replace(/\D/g, "");
           if ((entKey && entKey.length >= 4 && pKey && pKey === entKey)
             || (phoneDig.length >= 7 && pp === phoneDig)
-            || (wxNorm.length >= 3 && pw === wxNorm)) {
+            || (wxNorm.length >= 3 && pw === wxNorm)
+            || (qqDig.length >= 5 && pq === qqDig)) {
             matchedLib = { type: "intermediary", name: peer.name || "已有同行" };
             break;
           }
@@ -3144,7 +3159,7 @@ export function updateFishpondLeadFields(id, patch = {}) {
     if (!nick) throw new Error("买家称呼不能为空。");
     lead.nickname = nick.slice(0, 80);
   }
-  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "deadline", "regionHint", "quoteUnit", "priceMode", "upstreamTier", "upstreamTierLabel", "handTier", "deliveryType", "deliveryDate", "corpCheckNote"];
+  const strKeys = ["contactName", "modelText", "phone", "wechat", "email", "qq", "deadline", "regionHint", "quoteUnit", "priceMode", "upstreamTier", "upstreamTierLabel", "handTier", "assetOwnership", "deliveryType", "deliveryDate", "corpCheckNote"];
   for (const key of strKeys) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {
       const val = String(patch[key] ?? "").trim();
@@ -3201,7 +3216,8 @@ export function updateFishpondLeadFields(id, patch = {}) {
       allInFlags: lead.allInFlags || {},
       modelText: lead.modelText || "",
       regionHint: lead.regionHint || "",
-      deliveryType: lead.deliveryType || undefined
+      deliveryType: lead.deliveryType || undefined,
+      assetOwnership: lead.assetOwnership || "待确认"
     });
     lead.riskLevel = recalculated.riskLevel;
     lead.riskFlags = recalculated.riskFlags;
@@ -3307,6 +3323,8 @@ export function linkFishpondLeadToDemand(leadId, demandId, overrides = {}) {
   const finalContactName = String(overrides.contactName ?? lead.contactName ?? lead.nickname ?? "").trim();
   const finalPhone = String(overrides.phone ?? lead.phone ?? "").trim();
   const finalWechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
+  const finalEmail = String(overrides.email ?? lead.email ?? "").trim();
+  const finalQq = String(overrides.qq ?? lead.qq ?? "").trim();
   const finalModel = String(overrides.modelText ?? lead.modelText ?? "").trim();
   const finalMachines = overrides.machineCount !== undefined ? (Number(overrides.machineCount) || null) : lead.machineCount;
   const finalBudget = overrides.budget !== undefined ? (Number(overrides.budget) || null) : lead.budget;
@@ -3314,12 +3332,16 @@ export function linkFishpondLeadToDemand(leadId, demandId, overrides = {}) {
   if (!Array.isArray(demand.contacts)) demand.contacts = [];
   const hasPhone = finalPhone && demand.contacts.some((c) => c.phone === finalPhone);
   const hasWechat = finalWechat && demand.contacts.some((c) => c.wechat === finalWechat);
-  if ((finalPhone && !hasPhone) || (finalWechat && !hasWechat)) {
+  const hasEmail = finalEmail && demand.contacts.some((c) => c.email === finalEmail);
+  const hasQq = finalQq && demand.contacts.some((c) => c.qq === finalQq);
+  if ((finalPhone && !hasPhone) || (finalWechat && !hasWechat) || (finalEmail && !hasEmail) || (finalQq && !hasQq)) {
     demand.contacts.push({
       name: finalContactName || "联系人",
       phone: finalPhone,
       wechat: finalWechat,
-      preferredChannel: finalPhone ? "电话" : "微信"
+      email: finalEmail,
+      qq: finalQq,
+      preferredChannel: finalPhone ? "电话" : (finalEmail ? "邮箱" : (finalWechat ? "微信" : "QQ"))
     });
   }
   demand.updatedAt = now();
@@ -3357,19 +3379,22 @@ export function convertFishpondLeadToDemand(leadId, overrides = {}) {
   const sourceLabel = lead.sourceKind === "tender"
     ? "公开采购"
     : (lead.sourceKind === "group_warm" ? "聊天文本" : "社媒鱼塘");
-  const finalContactName = overrides.contactName ?? lead.contactName ?? lead.nickname ?? "";
-  const finalPhone = overrides.phone ?? lead.phone ?? "";
-  const finalWechat = overrides.wechat ?? lead.wechat ?? "";
-  const finalEmail = overrides.email ?? lead.email ?? "";
-  const contacts = [];
-  if (finalContactName || finalPhone || finalWechat || finalEmail) {
-    contacts.push({
-      name: finalContactName || "联系人",
-      phone: finalPhone,
-      wechat: finalWechat,
-      preferredChannel: finalPhone ? "电话" : "微信"
-    });
+  const finalContactName = String(overrides.contactName ?? lead.contactName ?? lead.nickname ?? "").trim();
+  const finalPhone = String(overrides.phone ?? lead.phone ?? "").trim();
+  const finalWechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
+  const finalEmail = String(overrides.email ?? lead.email ?? "").trim();
+  const finalQq = String(overrides.qq ?? lead.qq ?? "").trim();
+  if (!hasAnyContact({ phone: finalPhone, email: finalEmail, wechat: finalWechat, qq: finalQq })) {
+    throw new Error("请先补全电话、邮箱、微信号或 QQ 号后再转入正式需求。");
   }
+  const contacts = [{
+    name: finalContactName || "联系人",
+    phone: finalPhone,
+    wechat: finalWechat,
+    email: finalEmail,
+    qq: finalQq,
+    preferredChannel: finalPhone ? "电话" : (finalEmail ? "邮箱" : (finalWechat ? "微信" : "QQ"))
+  }];
   const demand = saveDemand({
     customerName: String(overrides.customerName || lead.nickname || lead.contactName || "鱼塘潜客").trim(),
     source: sourceLabel,
@@ -3409,15 +3434,19 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
   const finalContactName = String(overrides.contactName ?? lead.contactName ?? lead.nickname ?? "").trim();
   const finalPhone = String(overrides.phone ?? lead.phone ?? "").trim();
   const finalWechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
-  const contacts = [];
-  if (finalContactName || finalPhone || finalWechat) {
-    contacts.push({
-      name: finalContactName || "机房对接人",
-      phone: finalPhone,
-      wechat: finalWechat,
-      preferredChannel: finalPhone ? "电话" : "微信"
-    });
+  const finalEmail = String(overrides.email ?? lead.email ?? "").trim();
+  const finalQq = String(overrides.qq ?? lead.qq ?? "").trim();
+  if (!hasAnyContact({ phone: finalPhone, email: finalEmail, wechat: finalWechat, qq: finalQq })) {
+    throw new Error("请先补全电话、邮箱、微信号或 QQ 号后再转入正式货源库。");
   }
+  const contacts = [{
+    name: finalContactName || "机房对接人",
+    phone: finalPhone,
+    wechat: finalWechat,
+    email: finalEmail,
+    qq: finalQq,
+    preferredChannel: finalPhone ? "电话" : (finalEmail ? "邮箱" : (finalWechat ? "微信" : "QQ"))
+  }];
   const regionRaw = String(overrides.region ?? lead.regionHint ?? "").trim();
   const regionObj = typeof overrides.region === "object" && overrides.region
     ? overrides.region
@@ -3493,6 +3522,7 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
     supplierName,
     ownership: overrides.ownership || ownershipDefault,
     handTier: lead.handTier || "未知",
+    assetOwnership: overrides.assetOwnership || lead.assetOwnership || "待确认",
     deliveryType: lead.deliveryType || "现货",
     insuredCount: lead.insuredCount ?? null,
     claimedCards: lead.claimedCards ?? null,
@@ -3547,6 +3577,8 @@ export function convertFishpondLeadToIntermediary(leadId, overrides = {}) {
   const contact = String(overrides.contact || lead.contactName || lead.nickname || "").trim();
   const phone = String(overrides.phone ?? lead.phone ?? "").trim();
   const wechat = String(overrides.wechat ?? lead.wechat ?? "").trim();
+  const email = String(overrides.email ?? lead.email ?? "").trim();
+  const qq = String(overrides.qq ?? lead.qq ?? "").trim();
   const specialtyTags = String(overrides.specialtyTags || [lead.modelText, lead.regionHint].filter(Boolean).join(" / ")).trim();
   const peer = saveIntermediary({
     name,
@@ -3555,6 +3587,8 @@ export function convertFishpondLeadToIntermediary(leadId, overrides = {}) {
     contact,
     phone,
     wechat,
+    email,
+    qq,
     specialtyTags,
     sourceGroup: lead.sourceGroup || lead.platform || "找客鱼塘上游",
     notes: String(overrides.notes || [lead.upstreamTierLabel, lead.note || lead.summary || lead.rawText].filter(Boolean).join("：")).slice(0, 200),
