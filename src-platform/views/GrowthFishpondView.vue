@@ -33,6 +33,10 @@
               <span>每日定时自动巡源（北京时间 08:30 / 13:30）</span>
               <input type="checkbox" :checked="patrolConfig.enabled" @change="toggleAutoPatrol($event.target.checked)" />
             </label>
+            <label class="fp-more-item fp-more-toggle" @click.stop>
+              <span>启用「全国公开项目」独立渠道</span>
+              <input type="checkbox" :checked="publicProjectsEnabled" @change="togglePublicProjectsChannel($event.target.checked)" />
+            </label>
             <div class="fp-more-sep"></div>
             <button type="button" class="fp-more-item" @click="showMoreMenu = false; openWechatImportModal()">
               <span>导入微信群聊（下游踢贩子洗客）</span>
@@ -82,6 +86,15 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           找下游客户
           <span v-if="downstreamFreshLeads.length" class="ph-tab-badge red">待联系 {{ downstreamFreshLeads.length }}</span>
+        </button>
+        <button
+          v-if="publicProjectsEnabled"
+          type="button"
+          :class="['ph-tab', { active: activeTab === 'public_projects' }]"
+          @click="activeTab = 'public_projects'"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+          全国公开项目
         </button>
       </template>
     </PageHeader>
@@ -1179,6 +1192,14 @@
       </div>
     </div>
 
+    <!-- ==================== 页签 1.5（独立功能开关控制）：全国公开算力项目拓客 ==================== -->
+    <PublicProjectsChannel
+      v-else-if="activeTab === 'public_projects' && publicProjectsEnabled"
+      :state="state"
+      :api="api"
+      @notify="(msg) => emit('notify', msg)"
+    />
+
     <!-- ==================== 页签 2（通过「更多工具」进入）：小红书钓鱼出图 ==================== -->
     <div v-else-if="activeTab === 'xhs'" class="fp-xhs-wrap">
       <div class="fp-xhs-back-bar">
@@ -1875,13 +1896,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DatePicker from '../components/DatePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import FishpondLiveRadar from '../components/FishpondLiveRadar.vue'
 import FishpondSocialModal from '../components/FishpondSocialModal.vue'
 import FishpondMailModal from '../components/FishpondMailModal.vue'
+const PublicProjectsChannel = defineAsyncComponent(() => import('../components/PublicProjectsChannel.vue'))
 import { renderXhsCoverCanvas } from '../store/xhs-canvas.js'
 import {
   OUTREACH_ANGLES,
@@ -1944,6 +1966,21 @@ const hasWeeklyActivity = computed(() =>
 
 const activeTab = ref('cockpit')
 const activeTrack = ref('upstream') // 默认首屏直达「找上游机房」，可一键切换「找下游客户」
+const publicProjectsEnabled = computed(() => props.state.settings?.enablePublicProjectsChannel !== false)
+async function togglePublicProjectsChannel(enabled) {
+  props.api.saveSettings?.({ enablePublicProjectsChannel: Boolean(enabled) })
+  if (!enabled && activeTab.value === 'public_projects') {
+    activeTab.value = 'cockpit'
+  }
+  try {
+    await fetch('/api/public-projects/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: Boolean(enabled) })
+    })
+  } catch {}
+  emit('notify', enabled ? '已开启「全国公开项目」独立渠道' : '已关闭「全国公开项目」渠道（原鱼塘不受影响）')
+}
 const showMoreMenu = ref(false)
 const moreMenuRef = ref(null)
 const queueSearch = ref('')

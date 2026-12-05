@@ -34,6 +34,21 @@ import {
   decodeMimeHeader,
   decodeEmailBody
 } from "./mail-engine.mjs";
+import {
+  UNIFIED_OUTREACH_SCRIPTS,
+  createEmptyPublicProjectsStore,
+  normalizePublicProjectsStore,
+  buildPublicProjectIndexes,
+  hydrateProjectView,
+  queryPublicProjects,
+  upsertPublicProject,
+  appendVerificationLog,
+  adjustProjectQueueManually,
+  confirmProjectMerge,
+  undoProjectMerge,
+  validateConvertToFormal,
+  importSeedProjects
+} from "./public-projects.mjs";
 
 export {
   DEFAULT_AUTOPATROL_SCENES,
@@ -1619,6 +1634,7 @@ export function createPlatformServer(options = {}) {
   const campaignsFile = path.join(dataDir, "outbound-campaigns.json");
   const mailboxesFile = path.join(dataDir, "outbound-mailboxes.json");
   const emailsFile = path.join(dataDir, "outbound-emails.json");
+  const publicProjectsFile = path.join(dataDir, "public-projects.json");
   const backupDir = path.join(dataDir, "backups");
   const uploadsDir = path.join(dataDir, "uploads");
   const COOKIE_NAME = "suanli_session";
@@ -3779,6 +3795,46 @@ export function createPlatformServer(options = {}) {
     return next;
   }
 
+  let publicProjectsWriteChain = Promise.resolve();
+  let publicProjectsIndexCache = null;
+  function withPublicProjectsLock(fn) {
+    const next = publicProjectsWriteChain.then(fn, fn);
+    publicProjectsWriteChain = next.catch(() => {});
+    return next;
+  }
+  function readPublicProjectsStore() {
+    if (!fs.existsSync(publicProjectsFile)) {
+      const empty = createEmptyPublicProjectsStore();
+      publicProjectsIndexCache = buildPublicProjectIndexes(empty);
+      return empty;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(publicProjectsFile, "utf8"));
+      const normalized = normalizePublicProjectsStore(parsed);
+      publicProjectsIndexCache = buildPublicProjectIndexes(normalized);
+      return normalized;
+    } catch {
+      const empty = createEmptyPublicProjectsStore();
+      publicProjectsIndexCache = buildPublicProjectIndexes(empty);
+      return empty;
+    }
+  }
+  function savePublicProjectsStore(store) {
+    const clean = normalizePublicProjectsStore(store);
+    atomicWriteJson(publicProjectsFile, clean, 0o600);
+    publicProjectsIndexCache = buildPublicProjectIndexes(clean);
+    return clean;
+  }
+  function getActiveDemandsForPublicProjects() {
+    try {
+      const snap = readStateSnapshotSafe();
+      const list = Array.isArray(snap?.demands) ? snap.demands : [];
+      return list.filter((d) => d && !d.isDemo && !["已转撮合单", "无效·暂停", "已关闭"].includes(d.status || ""));
+    } catch {
+      return [];
+    }
+  }
+
   let mailWriteChain = Promise.resolve();
   function withMailWriteLock(fn) {
     const next = mailWriteChain.then(fn, fn);
@@ -5550,6 +5606,354 @@ export function createPlatformServer(options = {}) {
           return saveAutoPatrolState({ ...prev, inbox: nextInbox });
         });
         return sendJson(res, 200, { ok: true, inbox: saved.inbox });
+      }
+
+      // ==================== 全国公开算力项目拓客独立渠道 API（第一阶段） ====================
+      if (pathname === "/api/public-projects/config" && req.method === "GET") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const store = readPublicProjectsStore();
+        return sendJson(res, 200, {
+          ok: true,
+          config: store.config,
+          outreachScripts: UNIFIED_OUTREACH_SCRIPTS,
+          indexStats: publicProjectsIndexCache
+            ? {
+              provinces: publicProjectsIndexCache.byProvince.size,
+              evidences: publicProjectsIndexCache.byContentHash.size,
+              creditCodes: publicProjectsIndexCache.byCreditCode.size
+            }
+            : null
+        });
+      }
+
+      if (pathname === "/api/public-projects/config" && req.method === "POST") {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const body = await readJsonBody(req).catch(() => ({}));
+        const saved = await withPublicProjectsLock(() => {
+          const store = readPublicProjectsStore();
+          if (typeof body.enabled === "boolean") store.config.enabled = body.enabled;
+          if (Number(body.dailyPriorityLimit) >= 1 && Number(body.dailyPriorityLimit) <= 30) {
+            store.config.dailyPriorityLimit = Math.round(Number(body.dailyPriorityLimit));
+          }
+          store.auditLogs.unshift({
+            auditId: `au_${Date.now().toString(36)}`,
+            action: "config_update",
+            operator: session.user || "admin",
+            at: new Date().toISOString(),
+            enabled: store.config.enabled
+          });
+          return savePublicProjectsStore(store);
+        });
+        return sendJson(res, 200, { ok: true, config: saved.config });
+      }
+
+      if (pathname.startsWith("/api/public-projects")) {
+        const session = getSession(req);
+        if (!session) return sendJson(res, 401, { error: "未登录" });
+        const todayStr = beijingDate();
+        const operator = session.user || "admin";
+
+        const guardStore = readPublicProjectsStore();
+        if (guardStore.config?.enabled === false) {
+          return sendJson(res, 503, { error: "全国公开项目渠道当前已关闭，可在设置中重新启用", disabled: true });
+        }
+
+        if (pathname === "/api/public-projects" && req.method === "GET") {
+          const filters = {
+            direction: urlObj.searchParams.get("direction") || "",
+            province: urlObj.searchParams.get("province") || "",
+            city: urlObj.searchParams.get("city") || "",
+            stage: urlObj.searchParams.get("stage") || "",
+            queue: urlObj.searchParams.get("queue") || "",
+            contactType: urlObj.searchParams.get("contactType") || "",
+            riskLevel: urlObj.searchParams.get("riskLevel") || "",
+            verifyStatus: urlObj.searchParams.get("verifyStatus") || "",
+            q: urlObj.searchParams.get("q") || "",
+            includeAllPriority: urlObj.searchParams.get("includeAllPriority") === "1"
+          };
+          const result = queryPublicProjects(guardStore, filters, {
+            today: todayStr,
+            activeDemands: getActiveDemandsForPublicProjects()
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            ...result,
+            config: guardStore.config,
+            outreachScripts: UNIFIED_OUTREACH_SCRIPTS
+          });
+        }
+
+        if (pathname === "/api/public-projects" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          try {
+            const out = await withPublicProjectsLock(() => {
+              const store = readPublicProjectsStore();
+              const resUpsert = upsertPublicProject(store, body, { operator, today: todayStr });
+              savePublicProjectsStore(store);
+              return resUpsert;
+            });
+            return sendJson(res, 200, { ok: true, ...out });
+          } catch (err) {
+            return sendJson(res, 400, { error: err?.message || "创建项目主档失败" });
+          }
+        }
+
+        if (pathname === "/api/public-projects/import-seed" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          const rows = Array.isArray(body.rows) ? body.rows : (Array.isArray(body) ? body : []);
+          if (!rows.length) return sendJson(res, 400, { error: "请提供至少 1 条待导入的项目种子数据" });
+          const report = await withPublicProjectsLock(() => {
+            const store = readPublicProjectsStore();
+            const r = importSeedProjects(store, rows, { operator, today: todayStr });
+            savePublicProjectsStore(store);
+            return r;
+          });
+          return sendJson(res, 200, { ok: true, report });
+        }
+
+        if (pathname === "/api/public-projects/merge/confirm" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          try {
+            const out = await withPublicProjectsLock(() => {
+              const store = readPublicProjectsStore();
+              const r = confirmProjectMerge(store, {
+                primaryProjectId: String(body.primaryProjectId || "").trim(),
+                secondaryProjectId: String(body.secondaryProjectId || "").trim(),
+                candidateId: String(body.candidateId || "").trim(),
+                operator,
+                reason: String(body.reason || "").trim()
+              });
+              savePublicProjectsStore(store);
+              return r;
+            });
+            return sendJson(res, 200, out);
+          } catch (err) {
+            return sendJson(res, 400, { error: err?.message || "归并失败" });
+          }
+        }
+
+        if (pathname === "/api/public-projects/merge/undo" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          try {
+            const out = await withPublicProjectsLock(() => {
+              const store = readPublicProjectsStore();
+              const r = undoProjectMerge(store, {
+                mergeAuditId: String(body.mergeAuditId || "").trim(),
+                secondaryProjectId: String(body.secondaryProjectId || "").trim(),
+                operator,
+                reason: String(body.reason || "").trim()
+              });
+              savePublicProjectsStore(store);
+              return r;
+            });
+            return sendJson(res, 200, out);
+          } catch (err) {
+            return sendJson(res, 400, { error: err?.message || "撤销归并失败" });
+          }
+        }
+
+        if (pathname === "/api/public-projects/merge/dismiss" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          const candidateId = String(body.candidateId || "").trim();
+          if (!candidateId) return sendJson(res, 400, { error: "缺少 candidateId" });
+          await withPublicProjectsLock(() => {
+            const store = readPublicProjectsStore();
+            const mc = store.mergeCandidates.find((x) => x.candidateId === candidateId);
+            if (mc) {
+              mc.status = "dismissed";
+              mc.resolvedAt = new Date().toISOString();
+              mc.resolvedBy = operator;
+              mc.resolveNote = String(body.reason || "人工确认非同一项目").trim();
+            }
+            savePublicProjectsStore(store);
+          });
+          return sendJson(res, 200, { ok: true });
+        }
+
+        const subMatch = pathname.match(/^\/api\/public-projects\/([^/]+)(?:\/(entities|contacts|evidences|verify|convert|queue))?$/);
+        if (subMatch) {
+          const projectId = decodeURIComponent(subMatch[1]);
+          const subAction = subMatch[2] || "";
+
+          if (!subAction && req.method === "GET") {
+            const proj = guardStore.projects.find((p) => p.id === projectId);
+            if (!proj) return sendJson(res, 404, { error: "项目主档不存在" });
+            const view = hydrateProjectView(guardStore, proj, { today: todayStr });
+            const { _computed, ...cleanView } = view;
+            return sendJson(res, 200, { ok: true, project: cleanView });
+          }
+
+          if (!subAction && req.method === "PATCH") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const updated = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const proj = store.projects.find((p) => p.id === projectId);
+                if (!proj) throw new Error("项目主档不存在");
+                if (body.projectName !== undefined && String(body.projectName).trim()) proj.projectName = String(body.projectName).trim();
+                if (body.province !== undefined) proj.province = String(body.province || "").trim();
+                if (body.city !== undefined) proj.city = String(body.city || "").trim();
+                if (body.district !== undefined) proj.district = String(body.district || "").trim();
+                if (body.park !== undefined) proj.park = String(body.park || "").trim();
+                if (body.modelHints !== undefined) proj.modelHints = String(body.modelHints || "").trim();
+                if (body.resourceRole !== undefined) proj.resourceRole = String(body.resourceRole || "").trim();
+                if (body.nextAction !== undefined) proj.nextAction = String(body.nextAction || "").trim();
+                if (body.nextActionAt !== undefined) proj.nextActionAt = String(body.nextActionAt || "").slice(0, 10);
+                proj.updatedAt = new Date().toISOString();
+                const view = hydrateProjectView(store, proj, { today: todayStr });
+                savePublicProjectsStore(store);
+                const { _computed, ...cleanView } = view;
+                return cleanView;
+              });
+              return sendJson(res, 200, { ok: true, project: updated });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "更新失败" });
+            }
+          }
+
+          if (subAction === "queue" && req.method === "POST") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const view = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const v = adjustProjectQueueManually(store, projectId, {
+                  queue: body.queue,
+                  reason: body.reason,
+                  operator,
+                  today: todayStr
+                });
+                savePublicProjectsStore(store);
+                const { _computed, ...cleanView } = v;
+                return cleanView;
+              });
+              return sendJson(res, 200, { ok: true, project: view });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "调整队列失败" });
+            }
+          }
+
+          if (subAction === "entities" && req.method === "POST") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const out = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const proj = store.projects.find((p) => p.id === projectId);
+                if (!proj) throw new Error("项目主档不存在");
+                const r = upsertPublicProject(store, { id: proj.id, direction: proj.direction, projectName: proj.projectName, entities: [body] }, { operator, today: todayStr });
+                savePublicProjectsStore(store);
+                const { _computed, ...cleanProj } = r.project;
+                return { project: cleanProj, addedEntities: r.addedEntities, newMergeCandidates: r.newMergeCandidates };
+              });
+              return sendJson(res, 200, { ok: true, ...out });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "添加关联主体失败" });
+            }
+          }
+
+          if (subAction === "contacts" && req.method === "POST") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const out = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const proj = store.projects.find((p) => p.id === projectId);
+                if (!proj) throw new Error("项目主档不存在");
+                const r = upsertPublicProject(store, { id: proj.id, direction: proj.direction, projectName: proj.projectName, contacts: [body] }, { operator, today: todayStr });
+                savePublicProjectsStore(store);
+                const { _computed, ...cleanProj } = r.project;
+                return { project: cleanProj, addedContacts: r.addedContacts, newMergeCandidates: r.newMergeCandidates };
+              });
+              return sendJson(res, 200, { ok: true, ...out });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "添加联系方式失败" });
+            }
+          }
+
+          if (subAction === "evidences" && req.method === "POST") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const out = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const proj = store.projects.find((p) => p.id === projectId);
+                if (!proj) throw new Error("项目主档不存在");
+                const r = upsertPublicProject(store, { id: proj.id, direction: proj.direction, projectName: proj.projectName, evidences: [body] }, { operator, today: todayStr });
+                savePublicProjectsStore(store);
+                const { _computed, ...cleanProj } = r.project;
+                return { project: cleanProj, addedEvidences: r.addedEvidences };
+              });
+              return sendJson(res, 200, { ok: true, ...out });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "添加项目证据失败" });
+            }
+          }
+
+          if (subAction === "verify" && req.method === "POST") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const out = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const r = appendVerificationLog(store, projectId, body, { operator, today: todayStr });
+                savePublicProjectsStore(store);
+                const { _computed, ...cleanProj } = r.project;
+                return { log: r.log, project: cleanProj };
+              });
+              return sendJson(res, 200, { ok: true, ...out });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "保存核验记录失败" });
+            }
+          }
+
+          if (subAction === "convert" && req.method === "POST") {
+            const body = await readJsonBody(req).catch(() => ({}));
+            try {
+              const out = await withPublicProjectsLock(() => {
+                const store = readPublicProjectsStore();
+                const proj = store.projects.find((p) => p.id === projectId);
+                if (!proj) throw new Error("项目主档不存在");
+                const entities = store.entities.filter((e) => e.projectId === proj.id);
+                const contacts = store.contacts.filter((c) => c.projectId === proj.id);
+                const evidences = store.evidences.filter((ev) => ev.projectId === proj.id);
+                const verificationLogs = store.verificationLogs.filter((vl) => vl.projectId === proj.id);
+                const verdict = validateConvertToFormal(proj, {
+                  entities,
+                  contacts,
+                  evidences,
+                  verificationLogs,
+                  payload: body,
+                  today: todayStr
+                });
+                if (!verdict.ok) {
+                  return { blocked: true, errors: verdict.errors };
+                }
+                if (body.convertedResourceId) proj.convertedResourceId = String(body.convertedResourceId);
+                if (body.convertedDemandId) proj.convertedDemandId = String(body.convertedDemandId);
+                proj.updatedAt = new Date().toISOString();
+                store.auditLogs.unshift({
+                  auditId: `au_${Date.now().toString(36)}`,
+                  action: proj.direction === "upstream" ? "convert_to_resource" : "convert_to_demand",
+                  operator,
+                  at: proj.updatedAt,
+                  projectId: proj.id
+                });
+                savePublicProjectsStore(store);
+                const view = hydrateProjectView(store, proj, { today: todayStr });
+                const { _computed, ...cleanProj } = view;
+                return { blocked: false, formalDraft: verdict.formalDraft, project: cleanProj };
+              });
+              if (out.blocked) {
+                return sendJson(res, 400, {
+                  ok: false,
+                  error: out.errors.join("；"),
+                  errors: out.errors
+                });
+              }
+              return sendJson(res, 200, { ok: true, formalDraft: out.formalDraft, project: out.project });
+            } catch (err) {
+              return sendJson(res, 400, { error: err?.message || "转正式库校验失败" });
+            }
+          }
+        }
       }
 
       if (pathname === "/api/state" && req.method === "GET") {

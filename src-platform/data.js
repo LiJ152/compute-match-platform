@@ -211,7 +211,8 @@ function emptyState() {
       lowBudgetBasis: "monthly",
       fontSize: 15,
       quickPhrases: clone(DEFAULT_QUICK_PHRASES),
-      specBenchmarks: {}
+      specBenchmarks: {},
+      enablePublicProjectsChannel: true
     },
     taxConfig: clone(DEFAULT_TAX_CONFIG),
     role: "boss"
@@ -2251,6 +2252,9 @@ export function saveSettings(patch = {}) {
   }
   if (patch.fontSize !== undefined && Number.isFinite(Number(patch.fontSize))) {
     state.settings.fontSize = Math.min(18, Math.max(12, Math.round(Number(patch.fontSize))));
+  }
+  if (typeof patch.enablePublicProjectsChannel === "boolean") {
+    state.settings.enablePublicProjectsChannel = patch.enablePublicProjectsChannel;
   }
   return state.settings;
 }
