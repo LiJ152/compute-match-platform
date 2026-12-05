@@ -266,14 +266,14 @@ export function buildOutboundDiscoveryQueries(scene = "voucher_table", {
       ];
     case "github_ai":
       return [
-        `site:github.com 大模型 微调 OR 推理 OR 多模态 中文 科技有限公司 OR 官网${kwSuffix}`,
-        `site:modelscope.cn 大模型 视频生成 OR 语音 OR Agent 科技${kwSuffix}`
+        `github 大模型 微调 推理 多模态 开源 人工智能 团队${kwSuffix}`,
+        `modelscope 魔搭 开源大模型 视频生成 人工智能 科技公司${kwSuffix}`
       ];
     case "ai_funding_hiring":
       return [
-        `${year} 大模型 具身智能 AI创业公司 招聘 GPU集群 OR 推理加速工程师 邮箱${kwSuffix}`,
-        `${year} 人工智能 科技有限公司 急招 大模型训练工程师 CUDA H100 OR 4090${kwSuffix}`,
-        `${year} AI算力 租用 阿里云 OR 火山引擎 排队 OR 贵 求推荐 裸金属${kwSuffix}`
+        `${year} 大模型 具身智能 AI创业公司 招聘 GPU集群 推理加速工程师 邮箱${kwSuffix}`,
+        `${year} 人工智能 科技有限公司 招聘 大模型训练工程师 CUDA H100 4090${kwSuffix}`,
+        `${year} AI算力 租用 裸金属 GPU集群 采购 合作${kwSuffix}`
       ];
     case "bid_winner":
       return [
@@ -731,14 +731,16 @@ export function extractServerUpstreamQuote(text = "") {
 }
 
 const INVALID_UPSTREAM_NAME_RE = /^(?:关于|在|如何|什么|为什么|解决|搜索|查询|传统|多个|即开即用|各类|全部|液冷|自建|建设|打造|推进|发展|赋能|构建|并以|通过|依托|围绕|致力于|推动|聚焦|联合|助力|面向|基于|实现|提供|采用|互联网数据中心(?:业务)?|智算中心|算力中心|超算中心|数据中心|云计算中心|人工智能|GPU|H\d+|A\d+)/i;
-const INVALID_UPSTREAM_PHRASE_RE = /(?:搜索|名单公示|入围名单|供给方名单|服务商名单|许可证发放|即开即用|解决了|传统自建|如何选|怎么选|多少钱|排行榜|一文看懂|百科|的思维|互联网思维)/;
-const UPSTREAM_NON_ENTITY_SENTENCE_RE = /(?:的|并以|不仅|要在|运营|思维|模式|方案|体系|生态|赋能|升级|推动|致力于|凭什么|为什么|如何|跻身|打造)/;
+const INVALID_UPSTREAM_PHRASE_RE = /(?:搜索|名单公示|入围名单|供给方名单|服务商名单|许可证发放|即开即用|解决了|传统自建|如何选|怎么选|多少钱|排行榜|一文看懂|百科|的思维|互联网思维|主流服务商|大规模数据中心)/;
+const UPSTREAM_NON_ENTITY_SENTENCE_RE = /(?:的|并以|不仅|要在|依托|主流|运营|思维|模式|方案|体系|生态|赋能|升级|推动|致力于|凭什么|为什么|如何|跻身|打造)/;
+const UPSTREAM_NON_COMPUTE_INDUSTRY_RE = /(?:园林|绿化|装修|装饰|物业|保洁|保安|餐饮|食品|酒店|旅游|项目管理|工程监理|工程咨询|造价咨询|建筑设计|勘察设计|施工监理|医疗科技|医疗器械|生物医药|医药|制药|纺织|服装|农业|畜牧|商贸有限公司)/;
 
 export function isValidUpstreamEntityName(raw = "") {
   const name = compactCjkText(raw);
   if (!name || name.length < 4 || name.length > 36) return false;
   if (INVALID_UPSTREAM_NAME_RE.test(name)) return false;
   if (INVALID_UPSTREAM_PHRASE_RE.test(name)) return false;
+  if (UPSTREAM_NON_COMPUTE_INDUSTRY_RE.test(name)) return false;
   if (UPSTREAM_GOV_NOISE_RE.test(name) || UPSTREAM_PUBLIC_CLOUD_RE.test(name)) return false;
   // 若以“数据中心/智算中心/算力中心/超算中心”结尾而非“有限公司”，前缀至少 2 个专名汉字且不能是泛词或宣传句碎片
   if (!/(?:有限公司|股份有限公司|有限责任公司|集团|分公司)$/.test(name)) {

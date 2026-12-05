@@ -774,4 +774,34 @@ test("公网实战防坑回归：屏蔽新闻热线/天眼查客服假联系人�
     { title: "CosyVoice 语音生成大模型 -300M", snippet: "开源语音模型", url: "https://www.modelscope.cn/models/iic/CosyVoice-300M" }
   ], { today: TODAY });
   assert.equal(ghFiltered.length, 0, "阿里通义官方库 iic 应跳过，且不得把模型名当公司名");
+
+  // 5. 跨省串省自动纠偏（搜新疆混入北京石景山自动归正北京市）+ 剥离残数字 + 过滤园林/项目管理/医疗非算力公司
+  const crossProv = extractStructuredProjectFromWebItem(
+    {
+      title: "石景山区超智算智能算力中心投运_北京时间",
+      snippet: "石景山区超智算智能算力中心正式投运点亮",
+      url: "https://item.btime.com/test123"
+    },
+    { direction: "upstream", province: "新疆维吾尔自治区", city: "克拉玛依", today: TODAY }
+  );
+  assert.ok(crossProv);
+  assert.equal(crossProv.province, "北京市", "北京石景山项目绝不可错挂新疆，应自动纠偏归属北京市");
+  assert.ok(["北京", "石景山"].includes(crossProv.city));
+
+  const cleanNumName = extractStructuredProjectFromWebItem(
+    {
+      title: "陕建股份:中标11.56亿元云境智算中心EPC项目-顶端新闻",
+      snippet: "庆阳云境智算中心完成EPC总承包中标",
+      url: "https://www.topnews.cn/news/test"
+    },
+    { direction: "upstream", province: "甘肃省", city: "庆阳", today: TODAY }
+  );
+  assert.ok(cleanNumName);
+  assert.ok(!/^\d/.test(cleanNumName.projectName), `项目名不应带残数字前缀，实际为: ${cleanNumName.projectName}`);
+
+  assert.equal(isValidUpstreamEntityName("湖南祥泰园林建设有限公司"), false);
+  assert.equal(isValidUpstreamEntityName("湖南省鑫泰利项目管理有限公司"), false);
+  assert.equal(isValidUpstreamEntityName("上海垚山智医疗科技有限公司"), false);
+  assert.equal(isValidUpstreamEntityName("主流服务商依托大规模数据中心"), false);
+  assert.equal(isValidUpstreamEntityName("永州潇湘算力中心"), true);
 });

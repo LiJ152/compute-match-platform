@@ -82,16 +82,52 @@ const EXTRA_PROVINCE_CITIES = {
   "内蒙古自治区": ["乌兰察布", "呼和浩特", "鄂尔多斯", "包头", "和林格尔"],
   "宁夏回族自治区": ["中卫", "银川"],
   "四川省": ["成都", "雅安", "绵阳", "眉山", "宜宾"],
-  "广东省": ["韶关", "深圳", "广州", "东莞", "佛山", "珠海", "惠州"]
+  "广东省": ["韶关", "深圳", "广州", "东莞", "佛山", "珠海", "惠州"],
+  "北京市": ["北京", "石景山", "海淀", "朝阳", "亦庄", "通州", "大兴", "丰台", "昌平", "门头沟"],
+  "上海市": ["上海", "临港", "浦东", "徐汇", "松江", "青浦", "嘉定"],
+  "浙江省": ["杭州", "宁波", "温州", "嘉兴", "绍兴", "金华"],
+  "江苏省": ["南京", "苏州", "无锡", "常州", "南通", "徐州"],
+  "安徽省": ["芜湖", "合肥", "蚌埠", "马鞍山"],
+  "河北省": ["张家口", "廊坊", "怀来", "石家庄", "保定"],
+  "陕西省": ["西安", "咸阳", "榆林"],
+  "湖北省": ["武汉", "襄阳", "宜昌"],
+  "重庆市": ["重庆", "两江新区"],
+  "山东省": ["济南", "青岛", "烟台", "潍坊"],
+  "福建省": ["福州", "厦门", "泉州"],
+  "青海省": ["西宁", "海东"],
+  "湖南省": ["长沙", "株洲", "永州", "衡阳"],
+  "河南省": ["郑州", "洛阳", "鹤壁"],
+  "天津市": ["天津", "滨海新区", "武清"]
 };
 
-function detectBetterCity(province = "", fallbackCity = "", text = "") {
-  const txt = String(text || "");
-  const list = EXTRA_PROVINCE_CITIES[province] || NATIONAL_PATROL_REGIONS.find((r) => r.province === province)?.cities || [];
-  for (const c of list) {
-    if (c && txt.includes(c)) return c;
+function detectTrueRegion(fallbackProvince = "", fallbackCity = "", titleAndSnippet = "") {
+  const txt = String(titleAndSnippet || "");
+  const shortFallback = String(fallbackProvince || "").replace(/(?:维吾尔|壮族|回族)?自治区$|省$|市$/, "").trim();
+  const fallbackCities = EXTRA_PROVINCE_CITIES[fallbackProvince] || NATIONAL_PATROL_REGIONS.find((r) => r.province === fallbackProvince)?.cities || [];
+
+  // 1. 优先检查标题与摘要是否明确提及目标省或其地市
+  for (const c of fallbackCities) {
+    if (c && txt.includes(c)) return { province: fallbackProvince, city: c, crossProvinceCorrected: false };
   }
-  return fallbackCity || "";
+  if (shortFallback && txt.includes(shortFallback)) {
+    return { province: fallbackProvince, city: fallbackCity || fallbackCities[0] || "", crossProvinceCorrected: false };
+  }
+
+  // 2. 标题与摘要完全不含目标省/市，但明确命中其他省或核心地标区县（如搜新疆混入北京石景山区）→ 自动纠偏归属省份
+  for (const [prov, cities] of Object.entries(EXTRA_PROVINCE_CITIES)) {
+    if (prov === fallbackProvince) continue;
+    const shortP = prov.replace(/(?:维吾尔|壮族|回族)?自治区$|省$|市$/, "").trim();
+    const hitCity = cities.find((c) => c && txt.includes(c));
+    if (hitCity || (shortP && txt.includes(shortP))) {
+      return {
+        province: prov,
+        city: hitCity || cities[0] || shortP,
+        crossProvinceCorrected: true
+      };
+    }
+  }
+
+  return { province: fallbackProvince, city: fallbackCity || "", crossProvinceCorrected: false };
 }
 
 export function pickNextPatrolRegions(patrolState = {}, { provinces = [], batchSize = 2, includeXinjiang = false } = {}) {
@@ -303,7 +339,9 @@ export function extractStructuredProjectFromWebItem(item = {}, {
   if (LOW_QUALITY_PAGE_RE.test(title)) return null;
 
   const combined = `${title}\n${snippet}\n${pageText.slice(0, 2500)}`;
-  const detectedCity = detectBetterCity(province, city, `${title} ${snippet}`);
+  const regionResolved = detectTrueRegion(province, city, `${title} ${snippet}`);
+  const resolvedProvince = regionResolved.province || province;
+  const detectedCity = regionResolved.city || city;
 
   // 严格业务准入：上游不能只凭公司名含“智算/算力”建档，必须存在实质项目/机房与阶段信号
   if (direction === "upstream") {
@@ -317,15 +355,15 @@ export function extractStructuredProjectFromWebItem(item = {}, {
     if (!hasCompute || !hasDemand) return null;
   }
 
-  // 提取标准项目名（先清理新闻叹号/导语杂词，绝不把残句或跨界车企硬拼成算力项目名）
+  // 提取标准项目名（先清理新闻叹号/导语/残数字杂词，绝不把残句或跨界车企硬拼成算力项目名）
   const cleanTitleForName = title
-    .replace(/^(?:公示[!！：:\s]*|重磅[!！：:\s]*|快讯[!！：:\s]*|总投资[\d.]+亿[!！，,\s]*|超[\d.]+亿元[!！，,\s]*|又一\s*|聚焦[\u4e00-\u9fa5]{2,8}[·•丨|:\s]*)/g, "")
-    .replace(/^[\u4e00-\u9fa5]{2,12}[：:丨|]\s*/, "");
+    .replace(/^(?:公示[!！：:\s]*|重磅[!！：:\s]*|快讯[!！：:\s]*|总投资[\d.]+亿[!！，,\s]*|超[\d.]+亿元[!！，,\s]*|近[\d.]+亿元?[!！，,\s]*|中标[\d.]+亿元?[\s]*|又一\s*|聚焦[\u4e00-\u9fa5]{2,8}[·•丨|:\s]*)/g, "")
+    .replace(/^[\u4e00-\u9fa5]{2,12}[：:丨|]\s*(?:中标[\d.]+亿元?)?/, "");
   const projMatch = `${cleanTitleForName} ${snippet}`.match(PROJECT_NAME_RE);
   const companies = [];
   const seenCo = new Set();
   for (const m of combined.matchAll(COMPANY_NAME_RE)) {
-    const name = compactCjkSpaces(m[1]).replace(/^(?:由|联合|依托|旗下|一期项目由|二期项目由)+/, "").trim();
+    const name = compactCjkSpaces(m[1]).replace(/^(?:由|联合|依托|旗下|一期项目由|二期项目由|招标人为|招标人|采购人为|建设单位为|据)+/, "").trim();
     if (!name || name.length < 5 || name.length > 30 || INVALID_CO_PREFIX_RE.test(name) || NON_COMPUTE_ENTITY_RE.test(name) || seenCo.has(name)) continue;
     if (/联合/.test(name)) continue;
     seenCo.add(name);
@@ -333,24 +371,28 @@ export function extractStructuredProjectFromWebItem(item = {}, {
     if (companies.length >= 3) break;
   }
 
-  const shortProv = String(province || "").replace(/(?:维吾尔|壮族|回族)?自治区$|省$|市$/, "").trim();
+  const shortProv = String(resolvedProvince || "").replace(/(?:维吾尔|壮族|回族)?自治区$|省$|市$/, "").trim();
   const buildFallbackName = (co) => {
     const cleanCo = String(co || "").replace(/^.*?(?:旗下|由|依托)/, "").trim() || co;
     const geoPrefix = detectedCity || shortProv;
-    const hasGeo = (detectedCity && cleanCo.includes(detectedCity)) || (shortProv && cleanCo.includes(shortProv));
-    return `${hasGeo ? "" : geoPrefix}${cleanCo}${direction === "upstream" ? "算力项目" : "算力需求"}`.slice(0, 42);
+    // 若企业名本身已自带任一省级/地市前缀（如“内蒙古曦图智算科技有限公司”），绝不硬拼本地城市前缀
+    const hasOwnGeo = (detectedCity && cleanCo.includes(detectedCity))
+      || (shortProv && cleanCo.includes(shortProv))
+      || /^(?:北京|上海|天津|重庆|新疆|内蒙古|甘肃|贵州|宁夏|广东|浙江|江苏|四川|安徽|河北|陕西|湖北|山东|福建|青海|湖南|河南|山西|江西|广西|云南|辽宁|吉林|黑龙江|海南)/.test(cleanCo);
+    return `${hasOwnGeo ? "" : geoPrefix}${cleanCo}${direction === "upstream" ? "算力项目" : "算力需求"}`.slice(0, 42);
   };
   const rawProjName = projMatch
     ? sanitizeNoForbidden(projMatch[1])
-        .replace(/^(?:又一|新建|建设|打造|围绕|关于|公示[!！]?|重磅[!！]?)+/, "")
+        .replace(/^(?:又一|新建|建设|打造|围绕|关于|公示[!！]?|重磅[!！]?|[\d.]+亿元?|一个[\d.]+[Pp]的|一座座|云计算产业园区一座座|新疆中标)+/, "")
         .trim()
         .slice(0, 42)
     : "";
   const isGenericProjName = rawProjName && (
     BAD_PROJ_NAME_PHRASE_RE.test(rawProjName)
+    || /^(?:智能|绿色|大型|新型|超级|通用|AI)?(?:智算中心|算力中心|超算中心|数据中心|算力基地|算力项目|智算项目|产业园|全国八大算力枢纽)$/.test(rawProjName)
     || new RegExp(`^(?:${shortProv || "全国"}|${detectedCity || "本地"})?(?:智算中心|算力中心|超算中心|数据中心|算力基地|算力项目|智算项目|产业园|全国八大算力枢纽)$`).test(rawProjName)
   );
-  const projectName = (rawProjName && !isGenericProjName)
+  const projectName = (rawProjName && rawProjName.length >= 5 && !isGenericProjName)
     ? rawProjName
     : (companies[0] ? buildFallbackName(companies[0]) : "");
   if (!projectName || projectName.length < 5 || BAD_PROJ_NAME_PHRASE_RE.test(projectName)) return null;
@@ -400,7 +442,7 @@ export function extractStructuredProjectFromWebItem(item = {}, {
   return {
     projectName,
     direction,
-    province,
+    province: resolvedProvince,
     city: detectedCity || city,
     modelHints: models.join(" / "),
     resourceRole: direction === "downstream" ? "demand_owner" : "unknown",
