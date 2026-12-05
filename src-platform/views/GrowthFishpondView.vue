@@ -786,6 +786,12 @@
                   @click="saveLeadAsUpstreamPeer(activeLead)"
                 >存为上游合作同行</button>
                 <button
+                  v-if="publicProjectsEnabled"
+                  type="button"
+                  class="btn btn-sm"
+                  @click="openLinkSocialModal(activeLead)"
+                >归入公开项目</button>
+                <button
                   v-if="activeLead.status !== 'converted'"
                   type="button"
                   class="fp-bad-lead-btn"
@@ -868,6 +874,12 @@
                   class="btn btn-sm btn-pri"
                   @click="$emit('navigate', 'demand-detail', activeLead.convertedDemandId)"
                 >查看正式需求 →</button>
+                <button
+                  v-if="publicProjectsEnabled"
+                  type="button"
+                  class="btn btn-sm"
+                  @click="openLinkSocialModal(activeLead)"
+                >归入公开项目</button>
               </div>
             </div>
 
@@ -1593,6 +1605,36 @@
       </div>
     </Teleport>
 
+    <!-- 社媒线索归入公开项目主档弹窗（只补充联系/未核宣传证据，绝不改项目阶段与核验态） -->
+    <Teleport to="body">
+      <div v-if="linkSocialModalLead" class="modal-backdrop fp-clean-modal-backdrop" @click.self="linkSocialModalLead = null">
+        <section class="modal-card" style="width:min(520px,calc(100vw - 32px))" role="dialog" aria-modal="true" aria-label="归入全国公开项目主档">
+          <div class="card-h" style="padding:0 0 10px;margin-bottom:10px;background:transparent">
+            <b>归入「全国公开项目」主档（跨渠道去重）</b>
+            <button type="button" class="drawer-close" @click="linkSocialModalLead = null">×</button>
+          </div>
+          <p class="small muted" style="margin:0 0 10px">
+            社媒线索归并到已有公开项目时，仅补充联系方式与「社媒未核宣传」证据，绝不篡改项目阶段与人工核验状态。
+          </p>
+          <label class="field" style="margin-bottom:10px">
+            <span>选择已有公开项目主档（不选则新建待补证据项目主档）</span>
+            <select v-model="linkTargetProjectId" class="select">
+              <option value="">新建待补证据项目主档（默认入项目储备）</option>
+              <option v-for="proj in linkablePublicProjects" :key="proj.id" :value="proj.id">
+                {{ proj.projectName }}（{{ [proj.province, proj.city].filter(Boolean).join('·') || '全国' }} · {{ proj.stageDisplayText }}）
+              </option>
+            </select>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="btn" @click="linkSocialModalLead = null">取消</button>
+            <button type="button" class="btn btn-pri" :disabled="linkSocialSubmitting" @click="confirmLinkSocialToProject">
+              {{ linkSocialSubmitting ? '归并中…' : '确认归入公开项目' }}
+            </button>
+          </div>
+        </section>
+      </div>
+    </Teleport>
+
     <FishpondSocialModal
       :open="showSocialModal"
       :role="intakeModalRole"
@@ -1980,6 +2022,47 @@ async function togglePublicProjectsChannel(enabled) {
     })
   } catch {}
   emit('notify', enabled ? '已开启「全国公开项目」独立渠道' : '已关闭「全国公开项目」渠道（原鱼塘不受影响）')
+}
+
+const linkSocialModalLead = ref(null)
+const linkTargetProjectId = ref('')
+const linkablePublicProjects = ref([])
+const linkSocialSubmitting = ref(false)
+async function openLinkSocialModal(lead) {
+  if (!lead) return
+  linkSocialModalLead.value = lead
+  linkTargetProjectId.value = ''
+  linkablePublicProjects.value = []
+  try {
+    const dir = lead.leadRole === 'upstream' ? 'upstream' : 'downstream'
+    const res = await fetch(`/api/public-projects?direction=${dir}&includeAllPriority=1`)
+    if (res.ok) {
+      const d = await res.json().catch(() => ({}))
+      linkablePublicProjects.value = Array.isArray(d.items) ? d.items.filter((p) => p.queue !== 'invalid') : []
+    }
+  } catch {}
+}
+async function confirmLinkSocialToProject() {
+  if (!linkSocialModalLead.value || linkSocialSubmitting.value) return
+  linkSocialSubmitting.value = true
+  try {
+    const res = await fetch('/api/public-projects/link-social', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetProjectId: linkTargetProjectId.value,
+        lead: linkSocialModalLead.value
+      })
+    })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) return emit('notify', d.error || '归入公开项目失败')
+    linkSocialModalLead.value = null
+    emit('notify', d.mode === 'attached'
+      ? `已将社媒线索补充至公开项目「${d.project?.projectName}」（未改动既有阶段与核验态）`
+      : `已建立待补证据项目主档「${d.project?.projectName}」，可在「全国公开项目」页签继续推进`)
+  } finally {
+    linkSocialSubmitting.value = false
+  }
 }
 const showMoreMenu = ref(false)
 const moreMenuRef = ref(null)

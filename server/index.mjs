@@ -49,6 +49,11 @@ import {
   validateConvertToFormal,
   importSeedProjects
 } from "./public-projects.mjs";
+import {
+  NATIONAL_PATROL_REGIONS,
+  runNationalPublicProjectsPatrol,
+  linkSocialLeadToPublicProject
+} from "./public-projects-patrol.mjs";
 
 export {
   DEFAULT_AUTOPATROL_SCENES,
@@ -5681,8 +5686,58 @@ export function createPlatformServer(options = {}) {
             ok: true,
             ...result,
             config: guardStore.config,
+            patrolState: guardStore.patrolState,
+            patrolRegionsCount: NATIONAL_PATROL_REGIONS.length,
             outreachScripts: UNIFIED_OUTREACH_SCRIPTS
           });
+        }
+
+        if (pathname === "/api/public-projects/patrol/run" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          try {
+            const summary = await withPublicProjectsLock(async () => {
+              const store = readPublicProjectsStore();
+              const resPatrol = await runNationalPublicProjectsPatrol(store, {
+                provinces: Array.isArray(body.provinces) ? body.provinces : (body.province ? [body.province] : []),
+                direction: String(body.direction || "upstream").trim(),
+                keyword: String(body.keyword || "").trim(),
+                batchSize: Number(body.batchSize) || 2,
+                includeXinjiang: Boolean(body.includeXinjiang),
+                marketCfg: readMarketState(),
+                activeDemands: getActiveDemandsForPublicProjects(),
+                runUnifiedWebSearch,
+                fetchSafeHtml,
+                operator,
+                today: todayStr
+              });
+              savePublicProjectsStore(store);
+              return resPatrol;
+            });
+            return sendJson(res, 200, { ok: true, summary });
+          } catch (err) {
+            return sendJson(res, 502, { error: err?.message || "全国公开项目轮换找源失败" });
+          }
+        }
+
+        if (pathname === "/api/public-projects/link-social" && req.method === "POST") {
+          const body = await readJsonBody(req).catch(() => ({}));
+          try {
+            const out = await withPublicProjectsLock(() => {
+              const store = readPublicProjectsStore();
+              const r = linkSocialLeadToPublicProject(store, {
+                targetProjectId: String(body.targetProjectId || "").trim(),
+                lead: body.lead && typeof body.lead === "object" ? body.lead : body,
+                operator,
+                today: todayStr
+              });
+              savePublicProjectsStore(store);
+              const { _computed, ...cleanProj } = r.project || {};
+              return { ...r, project: cleanProj };
+            });
+            return sendJson(res, 200, { ok: true, ...out });
+          } catch (err) {
+            return sendJson(res, 400, { error: err?.message || "归并社媒线索失败" });
+          }
         }
 
         if (pathname === "/api/public-projects" && req.method === "POST") {
@@ -6205,6 +6260,26 @@ export function createPlatformServer(options = {}) {
     runAutoPatrolSweep({ forceRefresh: false }).catch((err) => {
       console.error("[suanli-platform] auto patrol failed:", err?.message || err);
     });
+    const ppStore = readPublicProjectsStore();
+    if (ppStore.config?.enabled !== false) {
+      withPublicProjectsLock(async () => {
+        const cur = readPublicProjectsStore();
+        if (cur.config?.enabled === false) return;
+        await runNationalPublicProjectsPatrol(cur, {
+          direction: "both",
+          batchSize: 2,
+          marketCfg: readMarketState(),
+          activeDemands: getActiveDemandsForPublicProjects(),
+          runUnifiedWebSearch,
+          fetchSafeHtml,
+          operator: "scheduled_patrol",
+          today
+        });
+        savePublicProjectsStore(cur);
+      }).catch((err) => {
+        console.error("[suanli-platform] auto public-projects patrol failed:", err?.message || err);
+      });
+    }
   }, 20 * 60 * 1000);
   patrolTimer.unref?.();
 
@@ -6241,6 +6316,7 @@ export function createPlatformServer(options = {}) {
     patrolWriteChain,
     feedbackWriteChain,
     campaignWriteChain,
+    publicProjectsWriteChain,
     mailWriteChain,
     uploadCleanupChain
   ]);

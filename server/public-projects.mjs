@@ -538,6 +538,8 @@ export function computeVerifyFreshness(project = {}, { today = beijingDateNow(),
 export function hasExplicitDownstreamDemandEvidence(project = {}, evidences = []) {
   if (project.direction !== "downstream") return false;
   const hasDemandEv = evidences.some((ev) => {
+    // 社媒未核自述线索先补项目证据，不得单独把新建主档抬进优先联系主队列
+    if (ev.sourceType === "social_public") return false;
     if (ev.purpose === "demand") {
       // 普通 AI 公司介绍、招聘信息、产业新闻默认算潜在线索进储备，不算明确采购需求
       const text = `${ev.title || ""} ${ev.excerpt || ""}`;
@@ -1246,7 +1248,10 @@ export function queryPublicProjects(store, filters = {}, { today = beijingDateNo
 
   const totalMatched = list.length;
   const shouldCap = queue === "priority" && !includeAllPriority && !q;
-  const items = (shouldCap ? list.slice(0, dailyLimit) : list).map(({ _computed, ...pub }) => pub);
+  const items = (shouldCap ? list.slice(0, dailyLimit) : list).map(({ _computed, ...pub }) => ({
+    ...pub,
+    demandMatchLevel: computeDemandMatchLevel(pub, activeDemands)
+  }));
   const hiddenCount = Math.max(0, totalMatched - items.length);
 
   // 独立资源方数（按有效主体去重，避免把公司卡当项目数）

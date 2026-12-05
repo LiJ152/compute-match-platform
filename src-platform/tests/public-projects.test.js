@@ -17,6 +17,13 @@ import {
   adjustProjectQueueManually,
   buildPublicProjectIndexes
 } from "../../server/public-projects.mjs";
+import {
+  NATIONAL_PATROL_REGIONS,
+  pickNextPatrolRegions,
+  extractStructuredProjectFromWebItem,
+  runNationalPublicProjectsPatrol,
+  linkSocialLeadToPublicProject
+} from "../../server/public-projects-patrol.mjs";
 import { createPlatformServer } from "../../server/index.mjs";
 
 const FORBIDDEN_RE = /(?:锁货|锁库存|锁量|锁定|保证现货)/;
@@ -550,8 +557,154 @@ test("验收用例 17 & 后端端到端 API：未填人工核验直接转库被�
     });
     const backRes = await fetch(`${base}/api/public-projects`, { headers });
     assert.equal(backRes.status, 200);
+
+    // 6. 第二阶段端到端：社媒线索归并到已有公开项目只补联系与未核宣传，绝不篡改既有阶段与核验态
+    const socialRes = await fetch(`${base}/api/public-projects/link-social`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        targetProjectId: projId,
+        lead: {
+          id: "flead_xhs_1",
+          leadRole: "upstream",
+          platform: "小红书",
+          nickname: "克拉玛依云算小陈",
+          wechat: "klmy_chen_88",
+          postTitle: "全系现货低价直出",
+          summary: "大量H200现货低价直出"
+        }
+      })
+    });
+    assert.equal(socialRes.status, 200);
+    const socialJson = await socialRes.json();
+    assert.equal(socialJson.mode, "attached");
+    assert.equal(socialJson.addedContacts, 1);
+    assert.equal(socialJson.project.projectStage, "operating_public");
+    assert.equal(socialJson.project.verifyStatus, "verified_available");
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("第二阶段：全国省份公平轮换、至少2个非新疆省任务幂等、抓取失败不凭空建档、社媒归并不改阶段与在谈需求实时匹配置顶", async () => {
+  const store = createEmptyPublicProjectsStore();
+
+  // 1. 验证全国轮换池覆盖 >= 20 个省份且游标持续推进非新疆省份
+  assert.ok(NATIONAL_PATROL_REGIONS.length >= 20);
+  const r1 = pickNextPatrolRegions({ cursorIndex: 0 }, { batchSize: 2 });
+  const r2 = pickNextPatrolRegions({ cursorIndex: r1.nextCursor }, { batchSize: 2 });
+  assert.equal(r1.selected[0].province, "新疆维吾尔自治区");
+  assert.notEqual(r1.selected[1].province, "新疆维吾尔自治区");
+  assert.ok(r2.selected.every((x) => x.province !== "新疆维吾尔自治区"), "后续轮换应公平覆盖非新疆全国省份");
+
+  // 2. 验证「仅公司名含智算」绝不单独建档，低质百科页过滤
+  assert.equal(
+    extractStructuredProjectFromWebItem(
+      { title: "某某智算科技有限公司简介", snippet: "公司成立于2024年，主营软件开发", url: "https://example.cn/about" },
+      { direction: "upstream", province: "浙江省", city: "杭州", today: TODAY }
+    ),
+    null,
+    "仅公司名含智算且无实质项目与阶段证据，绝不可建档"
+  );
+
+  // 3. 至少 2 个非新疆省份（甘肃省、贵州省）执行找源任务：验证异常不凭空建档 + 正常解析 + 重跑 100% 幂等
+  let searchCallCount = 0;
+  const mockSearch = async (query) => {
+    searchCallCount += 1;
+    if (query.includes("庆阳") && query.includes("投运")) {
+      return {
+        providerUsed: "mock",
+        items: [
+          {
+            title: "庆阳东数西算绿色智算中心一期正式投运点亮",
+            snippet: "由庆阳云谷算力科技有限公司运营，配备H200集群，官网商务邮箱 bd@qy-yungu.cn，电话 138****5566",
+            url: "https://gov.gansu.example.cn/qy-phase1",
+            pubDate: "2026-11-18"
+          },
+          {
+            title: "算（汉语文字）_百度百科",
+            snippet: "汉字释义",
+            url: "https://baike.baidu.com/item/suan"
+          }
+        ]
+      };
+    }
+    if (query.includes("贵安") && query.includes("投运")) {
+      return {
+        providerUsed: "mock",
+        items: [
+          {
+            title: "贵安新区超算智算基地二期设备上架联调完成",
+            snippet: "贵州贵安智算运营有限公司负责运维，联系电话 0851-8886666",
+            url: "https://gov.guizhou.example.cn/ga-phase2",
+            pubDate: "2026-11-22"
+          }
+        ]
+      };
+    }
+    // 模拟部分查询超时异常，验证绝不凭空建档
+    if (query.includes("EPC")) throw new Error("network timeout");
+    return { providerUsed: "mock", items: [] };
+  };
+
+  const run1 = await runNationalPublicProjectsPatrol(store, {
+    provinces: ["甘肃省", "贵州省"],
+    direction: "upstream",
+    runUnifiedWebSearch: mockSearch,
+    today: TODAY
+  });
+  assert.deepEqual(run1.provinces, ["甘肃省", "贵州省"]);
+  assert.equal(run1.createdProjects, 2);
+  assert.ok(run1.fetchErrors >= 1, "异常应被记录而非抛崩任务");
+  assert.equal(run1.filteredLowQuality, 1, "低质词典页应被拦截");
+
+  // 验证掩码号码未被补全且两省均正常入主队列 priority（外省零扣分）
+  const q1 = queryPublicProjects(store, { direction: "upstream", queue: "priority" }, { today: TODAY });
+  assert.equal(q1.items.length, 2);
+  const qyProj = q1.items.find((p) => p.province === "甘肃省");
+  const gzProj = q1.items.find((p) => p.province === "贵州省");
+  assert.ok(qyProj && gzProj);
+  assert.equal(qyProj.contacts.find((c) => c.contactType === "phone").isMasked, true);
+  assert.equal(qyProj.contacts.find((c) => c.contactType === "phone").contactValue, "138****5566");
+
+  // 验证重跑完全幂等：0 新增项目、0 新增证据、命中幂等跳过
+  const snapBefore = { p: store.projects.length, e: store.entities.length, c: store.contacts.length, ev: store.evidences.length };
+  const run2 = await runNationalPublicProjectsPatrol(store, {
+    provinces: ["甘肃省", "贵州省"],
+    direction: "upstream",
+    runUnifiedWebSearch: mockSearch,
+    today: TODAY
+  });
+  assert.equal(run2.createdProjects, 0);
+  assert.equal(run2.addedEvidences, 0);
+  assert.ok(run2.idempotentSkipped >= 2);
+  assert.equal(store.projects.length, snapBefore.p);
+  assert.equal(store.evidences.length, snapBefore.ev);
+
+  // 4. 在谈需求匹配联动：在谈需求求租贵州 H200 / 贵阳时，贵州项目 demandMatchLevel > 0 并排在同条件其他项目之前
+  const withDemand = queryPublicProjects(store, { direction: "upstream", queue: "priority" }, {
+    today: TODAY,
+    activeDemands: [{ modelText: "H200 8卡整机", region: { province: "甘肃省", city: "庆阳市" } }]
+  });
+  assert.equal(withDemand.items[0].province, "甘肃省");
+  assert.equal(withDemand.items[0].demandMatchLevel, 3);
+
+  // 5. 社媒归并到规划/调试项目：不抬升阶段，不改 verifyStatus；纯社媒新建下游主档未补独立证据前默认入 reserve
+  const linkOut = linkSocialLeadToPublicProject(store, {
+    targetProjectId: gzProj.id,
+    lead: { id: "s1", leadRole: "upstream", platform: "V2EX", nickname: "贵安机房直出", wechat: "guian_gpu", summary: "现货秒开" },
+    today: TODAY
+  });
+  assert.equal(linkOut.mode, "attached");
+  assert.equal(linkOut.project.projectStage, "commissioning");
+  assert.equal(linkOut.project.verifyStatus, "uncontacted");
+
+  const socialNewDownstream = linkSocialLeadToPublicProject(store, {
+    lead: { id: "s2", leadRole: "downstream", platform: "小红书", nickname: "某高校实验室", phone: "021-66668888", summary: "算力租赁询价求租H200" },
+    today: TODAY
+  });
+  assert.equal(socialNewDownstream.mode, "created_pending_evidence");
+  assert.equal(socialNewDownstream.project.queue, "reserve", "纯社媒新建主档未补独立项目证据前必须默认进入项目储备");
+  assert.ok(searchCallCount >= 4);
 });

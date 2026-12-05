@@ -24,9 +24,19 @@
         </div>
 
         <div class="pp-head-actions">
+          <button
+            type="button"
+            class="btn btn-sm btn-pri-soft"
+            :disabled="patrolRunning"
+            @click="runPatrolNow"
+          >{{ patrolRunning ? '全国轮换巡源中…' : (filters.province ? `巡「${filters.province.slice(0, 4)}」` : '全国轮换巡源') }}</button>
           <button type="button" class="btn btn-sm" @click="openSeedImportModal">批量导入种子</button>
           <button type="button" class="btn btn-sm btn-pri" @click="openCreateModal">+ 新建项目主档</button>
         </div>
+      </div>
+
+      <div v-if="patrolSummaryText" class="pp-patrol-banner small muted">
+        <span>{{ patrolSummaryText }}</span>
       </div>
 
       <div class="pp-filter-row">
@@ -128,6 +138,9 @@
               <span v-if="item.stageConflict" class="tag red">阶段冲突</span>
               <span v-if="item.isExpiredSpot" class="tag amber">现货待复核</span>
               <span v-else-if="item.isOverdue14d" class="tag amber">{{ item.unverifiedDays }}天未核</span>
+              <span v-if="item.demandMatchLevel >= 3" class="tag teal">匹配在谈卡型+同城</span>
+              <span v-else-if="item.demandMatchLevel === 2" class="tag teal">匹配在谈卡型</span>
+              <span v-else-if="item.demandMatchLevel === 1" class="tag blue">匹配在谈地域</span>
               <span v-if="item.pendingMergeCandidates?.length" class="tag blue">待归并 {{ item.pendingMergeCandidates.length }}</span>
             </div>
 
@@ -769,7 +782,17 @@ const dailyPriorityLimit = ref(10)
 const queueCounts = reactive({ priority: 0, reserve: 0, needs_contact: 0, risk: 0, invalid: 0 })
 const summaryStats = reactive({ canonicalProjectCount: 0, independentPartyCount: 0, pendingMergeCount: 0 })
 const channelConfig = reactive({ enabled: true, patrolTimezone: 'Asia/Shanghai', patrolScheduleText: '' })
+const patrolRunning = ref(false)
+const lastPatrolSummary = ref(null)
 const outreachScripts = reactive({ upstream: '', downstream: '' })
+
+const patrolSummaryText = computed(() => {
+  const s = lastPatrolSummary.value
+  if (!s) return ''
+  const provs = Array.isArray(s.provinces) && s.provinces.length ? s.provinces.join('、') : '全国轮换'
+  const datePart = s.executedDateBeijing || String(s.executedAt || '').slice(0, 10)
+  return `上次轮换巡源（北京时间 ${datePart} · ${provs}）：扫 ${s.scannedItems || 0} 条 · 新增项目 ${s.createdProjects || 0} · 新增证据 ${s.addedEvidences || 0} · 幂等跳过 ${s.idempotentSkipped || 0}`
+})
 
 // 上下游分别记住上次停留位置
 const rememberedIds = reactive({ upstream: '', downstream: '' })
@@ -919,6 +942,7 @@ async function loadProjects({ keepSelection = true, preferNextFromId = '' } = {}
     Object.assign(queueCounts, { priority: 0, reserve: 0, needs_contact: 0, risk: 0, invalid: 0 }, data.queueCounts || {})
     Object.assign(summaryStats, data.summaryStats || {})
     if (data.config) Object.assign(channelConfig, data.config)
+    if (data.patrolState?.lastRunSummary) lastPatrolSummary.value = data.patrolState.lastRunSummary
     if (data.outreachScripts) Object.assign(outreachScripts, data.outreachScripts)
 
     // 选人定位：支持操作后自动切到下一条 + 上下游分别记忆位置
@@ -959,6 +983,35 @@ async function selectProject(id) {
       if (d.project) activeProjectDetail.value = d.project
     }
   } catch {}
+}
+
+async function runPatrolNow() {
+  if (patrolRunning.value) return
+  patrolRunning.value = true
+  try {
+    const body = {
+      direction: direction.value,
+      province: filters.province || '',
+      keyword: filters.q || '',
+      batchSize: 2
+    }
+    const res = await fetch('/api/public-projects/patrol/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      emit('notify', d.error || '轮换巡源失败')
+      return
+    }
+    lastPatrolSummary.value = d.summary || null
+    const provText = (d.summary?.provinces || []).join('、') || '全国'
+    emit('notify', `已完成「${provText}」巡源：扫描 ${d.summary?.scannedItems || 0} 条，新增项目 ${d.summary?.createdProjects || 0} 个，幂等去重 ${d.summary?.idempotentSkipped || 0} 条`)
+    await loadProjects({ keepSelection: true })
+  } finally {
+    patrolRunning.value = false
+  }
 }
 
 function switchDirection(dir) {
@@ -1386,6 +1439,7 @@ onMounted(() => {
 .pp-summary-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 220px; }
 .pp-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .pp-filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pp-patrol-banner { padding: 6px 10px; border-radius: 7px; background: var(--surface-soft); border: 1px dashed var(--line); }
 .pp-search-inp { flex: 1 1 200px; min-width: 170px; height: 34px; }
 .pp-city-inp { width: 108px; height: 34px; }
 .pp-sel { width: auto; min-width: 112px; height: 34px; }
