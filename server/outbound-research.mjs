@@ -185,14 +185,14 @@ export function extractGithubOrgCandidates(items = [], { today = "" } = {}) {
     const orgSlug = (isGithub ? isGithub[1] : isModelscope[1]) || "";
     const repoName = isGithub && isGithub[2] ? isGithub[2] : "";
     if (!orgSlug || /^(?:topics|search|explore|trending|marketplace|features|pricing|about|orgs|login)$/i.test(orgSlug)) continue;
-    // 跳过大厂自带机房的巨无霸官方库
-    if (/^(?:alibaba|aliyun|tencent|huawei|mindspore|baidu|paddlepaddle|bytedance|volcengine|openai|meta-llama|google|microsoft|nvidia|huggingface)$/i.test(orgSlug)) continue;
+    // 跳过大厂自带机房的巨无霸官方库（含阿里魔搭通义官方 iic/qwen/damo 等）
+    if (/^(?:alibaba|aliyun|iic|qwen|damo|modelscope|tencent|huawei|mindspore|baidu|paddlepaddle|bytedance|volcengine|deepseek-ai|openai|meta-llama|google|microsoft|nvidia|huggingface)$/i.test(orgSlug)) continue;
 
     const key = orgSlug.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const cnCompanyM = `${title} ${snippet}`.match(/([\u4e00-\u9fa5]{2,16}(?:科技|智能|人工智能|AI|实验室|大模型|团队|研究院|有限公司))/);
+    const cnCompanyM = `${title} ${snippet}`.match(/([\u4e00-\u9fa5]{2,16}(?:科技有限公司|人工智能有限公司|智能科技有限公司|信息技术有限公司|有限公司|科技|智能|人工智能|实验室|团队|研究院))/);
     const displayName = cnCompanyM ? cnCompanyM[1] : `${orgSlug}${repoName ? ` (${repoName})` : ""} AI 团队`;
     if (NON_BUYER_ORG_RE.test(displayName)) continue;
 
@@ -730,8 +730,9 @@ export function extractServerUpstreamQuote(text = "") {
   return { quoteAmount, quoteUnit, priceMode, taxIncludedEst };
 }
 
-const INVALID_UPSTREAM_NAME_RE = /^(?:关于|在|如何|什么|为什么|解决|搜索|查询|传统|多个|即开即用|各类|全部|液冷|自建|建设|打造|推进|发展|赋能|构建|互联网数据中心(?:业务)?|智算中心|算力中心|超算中心|数据中心|云计算中心|人工智能|GPU|H\d+|A\d+)/i;
-const INVALID_UPSTREAM_PHRASE_RE = /(?:搜索|名单公示|入围名单|供给方名单|服务商名单|许可证发放|即开即用|解决了|传统自建|如何选|怎么选|多少钱|排行榜|一文看懂|百科)/;
+const INVALID_UPSTREAM_NAME_RE = /^(?:关于|在|如何|什么|为什么|解决|搜索|查询|传统|多个|即开即用|各类|全部|液冷|自建|建设|打造|推进|发展|赋能|构建|并以|通过|依托|围绕|致力于|推动|聚焦|联合|助力|面向|基于|实现|提供|采用|互联网数据中心(?:业务)?|智算中心|算力中心|超算中心|数据中心|云计算中心|人工智能|GPU|H\d+|A\d+)/i;
+const INVALID_UPSTREAM_PHRASE_RE = /(?:搜索|名单公示|入围名单|供给方名单|服务商名单|许可证发放|即开即用|解决了|传统自建|如何选|怎么选|多少钱|排行榜|一文看懂|百科|的思维|互联网思维)/;
+const UPSTREAM_NON_ENTITY_SENTENCE_RE = /(?:的|并以|不仅|要在|运营|思维|模式|方案|体系|生态|赋能|升级|推动|致力于|凭什么|为什么|如何|跻身|打造)/;
 
 export function isValidUpstreamEntityName(raw = "") {
   const name = compactCjkText(raw);
@@ -739,14 +740,51 @@ export function isValidUpstreamEntityName(raw = "") {
   if (INVALID_UPSTREAM_NAME_RE.test(name)) return false;
   if (INVALID_UPSTREAM_PHRASE_RE.test(name)) return false;
   if (UPSTREAM_GOV_NOISE_RE.test(name) || UPSTREAM_PUBLIC_CLOUD_RE.test(name)) return false;
-  // 若以“数据中心/智算中心/算力中心/超算中心”结尾而非“有限公司”，前缀至少 2 个专名汉字且不能是泛词
+  // 若以“数据中心/智算中心/算力中心/超算中心”结尾而非“有限公司”，前缀至少 2 个专名汉字且不能是泛词或宣传句碎片
   if (!/(?:有限公司|股份有限公司|有限责任公司|集团|分公司)$/.test(name)) {
     const prefix = name.replace(/(?:智算中心|算力中心|超算中心|数据中心|云计算中心)$/, "").trim();
     if (prefix.length < 2 || /^(?:新型|绿色|大型|国家|全国|区域|城市|省级|市级|本地|国内|海外|高速|全液冷|风冷)$/.test(prefix)) {
       return false;
     }
+    if (UPSTREAM_NON_ENTITY_SENTENCE_RE.test(prefix)) {
+      return false;
+    }
   }
   return true;
+}
+
+const UPSTREAM_BAD_EMAIL_RE = /(?:\.edu\.cn$|\.gov\.cn$|zbbmcc|zhaobiao|bidding|tianyancha\.com|qcc\.com|^tender@|^zb@|^cg@|^jubao@|^kf@|^kefu@|^tougao@|^noreply|^no-reply)/i;
+const UPSTREAM_BAD_PHONE_RE = /^(?:400-?608-?0000|400-?000-?0000)$/;
+
+/**
+ * 政采成交公告严格拆分「中标算力商电话/邮箱」与「甲方采购人/代理机构电话/邮箱」
+ * 绝不把高校招标办电话或代理邮箱张冠李戴安在中标算力供应商头上
+ */
+export function extractCcgpAwardSupplierContact(fullText = "") {
+  const clean = String(fullText || "").replace(/\s+/g, " ");
+  const buyerOrAgentPhones = new Set();
+  const buyerSectionRe = /(?:采购人信息|采购单位|采购单位联系方式|采购代理机构信息|代理机构联系方式|对本次招标提出询问|凡对本次采购提出询问|项目联系人及联系方式|项目联系电话)[\s\S]{0,650}/g;
+  for (const m of clean.matchAll(buyerSectionRe)) {
+    for (const pm of m[0].matchAll(/(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/g)) {
+      buyerOrAgentPhones.add(pm[1].trim());
+    }
+  }
+
+  let phone = "";
+  let email = "";
+  const winnerBlockM = clean.match(/(?:中标（成交）信息|中标\(成交\)信息|成交信息|中标供应商|成交供应商|中标人名称|供应商名称)[\s\S]{0,360}/);
+  if (winnerBlockM) {
+    const winnerBlock = winnerBlockM[0].split(/采购人信息|采购单位|采购代理机构信息|代理机构名称|对本次招标提出询问|凡对本次采购提出询问|主要标的信息|评审专家/)[0] || "";
+    const wp = winnerBlock.match(/(?:供应商联系电话|中标人联系电话|成交供应商电话|乙方电话|供应商电话|联系人电话|联系电话)[:：\s]*(1[3-9]\d{9}|0\d{2,3}-\d{7,8})/);
+    if (wp && !buyerOrAgentPhones.has(wp[1].trim()) && !UPSTREAM_BAD_PHONE_RE.test(wp[1].trim())) {
+      phone = wp[1].trim();
+    }
+    const wm = winnerBlock.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
+    if (wm && !UPSTREAM_BAD_EMAIL_RE.test(wm[1].trim())) {
+      email = wm[1].trim();
+    }
+  }
+  return { phone, email, buyerOrAgentPhones: [...buyerOrAgentPhones] };
 }
 
 function cleanExtractedCompanyName(raw = "") {
@@ -1108,6 +1146,7 @@ export async function runUpstreamDiscoverySweep({
   aiCfg = {},
   runUnifiedWebSearch = null,
   fetchSafeHtml = null,
+  fetchCcgpCandidates = null,
   extractHtmlTablePreservingText = null,
   callDeepSeek = null,
   blockedNames = null,
@@ -1189,6 +1228,41 @@ export async function runUpstreamDiscoverySweep({
     }
   ];
 
+  const jobBatches = [];
+  if (typeof fetchCcgpCandidates === "function") {
+    try {
+      const kws = kw ? [kw] : ["算力", "GPU"];
+      const ccgpList = await Promise.all(kws.map((k) => fetchCcgpCandidates({ kw: k, bidType: 7, days: 90, pageIndex: 1 }).catch(() => ({ items: [] }))));
+      const seenDirect = new Set();
+      const directItems = [];
+      for (const r of ccgpList) {
+        for (const it of (Array.isArray(r?.items) ? r.items : [])) {
+          if (!it?.url || seenDirect.has(it.url)) continue;
+          if (!/中标|成交/.test(it.title || "")) continue;
+          seenDirect.add(it.url);
+          directItems.push({
+            url: it.url,
+            title: it.title || "",
+            snippet: it.snippet || "",
+            pubDate: it.publishedAt || ""
+          });
+          if (directItems.length >= 12) break;
+        }
+        if (directItems.length >= 12) break;
+      }
+      if (directItems.length > 0) {
+        jobBatches.push({
+          job: {
+            route: "ccgp_win_supply",
+            platform: "政采成交上游",
+            maxDays: Math.max(180, maxStaleDays)
+          },
+          items: directItems
+        });
+      }
+    } catch {}
+  }
+
   for (const job of queries) {
     let searchRes = null;
     try {
@@ -1197,6 +1271,10 @@ export async function runUpstreamDiscoverySweep({
       continue;
     }
     const items = Array.isArray(searchRes?.items) ? searchRes.items : [];
+    jobBatches.push({ job, items });
+  }
+
+  for (const { job, items } of jobBatches) {
     scannedCount += items.length;
 
     for (const it of items) {
@@ -1310,9 +1388,22 @@ export async function runUpstreamDiscoverySweep({
         continue;
       }
 
-      const phoneM = fullText.match(PHONE_RE);
+      let cleanPhone = "";
+      let cleanEmail = "";
+      let buyerOrAgentPhones = [];
+      if (job.route === "ccgp_win_supply") {
+        // 政采成交上游严禁全篇盲抓第一个电话（否则必然抓到甲方高校/代理电话）
+        const strictContact = extractCcgpAwardSupplierContact(fullText);
+        cleanPhone = strictContact.phone;
+        cleanEmail = strictContact.email;
+        buyerOrAgentPhones = strictContact.buyerOrAgentPhones;
+      } else {
+        const phoneM = fullText.match(PHONE_RE);
+        const emailM = fullText.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
+        cleanPhone = phoneM && !UPSTREAM_BAD_PHONE_RE.test(phoneM[1]) ? phoneM[1] : "";
+        cleanEmail = emailM && !UPSTREAM_BAD_EMAIL_RE.test(emailM[1]) ? emailM[1] : "";
+      }
       const wxId = extractSafeWechat(fullText);
-      const emailM = fullText.match(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,10})/);
       const nickname = companyCandidate || `${detectedPlatform} · ${title.slice(0, 22)}`;
 
       const graded = classifyServerUpstreamCandidate({
@@ -1328,7 +1419,7 @@ export async function runUpstreamDiscoverySweep({
       }
 
       // 严禁把无具体机房公司名、无报价、无联系方式的新闻报道错放进上游池
-      if (!companyCandidate && !graded.quoteAmount && !phoneM && !wxId && !emailM) {
+      if (!companyCandidate && !graded.quoteAmount && !cleanPhone && !wxId && !cleanEmail) {
         filteredCount += 1;
         continue;
       }
@@ -1364,10 +1455,11 @@ export async function runUpstreamDiscoverySweep({
         quoteUnit: graded.quoteUnit,
         priceMode: graded.priceMode,
         taxIncludedEst: graded.taxIncludedEst,
-        phone: phoneM ? phoneM[1] : "",
-        contactPhone: phoneM ? phoneM[1] : "",
+        phone: cleanPhone,
+        contactPhone: cleanPhone,
         wechat: wxId,
-        email: emailM ? emailM[1] : "",
+        email: cleanEmail,
+        _buyerOrAgentPhones: buyerOrAgentPhones,
         needLevel: graded.needLevel,
         whyNowHook: job.route === "ccgp_win_supply"
           ? `刚中标「${title.slice(0, 28)}」算力项目，属已验证可交付可开专票的合规上游`
@@ -1376,8 +1468,8 @@ export async function runUpstreamDiscoverySweep({
             : `${detectedPlatform}公开放盘${graded.regionHint ? `（${graded.regionHint}）` : ""}${graded.quoteAmount ? `，初报 ¥${graded.quoteAmount.toLocaleString("zh-CN")}${graded.quoteUnit}` : ""}`),
         reasonWhyReal: graded.upstreamTierLabel,
         signalChannels: [detectedPlatform],
-        reachabilityLevel: (phoneM || wxId || emailM) ? "direct_contact" : "named_entity",
-        reachabilityLabel: (phoneM || wxId) ? "贴内附联系方式" : "可查企业年报/官网对接",
+        reachabilityLevel: (cleanPhone || wxId || cleanEmail) ? "direct_contact" : "named_entity",
+        reachabilityLabel: (cleanPhone || wxId || cleanEmail) ? "贴内附供应商直连方式" : "实名机房·待查官网对接",
         summary: snippet.slice(0, 160) || title.slice(0, 160),
         rawText: fullText.slice(0, 280)
       };
@@ -1391,11 +1483,17 @@ export async function runUpstreamDiscoverySweep({
     }
   }
 
-  // 对白名单民营机房前 3 家补查官网商务电话/邮箱
+  // 对无直连电话的民营算力商（含白名单机房、IDC新牌、政采中标上游）前 5 家补查官网真实商务电话/邮箱（排除甲方/代理号）
   let enrichCount = 0;
   for (const lead of rawLeads) {
-    if (enrichCount >= 3) break;
-    if (lead.leadSubKind === "voucher_supply" && !lead.isCarrier && !lead.phone && !lead.email && lead.winnerCompany) {
+    if (enrichCount >= 5) break;
+    if (
+      ["voucher_supply", "ccgp_win_supply", "miit_idc_new"].includes(lead.leadSubKind)
+      && !lead.isCarrier
+      && !lead.phone
+      && !lead.email
+      && lead.winnerCompany
+    ) {
       enrichCount += 1;
       try {
         await waterfallEnrichCompanyContact(lead, {
@@ -1403,7 +1501,8 @@ export async function runUpstreamDiscoverySweep({
           fetchSafeHtml,
           callDeepSeek,
           aiCfg,
-          marketCfg
+          marketCfg,
+          buyerOrAgentPhones: lead._buyerOrAgentPhones || []
         });
       } catch {}
     }

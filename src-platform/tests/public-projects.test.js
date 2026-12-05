@@ -708,3 +708,70 @@ test("第二阶段：全国省份公平轮换、至少2个非新疆省任务幂�
   assert.equal(socialNewDownstream.project.queue, "reserve", "纯社媒新建主档未补独立项目证据前必须默认进入项目储备");
   assert.ok(searchCallCount >= 4);
 });
+
+test("公网实战防坑回归：屏蔽新闻热线/天眼查客服假联系人、合并高亮空格不乱拼项目名、政采上游不把甲方电话当供应商电话", async () => {
+  const {
+    extractCcgpAwardSupplierContact,
+    isValidUpstreamEntityName,
+    extractGithubOrgCandidates
+  } = await import("../../server/outbound-research.mjs");
+
+  // 1. 新闻页脚热线、天眼查 400 客服、举报邮箱严禁被抽成项目联系人
+  const fakeMedia = extractStructuredProjectFromWebItem(
+    {
+      title: "超24.75亿元! 新疆 两大AI 算力中心 项目( EPC )总承包 中标 结果揭晓 - 天眼查",
+      snippet: "丝路新云绿色 算力中心 一期 投运，新闻热线 0991-8557237，客服 400-608-0000，举报邮箱 jubao@tianyancha.com，kf@tianyancha.com",
+      url: "https://mnews.tianyancha.com/ll_pa1lj2t04v.html"
+    },
+    { direction: "upstream", province: "新疆维吾尔自治区", city: "克拉玛依", today: TODAY }
+  );
+  assert.ok(fakeMedia);
+  assert.equal(fakeMedia.contacts.length, 0, "天眼查客服与新闻热线绝不可作为项目联系人入库");
+  assert.ok(!fakeMedia.projectName.includes(" "), "搜索引擎高亮空格应自动合并");
+
+  // 2. 跨界新闻（车企交付+算力点亮）与阿克苏地市识别准确，绝不拼出车企算力项目
+  const aksu = extractStructuredProjectFromWebItem(
+    {
+      title: "新疆 纺织云 算力 集群阿克苏绿色低碳 算力 产业园中科智算项目工程总承包( EPC ) 中标 结果公示",
+      snippet: "阿克苏绿色低碳算力产业园中科智算项目已完成EPC中标公示",
+      url: "https://www.fzzhaobiao.com/view/520/test.html"
+    },
+    { direction: "upstream", province: "新疆维吾尔自治区", city: "克拉玛依", today: TODAY }
+  );
+  assert.ok(aksu);
+  assert.equal(aksu.city, "阿克苏", "标题明确含阿克苏时应覆盖默认城市克拉玛依");
+
+  // 3. 政采成交上游严防甲方高校招标办电话/代理邮箱张冠李戴
+  const ccgpNoSupplierPhone = extractCcgpAwardSupplierContact(
+    "中标供应商：北京并行科技股份有限公司，中标金额 93.8 万元。采购单位：天津大学，采购单位联系方式：郝老师 022-27407559（招标办），邮箱 tender@xjtu.edu.cn，代理机构邮箱 wll@zbbmcc.com"
+  );
+  assert.equal(ccgpNoSupplierPhone.phone, "", "公告未写供应商本人电话时必须留空，绝不可抓取天津大学甲方座机");
+  assert.equal(ccgpNoSupplierPhone.email, "", "高校/代理邮箱绝不可张冠李戴给中标算力商");
+  assert.ok(ccgpNoSupplierPhone.buyerOrAgentPhones.includes("022-27407559"));
+
+  const ccgpHasSupplierPhone = extractCcgpAwardSupplierContact(
+    "三、中标（成交）信息 供应商名称：南昌迈拓实业有限公司 供应商联系人：边姗姗 供应商联系电话：17370063919 采购代理机构联系方式：0791-86212719"
+  );
+  assert.equal(ccgpHasSupplierPhone.phone, "17370063919", "明确标注的供应商联系电话应精准提取");
+
+  // 4. 拦截把宣传语/新闻问句错当机房名或项目名 & 跳过魔搭大厂官方账号 iic
+  assert.equal(isValidUpstreamEntityName("并以互联网的思维运营超算中心"), false);
+  assert.equal(isValidUpstreamEntityName("超算互联网不仅要在各算力中心"), false);
+  assert.equal(isValidUpstreamEntityName("上海蓝旗信息科技有限公司"), true);
+  assert.equal(
+    extractStructuredProjectFromWebItem(
+      {
+        title: "庆阳，凭什么跻身全国八大算力枢纽前列？",
+        snippet: "庆阳打造全国算力枢纽节点规划",
+        url: "https://www.szzg.gov.cn/2026/test.htm"
+      },
+      { direction: "upstream", province: "甘肃省", city: "庆阳", today: TODAY }
+    ),
+    null,
+    "新闻评论问句绝不可建档为算力项目"
+  );
+  const ghFiltered = extractGithubOrgCandidates([
+    { title: "CosyVoice 语音生成大模型 -300M", snippet: "开源语音模型", url: "https://www.modelscope.cn/models/iic/CosyVoice-300M" }
+  ], { today: TODAY });
+  assert.equal(ghFiltered.length, 0, "阿里通义官方库 iic 应跳过，且不得把模型名当公司名");
+});

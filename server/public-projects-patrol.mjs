@@ -35,7 +35,8 @@ export const NATIONAL_PATROL_REGIONS = [
   { province: "湖南省", cities: ["长沙"], weight: 1 }
 ];
 
-const LOW_QUALITY_PAGE_RE = /(?:百度百科|知乎专栏|股市|股票|涨停|跌停|东方财富|同花顺|雪球|股吧|证券时报|财联社|快讯|如何选|多少钱|排行榜|一文看懂|汉语文字|汉语汉字|汉典|的意思与解释)/i;
+const LOW_QUALITY_PAGE_RE = /(?:百度百科|知乎专栏|股市|股票|涨停|跌停|东方财富|同花顺|雪球|股吧|证券时报|财联社|快讯|如何选|多少钱|排行榜|一文看懂|汉语文字|汉语汉字|汉典|的意思与解释|凭什么|为什么|如何打造|怎样建设)/i;
+const BAD_PROJ_NAME_PHRASE_RE = /(?:凭什么|为什么|如何|怎样|为何|跻身|前列|腾飞|赋能|布局|不仅|要在)/;
 const PROJECT_SUBSTANCE_RE = /(?:智算中心|算力中心|超算中心|先进计算中心|绿色算力|算力基地|算力港|算力枢纽|数据中心|算力集群|GPU\s*集群|智算基地|智算项目|算力项目|裸金属)/i;
 const STAGE_EVIDENCE_RE = /(?:正式投运|投入运营|正式运营|点亮|启用|设备上架|组网调试|试运行|设备进场|联调|在建|EPC|招标|中标|施工许可|机电安装|备案|签约|规划|拟建|立项)/;
 const DOWNSTREAM_DEMAND_RE = /(?:算力租赁|GPU\s*服务器租赁|模型训练|推理服务|算力采购|智算采购|公开招标|询价公告|竞争性磋商|算力券|算力合作需求|科研计算|自动驾驶.{0,12}算力|渲染.{0,12}算力)/i;
@@ -50,12 +51,47 @@ const CREDIT_CODE_RE = /\b(9[123]\d{6}[0-9A-HJ-NPQRTUWXY]{10})\b/;
 const BAD_WECHAT_RE = /^(?:idia-smi|nvidia|smi|vram|nvlink|http|https|www\.|cuda|roce)/i;
 const RISK_TEXT_RE = /(?:失信被执行|失信人|限制高消费|限高|股权冻结|重大被执行|强制执行|严重欠税|重大行政处罚)/;
 
-const PROJECT_NAME_RE = /([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{2,26}(?:智算中心|算力中心|超算中心|先进计算中心|绿色算力基地|算力基地|算力港|算力枢纽|智算基地|数据中心|算力项目|智算项目)(?:[（(]?[一二三四五六七八九十\d]+期[）)]?)?)/;
+const PROJECT_NAME_RE = /([\u4e00-\u9fa5A-Za-z0-9（）()·\-]{2,32}(?:智算中心|算力中心|超算中心|先进计算中心|绿色算力基地|算力基地|算力港|算力枢纽|智算基地|数据中心|算力产业园[\u4e00-\u9fa5A-Za-z0-9]{0,12}(?:项目)?|算力项目|智算项目)(?:[（(]?[一二三四五六七八九十\d]+期[）)]?)?)/;
 const COMPANY_NAME_RE = /([\u4e00-\u9fa5A-Za-z0-9（）()]{3,28}(?:有限责任公司|股份有限公司|集团有限公司|科技有限公司|算力有限公司|智算有限公司|数据有限公司|有限公司))/g;
-const INVALID_CO_PREFIX_RE = /^(?:关于|在|建设|打造|依托|合作|招标代理|采购代理|代理|人民政府|发展改革|大数据局|工信局|科技局)/;
+const INVALID_CO_PREFIX_RE = /^(?:关于|在|建设|打造|依托|合作|由|联合|一期|二期|招标代理|采购代理|代理|人民政府|发展改革|大数据局|工信局|科技局)/;
+const NON_COMPUTE_ENTITY_RE = /(?:汽车股份有限公司|汽车集团|汽车有限公司|广播电视台|日报社|新闻网|传媒集团|出版社|招标代理|招标有限公司|采购代理)/;
+const MEDIA_OR_AGGREGATOR_URL_RE = /(?:tianyancha\.com|qcc\.com|chinanews\.com|news\.cn|xinhuanet\.com|people\.com\.cn|cctv\.com|gmw\.cn|cnr\.cn|xjtvs\.com|kelamayi\.com\.cn|sohu\.com|sina\.com|163\.com|thepaper\.cn|baike\.baidu|zhihu\.com|mp\.weixin\.qq\.com)/i;
+const BAD_EMAIL_RE = /(?:example\.com|test\.com|noreply|no-reply|webmaster|abuse@|jubao@|kefu@|kf@|tougao@|editor@|news@|service@|support@|copyright@|report@|tianyancha\.com|qcc\.com|chinanews|xinhuanet|news\.cn|people\.com\.cn|gmw\.cn|xjtvs|sohu\.com|sina\.com)/i;
+const BAD_PHONE_RE = /^(?:400-?608-?0000|400-?000-?0000|010-?12345|12345|12315|12377)$/;
+const NON_PROJECT_CONTACT_CTX_RE = /(?:新闻热线|爆料|投稿|举报|违法|不良信息|客服热线|客服电话|客服邮箱|平台客服|版权|总编|广告热线|广告合作|编辑部|网备|备案号|ICP|公网安备|监督电话|纪检|信访|值班电话|市长热线|政务服务热线|法律声明|侵权投诉|天眼查|企查查|代理机构|招标代理|采购代理|采购人信息|采购单位联系)/i;
+const EXPLICIT_PROJECT_CONTACT_CTX_RE = /(?:项目联系人|招标联系人|采购联系人|业务联系人|商务联系人|商务邮箱|官网商务|商务对接|商务合作|合作热线|合作电话|咨询电话|业务电话|算力租赁|租用咨询|运维电话|负责运维|招商热线|招商电话|供应商联系电话|中标人联系电话|成交供应商电话|联系电话|联系人[:：\s])/i;
 
 function compactText(s = "") {
   return String(s || "").replace(/\s+/g, " ").trim();
+}
+
+function compactCjkSpaces(s = "") {
+  let out = compactText(s);
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(/([\u4e00-\u9fa5（(])\s+([\u4e00-\u9fa5）)])/g, "$1$2");
+  }
+  return out;
+}
+
+const EXTRA_PROVINCE_CITIES = {
+  "新疆维吾尔自治区": ["乌鲁木齐", "克拉玛依", "昌吉", "哈密", "阿克苏", "吐鲁番", "伊犁", "喀什", "库尔勒", "巴州", "石河子", "博尔塔拉"],
+  "甘肃省": ["庆阳", "兰州", "酒泉", "天水", "金昌"],
+  "贵州省": ["贵安", "贵阳", "遵义", "毕节"],
+  "内蒙古自治区": ["乌兰察布", "呼和浩特", "鄂尔多斯", "包头", "和林格尔"],
+  "宁夏回族自治区": ["中卫", "银川"],
+  "四川省": ["成都", "雅安", "绵阳", "眉山", "宜宾"],
+  "广东省": ["韶关", "深圳", "广州", "东莞", "佛山", "珠海", "惠州"]
+};
+
+function detectBetterCity(province = "", fallbackCity = "", text = "") {
+  const txt = String(text || "");
+  const list = EXTRA_PROVINCE_CITIES[province] || NATIONAL_PATROL_REGIONS.find((r) => r.province === province)?.cities || [];
+  for (const c of list) {
+    if (c && txt.includes(c)) return c;
+  }
+  return fallbackCity || "";
 }
 
 export function pickNextPatrolRegions(patrolState = {}, { provinces = [], batchSize = 2, includeXinjiang = false } = {}) {
@@ -187,15 +223,28 @@ export function classifyPublicSourceType(url = "", title = "", excerpt = "") {
   return "official_site";
 }
 
-export function extractPublicContactsFromText(text = "", { sourceUrl = "", sourceContext = "公开页面原文", publishedAt = "" } = {}) {
+export function extractPublicContactsFromText(text = "", { sourceUrl = "", sourceType = "", sourceContext = "公开页面原文", publishedAt = "" } = {}) {
   const raw = String(text || "");
   if (!raw) return [];
   const contacts = [];
   const seen = new Set();
+  const requireExplicitProjectCtx =
+    sourceType === "authoritative_media"
+    || sourceType === "public_registry"
+    || MEDIA_OR_AGGREGATOR_URL_RE.test(String(sourceUrl || ""));
+
+  const isContextAcceptable = (idx, matchLen) => {
+    const before = raw.slice(Math.max(0, idx - 45), idx);
+    const around = raw.slice(Math.max(0, idx - 45), Math.min(raw.length, idx + matchLen + 35));
+    if (NON_PROJECT_CONTACT_CTX_RE.test(around)) return false;
+    if (requireExplicitProjectCtx && !EXPLICIT_PROJECT_CONTACT_CTX_RE.test(before)) return false;
+    return true;
+  };
 
   const pushContact = (contactType, contactValue, ctx) => {
     const val = String(contactValue || "").trim();
     if (!val) return;
+    if (contactType === "phone" && BAD_PHONE_RE.test(val)) return;
     const key = `${contactType}:${val.toLowerCase().replace(/[\s-]/g, "")}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -210,19 +259,28 @@ export function extractPublicContactsFromText(text = "", { sourceUrl = "", sourc
   };
 
   for (const m of raw.matchAll(PHONE_EXTRACT_RE)) {
-    pushContact("phone", m[1], /项目联系人|招标联系人|采购联系人/.test(raw) ? "项目联系人" : sourceContext);
+    const idx = m.index ?? 0;
+    if (!isContextAcceptable(idx, m[1].length)) continue;
+    const before = raw.slice(Math.max(0, idx - 40), idx);
+    pushContact("phone", m[1], /项目联系人|招标联系人|采购联系人|供应商联系电话/.test(before) ? "项目联系人" : sourceContext);
     if (contacts.length >= 4) break;
   }
   for (const m of raw.matchAll(EMAIL_EXTRACT_RE)) {
     const mail = m[1];
-    if (/(?:example\.com|test\.com|noreply|no-reply|webmaster|abuse@)/i.test(mail)) continue;
+    const idx = m.index ?? 0;
+    if (BAD_EMAIL_RE.test(mail)) continue;
+    if (!isContextAcceptable(idx, mail.length)) continue;
     pushContact("email", mail, sourceContext);
     if (contacts.length >= 6) break;
   }
   for (const m of raw.matchAll(WECHAT_EXTRACT_RE)) {
+    const idx = m.index ?? 0;
+    if (!isContextAcceptable(idx, m[0].length)) continue;
     if (!BAD_WECHAT_RE.test(m[1])) pushContact("wechat", m[1], sourceContext);
   }
   for (const m of raw.matchAll(QQ_EXTRACT_RE)) {
+    const idx = m.index ?? 0;
+    if (!isContextAcceptable(idx, m[0].length)) continue;
     pushContact("qq", m[1], sourceContext);
   }
 
@@ -235,8 +293,8 @@ export function extractStructuredProjectFromWebItem(item = {}, {
   city = "",
   today = beijingDateNow()
 } = {}) {
-  const title = compactText(item.title || "");
-  const snippet = compactText(item.snippet || item.excerpt || "");
+  const title = compactCjkSpaces(item.title || "");
+  const snippet = compactCjkSpaces(item.snippet || item.excerpt || "");
   const pageText = compactText(item.pageText || "");
   const url = String(item.url || "").trim();
   const publishedAt = String(item.pubDate || item.publishedAt || "").slice(0, 10);
@@ -245,6 +303,7 @@ export function extractStructuredProjectFromWebItem(item = {}, {
   if (LOW_QUALITY_PAGE_RE.test(title)) return null;
 
   const combined = `${title}\n${snippet}\n${pageText.slice(0, 2500)}`;
+  const detectedCity = detectBetterCity(province, city, `${title} ${snippet}`);
 
   // 严格业务准入：上游不能只凭公司名含“智算/算力”建档，必须存在实质项目/机房与阶段信号
   if (direction === "upstream") {
@@ -258,13 +317,17 @@ export function extractStructuredProjectFromWebItem(item = {}, {
     if (!hasCompute || !hasDemand) return null;
   }
 
-  // 提取标准项目名（绝不把残句/搜索词硬当项目名）
-  const projMatch = `${title} ${snippet}`.match(PROJECT_NAME_RE);
+  // 提取标准项目名（先清理新闻叹号/导语杂词，绝不把残句或跨界车企硬拼成算力项目名）
+  const cleanTitleForName = title
+    .replace(/^(?:公示[!！：:\s]*|重磅[!！：:\s]*|快讯[!！：:\s]*|总投资[\d.]+亿[!！，,\s]*|超[\d.]+亿元[!！，,\s]*|又一\s*|聚焦[\u4e00-\u9fa5]{2,8}[·•丨|:\s]*)/g, "")
+    .replace(/^[\u4e00-\u9fa5]{2,12}[：:丨|]\s*/, "");
+  const projMatch = `${cleanTitleForName} ${snippet}`.match(PROJECT_NAME_RE);
   const companies = [];
   const seenCo = new Set();
   for (const m of combined.matchAll(COMPANY_NAME_RE)) {
-    const name = compactText(m[1]);
-    if (!name || name.length < 5 || name.length > 32 || INVALID_CO_PREFIX_RE.test(name) || seenCo.has(name)) continue;
+    const name = compactCjkSpaces(m[1]).replace(/^(?:由|联合|依托|旗下|一期项目由|二期项目由)+/, "").trim();
+    if (!name || name.length < 5 || name.length > 30 || INVALID_CO_PREFIX_RE.test(name) || NON_COMPUTE_ENTITY_RE.test(name) || seenCo.has(name)) continue;
+    if (/联合/.test(name)) continue;
     seenCo.add(name);
     companies.push(name);
     if (companies.length >= 3) break;
@@ -272,20 +335,32 @@ export function extractStructuredProjectFromWebItem(item = {}, {
 
   const shortProv = String(province || "").replace(/(?:维吾尔|壮族|回族)?自治区$|省$|市$/, "").trim();
   const buildFallbackName = (co) => {
-    const cleanCo = String(co || "").replace(/^.*?(?:旗下|由|依托|公司)/, (m) => (m.endsWith("旗下") ? "" : m)).trim() || co;
-    const hasGeo = (city && cleanCo.includes(city)) || (shortProv && cleanCo.includes(shortProv));
-    return `${hasGeo ? "" : (city || shortProv)}${cleanCo}${direction === "upstream" ? "算力项目" : "算力需求"}`.slice(0, 42);
+    const cleanCo = String(co || "").replace(/^.*?(?:旗下|由|依托)/, "").trim() || co;
+    const geoPrefix = detectedCity || shortProv;
+    const hasGeo = (detectedCity && cleanCo.includes(detectedCity)) || (shortProv && cleanCo.includes(shortProv));
+    return `${hasGeo ? "" : geoPrefix}${cleanCo}${direction === "upstream" ? "算力项目" : "算力需求"}`.slice(0, 42);
   };
-  const projectName = projMatch
-    ? sanitizeNoForbidden(projMatch[1]).slice(0, 42)
+  const rawProjName = projMatch
+    ? sanitizeNoForbidden(projMatch[1])
+        .replace(/^(?:又一|新建|建设|打造|围绕|关于|公示[!！]?|重磅[!！]?)+/, "")
+        .trim()
+        .slice(0, 42)
+    : "";
+  const isGenericProjName = rawProjName && (
+    BAD_PROJ_NAME_PHRASE_RE.test(rawProjName)
+    || new RegExp(`^(?:${shortProv || "全国"}|${detectedCity || "本地"})?(?:智算中心|算力中心|超算中心|数据中心|算力基地|算力项目|智算项目|产业园|全国八大算力枢纽)$`).test(rawProjName)
+  );
+  const projectName = (rawProjName && !isGenericProjName)
+    ? rawProjName
     : (companies[0] ? buildFallbackName(companies[0]) : "");
-  if (!projectName || projectName.length < 5) return null;
+  if (!projectName || projectName.length < 5 || BAD_PROJ_NAME_PHRASE_RE.test(projectName)) return null;
 
   const sourceType = classifyPublicSourceType(url, title, `${snippet} ${pageText.slice(0, 800)}`);
   const creditCode = (combined.match(CREDIT_CODE_RE) || [])[1] || "";
   const models = [...new Set([...combined.matchAll(MODEL_HINT_RE)].map((m) => m[1].toUpperCase()))].slice(0, 4);
   const contacts = extractPublicContactsFromText(combined, {
     sourceUrl: url,
+    sourceType,
     sourceContext: sourceType === "tender_epc" ? "招标/采购公告公开联系" : "公开报道/官网",
     publishedAt
   });
@@ -326,7 +401,7 @@ export function extractStructuredProjectFromWebItem(item = {}, {
     projectName,
     direction,
     province,
-    city,
+    city: detectedCity || city,
     modelHints: models.join(" / "),
     resourceRole: direction === "downstream" ? "demand_owner" : "unknown",
     entities,

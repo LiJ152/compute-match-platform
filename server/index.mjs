@@ -1982,11 +1982,11 @@ export function createPlatformServer(options = {}) {
   const discoverCache = new Map();
   const DISCOVER_CACHE_TTL_MS = 15 * 60 * 1000;
 
-  async function fetchCcgpCandidates({ kw = "算力", bidType = 0, days = 30 }) {
+  async function fetchCcgpCandidates({ kw = "算力", bidType = 0, days = 30, pageIndex = 1 }) {
     const end = new Date();
     const start = new Date(end.getTime() - Math.min(90, Math.max(3, Number(days) || 30)) * 86_400_000);
     const fmt = (d) => `${d.getFullYear()}:${String(d.getMonth() + 1).padStart(2, "0")}:${String(d.getDate()).padStart(2, "0")}`;
-    const url = `http://search.ccgp.gov.cn/bxsearch?searchtype=1&page_index=1&bidSort=0&buyerName=&projectId=&pinMu=0&bidType=${Number(bidType) || 0}&dbselect=bidx&kw=${encodeURIComponent(kw)}&start_time=${encodeURIComponent(fmt(start))}&end_time=${encodeURIComponent(fmt(end))}&timeType=2&displayZone=&zoneId=&pppStatus=0&agentName=`;
+    const url = `http://search.ccgp.gov.cn/bxsearch?searchtype=1&page_index=${Math.max(1, Number(pageIndex) || 1)}&bidSort=0&buyerName=&projectId=&pinMu=0&bidType=${Number(bidType) || 0}&dbselect=bidx&kw=${encodeURIComponent(kw)}&start_time=${encodeURIComponent(fmt(start))}&end_time=${encodeURIComponent(fmt(end))}&timeType=2&displayZone=&zoneId=&pppStatus=0&agentName=`;
     try {
       const html = await fetchSafeHtml(url, 6500);
       if (!html) return { rateLimited: false, items: [] };
@@ -2617,14 +2617,26 @@ export function createPlatformServer(options = {}) {
 
     // 1. 按场景拉取对应水源（重型政采仅保留在手动 gov_tender，默认 4 路全为民营真客水源）
     if (cleanScene === "gov_tender" || cleanScene === "bid_winner") {
-      const ccgpKw = cleanKw || "算力";
       const bidType = cleanScene === "bid_winner" ? 7 : 0;
       const webQueries = buildOutboundDiscoveryQueries(cleanScene, { keyword: cleanKw, year: curYear });
+      const ccgpTasks = cleanKw
+        ? [
+            fetchCcgpCandidates({ kw: cleanKw, bidType, days: cleanDays, pageIndex: 1 }),
+            fetchCcgpCandidates({ kw: cleanKw, bidType, days: cleanDays, pageIndex: 2 })
+          ]
+        : [
+            fetchCcgpCandidates({ kw: "算力", bidType, days: cleanDays, pageIndex: 1 }),
+            fetchCcgpCandidates({ kw: "算力", bidType, days: cleanDays, pageIndex: 2 }),
+            fetchCcgpCandidates({ kw: "智算", bidType, days: cleanDays, pageIndex: 1 }),
+            fetchCcgpCandidates({ kw: "GPU", bidType, days: cleanDays, pageIndex: 1 })
+          ];
 
-      const [ccgpRes, webRes] = await Promise.all([
-        fetchCcgpCandidates({ kw: ccgpKw, bidType, days: cleanDays }),
+      const [ccgpResults, webRes] = await Promise.all([
+        Promise.all(ccgpTasks),
         runUnifiedWebSearch(webQueries[0], marketCfg, { freshness, count: 8 })
       ]);
+      const ccgpItems = ccgpResults.flatMap((r) => (Array.isArray(r?.items) ? r.items : []));
+      const ccgpRes = { items: ccgpItems };
       providerUsed = ccgpRes.items.length ? `ccgp+${webRes.providerUsed}` : webRes.providerUsed;
 
       for (const it of ccgpRes.items) {
@@ -2728,25 +2740,43 @@ export function createPlatformServer(options = {}) {
       }
     }
 
-    // URL 去重
+    // URL + 项目编号 + 剥离地方转发前缀标题的强去重（彻底杜绝同一中标单出现两条重复卡片）
+    const normalizeTenderDedupKey = (title = "") => {
+      const cleanT = String(title || "")
+        .replace(/^[［\[]\s*[^］\]]{2,24}\s*[］\]]\s*/g, "")
+        .replace(/\s+/g, "")
+        .trim();
+      const projCodeM = cleanT.match(/(?:项目编号|招标编号|采购编号)[:：]?\s*([A-Za-z0-9\-_]{6,32})/i)
+        || cleanT.match(/[（(]\s*([A-Za-z]{2,8}\d{4}[A-Za-z0-9\-_]{3,20})\s*[）)]/);
+      if (projCodeM) return `code:${projCodeM[1].toUpperCase()}`;
+      return `title:${cleanT.slice(0, 46).toLowerCase()}`;
+    };
+    const isCcgpScene = cleanScene === "bid_winner" || cleanScene === "gov_tender";
+    const poolCap = isCcgpScene ? 22 : 10;
+    const detailCap = isCcgpScene ? 18 : 8;
     const uniquePool = [];
     const seenUrls = new Set();
+    const seenDedupKeys = new Set();
     for (const row of rawPool) {
-      const key = row.url || row.title;
-      if (!key || seenUrls.has(key)) continue;
-      seenUrls.add(key);
+      const urlKey = row.url || row.title;
+      const tenderKey = normalizeTenderDedupKey(row.title);
+      if (!urlKey || seenUrls.has(urlKey) || (tenderKey && seenDedupKeys.has(tenderKey))) continue;
+      seenUrls.add(urlKey);
+      if (tenderKey) seenDedupKeys.add(tenderKey);
       uniquePool.push(row);
-      if (uniquePool.length >= 10) break;
+      if (uniquePool.length >= poolCap) break;
     }
 
-    // 2. 并发抓取前 8 条详情正文，提取真实采购人、中标人、预算万元、发布日期、截止时间与保表格结构正文
-    await Promise.all(uniquePool.slice(0, 8).map(async (row) => {
-      if (!row.url) return;
-      const html = await fetchSafeHtml(row.url, 5500);
-      if (!html) return;
-      const detail = parseTenderDetailHtml(html, row.title);
-      if (detail) row.detail = detail;
-    }));
+    // 2. 分批并发抓取详情正文（政采通道扩宽至 18 条，提升单轮真实可打通单量）
+    for (let i = 0; i < Math.min(uniquePool.length, detailCap); i += 6) {
+      await Promise.all(uniquePool.slice(i, i + 6).map(async (row) => {
+        if (!row.url) return;
+        const html = await fetchSafeHtml(row.url, 5500);
+        if (!html) return;
+        const detail = parseTenderDetailHtml(html, row.title);
+        if (detail) row.detail = detail;
+      }));
+    }
 
     const INVALID_BUYER_TITLE_RE = /^(?:20\d{2}\s*年度?|关于|公示|通知|公告|第[一二三四五六七八九十\d]+批)|(?:拟立项?|拟资助|拟支持|拟入选|拟发放|拟兑现|公示名单|通知公告|管理办法|实施方案|申报指南)$/;
     const GENERIC_TECH_CONCEPT_RE = /(?:大模型|大语言模型|语言模型|语音模型|多模态模型|视觉模型|模型训练|算法模型|算力平台|算力服务|解决方案|算力券|智算券|补贴资金|专项资金)$/;
@@ -2976,7 +3006,9 @@ export function createPlatformServer(options = {}) {
               && !(isWinnerOrSub && base._buyerOrAgentPhones?.includes(rawAiPhone))
               ? rawAiPhone
               : "";
-            const nextPhone = hit.verifiedPhone !== undefined ? safeAiPhone : base.phone;
+            const nextPhone = isWinnerOrSub
+              ? (hit.verifiedPhone !== undefined ? safeAiPhone : base.phone)
+              : (safeAiPhone || base.phone);
             const updated = {
               ...base,
               nickname: sanitizeForbiddenText(aiBuyer || base.nickname).slice(0, 60) || base.nickname,
@@ -3547,6 +3579,7 @@ export function createPlatformServer(options = {}) {
           aiCfg: readAiConfig(),
           runUnifiedWebSearch,
           fetchSafeHtml,
+          fetchCcgpCandidates,
           extractHtmlTablePreservingText,
           callDeepSeek,
           blockedNames: getFeedbackBlockSets().blockedNames,
@@ -5558,6 +5591,7 @@ export function createPlatformServer(options = {}) {
             aiCfg: readAiConfig(),
             runUnifiedWebSearch,
             fetchSafeHtml,
+            fetchCcgpCandidates,
             extractHtmlTablePreservingText,
             callDeepSeek,
             blockedNames: feedbackBlocks.blockedNames,
