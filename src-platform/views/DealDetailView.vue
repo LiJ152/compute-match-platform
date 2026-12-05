@@ -872,8 +872,10 @@ const evidenceOptions = computed(() => props.state.evidence.filter(item => (!pro
 const dealSummaryLine = computed(() => {
   const parts = []
   const contact = demand.value?.contacts?.[0]
-  const contactName = typeof contact === 'string' ? contact : (contact?.name || contact?.wechat || contact?.phone)
-  if (contactName) parts.push(`联系人：${contactName}`)
+  const rawContactName = typeof contact === 'string' ? contact.trim() : String(contact?.name || '').trim()
+  const cleanContactName = /^(?:联系人|机房对接人|对接人|未知|待补|-)$/.test(rawContactName) ? '' : rawContactName
+  const contactDisplay = cleanContactName || (typeof contact === 'object' ? (contact?.phone || contact?.wechat || contact?.email || contact?.qq || '') : '')
+  if (contactDisplay) parts.push(`联系人：${contactDisplay}`)
   const months = Number(contract.leaseMonths || demand.value?.rentMonths || 0)
   if (months > 0) parts.push(`租期 ${months} 个月`)
   const cards = Number(demand.value?.totalCards || 0)

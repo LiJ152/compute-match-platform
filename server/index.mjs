@@ -2727,9 +2727,13 @@ export function createPlatformServer(options = {}) {
       if (detail) row.detail = detail;
     }));
 
+    const INVALID_BUYER_TITLE_RE = /^(?:20\d{2}\s*年度?|关于|公示|通知|公告|第[一二三四五六七八九十\d]+批)|(?:拟立项?|拟资助|拟支持|拟入选|拟发放|拟兑现|公示名单|通知公告|管理办法|实施方案|申报指南)$/;
+    const GENERIC_TECH_CONCEPT_RE = /(?:大模型|大语言模型|语言模型|语音模型|多模态模型|视觉模型|模型训练|算法模型|算力平台|算力服务|解决方案|算力券|智算券|补贴资金|专项资金)$/;
     const cleanBuyerCandidate = (val) => {
-      const s = String(val || "").trim();
-      if (!s || /^[A-Za-z0-9_.-]+$/.test(s)) return "";
+      const s = String(val || "").replace(/\s+/g, " ").trim();
+      if (!s || s.length < 3 || /^[A-Za-z0-9_.-]+$/.test(s)) return "";
+      if (INVALID_BUYER_TITLE_RE.test(s)) return "";
+      if (GENERIC_TECH_CONCEPT_RE.test(s) && !CONCRETE_ORG_SUFFIX_RE.test(s)) return "";
       return s;
     };
 
@@ -2801,11 +2805,17 @@ export function createPlatformServer(options = {}) {
           continue;
         }
       }
+      const cleanTitleFallback = cleanBuyerCandidate(titleFallback);
+      const validTitleEntity = cleanTitleFallback && CONCRETE_ORG_SUFFIX_RE.test(cleanTitleFallback) ? cleanTitleFallback : "";
       const unitName = cleanScene === "bid_winner"
         ? extractedWinnerClean
         : isVoucherScene
-          ? (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "算力券公示单位")
-          : (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || titleFallback || "潜在用卡企业");
+          ? (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || validTitleEntity)
+          : (cleanBuyerCandidate(d.subsidyCompany) || cleanBuyerCandidate(d.buyerUnit) || validHint || validTitleEntity);
+      if (!unitName) {
+        filteredJunkCount += 1;
+        continue;
+      }
 
       let daysLeft = null;
       let isExpired = false;

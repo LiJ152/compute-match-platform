@@ -130,16 +130,16 @@
         <span class="muted small">{{ filteredDeals.length }} 笔商机</span>
       </div>
       <div class="table-wrap">
-        <table class="table">
+        <table class="table deal-list-table">
           <thead>
             <tr>
-              <th style="width:24%">商机 / 客户</th>
-              <th style="width:17%">配对货源 / 同行</th>
-              <th style="width:15%">精细阶段</th>
-              <th style="width:10%">预计净赚</th>
+              <th style="width:22%">商机 / 客户</th>
+              <th style="width:16%">配对货源 / 同行</th>
+              <th style="width:128px">精细阶段</th>
+              <th style="width:90px">预计净赚</th>
               <th style="width:16%">下一步行动</th>
-              <th style="width:9%">期限</th>
-              <th style="width:9%;text-align:right">操作</th>
+              <th style="width:74px">期限</th>
+              <th class="deal-op-col" style="width:102px;text-align:right">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -162,7 +162,7 @@
               <td class="num text-teal">{{ state.role === 'boss' ? money(dealNetProfit(deal)) : '已隐藏' }}</td>
               <td :title="deal.nextStep || '待补下一步'">{{ deal.nextStep || '待补下一步' }}</td>
               <td><span :class="isOverdue(deal) ? 'text-red' : ''">{{ dueLabel(deal) }}</span></td>
-              <td style="text-align:right"><button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button></td>
+              <td class="deal-op-col" style="text-align:right"><button class="chip-followup-btn" type="button" @click.stop="openQuickFollowup(deal)">+ 记跟进</button></td>
             </tr>
             <tr v-if="!filteredDeals.length">
               <td colspan="7" class="empty">
@@ -683,9 +683,12 @@ function dropOnColumn(col) {
 .col-head-left span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stage-empty { padding: 30px 8px; font-size: .86rem; }
 .list-card { overflow: hidden; }
+.deal-list-table { width: 100%; table-layout: fixed; min-width: 740px; }
+.deal-list-table th, .deal-list-table td { overflow: hidden; text-overflow: ellipsis; }
+.deal-list-table .deal-op-col { width: 102px; min-width: 102px; white-space: nowrap; overflow: visible !important; padding-right: 12px; }
 .table-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: var(--brand); text-align: left; font-size: .88rem; font-weight: 600; }
 .table td small { display: block; margin-top: 4px; color: var(--ink-3); font-size: .84rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stage-select { width: 100%; min-width: 118px; max-width: 148px; min-height: 30px; padding: 3px 6px; font-size: .86rem; }
+.stage-select { width: 100%; min-width: 108px; max-width: 136px; min-height: 30px; padding: 3px 6px; font-size: .86rem; }
 .chip-followup-btn {
   flex-shrink: 0; white-space: nowrap;
   padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line);

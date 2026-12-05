@@ -606,7 +606,9 @@ export function mergeCrossChannelLeads(existingLeads = [], incomingLeads = []) {
 
 // ==================== 上游机房 / 算力中心 3 路寻源与严进分级引擎 ====================
 
-const UPSTREAM_CARRIER_RE = /(?:中国移动|中国联通|中国电信|中国铁塔|中国广电|移动云|联通云|天翼云|政企客户分公司|通信集团|通信有限公司|广播电视网络)/;
+const UPSTREAM_CARRIER_RE = /(?:中国移动|中国联通|中国联合网络通信|中国电信|中国铁塔|中国广电|联通(?:（[^）]{1,12}）|\([^)]{1,12}\))?产业互联网|联通数科|中移(?:系统集成|互联网|信息|在线|设计院|物联网|软件|智算)?|中电信|电信数智|中电(?:鸿信|万维|福富)|移动云|联通云|天翼云|政企客户分公司|通信集团|通信有限公司|电信股份|移动通信集团|联合网络通信|广播电视网络)/;
+const UPSTREAM_BUYER_SUBSIDY_NOTICE_RE = /(?:拟资助|拟支持|拟发放|拟兑现|拟立项|拟补助|补贴公示|补助公示|资金公示|算力券.{0,12}(?:申领|发放|兑现|补贴|拟支持|拟资助|申报|名单))/;
+const UPSTREAM_SUPPLY_LIST_TITLE_RE = /(?:供给方|服务商|提供方|资源池|入围机房|合作机房|算力服务机构|算力中心名单|智算中心名单|许可证发放)/;
 const UPSTREAM_PUBLIC_CLOUD_RE = /(?:阿里云|腾讯云|华为云|百度智能云|火山引擎|京东云|金山云|UCloud|优刻得|AWS|Azure|Google\s*Cloud)/i;
 const UPSTREAM_GOV_NOISE_RE = /(?:人民政府|大数据(?:应用发展)?(?:管理)?局|发展和改革|经信局|工信局|科技局|财政局|数据局|招标代理|采购代理|代理有限公司|医院|海关|疾控|气象局|气象信息中心|规划院|新闻网|日报社|巡视组|纪检|党委|工商银行|农业银行|建设银行|中国银行|交通银行|邮储银行|招商银行|中信银行|工银理财|农银理财|建银理财|证券股份|基金管理|保险股份|信托有限|大学|学院|中学|小学|报社|日报|京报网|新华社|人民网|中新网)/;
 const UPSTREAM_NEWS_NOISE_RE = /(?:巡视组|党组|纪检|正式发布|正式上线|启动仪式|揭牌仪式|峰会开幕|论坛召开|京报网|新华社|人民网|中新网|证券时报|财联社|东方财富网|同花顺|股吧)/;
@@ -1210,6 +1212,12 @@ export async function runUpstreamDiscoverySweep({
       }
 
       if (UPSTREAM_NEWS_NOISE_RE.test(title) && job.route !== "ccgp_win_supply") {
+        filteredCount += 1;
+        continue;
+      }
+
+      // 拦截买方算力券补贴/拟资助公示，避免把“补贴申报公示”误挂成上游机房的放盘来源
+      if (UPSTREAM_BUYER_SUBSIDY_NOTICE_RE.test(title) && !UPSTREAM_SUPPLY_LIST_TITLE_RE.test(title)) {
         filteredCount += 1;
         continue;
       }

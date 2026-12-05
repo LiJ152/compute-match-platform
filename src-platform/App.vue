@@ -20,14 +20,14 @@
 
         <nav class="rail-nav">
 
-          <button :class="['rail-item', { active: navPage === 'dashboard' }]" type="button" title="工作台" @click="go('dashboard')">
+          <button :class="['rail-item', { active: navPage === 'dashboard' }]" type="button" title="工作台" @mouseenter="prefetchView('dashboard')" @click="go('dashboard')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
               <span class="rail-label">工作台</span>
             </span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'match' }]" type="button" :title="reviewCount ? `撮合大厅 · ${reviewCount} 批货源待书面核验` : '撮合大厅'" @click="go('match')">
+          <button :class="['rail-item', { active: navPage === 'match' }]" type="button" :title="reviewCount ? `撮合大厅 · ${reviewCount} 批货源待书面核验` : '撮合大厅'" @mouseenter="prefetchView('match')" @click="go('match')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/></svg>
               <span class="rail-label">撮合大厅</span>
@@ -35,7 +35,7 @@
             <span v-if="reviewCount" class="rail-badge" :title="`有 ${reviewCount} 批货源待书面核验，建议优先核验再推单`">{{ reviewCount }}</span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'deals' }]" type="button" title="在谈单子" @click="go('deals')">
+          <button :class="['rail-item', { active: navPage === 'deals' }]" type="button" title="在谈单子" @mouseenter="prefetchView('deals')" @click="go('deals')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
               <span class="rail-label">在谈单子</span>
@@ -43,7 +43,7 @@
             <span v-if="lateCount" class="rail-badge warn" :title="`有 ${lateCount} 笔商机超期`">{{ lateCount }}</span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'leases' }]" type="button" :title="expiringLeaseCount ? `在租台账 · ${expiringLeaseCount} 笔即将到期` : '在租台账'" @click="go('leases')">
+          <button :class="['rail-item', { active: navPage === 'leases' }]" type="button" :title="expiringLeaseCount ? `在租台账 · ${expiringLeaseCount} 笔即将到期` : '在租台账'" @mouseenter="prefetchView('leases')" @click="go('leases')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="7" rx="2"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 7.5h.01M6 16.5h.01M10 7.5h8M10 16.5h8"/></svg>
               <span class="rail-label">在租台账</span>
@@ -52,14 +52,14 @@
             <span v-else-if="activeLeasesList.length" class="rail-badge">{{ activeLeasesList.length }}</span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'intermediaries' }]" type="button" title="人脉同行" @click="go('intermediaries')">
+          <button :class="['rail-item', { active: navPage === 'intermediaries' }]" type="button" title="人脉同行" @mouseenter="prefetchView('intermediaries')" @click="go('intermediaries')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
               <span class="rail-label">人脉同行</span>
             </span>
           </button>
 
-          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 条待跟进线索（上游机房 / 下游客户）` : '找客鱼塘'" @click="go('fishpond')">
+          <button :class="['rail-item', { active: navPage === 'fishpond' }]" type="button" :title="freshFishpondLeadCount ? `找客鱼塘 · ${freshFishpondLeadCount} 条待跟进线索（上游机房 / 下游客户）` : '找客鱼塘'" @mouseenter="prefetchView('fishpond')" @click="go('fishpond')">
             <span class="rail-item-main">
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
               <span class="rail-label">找客鱼塘</span>
@@ -71,7 +71,7 @@
         <div class="rail-group">
           <div class="rail-section-label">数据台账</div>
           <nav class="rail-nav">
-            <button :class="['rail-item', { active: navPage === 'demands' }]" type="button" title="需求全表" @click="go('demands')">
+            <button :class="['rail-item', { active: navPage === 'demands' }]" type="button" title="需求全表" @mouseenter="prefetchView('demands')" @click="go('demands')">
               <span class="rail-item-main">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                 <span class="rail-label">需求全表</span>
@@ -79,7 +79,7 @@
               <span v-if="demandCount" class="rail-badge">{{ demandCount }}</span>
             </button>
 
-            <button :class="['rail-item', { active: navPage === 'resources' }]" type="button" title="货源全表" @click="go('resources')">
+            <button :class="['rail-item', { active: navPage === 'resources' }]" type="button" title="货源全表" @mouseenter="prefetchView('resources')" @click="go('resources')">
               <span class="rail-item-main">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="1.5"/><rect x="2" y="14" width="20" height="7" rx="1.5"/><path d="M6 6.5h.01M6 17.5h.01"/></svg>
                 <span class="rail-label">货源全表</span>
@@ -87,7 +87,7 @@
               <span v-if="resourceCount" class="rail-badge">{{ resourceCount }}</span>
             </button>
 
-            <button :class="['rail-item', { active: navPage === 'spec-kb' }]" type="button" title="算力装机库" @click="go('spec-kb')">
+            <button :class="['rail-item', { active: navPage === 'spec-kb' }]" type="button" title="算力装机库" @mouseenter="prefetchView('spec-kb')" @click="go('spec-kb')">
               <span class="rail-item-main">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
                 <span class="rail-label">算力装机库</span>
@@ -180,21 +180,19 @@
       </div>
 
       <main class="main-shell">
-        <Transition name="page-fade" mode="out-in">
-          <component
-            :is="currentView"
-            :key="page + ':' + selectedId"
-            :state="state"
-            :api="api"
-            :selected-id="selectedId"
-            @navigate="navigate"
-            @open-deal="onRecordDealCreated"
-            @notify="notify"
-            @record="openRecord"
-            @open-settings="openSettings"
-            @open-profile="openEntityProfile"
-          />
-        </Transition>
+        <component
+          :is="currentView"
+          :key="page + ':' + selectedId"
+          :state="state"
+          :api="api"
+          :selected-id="selectedId"
+          @navigate="navigate"
+          @open-deal="onRecordDealCreated"
+          @notify="notify"
+          @record="openRecord"
+          @open-settings="openSettings"
+          @open-profile="openEntityProfile"
+        />
       </main>
     </div>
 
@@ -327,11 +325,11 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pageToLocation } from './router.js'
 import { isSuccessToastText } from './motion.js'
-import { state, cloudSyncStatus, getCloudRev, hasUnsyncedLocalChanges, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, syncAfterVisibilityReturn, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, convertFishpondLeadToResource, convertFishpondLeadToIntermediary, saveXhsPublishLog, deleteXhsPublishLog } from './data.js'
+import { state, cloudSyncStatus, getCloudRev, hasUnsyncedLocalChanges, hydrateFromCloud, setCloudSyncEnabled, flushCloudSync, flushCloudSyncKeepalive, syncAfterVisibilityReturn, clearLocalBusinessState, loadCloudLatest, forceCloudPush, resetDemo as resetPlatformDemo, retryPersist as retryPlatformPersist, makeId, saveDemand, saveResource, saveResourceCredit, saveAttachment, saveDeal, updateDealStage, reopenDeal, addFollowUp, saveQuote, saveFee, saveIntermediaryFee, saveIntermediary, saveMatch, evaluateMatch, computeSpreadHint, attachResourceToDeal, saveIntentEvent, getResourceMissingFields, getDemandMissingFields, buildResourceFollowUpText, buildDemandFollowUpText, buildGroupSourcingText, buildMultiNodeCompareText, buildInternalSettlementText, buildIntermediarySettlementText, createDealFromMatch, addEvidence, deleteDemand, deleteResource, deleteDeal, deleteIntermediary, renewResourceValidity, setResourceListingStatus, saveScreenshotEvidence, uploadScreenshotEvidence, deleteEvidence, saveContact, deleteContact, getAllContacts, recordQuoteDispatch, getRecentQuotesForCustomer, saveDealPoc, saveDealRegistration, computeLeaseEndDate, formatLocalDate, buildFinancialCsv, calculateProfit, reverseCalculateDeal, computeQuickFollowUpDate, getDealLastActivityAt, isStaleDeal, getStaleDeals, isDemandUntouched, findDuplicateRecords, mergeBatchLeadIntoExisting, getEntityProfile, buildDailyBriefText, convertComputeUnitPrices, DEFAULT_QUICK_PHRASES, changeTaxConfig, saveModelCatalog, saveSpecBenchmark, resetSpecBenchmark, saveSettings, exportBackupData, importBackupData, saveFishpondPost, deleteFishpondPost, touchFishpondPostChecked, saveFishpondLeads, updateFishpondLeadStatus, updateFishpondLeadFields, addFishpondLeadNote, markFishpondLeadContacted, linkFishpondLeadToDemand, deleteFishpondLead, purgeDirtyFishpondLeads, convertFishpondLeadToDemand, convertFishpondLeadToResource, convertFishpondLeadToIntermediary, saveXhsPublishLog, deleteXhsPublishLog, isUpstreamCarrierLead } from './data.js'
 function reloadOnceForChunkError() {
   try {
     const key = 'suanli_chunk_reload_at'
@@ -344,31 +342,73 @@ function reloadOnceForChunkError() {
     window.location.reload()
   }
 }
+const AsyncViewLoading = {
+  render() {
+    return h('div', { class: 'page', style: 'padding:28px 24px;color:var(--ink-3);font-size:13px' }, '正在打开页面…')
+  }
+}
 function safeAsyncComponent(loader) {
   return defineAsyncComponent({
     loader: () => loader().catch((err) => {
       reloadOnceForChunkError()
       throw err
     }),
+    loadingComponent: AsyncViewLoading,
+    delay: 140,
     onError(_err, _retry, fail) {
       reloadOnceForChunkError()
       fail()
     }
   })
 }
-const LoginView = safeAsyncComponent(() => import('./views/LoginView.vue'))
-const DashboardView = safeAsyncComponent(() => import('./views/DashboardView.vue'))
-const DealBoardView = safeAsyncComponent(() => import('./views/DealBoardView.vue'))
-const MatchHallView = safeAsyncComponent(() => import('./views/MatchHallView.vue'))
-const DemandListView = safeAsyncComponent(() => import('./views/DemandListView.vue'))
-const DemandDetailView = safeAsyncComponent(() => import('./views/DemandDetailView.vue'))
-const ResourceListView = safeAsyncComponent(() => import('./views/ResourceListView.vue'))
-const DealDetailView = safeAsyncComponent(() => import('./views/DealDetailView.vue'))
-const NewDealView = safeAsyncComponent(() => import('./views/NewDealView.vue'))
-const ActiveLeasesView = safeAsyncComponent(() => import('./views/ActiveLeasesView.vue'))
-const IntermediaryView = safeAsyncComponent(() => import('./views/IntermediaryView.vue'))
-const GrowthFishpondView = safeAsyncComponent(() => import('./views/GrowthFishpondView.vue'))
-const SpecBuilderView = safeAsyncComponent(() => import('./views/SpecBuilderView.vue'))
+const VIEW_LOADERS = {
+  login: () => import('./views/LoginView.vue'),
+  dashboard: () => import('./views/DashboardView.vue'),
+  deals: () => import('./views/DealBoardView.vue'),
+  match: () => import('./views/MatchHallView.vue'),
+  demands: () => import('./views/DemandListView.vue'),
+  'demand-detail': () => import('./views/DemandDetailView.vue'),
+  resources: () => import('./views/ResourceListView.vue'),
+  'deal-detail': () => import('./views/DealDetailView.vue'),
+  'new-deal': () => import('./views/NewDealView.vue'),
+  leases: () => import('./views/ActiveLeasesView.vue'),
+  intermediaries: () => import('./views/IntermediaryView.vue'),
+  fishpond: () => import('./views/GrowthFishpondView.vue'),
+  'spec-kb': () => import('./views/SpecBuilderView.vue')
+}
+const prefetchedViews = new Set()
+function prefetchView(name) {
+  const loader = VIEW_LOADERS[name]
+  if (!loader || prefetchedViews.has(name)) return
+  prefetchedViews.add(name)
+  loader().catch(() => { prefetchedViews.delete(name) })
+}
+function schedulePrefetchMainViews() {
+  const keys = ['dashboard', 'match', 'deals', 'fishpond', 'resources', 'demands', 'leases', 'intermediaries', 'spec-kb', 'deal-detail']
+  const run = () => {
+    keys.forEach((k, idx) => {
+      setTimeout(() => prefetchView(k), idx * 90)
+    })
+  }
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 1500 })
+  } else {
+    setTimeout(run, 600)
+  }
+}
+const LoginView = safeAsyncComponent(VIEW_LOADERS.login)
+const DashboardView = safeAsyncComponent(VIEW_LOADERS.dashboard)
+const DealBoardView = safeAsyncComponent(VIEW_LOADERS.deals)
+const MatchHallView = safeAsyncComponent(VIEW_LOADERS.match)
+const DemandListView = safeAsyncComponent(VIEW_LOADERS.demands)
+const DemandDetailView = safeAsyncComponent(VIEW_LOADERS['demand-detail'])
+const ResourceListView = safeAsyncComponent(VIEW_LOADERS.resources)
+const DealDetailView = safeAsyncComponent(VIEW_LOADERS['deal-detail'])
+const NewDealView = safeAsyncComponent(VIEW_LOADERS['new-deal'])
+const ActiveLeasesView = safeAsyncComponent(VIEW_LOADERS.leases)
+const IntermediaryView = safeAsyncComponent(VIEW_LOADERS.intermediaries)
+const GrowthFishpondView = safeAsyncComponent(VIEW_LOADERS.fishpond)
+const SpecBuilderView = safeAsyncComponent(VIEW_LOADERS['spec-kb'])
 const RecordDrawer = safeAsyncComponent(() => import('./components/RecordDrawer.vue'))
 const GlobalSettingsModal = safeAsyncComponent(() => import('./components/GlobalSettingsModal.vue'))
 const GlobalAiReplyModal = safeAsyncComponent(() => import('./components/GlobalAiReplyModal.vue'))
@@ -481,18 +521,20 @@ const freshFishpondLeadCount = computed(() => {
   return (state.fishpondLeads || []).filter(item => {
     if (state.settings.hideDemo && item.isDemo) return false
     if (item.status && item.status !== 'fresh') return false
-    if (item.isCarrier || item.upstreamTier === 'tier_c_carrier') return false
-    if (item.isExpired) return false
-    if (item.deadline && item.deadline < todayStr) return false
-    if (Number(item.daysAgo) > 5) return false
-    if (item.capturedDate) {
-      const capMs = new Date(item.capturedDate + 'T00:00:00').getTime()
-      if (Math.floor((todayMs - capMs) / 86_400_000) > 5) return false
-    }
-    // 口径与鱼塘主屏一致：下游无任何联系方式的线索在「待补联系方式」子列，不计入主待办红点
+    if (isUpstreamCarrierLead(item)) return false
     const isUpstream = item.leadRole === 'upstream'
+    if (!isUpstream && !item.manualImported) {
+      if (item.isExpired) return false
+      if (item.deadline && item.deadline < todayStr) return false
+      if (Number(item.daysAgo) > 5) return false
+      if (item.capturedDate) {
+        const capMs = new Date(item.capturedDate + 'T00:00:00').getTime()
+        if (Math.floor((todayMs - capMs) / 86_400_000) > 5) return false
+      }
+    }
+    // 口径与鱼塘主屏一致：无任何联系方式的线索在「待补联系方式」子列，不计入主待办红点
     const hasDirectContact = Boolean(String(item.phone || item.contactPhone || item.wechat || item.email || item.qq || '').trim())
-    if (!isUpstream && !hasDirectContact) return false
+    if (!hasDirectContact) return false
     return true
   }).length
 })
@@ -874,6 +916,7 @@ watch(cloudSyncStatus, (status) => {
 })
 const pendingRedirectPath = ref('')
 function onEnterAfterLogin() {
+  schedulePrefetchMainViews()
   const target = pendingRedirectPath.value
   pendingRedirectPath.value = ''
   if (target && target !== '/login' && target !== '/') {
@@ -1127,6 +1170,9 @@ onMounted(async () => {
     // 非云端托管环境保持本地模式
   } finally {
     authChecking.value = false
+    if (!cloudMode.value || cloudAuthed.value) {
+      schedulePrefetchMainViews()
+    }
   }
 })
 onUnmounted(() => {

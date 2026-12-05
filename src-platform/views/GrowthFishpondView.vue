@@ -123,10 +123,10 @@
                   {{ activeTrack === 'upstream' ? '待核验' : '待联系' }} <span class="qv-count">{{ activeTrack === 'upstream' ? upstreamFreshVisibleCount : downstreamFreshLeads.length }}</span>
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'contacted' }]" @click="leadStatusTab = 'contacted'">
-                  已联系 <span class="qv-count">{{ contactedLeads.length }}</span>
+                  已联系 <span class="qv-count">{{ activeTrack === 'upstream' ? upstreamContactedVisibleCount : contactedLeads.length }}</span>
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'no_contact' }]" @click="leadStatusTab = 'no_contact'">
-                  待补联系方式 <span class="qv-count">{{ noContactLeads.length }}</span>
+                  待补联系方式 <span class="qv-count">{{ activeTrack === 'upstream' ? upstreamNoContactVisibleCount : noContactLeads.length }}</span>
                 </button>
                 <button type="button" :class="['qv-pill', { active: leadStatusTab === 'converted' }]" @click="leadStatusTab = 'converted'">
                   {{ activeTrack === 'upstream' ? '已入库' : '已转需求' }} <span class="qv-count">{{ convertedLeads.length }}</span>
@@ -1918,7 +1918,8 @@ import {
   BROKERAGE_ANTI_PITFALL_PLAYBOOK,
   UPSTREAM_VERIFY_TRIO,
   checkCorpScaleMismatch,
-  calculateUpstreamAllInMonthly
+  calculateUpstreamAllInMonthly,
+  isUpstreamCarrierLead
 } from '../data.js'
 import { decodeChatFileBuffer, analyzeGroupChat } from '../chatparse.js'
 
@@ -2720,17 +2721,25 @@ function runUpstreamLocalParse() {
     return
   }
   const demoFlag = Boolean(isSamplePaste.value)
-  const saved = props.api.saveFishpondLeads(parsed.leads.map((l) => ({ ...l, leadRole: 'upstream', isDemo: demoFlag })))
+  const saved = props.api.saveFishpondLeads(parsed.leads.map((l) => ({
+    ...l,
+    leadRole: 'upstream',
+    manualImported: !demoFlag,
+    isDemo: demoFlag
+  })))
   const mergedCount = Number(saved.mergedCount) || 0
   activeTab.value = 'cockpit'
   activeTrack.value = 'upstream'
-  const nonCarrierFirst = (saved.find((x) => !x.isCarrier && contactTier(x) >= 1)
-    || saved.mergedLeads?.find((x) => !x.isCarrier && contactTier(x) >= 1)
-    || saved.find((x) => !x.isCarrier)
-    || saved.mergedLeads?.find((x) => !x.isCarrier)
+  const nonCarrierFirst = (saved.find((x) => !isUpstreamCarrierLead(x) && contactTier(x) >= 1)
+    || saved.mergedLeads?.find((x) => !isUpstreamCarrierLead(x) && contactTier(x) >= 1)
+    || saved.find((x) => !isUpstreamCarrierLead(x))
+    || saved.mergedLeads?.find((x) => !isUpstreamCarrierLead(x))
     || saved[0]
     || saved.mergedLeads?.[0])
+  if (nonCarrierFirst && isUpstreamCarrierLead(nonCarrierFirst)) showCarriers.value = true
   leadStatusTab.value = (nonCarrierFirst && contactTier(nonCarrierFirst) === 0) ? 'no_contact' : 'fresh'
+  queueSearch.value = ''
+  showAllQueueLeads.value = true
   if (nonCarrierFirst) selectLead(nonCarrierFirst)
   lastParseSummary.value = `提取完成：收入 ${saved.length} 条上游机房${mergedCount ? `（补全已有 ${mergedCount} 条）` : ''} · 剔除 ${parsed.stats.noiseCount} 条单卡/空壳噪音${parsed.stats.carrierCount ? ` · 已默认折叠 ${parsed.stats.carrierCount} 家运营商` : ''}`
   emit('notify', `已收入 ${saved.length || mergedCount} 家上游机房线索，并自动踢掉 ${parsed.stats.noiseCount} 条单卡/空壳垃圾`)
@@ -2756,7 +2765,14 @@ function runLocalParse() {
     return
   }
   const demoFlag = Boolean(isSamplePaste.value)
-  const payloadLeads = parsed.leads.map((l) => ({ ...l, isDemo: demoFlag }))
+  const payloadLeads = parsed.leads.map((l) => ({
+    ...l,
+    manualImported: !demoFlag,
+    isExpired: false,
+    status: 'fresh',
+    capturedDate: dateToday(),
+    isDemo: demoFlag
+  }))
   const saved = props.api.saveFishpondLeads(payloadLeads, { postId: selectedPost.value?.id || '' })
   const mergedCount = Number(saved.mergedCount) || 0
   if (parsed.mode === 'tender') {
@@ -2773,10 +2789,10 @@ function runLocalParse() {
   if (saved.length) {
     activeTab.value = 'cockpit'
     activeTrack.value = 'downstream'
-    const firstPick = saved.find((x) => x.status !== 'archived' && contactTier(x) >= 1) || saved[0]
-    leadStatusTab.value = firstPick.status === 'archived'
-      ? 'archived'
-      : (contactTier(firstPick) === 0 ? 'no_contact' : 'fresh')
+    const firstPick = saved.find((x) => contactTier(x) >= 1) || saved[0]
+    leadStatusTab.value = contactTier(firstPick) === 0 ? 'no_contact' : 'fresh'
+    queueSearch.value = ''
+    showAllQueueLeads.value = true
     selectLead(firstPick)
     showSocialModal.value = false
     emit('notify', `成功筛出 ${saved.length} 位意向买家，右侧已自动备好联系话术`)
@@ -2784,9 +2800,9 @@ function runLocalParse() {
     activeTab.value = 'cockpit'
     activeTrack.value = 'downstream'
     const firstMerged = saved.mergedLeads[0]
-    leadStatusTab.value = firstMerged.status === 'archived'
-      ? 'archived'
-      : (contactTier(firstMerged) === 0 ? 'no_contact' : 'fresh')
+    leadStatusTab.value = contactTier(firstMerged) === 0 ? 'no_contact' : 'fresh'
+    queueSearch.value = ''
+    showAllQueueLeads.value = true
     selectLead(firstMerged)
     showSocialModal.value = false
     emit('notify', '同买家已在右侧名单中，已智能合并补全字段（不重复建卡）')
@@ -2912,8 +2928,8 @@ const statusTabLabel = computed(() => {
 function effectiveLeadStatus(lead) {
   if (!lead) return 'archived'
   if (lead.status === 'converted' || lead.status === 'contacted' || lead.status === 'archived') return lead.status
-  // 上游机房不做 5 天过期强归档（机房资源长期有效）
-  if (lead.leadRole === 'upstream') return 'fresh'
+  // 上游机房与用户手工导入线索不做 5 天过期强归档（避免手工粘贴刚入池却被静默隐藏）
+  if (lead.leadRole === 'upstream' || lead.manualImported) return 'fresh'
   if (lead.isExpired) return 'archived'
   if (lead.deadline && lead.deadline < dateToday()) return 'archived'
   if (Number(lead.daysAgo) > 5) return 'archived'
@@ -2936,7 +2952,7 @@ const downstreamAllLeads = computed(() => allVisibleLeads.value.filter(l => l.le
 const trackScopedLeads = computed(() => activeTrack.value === 'upstream' ? upstreamAllLeads.value : downstreamAllLeads.value)
 
 function upstreamTierBadge(lead) {
-  if (lead?.isCarrier || lead?.upstreamTier === 'tier_c_carrier') {
+  if (isUpstreamCarrierLead(lead)) {
     return { color: 'gray', label: '⚪ 运营商机房' }
   }
   if (lead?.upstreamTier === 'tier_a') {
@@ -3038,8 +3054,10 @@ const upstreamFreshLeads = computed(() =>
 function leadStaleDays(lead) {
   return computeLeadStaleDays(lead, { today: todayStr.value })
 }
-const upstreamFreshVisibleCount = computed(() => upstreamFreshLeads.value.filter(l => !l.isCarrier && l.upstreamTier !== 'tier_c_carrier').length)
-const upstreamCarrierCount = computed(() => upstreamAllLeads.value.filter(l => l._effectiveStatus === 'fresh' && contactTier(l) >= 1 && (l.isCarrier || l.upstreamTier === 'tier_c_carrier')).length)
+const upstreamFreshVisibleCount = computed(() => upstreamFreshLeads.value.filter(l => !isUpstreamCarrierLead(l)).length)
+const upstreamContactedVisibleCount = computed(() => contactedLeads.value.filter(l => !isUpstreamCarrierLead(l)).length)
+const upstreamNoContactVisibleCount = computed(() => noContactLeads.value.filter(l => !isUpstreamCarrierLead(l)).length)
+const upstreamCarrierCount = computed(() => upstreamAllLeads.value.filter(l => l._effectiveStatus === 'fresh' && contactTier(l) >= 1 && isUpstreamCarrierLead(l)).length)
 
 const downstreamFreshLeads = computed(() =>
   downstreamAllLeads.value
@@ -3090,24 +3108,25 @@ const statusScopedBaseLeads = computed(() => {
 
 const foldedCarrierCount = computed(() => {
   if (activeTrack.value !== 'upstream') return 0
-  return statusScopedBaseLeads.value.filter((l) => l.isCarrier || l.upstreamTier === 'tier_c_carrier').length
+  return statusScopedBaseLeads.value.filter((l) => isUpstreamCarrierLead(l)).length
 })
 
 const filteredQueueLeads = computed(() => {
   let list = statusScopedBaseLeads.value
+  const kw = queueSearch.value.trim().toLowerCase()
   if (activeTrack.value === 'upstream') {
-    if (!showCarriers.value) {
-      list = list.filter((l) => !l.isCarrier && l.upstreamTier !== 'tier_c_carrier')
+    // 搜索框有关键词时自动穿透折叠，确保搜运营商/机房名不会静默搜空
+    if (!showCarriers.value && !kw) {
+      list = list.filter((l) => !isUpstreamCarrierLead(l))
     }
   } else {
-    if (leadStatusTab.value === 'fresh' && onlyTodayNew.value) {
+    if (leadStatusTab.value === 'fresh' && onlyTodayNew.value && !kw) {
       list = list.filter((l) => isTodayNewLead(l))
     }
   }
-  const kw = queueSearch.value.trim().toLowerCase()
   if (kw) {
     list = list.filter((l) => {
-      const hay = [l.nickname, l.modelText, l.regionHint, l.platform, l.summary, l.rawText, l.phone, l.wechat, l.email, l.qq].join(' ').toLowerCase()
+      const hay = [l.nickname, l.winnerCompany, l.modelText, l.regionHint, l.platform, l.summary, l.rawText, l.phone, l.wechat, l.email, l.qq].join(' ').toLowerCase()
       return hay.includes(kw)
     })
   }
@@ -3392,7 +3411,7 @@ function focusLeadById(rawId) {
   if (!found) return false
   activeTab.value = 'cockpit'
   activeTrack.value = found.leadRole === 'upstream' ? 'upstream' : 'downstream'
-  if (found.isCarrier || found.upstreamTier === 'tier_c_carrier') showCarriers.value = true
+  if (isUpstreamCarrierLead(found)) showCarriers.value = true
   leadStatusTab.value = (found._effectiveStatus !== 'converted' && found._effectiveStatus !== 'archived' && contactTier(found) === 0)
     ? 'no_contact'
     : (found._effectiveStatus || 'fresh')

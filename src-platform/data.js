@@ -123,7 +123,8 @@ import {
   normalizeQuoteToMonthlyMachine,
   calculateUpstreamAllInMonthly,
   evaluateResourceAllInMonthly,
-  normalizeUpstreamEntityKey
+  normalizeUpstreamEntityKey,
+  isUpstreamCarrierLead
 } from "./store/growth.js";
 
 export {
@@ -161,7 +162,7 @@ export {
   computeUpstreamDemandGaps, computeInternalUpstreamPriceBand, matchUpstreamLeadToActiveDemands, buildFishpondCuratedReason, selectTodayCuratedLeads,
   UPSTREAM_KB_META, UPSTREAM_ALLIN_BENCHMARKS, BROKERAGE_ANTI_PITFALL_PLAYBOOK,
   UPSTREAM_VERIFY_TRIO, runUpstreamSpecAudit, checkCorpScaleMismatch,
-  normalizeQuoteToMonthlyMachine, calculateUpstreamAllInMonthly, evaluateResourceAllInMonthly, normalizeUpstreamEntityKey
+  normalizeQuoteToMonthlyMachine, calculateUpstreamAllInMonthly, evaluateResourceAllInMonthly, normalizeUpstreamEntityKey, isUpstreamCarrierLead
 };
 
 const STORAGE_KEY = "算力整合平台-v2.2";
@@ -2895,6 +2896,7 @@ export function saveFishpondLeads(leads = [], { postId = "", skipExistingLibrary
       convertedResourceId: String(raw.convertedResourceId || ""),
       convertedIntermediaryId: String(raw.convertedIntermediaryId || ""),
       capturedDate: raw.capturedDate || todayStr,
+      manualImported: Boolean(raw.manualImported),
       isDemo: Boolean(raw.isDemo),
       createdAt: raw.createdAt || time,
       updatedAt: time
@@ -3395,7 +3397,7 @@ export function convertFishpondLeadToDemand(leadId, overrides = {}) {
     throw new Error("请先补全电话、邮箱、微信号或 QQ 号后再转入正式需求。");
   }
   const contacts = [{
-    name: finalContactName || "联系人",
+    name: finalContactName,
     phone: finalPhone,
     wechat: finalWechat,
     email: finalEmail,
@@ -3525,9 +3527,16 @@ export function convertFishpondLeadToResource(leadId, overrides = {}) {
     note: overrides.quoteNote || autoQuoteNote
   }] : [];
 
+  const finalOwnership = overrides.ownership || ownershipDefault;
+  const finalSourceTier = overrides.sourceTier
+    || (finalOwnership === "一手直签"
+      ? "一手直签"
+      : (finalOwnership === "渠道代维" ? "核心渠道" : "公开来源待核"));
+
   const resource = saveResource({
     supplierName,
-    ownership: overrides.ownership || ownershipDefault,
+    ownership: finalOwnership,
+    sourceTier: finalSourceTier,
     handTier: lead.handTier || "未知",
     assetOwnership: overrides.assetOwnership || lead.assetOwnership || "待确认",
     deliveryType: lead.deliveryType || "现货",

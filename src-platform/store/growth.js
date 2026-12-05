@@ -1147,13 +1147,16 @@ export function isInvalidBrokerageTarget(lead = {}, { blockedNames = null } = {}
 export function isStaleOrMediaDirtyLead(lead = {}, { today = dateToday(), blockedNames = null } = {}) {
   if (!lead || lead.isDemo) return false;
   if (isInvalidBrokerageTarget(lead, { blockedNames })) return true;
+  if (lead.manualImported) return false;
   if (lead.sourceKind === "comment" || lead.sourceKind === "group_warm") return false;
   const text = `${lead.postTitle || ""} ${lead.rawText || ""} ${lead.summary || ""}`;
   const url = String(lead.sourceUrl || "");
-  if (/(?:腾讯新闻|腾讯网|网易新闻|网易订阅|网易号|搜狐科技|搜狐网|新浪财经|新浪科技|36氪|百家号|澎湃新闻|独家首发|宣布[\s\S]{0,20}融资|完成[\s\S]{0,20}(?:天使轮|种子轮|Pre-?\s*A|A\+?轮|B\+?轮)[\s\S]{0,12}融资)/i.test(text)) {
+  if (/(?:new\.qq\.com|news\.qq\.com|view\.inews\.qq\.com|qq\.com\/rain|163\.com|sohu\.com|sina\.com\.cn|36kr\.com|toutiao\.com|baijiahao\.baidu\.com|thepaper\.cn|huxiu\.com|tmtpost\.com)/i.test(url)) {
     return true;
   }
-  if (/(?:new\.qq\.com|news\.qq\.com|view\.inews\.qq\.com|qq\.com\/rain|163\.com|sohu\.com|sina\.com\.cn|36kr\.com|toutiao\.com|baijiahao\.baidu\.com|thepaper\.cn|huxiu\.com|tmtpost\.com)/i.test(url)) {
+  // 上游机房（含政采成交中标商/算力券白名单机房）属长期可合作供应方，绝不因公告含历史年份或融资词被静默清理
+  if (lead.leadRole === "upstream") return false;
+  if (/(?:腾讯新闻|腾讯网|网易新闻|网易订阅|网易号|搜狐科技|搜狐网|新浪财经|新浪科技|36氪|百家号|澎湃新闻|独家首发|宣布[\s\S]{0,20}融资|完成[\s\S]{0,20}(?:天使轮|种子轮|Pre-?\s*A|A\+?轮|B\+?轮)[\s\S]{0,12}融资)/i.test(text)) {
     return true;
   }
   const curYear = Number(String(today).slice(0, 4)) || 2026;
@@ -2467,7 +2470,15 @@ export function checkXhsRepeat(logs = [], { sourceId = "", template = "", today 
 }
 
 // ==================== 11. 找上游机房核心引擎（严进分级 + 12大平台矩阵 + 上游核验话术） ====================
-const UPSTREAM_CARRIER_RE = /(?:中国移动|中国联通|中国联合网络通信|中国电信|中国铁塔|中国广电|联通(?:（[^）]{1,12}）|\([^)]{1,12}\))?产业互联网|中移(?:系统集成|互联网|信息|在线|设计院|物联网|软件)|中电(?:信|鸿信|万维|福富)|天翼云|移动云|联通云|电信股份|移动通信集团|联合网络通信)/i;
+const UPSTREAM_CARRIER_RE = /(?:中国移动|中国联通|中国联合网络通信|中国电信|中国铁塔|中国广电|联通(?:（[^）]{1,12}）|\([^)]{1,12}\))?产业互联网|联通数科|中移(?:系统集成|互联网|信息|在线|设计院|物联网|软件|智算)?|中电信|电信数智|中电(?:鸿信|万维|福富)|天翼云|移动云|联通云|电信股份|移动通信集团|联合网络通信|政企客户分公司|通信集团|通信有限公司|广播电视网络)/i;
+
+export function isUpstreamCarrierLead(lead = {}) {
+  if (!lead || typeof lead !== "object") return false;
+  if (lead.isCarrier || lead.upstreamTier === "tier_c_carrier") return true;
+  const nameText = `${lead.nickname || ""} ${lead.winnerCompany || ""}`.trim();
+  if (nameText && UPSTREAM_CARRIER_RE.test(nameText)) return true;
+  return false;
+}
 const UPSTREAM_PUBLIC_CLOUD_OFFICIAL_RE = /(?:阿里云官方|阿里云官网|腾讯云官方|腾讯云官网|华为云官方|华为云官网|火山引擎官网|百度智能云官网|aliyun\.com\/product|cloud\.tencent\.com\/product|huaweicloud\.com\/product)/i;
 const UPSTREAM_DIY_GAMING_RE = /(?:单张二手|个人自用出|自己装机|组装电脑|游戏主机|打游戏|黑神话|吃鸡|显卡天梯|买一张|单卡玩|笔记本电脑|拆机单卡|矿卡散卖|网吧淘汰|自用卡出|个人单卡|单卡.{0,8}二手|二手游戏卡)/i;
 const UPSTREAM_EMPTY_SHELL_RE = /(?:全系(?:列)?(?:显卡|GPU|算力)?都有|全型号.{0,6}(?:都有|齐全|最低价|现货)|要什么有什么|全网最低价|无限供应|海量现货私|全型号现货私|找我拿底价|加我发报价表)/i;

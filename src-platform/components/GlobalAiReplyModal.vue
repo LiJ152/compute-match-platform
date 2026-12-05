@@ -183,7 +183,7 @@ function sanitizeReply(text = '') {
 
 function buildLocalFallbackReplies(dealCtx) {
   const greet = dealCtx?.contact ? `${dealCtx.contact}您好` : '您好'
-  const cust = dealCtx?.customer ? `${dealCtx.customer.slice(0, 12)}` : '咱们这边'
+  const cust = dealCtx?.customer ? `${String(dealCtx.customer).trim().slice(0, 40)}` : '咱们这边'
   const model = dealCtx?.model || '这批算力'
   const scalePart = dealCtx?.machines ? `${dealCtx.machines} 台 ` : ''
   const termPart = dealCtx?.rentMonths ? `（${dealCtx.rentMonths} 个月）` : ''

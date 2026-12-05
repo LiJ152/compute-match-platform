@@ -44,6 +44,8 @@
             <span>货源层级</span>
             <select v-model="form.sourceTier" class="select">
               <option value="一手直签">一手直签</option>
+              <option value="核心渠道">核心渠道</option>
+              <option value="公开来源待核">公开来源待核</option>
               <option value="同行转介">同行转介</option>
             </select>
           </label>
@@ -655,7 +657,10 @@ function sourceTierLabel(r) {
     const name = props.state.intermediaries.find(i => i.id === r.intermediaryId)?.name
     if (name) return `同行 · ${name}`
   }
-  return r.sourceTier || '一手直签'
+  if (r.sourceTier) return r.sourceTier
+  if (r.ownership === '待确认' || r.stock?.sourceType === '公开来源（待核验）') return '公开来源待核'
+  if (r.ownership === '渠道代维') return '核心渠道'
+  return '一手直签'
 }
 const hasActiveFilters = computed(() => Boolean(query.value.trim() || categoryFilter.value || stockFilter.value || verifiedFilter.value || quickView.value !== 'all'))
 function resetFilters() {

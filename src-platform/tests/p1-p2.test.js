@@ -14,7 +14,19 @@ import {
   buildRigBasketCompareSpec
 } from "../store/compare-canvas.js";
 import { evaluateMatch } from "../store/match.js";
-import { matchFishpondLeadToInventory } from "../store/growth.js";
+import {
+  matchFishpondLeadToInventory,
+  parseUpstreamSocialInput,
+  isStaleOrMediaDirtyLead,
+  isUpstreamCarrierLead
+} from "../store/growth.js";
+import {
+  state,
+  saveFishpondLeads,
+  purgeDirtyFishpondLeads,
+  convertFishpondLeadToResource,
+  convertFishpondLeadToDemand
+} from "../data.js";
 import { DEFAULT_SPEC_BENCHMARKS } from "../store/spec-kb.js";
 import { isValidUpstreamEntityName, classifyServerUpstreamCandidate } from "../../server/outbound-research.mjs";
 
@@ -201,4 +213,78 @@ test("实战复盘回归：跨省不再错判地域吻合、上游实名过滤�
   const h200 = DEFAULT_SPEC_BENCHMARKS.find((b) => b.key === "h200_sxm_141g");
   const a2 = DEFAULT_SPEC_BENCHMARKS.find((b) => b.key === "atlas_800t_a2");
   assert.ok(a2.baseMonthly8Card < h200.baseMonthly8Card, "910B2 基准月租应低于 H200 SXM 141G");
+});
+
+test("实战体检 5 项真问题专项回归：贴政采公告不静默丢单、未核机房不标一手直签、运营商一致折叠、空联系人不填占位词", () => {
+  // 1. 手工粘贴含 2024 年日期的真实政采成交公告（如国科大/上海亘聪）存入后执行 purgeDirtyFishpondLeads 绝不被静默删除
+  const ucasAnnouncement = [
+    "中国科学院大学A100高性能GPU算力租赁项目成交公告",
+    "发布日期：2024年11月18日",
+    "一、项目名称：中国科学院大学A100高性能GPU算力租赁项目",
+    "二、中标（成交）信息",
+    "供应商名称：上海亘聪信息科技有限公司",
+    "供应商地址：上海市浦东新区张江高科技园区",
+    "成交金额：198.00万元",
+    "联系方式：010-69671111"
+  ].join("\n");
+  const parsed = parseUpstreamSocialInput(ucasAnnouncement, { platform: "社媒/群聊粘贴", today: "2026-12-05" });
+  assert.equal(parsed.leads.length, 1);
+  assert.equal(parsed.leads[0].nickname, "上海亘聪信息科技有限公司");
+  assert.equal(isStaleOrMediaDirtyLead({ ...parsed.leads[0], manualImported: true }, { today: "2026-12-05" }), false);
+
+  const saved = saveFishpondLeads(parsed.leads.map((l) => ({ ...l, leadRole: "upstream", manualImported: true, isDemo: false })));
+  assert.equal(saved.length, 1);
+  purgeDirtyFishpondLeads({ today: "2026-12-05" });
+  const survived = (state.fishpondLeads || []).find((l) => l.id === saved[0].id);
+  assert.ok(survived, "手工粘贴的上海亘聪政采公告绝不可被自动清理静默删除");
+
+  // 2. 鱼塘未核验/手数未知机房转入正式货源库后，sourceTier 应标为「公开来源待核」，绝不可错标「一手直签」
+  const unverifiedSaved = saveFishpondLeads([{
+    leadRole: "upstream",
+    nickname: "深圳智芯云算科技有限公司",
+    modelText: "H200 8卡整机",
+    regionHint: "深圳",
+    phone: "13800138999",
+    handTier: "未知",
+    upstreamTier: "tier_b",
+    status: "fresh",
+    manualImported: true
+  }]);
+  const res = convertFishpondLeadToResource(unverifiedSaved[0].id, {
+    ownership: "待确认",
+    manuallyConfirmed: false
+  });
+  assert.equal(res.ownership, "待确认");
+  assert.equal(res.sourceTier, "公开来源待核");
+
+  // 3. 运营商识别覆盖「中电信数智科技有限公司」与「中国移动通信集团广西有限公司」
+  const ctSub = classifyServerUpstreamCandidate({
+    nickname: "中电信数智科技有限公司",
+    postTitle: "算力服务商白名单",
+    rawText: "智算中心算力服务",
+    leadSubKind: "voucher_supply"
+  });
+  assert.equal(ctSub.isCarrier, true);
+  assert.equal(ctSub.upstreamTier, "tier_c_carrier");
+  assert.equal(isUpstreamCarrierLead({ nickname: "中电信数智科技有限公司", isCarrier: false }), true);
+  assert.equal(isUpstreamCarrierLead({ nickname: "中国移动通信集团广西有限公司", isCarrier: false }), true);
+
+  // 4. 下游线索空联系人转入需求时，不强填“联系人”占位词（防止详情页显示「联系人：联系人」）
+  const dsSaved = saveFishpondLeads([{
+    leadRole: "downstream",
+    sourceKind: "tender",
+    nickname: "某研究院算力采购项目",
+    contactName: "",
+    phone: "010-88887777",
+    modelText: "A100",
+    status: "fresh",
+    manualImported: true
+  }]);
+  const dm = convertFishpondLeadToDemand(dsSaved[0].id, { contactName: "" });
+  assert.equal(dm.contacts[0].name, "");
+
+  // 清理本用例写入的内存临时状态
+  state.fishpondLeads = (state.fishpondLeads || []).filter((l) => ![saved[0].id, unverifiedSaved[0].id, dsSaved[0].id].includes(l.id));
+  state.resources = (state.resources || []).filter((r) => r.id !== res.id);
+  state.demands = (state.demands || []).filter((d) => d.id !== dm.id);
 });
